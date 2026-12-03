@@ -550,6 +550,10 @@ describe("gm assistant chat endpoint", () => {
     const { fetchImpl, calls } = makeFake();
     const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
     const request = chatRequest({ conversationId: CONVERSATION_ID, message: "What next?" });
+    // Compare against the token the request actually carried, not a freshly
+    // minted one: `exp` comes from `Date.now()`, so a second boundary between
+    // the request and this assertion would make two mints differ (ticket #231).
+    const authorization = request.headers.get("Authorization");
     const res = await handle(request);
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("text/event-stream");
@@ -557,10 +561,6 @@ describe("gm assistant chat endpoint", () => {
 
     const rest = restCalls(calls);
     expect(rest.length).toBeGreaterThan(0);
-    // Compare against the token the request actually carried, not a freshly
-    // minted one: `exp` comes from `Date.now()`, so a second boundary between
-    // the request and this assertion would make two mints differ (ticket #231).
-    const authorization = request.headers.get("Authorization");
     for (const call of rest) {
       expect(call.authorization).toBe(authorization);
       expect(call.apikey).toBe("anon-key");
