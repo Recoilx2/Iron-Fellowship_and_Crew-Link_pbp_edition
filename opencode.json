@@ -12,11 +12,6 @@
       "effect": "allow"
     },
     {
-      "action": "external_directory",
-      "resource": "/config/.config/opencode/*",
-      "effect": "allow"
-    },
-    {
       "action": "shell",
       "resource": "*",
       "effect": "deny"
