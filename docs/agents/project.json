@@ -5,7 +5,7 @@
     "- uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0\n  with:\n    node-version-file: .nvmrc\n    cache: npm",
     "- name: Install dependencies\n  run: npm ci"
   ],
-  "setup_complete": null,
+  "setup_complete": "7.8",
   "setup_mode": "existing",
   "evidence_dir": null,
   "paid_run_switch": "PAID_RUN",
