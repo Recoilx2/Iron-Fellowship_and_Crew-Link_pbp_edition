@@ -43,3 +43,35 @@ playwright-report/
 .claude/*
 .opencode/worktrees/
 .opencode/archive/
+
+# Agent scratch (baton)
+.work/
+
+# Serena cache (baton)
+.serena/
+
+# Python bytecode (baton)
+__pycache__/
+
+# Playwright MCP snapshots (baton)
+.playwright-mcp/
+
+# Env files hold secrets (baton)
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+# Machine-local Claude Code settings (baton)
+.claude/settings.local.json
+# >>> baton (managed by tools/agents/setup.py; edit outside this block)
+!.claude/agents
+.claude/agents/*
+!.claude/agents/reviewer.md
+!.claude/settings.json
+!.claude/skills
+.claude/skills/*
+!.claude/skills/LICENSE-mattpocock-skills
+!.claude/skills/bt-*
+# <<< baton
