@@ -12,6 +12,11 @@
       "effect": "allow"
     },
     {
+      "action": "external_directory",
+      "resource": "/workspace/.worktrees/Iron-Fellowship_and_Crew-Link/*",
+      "effect": "allow"
+    },
+    {
       "action": "shell",
       "resource": "*",
       "effect": "deny"
