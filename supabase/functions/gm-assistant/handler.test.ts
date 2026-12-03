@@ -557,16 +557,13 @@ describe("gm assistant chat endpoint", () => {
 
     const rest = restCalls(calls);
     expect(rest.length).toBeGreaterThan(0);
-    // Reproduce the flake deterministically (ticket #231): let a second
-    // boundary pass before the assertion re-mints the expected token.
-    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2_000);
-    try {
-      for (const call of rest) {
-        expect(call.authorization).toBe(`Bearer ${gmToken()}`);
-        expect(call.apikey).toBe("anon-key");
-      }
-    } finally {
-      clock.mockRestore();
+    // Compare against the token the request actually carried, not a freshly
+    // minted one: `exp` comes from `Date.now()`, so a second boundary between
+    // the request and this assertion would make two mints differ (ticket #231).
+    const authorization = request.headers.get("Authorization");
+    for (const call of rest) {
+      expect(call.authorization).toBe(authorization);
+      expect(call.apikey).toBe("anon-key");
     }
     const saves = rest.filter(
       (call) => call.url.includes("assistant_messages") && call.method === "POST",
