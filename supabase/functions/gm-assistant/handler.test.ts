@@ -549,18 +549,24 @@ describe("gm assistant chat endpoint", () => {
   it("streams the reply and saves both messages with the caller JWT", async () => {
     const { fetchImpl, calls } = makeFake();
     const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
-    const res = await handle(
-      chatRequest({ conversationId: CONVERSATION_ID, message: "What next?" }),
-    );
+    const request = chatRequest({ conversationId: CONVERSATION_ID, message: "What next?" });
+    const res = await handle(request);
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("text/event-stream");
     expect(await readSseContents(res)).toEqual(["Hello", " there"]);
 
     const rest = restCalls(calls);
     expect(rest.length).toBeGreaterThan(0);
-    for (const call of rest) {
-      expect(call.authorization).toBe(`Bearer ${gmToken()}`);
-      expect(call.apikey).toBe("anon-key");
+    // Reproduce the flake deterministically (ticket #231): let a second
+    // boundary pass before the assertion re-mints the expected token.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2_000);
+    try {
+      for (const call of rest) {
+        expect(call.authorization).toBe(`Bearer ${gmToken()}`);
+        expect(call.apikey).toBe("anon-key");
+      }
+    } finally {
+      clock.mockRestore();
     }
     const saves = rest.filter(
       (call) => call.url.includes("assistant_messages") && call.method === "POST",
