@@ -2,24 +2,39 @@
   "$schema": "https://opencode.ai/config.json",
   "permissions": [
     {
-      "action": "external_directory",
+      "action": "*",
       "resource": "*",
       "effect": "deny"
     },
     {
-      "action": "external_directory",
-      "resource": "/tmp/*",
-      "effect": "allow"
-    },
-    {
-      "action": "external_directory",
-      "resource": "/workspace/.worktrees/Iron-Fellowship_and_Crew-Link/*",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
+      "action": "read",
       "resource": "*",
-      "effect": "deny"
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "write",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "glob",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "grep",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "skill",
+      "resource": "*",
+      "effect": "allow"
     },
     {
       "action": "shell",
@@ -97,9 +112,24 @@
       "effect": "allow"
     },
     {
-      "action": "serena_*",
-      "resource": "*",
-      "effect": "deny"
+      "action": "external_directory",
+      "resource": "/tmp",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/tmp/**",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/workspace/.worktrees/Iron-Fellowship_and_Crew-Link",
+      "effect": "allow"
+    },
+    {
+      "action": "external_directory",
+      "resource": "/workspace/.worktrees/Iron-Fellowship_and_Crew-Link/**",
+      "effect": "allow"
     }
   ]
 }

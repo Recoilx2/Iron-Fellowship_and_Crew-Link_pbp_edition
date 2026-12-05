@@ -28,6 +28,8 @@
       "/usr/local/bin/opencode-bin",
       "run",
       "--standalone",
+      "--agent",
+      "{role}",
       "{model_args}",
       "{prompt}"
     ],
