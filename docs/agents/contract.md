@@ -1,6 +1,6 @@
 # GitHub contract
 
-Contract-Version: 7.8
+Contract-Version: 7.11
 
 The same in every repo; don't edit it here. Project-specific settings and rules
 go in `docs/agents/project.json` and `docs/agents/project.md`. Every action
@@ -42,7 +42,10 @@ signature always happen together, the same way in every harness.
   harness default), and optional `model_args` (the argv words proved by setup)
   and `agent_file`. `setup.py check --quick` prints one Roles line, so every
   session tells the owner which models are in use. The code reads that table;
-  models never appear in signatures.
+  models never appear in signatures. One reviewer is recorded in
+  `roles.reviewer` and can be changed later, like the implementer: on the
+  orchestrator's harness it runs as a sub-agent, on another harness as one
+  headless run the orchestrator launches (`relay.py review`).
 - **Raw `gh` writes:** four, and only these: `gh pr create` (`bt-pr`);
   `gh pr edit` for the PR body (its `Probes:` line);
   `gh issue edit` for a ticket's body or `needs-triage`; `gh issue create -R
@@ -103,7 +106,7 @@ Allowed moves (anything else is refused):
 | Other status moves | `ticket.py set <n> <status> --note "<why>" [--owner "<owner's words>"]` |
 | Review | `ticket.py review <pr> start`, then `approved --head <sha> --file evidence.md` or `changes --file findings.md` (`--head` is the commit you read, 7+ characters) |
 | Merge | `ticket.py merge <pr> [--batch] [--owner-go-ahead "<owner's words>"]` (after a `setup/*` PR it also merges `main` into every open `spec/*` and `batch/*` branch and pushes each) |
-| Revert check | `ticket.py revert-check <pr>` or `revert-check --base <ref> --head <ref>` (`<pr>` reads GitHub; `--base/--head` uses git and verify only; verify on the head with its non-test files put back as on the base; prints the `Revert check:` line, exits 1 when it can't prove it: FAILED, verify failing on the head, or a command that can't run; the two "no test files" and "no non-test files" results exit 0; `review approved` refuses the three) |
+| Revert check | `ticket.py revert-check <pr>` or `revert-check --base <ref> --head <ref>` (`<pr>` reads GitHub; `--base/--head` uses git and verify only; verify on the head with its non-test files put back as on the base; on a spec/batch aggregate whose first-parent chain is ticket merges only it checks the tip once, then reverses each merged ticket's own non-test changes there, and names the failing merge; prints the `Revert check:` line, exits 1 when it can't prove it: FAILED, verify failing on the head, or a command that can't run; the two "no test files" and "no non-test files" results exit 0; `review approved` refuses the three) |
 | Close | `ticket.py close <n> --reason completed\|not-planned\|duplicate\|wontfix [...]` |
 | Decide a two-way ticket (orchestrator) | `ticket.py decide <n> --file f` (`Choice:`, `Evidence:`, `Undo:`; posts `Decided` and closes; see `steps/decisions.md`) |
 | Integration branch | `ticket.py integration --spec <n>` (orchestrator) |
@@ -224,8 +227,8 @@ Merging into `main` closes its tickets and any landed tickets now on `main`.
   - Ticket PRs: the other role than the author's (a tag doesn't make a
     different role). The same harness and model may play both roles; the
     approval then says so.
-  - Integration and batch PRs (`spec/*`, `batch/*` heads): a fresh reviewer
-    sub-agent's findings; the orchestrator posts the verdict, since they only
+  - Integration and batch PRs (`spec/*`, `batch/*` heads): a fresh reviewer's
+    findings (a sub-agent, or a headless run on `roles.reviewer`'s harness); the orchestrator posts the verdict, since they only
     carry already-handled tickets.
   - Into `main`: also the owner's go-ahead in that session. An integration
     PR also needs a `Cleanup` note on its spec (the final review's cleanup
