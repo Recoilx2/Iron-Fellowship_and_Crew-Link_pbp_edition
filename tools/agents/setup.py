@@ -1431,10 +1431,13 @@ def cmd_smoke(a) -> int:
     try:
         r = subprocess.run(argv, cwd=root, env=env, capture_output=True, text=True, timeout=a.timeout)
         code, out = r.returncode, (r.stdout or "") + (r.stderr or "")
+        streams = (r.stdout or "", r.stderr or "")
     except FileNotFoundError as e:
         code, out = 127, str(e)
+        streams = (out, "")
     except subprocess.TimeoutExpired:
         code, out = 124, f"timed out after {a.timeout}s"
+        streams = (out, "")
     log.write_text(out)
     if server:
         server.shutdown()
@@ -1460,12 +1463,19 @@ def cmd_smoke(a) -> int:
             ("fail" if hits or not probe else "ok"),
             "a tool outside the allow list ran (webfetch reached a local server)" if hits else
             ("not judged: the harness did nothing" if not probe else "webfetch was refused or is not in the tool list"))
-        first = next((re.sub(r"\x1b\[[0-9;]*m", "", l).strip() for l in out.splitlines() if l.strip()), "")
-        loaded = re.match(rf"> {re.escape(role_name or 'implementer')} ·", first) is not None
+        # OpenCode 2.4.5 prints the `> <agent> · <model>` header on either stream, first or after the model's text
+        # (#68: first line of stderr; #72: stdout line 4), and again before each tool step, so every line of both is read.
+        cleaned = [[re.sub(r"\x1b\[[0-9;]*m", "", l).strip() for l in text.splitlines()] for text in streams]
+        heads = [m.group(1) for lines in cleaned for l in lines if (m := re.match(r"> (\S+) · ", l))]
+        firsts = [next((l for l in lines if l), "") for lines in cleaned]
+        want = role_name or "implementer"
+        others = sorted(set(heads) - {want})
+        loaded = bool(heads) and not others
         results["agent loaded"] = (("ok" if loaded else "fail"),
-                                   f"the run's first line names the {role_name or 'implementer'} agent" if loaded else
-                                   f"the first output line is not `> {role_name or 'implementer'} · <model>` (put "
-                                   f"`--agent {{role}}` in harness_commands): {first[:80]}")
+                                   f"every `> <agent> · <model>` header names the {want} agent" if loaded else
+                                   f"a header names {', '.join(f'`{o}`' for o in others)}, not `{want}`" if others else
+                                   f"no line of stdout or stderr is `> {want} · <model>` (put `--agent {{role}}` "
+                                   f"in harness_commands); stdout: {firsts[0][:60]!r}; stderr: {firsts[1][:60]!r}")
     if a.exit_probe:
         # Same environment as the main run (guard first, signature set), and bounded: a harness that
         # ignores the unknown flag would otherwise start a second full session.
