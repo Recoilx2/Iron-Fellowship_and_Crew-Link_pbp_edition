@@ -123,7 +123,6 @@ function convertStoredMove(
       },
       outcomes: null,
       allow_momentum_burn: false,
-      // oracles: move.oracles, // TODO - add oracles again here
     };
     return m;
   } else if (move.type === MoveType.ActionRoll) {
@@ -167,7 +166,6 @@ function convertStoredMove(
           },
         ],
       },
-      // oracles: move.oracles,
       outcomes: {
         strong_hit: {
           _id: buildMoveOutcomeId(homebrewId, catId, moveId, "strong_hit"),
@@ -211,7 +209,6 @@ function convertStoredMove(
       tracks: {
         category: move.category,
       },
-      // oracles: move.oracles,
       outcomes: {
         strong_hit: {
           _id: buildMoveOutcomeId(homebrewId, catId, moveId, "strong_hit"),
@@ -250,7 +247,6 @@ function convertStoredMove(
           },
         ],
       },
-      // oracles: move.oracles,
       outcomes: {
         strong_hit: {
           _id: buildMoveOutcomeId(homebrewId, catId, moveId, "strong_hit"),
