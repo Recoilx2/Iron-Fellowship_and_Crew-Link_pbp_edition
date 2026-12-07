@@ -1,0 +1,27 @@
+# One server; each campaign picks its own ruleset
+
+The app runs as a single stack, and every campaign chooses its own ruleset
+(Ironsworn, Starforged, Starforged with Sundered Isles, or one the owner built
+from their own documents). The owner runs one server and starts campaigns in
+different systems side by side, the way a virtual tabletop does; standing up a
+new instance per game system is the cost this decision removes. Nobody uses the
+app yet, so merging the stacks moves no data.
+
+## Considered options
+
+- **One stack per game system** (ADR 0001's original consequence, and the
+  site-wide rulesets from config files): each server runs one ruleset, and a
+  second system means a second stack. Dropped: it forces a new instance for
+  every concurrent game in a different system, which the owner won't run.
+- **One ruleset per server, built in the app**: the fastest route to a first
+  custom game, rejected for the same reason.
+
+## Consequences
+
+- Everything that loads rules reads them from the campaign, not the site:
+  characters, moves, oracles, assets, the GM assistant's system prompt, and
+  rulesets mounted from config files (which become rulesets a campaign can
+  pick, not the site's base).
+- A character outside any campaign needs its own ruleset choice.
+- Site-wide branding (Iron Fellowship versus Crew Link) gives way to the
+  per-campaign themes that already exist.

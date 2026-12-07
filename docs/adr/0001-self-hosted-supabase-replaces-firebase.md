@@ -11,5 +11,5 @@ Firebase is removed entirely, not wrapped or kept alongside: it's a Google servi
 
 - The fork no longer syncs with upstream (scottbenton/Iron-Fellowship_and_Crew-Link). Changes from upstream have to be ported by hand, if at all.
 - Firebase Hosting and its GitHub deploy workflows go too; the site ships in the Docker deployment.
-- Each game system (Ironsworn, Starforged) runs as its own fully separate stack, with its own Supabase, data and accounts, started from the same Compose template. The two player groups don't overlap, so a shared backend would buy nothing; keeping them apart keeps each stack light and the template written once.
+- One stack serves every game system; each campaign picks its ruleset. See the ADR "One server; each campaign picks its own ruleset", which replaced the original one-stack-per-game-system plan.
 - Only features of the self-hosted Supabase are allowed, never ones exclusive to Supabase's hosted service.
