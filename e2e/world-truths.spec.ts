@@ -91,7 +91,9 @@ test.describe("world truth sub-options", () => {
 
     const sections = page.getByRole("tablist", { name: "Campaign sections" });
     await sections.getByRole("tab", { name: "World", exact: true }).click();
-    await expect(page.getByText("First Light")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "1. First Light" })
+    ).toBeVisible();
 
     const card = page
       .locator(".MuiCard-root", { hasText: TRUTH_SUMMARY })
