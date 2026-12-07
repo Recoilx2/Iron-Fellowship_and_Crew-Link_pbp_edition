@@ -35,7 +35,6 @@ export interface Form {
   label: string;
   text: string;
   replacesId?: string;
-  oracles?: string[];
   type: MoveType;
   stats?: string[];
   conditionMeters?: string[];
@@ -67,7 +66,6 @@ export function MoveDialogForm(props: MoveFormDialogProps) {
           label: existingMove.label,
           text: existingMove.text,
           replacesId: existingMove.replacesId ?? undefined,
-          oracles: existingMove.oracles,
           type: existingMove.type,
           stats:
             existingMove.type === MoveType.ActionRoll
@@ -109,9 +107,6 @@ export function MoveDialogForm(props: MoveFormDialogProps) {
     };
 
     genericMove.replacesId = values.replacesId ?? null;
-    if (values.oracles) {
-      genericMove.oracles = values.oracles;
-    }
 
     if (genericMove.type === MoveType.NoRoll) {
       move = {
