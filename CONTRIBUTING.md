@@ -11,7 +11,7 @@ See [SETUP.md](./SETUP.md) for instructions on how to get everything running.
 
 ## Picking Up Tickets
 
-Work is tracked in this fork's issues (Recoilx2/Iron-Fellowship_and_Crew-Link_pbp_edition). Agents get work from `python3 tools/agents/ticket.py next --role implementer` and claim it with `ticket.py claim <n>` (see `docs/agents/contract.md` for `next` and `docs/agents/issue-tracker.md` for claims); never pick up issues labelled `spec` or `wayfinder:*`.
+Work is tracked in this fork's issues (Recoilx2/Iron-Fellowship_and_Crew-Link_pbp_edition). Take the lowest-numbered open issue labelled `ready-for-agent` with no assignee and no open blockers; never pick up issues labelled `spec` or `wayfinder:*`.
 Never file issues or PRs upstream (scottbenton/Iron-Fellowship_and_Crew-Link) and never sync from upstream: this fork stays off upstream by design (see ADR 0001). Port upstream changes by hand, if at all.
 If you would like to work on something without a ticket, open an issue in this fork first so it can be triaged before you start.
 
