@@ -5,7 +5,7 @@ Installed: `@datasworn-community/*` 0.3.0 (starforged-giveaways 0.3.1).
 
 ## 1. Every tag key in installed Datasworn packages
 
-Script: `/tmp/claude-1000/-workspace-Iron-Fellowship-and-Crew-Link/534000e0-66b3-49eb-90cf-92cbf720f614/scratchpad/tags.py`
+Script: an ad-hoc Python scan of the installed Datasworn JSON files (not kept).
 (walks every `*/json/*.json` except schemas, records `tags.<ns>.<key>` on every object with an `_id`,
 skips the `rules` block which holds tag *declarations*; type = object's `type`, else `_id` prefix).
 Run: `python3 -I tags.py node_modules/@datasworn-community`. Output (verbatim):
