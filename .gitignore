@@ -44,34 +44,58 @@ playwright-report/
 .opencode/worktrees/
 .opencode/archive/
 
-# Agent scratch (baton)
-.work/
-
-# Serena cache (baton)
-.serena/
-
-# Python bytecode (baton)
+# Python bytecode
 __pycache__/
 
-# Playwright MCP snapshots (baton)
-.playwright-mcp/
-
-# Env files hold secrets (baton)
+# Env files hold secrets
 .env
 .env.*
 !.env.example
 !.env.sample
 !.env.template
 
+# Agent scratch (baton)
+.work/
+
+# Playwright MCP snapshots (baton)
+.playwright-mcp/
+
 # Machine-local Claude Code settings (baton)
 .claude/settings.local.json
-# >>> baton (managed by tools/agents/setup.py; edit outside this block)
-!.claude/agents
-.claude/agents/*
-!.claude/agents/reviewer.md
+# >>> baton (managed by tools/agents/setup; edit outside this block)
 !.claude/settings.json
 !.claude/skills
 .claude/skills/*
 !.claude/skills/LICENSE-mattpocock-skills
-!.claude/skills/bt-*
+!.claude/skills/bt-architecture
+!.claude/skills/bt-build
+!.claude/skills/bt-code-review
+!.claude/skills/bt-codebase-design
+!.claude/skills/bt-diagnosing-bugs
+!.claude/skills/bt-domain-modeling
+!.claude/skills/bt-fix
+!.claude/skills/bt-grill-with-docs
+!.claude/skills/bt-grilling
+!.claude/skills/bt-implement-spec
+!.claude/skills/bt-implement
+!.claude/skills/bt-improve-codebase-architecture
+!.claude/skills/bt-plan
+!.claude/skills/bt-pr
+!.claude/skills/bt-prototype
+!.claude/skills/bt-research
+!.claude/skills/bt-resume
+!.claude/skills/bt-retro
+!.claude/skills/bt-review
+!.claude/skills/bt-ship
+!.claude/skills/bt-status
+!.claude/skills/bt-tdd
+!.claude/skills/bt-think
+!.claude/skills/bt-to-spec
+!.claude/skills/bt-to-tickets
+!.claude/skills/bt-triage
+!.claude/skills/bt-wait-what
+!.claude/skills/bt-wayfinder
+!.claude/skills/bt-wizard
+!.claude/skills/bt-work
+!.claude/skills/bt-writing-for-agents
 # <<< baton

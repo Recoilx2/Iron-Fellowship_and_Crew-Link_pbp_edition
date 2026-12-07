@@ -38,7 +38,7 @@
     },
     {
       "action": "shell",
-      "resource": "python3 tools/agents/setup.py *",
+      "resource": "python3 tools/agents/setup *",
       "effect": "ask"
     },
     {
@@ -58,7 +58,7 @@
     },
     {
       "action": "shell",
-      "resource": "python3 tools/agents/setup.py check *",
+      "resource": "python3 tools/agents/setup check *",
       "effect": "allow"
     },
     {
@@ -73,22 +73,17 @@
     },
     {
       "action": "shell",
-      "resource": "npm run lint && npx tsc --noEmit && npm test && npm run test:supabase *",
-      "effect": "allow"
-    },
-    {
-      "action": "shell",
       "resource": "npm run lint *",
       "effect": "allow"
     },
     {
       "action": "shell",
-      "resource": "npx tsc *",
+      "resource": "npm run format *",
       "effect": "allow"
     },
     {
       "action": "shell",
-      "resource": "npm test *",
+      "resource": "npm run build *",
       "effect": "allow"
     },
     {
@@ -98,7 +93,17 @@
     },
     {
       "action": "shell",
-      "resource": "npx vitest *",
+      "resource": "npm test *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npm ci *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "npx tsc *",
       "effect": "allow"
     },
     {
@@ -108,7 +113,12 @@
     },
     {
       "action": "shell",
-      "resource": "npm run build *",
+      "resource": "npx vitest *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "node --test *",
       "effect": "allow"
     },
     {
@@ -130,6 +140,29 @@
       "action": "external_directory",
       "resource": "/workspace/.worktrees/Iron-Fellowship_and_Crew-Link/**",
       "effect": "allow"
+    },
+    {
+      "action": "playwright_*",
+      "resource": "*",
+      "effect": "allow"
     }
-  ]
+  ],
+  "mcp": {
+    "servers": {
+      "playwright": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "@playwright/mcp@0.0.86",
+          "--executable-path",
+          "/usr/bin/chromium",
+          "--headless",
+          "--no-sandbox",
+          "--allowed-origins",
+          "http://localhost:5173;http://localhost:4173;http://localhost:8080;http://localhost:8000;http://localhost:8001"
+        ]
+      }
+    }
+  }
 }

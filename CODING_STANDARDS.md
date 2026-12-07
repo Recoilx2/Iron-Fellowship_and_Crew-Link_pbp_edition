@@ -8,12 +8,19 @@ belong here.
 
 <!-- - <rule> (incident: <ticket or PR>, <date>) -->
 
-Seeded at setup (2026-12-03) from the rules this project's tools already
-enforce, so a reviewer knows the intent behind a lint error. The tools stay
-the proof: `npm run lint` and `npx tsc --noEmit` in the verify command.
+## Enforced by the verify command
 
-- No Firebase import anywhere; it was removed (incident: spec #11; ESLint `no-restricted-imports`).
-- `@supabase/*` is imported only in the data layer (`src/api-calls`), `src/config/supabase.config.ts` and the browser tests; other app code uses app-owned types from `src/api-calls/helpers.type.ts` (incident: spec #11; ESLint `no-restricted-imports`).
-- No bare `console.*` call or callback in `src/`; log through `logError`/`logWarning` from `functions/errorReference`, which log a safe summary (incident: ticket #176, PR #186 review; ESLint `no-restricted-syntax`).
-- No bare `console.*` in `supabase/functions/`; log through `logServerError` from `gm-assistant/log`, which mints a reference and sanitizes (incident: ticket #183; ESLint `no-restricted-syntax`).
-- TypeScript strict mode, no type errors, zero lint warnings and no unused disable directives (incident: project baseline; `tsconfig.json` `strict`, lint `--max-warnings 0 --report-unused-disable-directives`).
+Seeded at setup from `.eslintrc.cjs` and `tsconfig.json`. The linter and type
+checker already enforce these, so a review only points at a finding the tool
+missed; new rules go in the section below.
+
+- No Firebase imports anywhere; data goes through the Supabase-backed data layer in `src/api-calls` (ESLint `no-restricted-imports`; incident: spec #11 removed Firebase).
+- `@supabase/*` imports only in `src/api-calls/**`, `src/config/supabase.config.ts`, `e2e/**` and `playwright.config.ts`; other app code uses app-owned types from `src/api-calls/helpers.type.ts` (ESLint `no-restricted-imports`; incident: spec #11).
+- No bare `console.error/warn/log/debug/info` in `src/**`, called or passed as a callback, computed form included; use `logError`/`logWarning` from `src/functions/errorReference.ts` (ESLint `no-restricted-syntax`; incident: ticket #176, PR #186 review).
+- No bare `console.*` in `supabase/functions/**`; use `logServerError` from `supabase/functions/gm-assistant/log.ts`, which sanitizes and mints a reference (ESLint `no-restricted-syntax`; incident: ticket #183).
+- TypeScript `strict` mode, for app code (`tsconfig.json`) and browser tests (`tsconfig.e2e.json`).
+- ESLint `eslint:recommended`, `@typescript-eslint/recommended`, `react/recommended` and `react-hooks/recommended`, with zero warnings allowed (`--max-warnings 0`).
+
+## Project rules
+
+<!-- - <rule> (incident: <ticket or PR>, <date>) -->

@@ -30,8 +30,10 @@ from .tickets import (
     cmd_block, cmd_check, cmd_labels, cmd_lint, cmd_lint_event, cmd_new, cmd_note, cmd_quick,
     cmd_sync, cmd_worktree,
 )
-from .reports import cmd_next, cmd_report, cmd_stale, cmd_status
+from .reports import cmd_inflight, cmd_next, cmd_report, cmd_stale, cmd_status
 from .audit import cmd_audit
+from .housekeep import cmd_housekeep
+from .planning import cmd_approve_spec, cmd_breakdown
 from .tidy import cmd_tidy
 
 
@@ -141,6 +143,19 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("integration", help="create a spec's integration branch (orchestrator)")
     s.add_argument("--spec", type=int, required=True); s.set_defaults(fn=cmd_integration)
 
+    s = sub.add_parser("approve-spec", help="record the owner's approval of a spec: the go-ahead for the breakdown and the batch (orchestrator)")
+    s.add_argument("number", type=int)
+    s.add_argument("--owner", help="the owner's words")
+    s.add_argument("--answer", help="or the URL of the owner's own comment on the spec")
+    s.set_defaults(fn=cmd_approve_spec)
+
+    s = sub.add_parser("breakdown", help="record a fresh reviewer's verdict on a spec's tickets: approve or changes; two rounds, then the owner decides (orchestrator)")
+    s.add_argument("number", type=int, help="the spec"); s.add_argument("verdict", choices=["approve", "changes"])
+    s.add_argument("--file", required=True, help="the reviewer's findings and the interpretations it listed")
+    s.add_argument("--tickets", help="the tickets it covers (default: every open ticket under the spec)")
+    s.add_argument("--owner", help="the owner's words: their ruling after two rounds of changes")
+    s.set_defaults(fn=cmd_breakdown)
+
     s = sub.add_parser("small-fixes", help="create the standing Small fixes spec and its branch (orchestrator)")
     s.set_defaults(fn=cmd_small_fixes)
 
@@ -155,11 +170,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--spec", type=int, help="limit to one spec's tickets and PRs")
     s.set_defaults(fn=cmd_report)
 
-    s = sub.add_parser("next", help="the one job that is this role's turn (prints nothing if none)")
+    s = sub.add_parser("next", help="the one job that is this role's turn, naming the skill and the command (prints nothing if none); the first call of a session also prints the briefing (setup check, watcher, Roles, last Report, project rules)")
     s.add_argument("--role", required=True, choices=["implementer", "orchestrator", "owner"])
     s.add_argument("--wait", help="keep checking for this long (90s, 30m, 4h or seconds)")
     s.add_argument("--every", type=float, default=120, help="seconds between checks with --wait (default 120)")
     s.set_defaults(fn=cmd_next)
+
+    s = sub.add_parser("inflight", help="what work is in flight, in one line (exit 0 something, 1 nothing, 2 error); read-only")
+    s.set_defaults(fn=cmd_inflight)
 
     s = sub.add_parser("stale", help="list (and optionally release) stale claims: activity, not time")
     s.add_argument("--release", action="store_true")
@@ -181,6 +199,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--status", action="store_true", help="print counts, last sync and file size; no network")
     s.set_defaults(fn=cmd_sync)
 
+    s = sub.add_parser("housekeep", help="rebuild the copy, release stale claims, promote, triage, tidy, audit, close shipped specs; posts the Housekeeping note (orchestrator)")
+    s.set_defaults(fn=cmd_housekeep)
+
     s = sub.add_parser("audit", help="count contract violations in this repo's history")
     s.add_argument("--limit", type=int, default=200)
     s.add_argument("--timeline", action="store_true", help="also check label changes (one API call per issue)")
@@ -192,7 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None, runner_factory=Runner) -> int:
-    if os.environ.get("BATON_SMOKE_MARK"):                  # setup.py smoke's proof that ticket.py ran
+    if os.environ.get("BATON_SMOKE_MARK"):                  # setup smoke's proof that ticket.py ran
         Path(os.environ["BATON_SMOKE_MARK"]).touch()
     a = build_parser().parse_args(argv)
     try:
