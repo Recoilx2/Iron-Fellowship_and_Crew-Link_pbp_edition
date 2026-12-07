@@ -2,24 +2,20 @@ import {
   Box,
   ButtonBase,
   Card,
-  // FormControlLabel,
-  // FormControlLabel,
+  FormControlLabel,
   Link,
-  // Radio,
-  // RadioGroup,
-  // Radio,
-  // RadioGroup,
+  Radio,
+  RadioGroup,
   Typography,
 } from "@mui/material";
-// import { HexboxUnchecked } from "assets/HexboxUnchecked";
-// import { HexradioChecked } from "assets/HexradioChecked";
+import { HexboxUnchecked } from "assets/HexboxUnchecked";
+import { HexradioChecked } from "assets/HexradioChecked";
 import CheckIcon from "@mui/icons-material/CheckCircle";
 import { useState } from "react";
 import { Datasworn } from "@datasworn-community/core";
 import { TruthSelectorDialog } from "./TruthSelectorDialog";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
-// import { HexradioChecked } from "assets/HexradioChecked";
-// import { HexboxUnchecked } from "assets/HexboxUnchecked";
+import { getTruthOptionSubTableRows } from "./truthOptionSubTable";
 
 export interface TruthCardProps {
   truthKey: string;
@@ -43,8 +39,8 @@ export function TruthCard(props: TruthCardProps) {
     fullHeight,
     onSelect,
     selected,
-    // selectedSubItemIndex,
-    // onSelectSubItem,
+    selectedSubItemIndex,
+    onSelectSubItem,
     canEdit,
   } = props;
 
@@ -53,6 +49,8 @@ export function TruthCard(props: TruthCardProps) {
   if (!truthOption) {
     return null;
   }
+
+  const subTableRows = getTruthOptionSubTableRows(truthOption);
 
   return (
     <>
@@ -115,16 +113,15 @@ export function TruthCard(props: TruthCardProps) {
               />
             )}
           </Box>
-          {/* TODO - get the oracles working again */}
-          {/* {truthOption.oracles &&
+          {subTableRows.length > 0 &&
             (onSelectSubItem || typeof selectedSubItemIndex !== "number" ? (
               <RadioGroup
-                value={selected ? selectedSubItemIndex : null}
+                value={selected ? selectedSubItemIndex ?? null : null}
                 onChange={(_, index) =>
                   onSelectSubItem && onSelectSubItem(parseInt(index))
                 }
               >
-                {truthOption.table?.rows.map((row, index) => (
+                {subTableRows.map((row, index) => (
                   <FormControlLabel
                     label={row.text}
                     key={index}
@@ -143,14 +140,10 @@ export function TruthCard(props: TruthCardProps) {
               <Box display={"flex"} alignItems={"center"} pt={1} pb={2}>
                 <HexradioChecked color={"primary"} />
                 <Typography ml={2}>
-                  {
-                    truthOption.table?.rows.find(
-                      (_, index) => index === selectedSubItemIndex
-                    )?.text
-                  }
+                  {subTableRows[selectedSubItemIndex]?.text}
                 </Typography>
               </Box>
-            ))} */}
+            ))}
         </Box>
         <Box
           sx={(theme) => ({

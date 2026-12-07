@@ -10,6 +10,10 @@ import { logError } from "functions/errorReference";
 
 export const MAX_UPLOAD_DIMENSION = 1024;
 
+// Map backgrounds need their detail, so they keep up to 4096 px on the long
+// side while every other image shrinks to MAX_UPLOAD_DIMENSION.
+export const MAX_MAP_BACKGROUND_DIMENSION = 4096;
+
 export function computeShrunkDimensions(
   width: number,
   height: number,

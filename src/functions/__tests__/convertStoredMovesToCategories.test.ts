@@ -237,6 +237,23 @@ describe("convertStoredMovesToCategories — move placement", () => {
   });
 });
 
+describe("convertStoredMovesToCategories — linked oracles", () => {
+  it("drops an old stored move's linked oracles instead of carrying them", () => {
+    const legacyMove = {
+      ...ACTION_ROLL_MOVE,
+      oracles: ["oracle_rollable:classic/oracles/action"],
+    } as unknown as HomebrewMoveActionRoll;
+
+    const result = convertStoredMovesToCategories(
+      "hb",
+      { combat: BASE_CATEGORY },
+      { strike: legacyMove },
+    );
+
+    expect(result.combat.contents!["strike"]).not.toHaveProperty("oracles");
+  });
+});
+
 // ─── NoRoll moves ─────────────────────────────────────────────────────────────
 
 describe("convertStoredMovesToCategories — NoRoll move", () => {
