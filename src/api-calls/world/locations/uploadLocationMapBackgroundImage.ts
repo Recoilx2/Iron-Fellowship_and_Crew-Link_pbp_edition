@@ -4,6 +4,7 @@ import {
 } from "api-calls/world/worldImageStorage";
 import { updateLocation } from "./updateLocation";
 import { createApiFunction } from "api-calls/createApiFunction";
+import { MAX_MAP_BACKGROUND_DIMENSION } from "api-calls/storage/shrinkImage";
 import { logError } from "functions/errorReference";
 
 /**
@@ -20,7 +21,12 @@ export const uploadLocationMapBackgroundImage = createApiFunction<
   void
 >(async (params) => {
   const { worldId, locationId, image, oldImageFilename } = params;
-  const filename = await uploadWorldImageFile(worldId, locationId, image);
+  const filename = await uploadWorldImageFile(
+    worldId,
+    locationId,
+    image,
+    MAX_MAP_BACKGROUND_DIMENSION
+  );
   await updateLocation({
     worldId,
     locationId,
