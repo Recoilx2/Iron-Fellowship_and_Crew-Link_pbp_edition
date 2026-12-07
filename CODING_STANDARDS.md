@@ -1,0 +1,26 @@
+# Coding standards
+
+Read by the reviewer (`code-review`'s Standards section). Owned by this project.
+
+Each rule is one line, names the incident that caused it, and becomes an
+automated check wherever it can. Anything a linter already enforces doesn't
+belong here.
+
+<!-- - <rule> (incident: <ticket or PR>, <date>) -->
+
+## Enforced by the verify command
+
+Seeded at setup from `.eslintrc.cjs` and `tsconfig.json`. The linter and type
+checker already enforce these, so a review only points at a finding the tool
+missed; new rules go in the section below.
+
+- No Firebase imports anywhere; data goes through the Supabase-backed data layer in `src/api-calls` (ESLint `no-restricted-imports`; incident: spec #11 removed Firebase).
+- `@supabase/*` imports only in `src/api-calls/**`, `src/config/supabase.config.ts`, `e2e/**` and `playwright.config.ts`; other app code uses app-owned types from `src/api-calls/helpers.type.ts` (ESLint `no-restricted-imports`; incident: spec #11).
+- No bare `console.error/warn/log/debug/info` in `src/**`, called or passed as a callback, computed form included; use `logError`/`logWarning` from `src/functions/errorReference.ts` (ESLint `no-restricted-syntax`; incident: ticket #176, PR #186 review).
+- No bare `console.*` in `supabase/functions/**`; use `logServerError` from `supabase/functions/gm-assistant/log.ts`, which sanitizes and mints a reference (ESLint `no-restricted-syntax`; incident: ticket #183).
+- TypeScript `strict` mode, for app code (`tsconfig.json`) and browser tests (`tsconfig.e2e.json`).
+- ESLint `eslint:recommended`, `@typescript-eslint/recommended`, `react/recommended` and `react-hooks/recommended`, with zero warnings allowed (`--max-warnings 0`).
+
+## Project rules
+
+<!-- - <rule> (incident: <ticket or PR>, <date>) -->

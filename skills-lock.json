@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "bt-setup": {
+      "commit": "e7ee22e1b0ebf7fa60b3fe609d2acba3b9bf6596",
+      "computedHash": "7d9f73c85123f135a8e8fa3122a0f9d94ad61d7ec8f714bbaba128550e515857",
+      "skillPath": "skills/bt-setup/SKILL.md",
+      "source": "Recoilx2/baton",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
