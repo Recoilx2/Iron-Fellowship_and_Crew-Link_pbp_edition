@@ -1,2 +1,34 @@
-export const MAX_FILE_SIZE = 2 * 1024 * 1024;
-export const MAX_FILE_SIZE_LABEL = "2 MB";
+/**
+ * Client-side image limits. 10 MB matches the storage server's own file size
+ * limit (FILE_SIZE_LIMIT 10485760), so the browser and the server refuse the
+ * same files. Homebrew images live in their own bucket, capped at 5 MB.
+ */
+export const MAX_FILE_SIZE = 10 * 1024 * 1024;
+export const MAX_FILE_SIZE_LABEL = "10 MB";
+
+export const MAX_HOMEBREW_IMAGE_SIZE = 5 * 1024 * 1024;
+export const MAX_HOMEBREW_IMAGE_LABEL = "5 MB";
+
+/**
+ * The refusal message for an image over the limit, or null when it fits.
+ * Upload paths throw this; pickers show it.
+ */
+export function imageSizeError(
+  size: number,
+  maxBytes: number = MAX_FILE_SIZE,
+  label: string = MAX_FILE_SIZE_LABEL
+): string | null {
+  if (size <= maxBytes) {
+    return null;
+  }
+  return `Image must be smaller than ${label} in size.`;
+}
+
+/** The refusal message for a homebrew image over its bucket's 5 MB cap. */
+export function homebrewImageSizeError(size: number): string | null {
+  return imageSizeError(
+    size,
+    MAX_HOMEBREW_IMAGE_SIZE,
+    MAX_HOMEBREW_IMAGE_LABEL
+  );
+}

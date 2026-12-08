@@ -87,5 +87,73 @@
     "oracleThresholds": {
       "likely": "move:frontier/fate/ask_the_oracle.likely"
     }
+  },
+  "truths": {
+    "first_light": {
+      "_id": "truth:frontier/first_light",
+      "type": "truth",
+      "name": "First Light",
+      "_source": {
+        "title": "Frontier Ruleset",
+        "url": "https://example.com/frontier-ruleset",
+        "license": "https://creativecommons.org/licenses/by/4.0",
+        "date": "2026-11-27",
+        "authors": [{ "name": "Stack Template" }]
+      },
+      "dice": "1d100",
+      "options": [
+        {
+          "_id": "truth.option:frontier/first_light.0",
+          "roll": { "min": 1, "max": 100 },
+          "summary": "The first light on the ridge marks the way.",
+          "description": "Every traveller follows the light beyond the pass.",
+          "quest_starter": "Who lit the first light, and why does it call to you?",
+          "oracles": {
+            "trail": {
+              "_id": "truth.option.oracle_rollable:frontier/first_light.0.trail",
+              "name": "Trail",
+              "type": "oracle_rollable",
+              "oracle_type": "table_text",
+              "dice": "1d100",
+              "column_labels": { "roll": "Roll", "text": "Result" },
+              "rows": [
+                {
+                  "_id": "truth.option.oracle_rollable.row:frontier/first_light.0.trail.0",
+                  "roll": { "min": 1, "max": 50 },
+                  "text": "A lantern left on the cairn"
+                },
+                {
+                  "_id": "truth.option.oracle_rollable.row:frontier/first_light.0.trail.1",
+                  "roll": { "min": 51, "max": 100 },
+                  "text": "A smouldering signal fire"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "second_wind": {
+      "_id": "truth:frontier/second_wind",
+      "type": "truth",
+      "name": "Second Wind",
+      "_source": {
+        "title": "Frontier Ruleset",
+        "url": "https://example.com/frontier-ruleset",
+        "license": "https://creativecommons.org/licenses/by/4.0",
+        "date": "2026-11-27",
+        "authors": [{ "name": "Stack Template" }]
+      },
+      "dice": "1d100",
+      "options": [
+        {
+          "_id": "truth.option:frontier/second_wind.0",
+          "roll": { "min": 1, "max": 100 },
+          "description": "A second wind carries the weary home.",
+          "quest_starter": "What keeps you walking when the trail ends?",
+          "oracles": {}
+        }
+      ]
+    }
   }
 }
