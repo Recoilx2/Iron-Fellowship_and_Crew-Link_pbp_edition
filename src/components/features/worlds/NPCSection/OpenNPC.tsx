@@ -22,8 +22,7 @@ import { useListenToCurrentNPC } from "stores/world/currentWorld/npcs/useListenT
 import { useStore } from "stores/store";
 import { BondsSection } from "components/features/worlds/BondsSection";
 import { useWorldPermissions } from "../useWorldPermissions";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { Difficulty } from "types/Track.type";
 import { GuideAndPlayerHeader, GuideOnlyHeader } from "../common";
 import {
@@ -98,21 +97,6 @@ export interface OpenNPCProps {
   closeNPC: () => void;
   hideBorder?: boolean;
 }
-
-const nameOracles: { [key in DefaultNPCSpecies]: string | string[] } = {
-  [DefaultNPCSpecies.Ironlander]: [
-    "classic/oracles/name/ironlander/a",
-    "classic/oracles/name/ironlander/b",
-  ],
-  [DefaultNPCSpecies.Elf]: "classic/oracles/name/elf",
-  [DefaultNPCSpecies.Giant]: "classic/oracles/name/other/giants",
-  [DefaultNPCSpecies.Varou]: "classic/oracles/name/other/varou",
-  [DefaultNPCSpecies.Troll]: "classic/oracles/name/other/trolls",
-  [DefaultNPCSpecies.Other]: [
-    "classic/oracles/name/ironlander/a",
-    "classic/oracles/name/ironlander/b",
-  ],
-};
 
 export function OpenNPC(props: OpenNPCProps) {
   const { npcId, locations, npc, closeNPC, hideBorder } = props;
@@ -197,34 +181,18 @@ export function OpenNPC(props: OpenNPCProps) {
       store.worlds.currentWorld.currentWorldNPCs.updateNPCCharacterConnection
   );
 
-  const isStarforged = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: false,
-    [GAME_SYSTEMS.STARFORGED]: true,
-  });
+  const profile = useRulesetProfile();
+  const isStarforged = profile.isStarforged;
 
-  const npcNameOracles = useGameSystemValue<string | string[]>({
-    [GAME_SYSTEMS.IRONSWORN]:
-      npc.species && npc.species in nameOracles
-        ? nameOracles[npc.species as DefaultNPCSpecies]
-        : nameOracles[DefaultNPCSpecies.Ironlander],
-    [GAME_SYSTEMS.STARFORGED]: [
-      "starforged/oracles/characters/name/given",
-      "starforged/oracles/characters/name/family_name",
-    ],
-  });
-  const npcRoleOracle = useGameSystemValue<string>({
-    [GAME_SYSTEMS.IRONSWORN]: "classic/oracles/character/role",
-    [GAME_SYSTEMS.STARFORGED]: "starforged/oracles/characters/role",
-  });
-  const npcDispositionOracle = useGameSystemValue<string>({
-    [GAME_SYSTEMS.IRONSWORN]: "delve/oracles/character/disposition",
-    [GAME_SYSTEMS.STARFORGED]:
-      "starforged/oracles/characters/initial_disposition",
-  });
-  const npcGoalOracle = useGameSystemValue<string>({
-    [GAME_SYSTEMS.IRONSWORN]: "classic/oracles/character/goal",
-    [GAME_SYSTEMS.STARFORGED]: "starforged/oracles/characters/goal",
-  });
+  const npcNameOracles =
+    npc.species && profile.oracles.npcNamesBySpecies
+      ? (profile.oracles.npcNamesBySpecies[
+          npc.species as DefaultNPCSpecies
+        ] ?? profile.oracles.npcNames)
+      : profile.oracles.npcNames;
+  const npcRoleOracle = profile.oracles.npcRole;
+  const npcDispositionOracle = profile.oracles.npcDisposition;
+  const npcGoalOracle = profile.oracles.npcGoal;
 
   const { error } = useSnackbar();
 
@@ -278,7 +246,7 @@ export function OpenNPC(props: OpenNPCProps) {
           variant={"outlined"}
           color={"primary"}
           oracleTableId={npcNameOracles}
-          joinOracleTables={isStarforged}
+          joinOracleTables={profile.oracles.joinCharacterNames}
           initialValue={npc.name}
           updateValue={(newName) =>
             updateNPC(npcId, { name: newName }).catch(() => {})
@@ -314,7 +282,7 @@ export function OpenNPC(props: OpenNPCProps) {
             {isStarforged && (
               <Grid item xs={12} sm={6}>
                 <DebouncedOracleInput
-                  oracleTableId={"starforged/oracles/characters/name/callsign"}
+                  oracleTableId={profile.oracles.npcCallsign}
                   label={"Callsign"}
                   initialValue={npc.callsign ?? ""}
                   updateValue={(value) => handleUpdateNPC({ callsign: value })}
@@ -399,7 +367,7 @@ export function OpenNPC(props: OpenNPCProps) {
                           () => {}
                         )
                       }
-                      oracleTableId="classic/oracles/character/descriptor"
+                      oracleTableId={profile.oracles.npcDescriptor}
                     />
                   </Grid>
                 )}
@@ -413,7 +381,7 @@ export function OpenNPC(props: OpenNPCProps) {
                           () => {}
                         )
                       }
-                      oracleTableId="starforged/oracles/characters/first_look"
+                      oracleTableId={profile.oracles.npcFirstLook}
                     />
                   </Grid>
                 )}
@@ -449,7 +417,7 @@ export function OpenNPC(props: OpenNPCProps) {
                           () => {}
                         )
                       }
-                      oracleTableId="delve/oracles/character/activity"
+                      oracleTableId={profile.oracles.npcActivity}
                     />
                   </Grid>
                 )}
@@ -473,9 +441,7 @@ export function OpenNPC(props: OpenNPCProps) {
                           revealedAspect,
                         }).catch(() => {})
                       }
-                      oracleTableId={
-                        "starforged/oracles/characters/revealed_aspect"
-                      }
+                      oracleTableId={profile.oracles.npcRevealedAspect}
                     />
                   </Grid>
                 )}
