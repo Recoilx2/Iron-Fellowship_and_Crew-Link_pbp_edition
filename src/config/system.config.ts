@@ -1,4 +1,5 @@
 import { GAME_SYSTEMS, GameSystemChooser } from "types/GameSystems.type";
+import { shippedAskTheOracleIds } from "./rulesetProfile";
 
 export type MultiOracleConfig = {
   tables: string | string[];
@@ -27,31 +28,9 @@ interface OracleMap {
 
 export const sharedOracleConfig: GameSystemChooser<OracleMap> = {
   [GAME_SYSTEMS.IRONSWORN]: {
-    askTheOracle: {
-      [AskTheOracle.AlmostCertain]:
-        "move.oracle_rollable:classic/fate/ask_the_oracle.almost_certain",
-      [AskTheOracle.Likely]:
-        "move.oracle_rollable:classic/fate/ask_the_oracle.likely",
-      [AskTheOracle.FiftyFifty]:
-        "move.oracle_rollable:classic/fate/ask_the_oracle.fifty_fifty",
-      [AskTheOracle.Unlikely]:
-        "move.oracle_rollable:classic/fate/ask_the_oracle.unlikely",
-      [AskTheOracle.SmallChance]:
-        "move.oracle_rollable:classic/fate/ask_the_oracle.small_chance",
-    },
+    askTheOracle: shippedAskTheOracleIds.classic,
   },
   [GAME_SYSTEMS.STARFORGED]: {
-    askTheOracle: {
-      [AskTheOracle.AlmostCertain]:
-        "move.oracle_rollable:starforged/fate/ask_the_oracle.almost_certain",
-      [AskTheOracle.Likely]:
-        "move.oracle_rollable:starforged/fate/ask_the_oracle.likely",
-      [AskTheOracle.FiftyFifty]:
-        "move.oracle_rollable:starforged/fate/ask_the_oracle.fifty_fifty",
-      [AskTheOracle.Unlikely]:
-        "move.oracle_rollable:starforged/fate/ask_the_oracle.unlikely",
-      [AskTheOracle.SmallChance]:
-        "move.oracle_rollable:starforged/fate/ask_the_oracle.small_chance",
-    },
+    askTheOracle: shippedAskTheOracleIds.starforged,
   },
 };
