@@ -18,6 +18,8 @@ export interface RulesetCatalogueEntry {
   id: string;
   name: string;
   source: RulesetSource;
+  /** Whether the entry has a row in the rulesets table (#305's picker rule). */
+  hasRow: boolean;
 }
 
 export interface LoadedRuleset {
@@ -34,8 +36,8 @@ export interface RulesetCatalogue {
 }
 
 const BUILT_IN_RULESETS: RulesetCatalogueEntry[] = [
-  { id: "classic", name: "Ironsworn", source: "built-in" },
-  { id: "starforged", name: "Starforged", source: "built-in" },
+  { id: "classic", name: "Ironsworn", source: "built-in", hasRow: true },
+  { id: "starforged", name: "Starforged", source: "built-in", hasRow: true },
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -48,6 +50,7 @@ function entryFromRow(row: RulesetTableRow): RulesetCatalogueEntry {
     id: row.id,
     name: row.name,
     source: row.source === "builtin" ? "built-in" : row.source,
+    hasRow: true,
   };
 }
 

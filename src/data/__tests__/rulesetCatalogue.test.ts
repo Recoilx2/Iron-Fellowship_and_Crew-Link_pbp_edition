@@ -67,8 +67,13 @@ describe("ruleset catalogue", () => {
 
     expect(entries).toEqual(
       expect.arrayContaining([
-        { id: "classic", name: "Ironsworn", source: "built-in" },
-        { id: "starforged", name: "Starforged", source: "built-in" },
+        { id: "classic", name: "Ironsworn", source: "built-in", hasRow: true },
+        {
+          id: "starforged",
+          name: "Starforged",
+          source: "built-in",
+          hasRow: true,
+        },
       ]),
     );
     expect(loader.listRulesetRows).toHaveBeenCalledOnce();
@@ -93,6 +98,7 @@ describe("ruleset catalogue", () => {
       id: "user-ruleset-1",
       name: "My Ruleset",
       source: "user",
+      hasRow: true,
     });
   });
 
@@ -154,7 +160,7 @@ describe("ruleset catalogue", () => {
     } as unknown as Datasworn.Ruleset;
     const loader = fakeLoader(builtInRows);
     loader.listMounted.mockResolvedValue([
-      { id: "frontier", name: "Frontier Ruleset", source: "mounted" },
+      { id: "frontier", name: "Frontier Ruleset", source: "mounted", hasRow: false },
     ]);
     loader.loadMounted.mockResolvedValue({
       name: "Frontier Ruleset",
@@ -168,6 +174,7 @@ describe("ruleset catalogue", () => {
       id: "frontier",
       name: "Frontier Ruleset",
       source: "mounted",
+      hasRow: false,
     });
 
     const loaded = await catalogue.load("frontier");
@@ -185,7 +192,7 @@ describe("ruleset catalogue", () => {
       tableRow({ id: "frontier", name: "Frontier Ruleset", source: "mounted" }),
     ]);
     loader.listMounted.mockResolvedValue([
-      { id: "frontier", name: "Frontier Ruleset", source: "mounted" },
+      { id: "frontier", name: "Frontier Ruleset", source: "mounted", hasRow: false },
     ]);
     loader.loadMounted.mockResolvedValue({
       name: "Frontier Ruleset",
@@ -196,7 +203,7 @@ describe("ruleset catalogue", () => {
 
     const entries = await catalogue.list();
     expect(entries.filter((entry) => entry.id === "frontier")).toEqual([
-      { id: "frontier", name: "Frontier Ruleset", source: "mounted" },
+      { id: "frontier", name: "Frontier Ruleset", source: "mounted", hasRow: true },
     ]);
 
     const loaded = await catalogue.load("frontier");

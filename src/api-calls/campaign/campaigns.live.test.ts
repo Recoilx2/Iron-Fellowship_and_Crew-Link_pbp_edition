@@ -390,4 +390,49 @@ describe.skipIf(!config)("campaigns end to end", () => {
     expect(character.error).toBeNull();
     expect(character.data?.campaign_id).toBeNull();
   });
+
+  it("stores the picked ruleset on creation, and classic when none is given", { timeout: 90000 }, async () => {
+    const { gm } = await setUpTrio();
+    await signInAs(gm);
+
+    const starforgedId = await createCampaign({
+      uid: gm.userId,
+      campaignName: "Forge voyage",
+      campaignType: CampaignType.Coop,
+      rulesetId: "starforged",
+    });
+    expect((await getCampaign(starforgedId)).rulesetId).toBe("starforged");
+    const stored = await gm.client
+      .from("campaigns")
+      .select("ruleset_id")
+      .eq("id", starforgedId)
+      .single();
+    expect(stored.error).toBeNull();
+    expect(stored.data?.ruleset_id).toBe("starforged");
+
+    const defaultId = await createCampaign({
+      uid: gm.userId,
+      campaignName: "Iron voyage",
+      campaignType: CampaignType.Coop,
+    });
+    expect((await getCampaign(defaultId)).rulesetId).toBe("classic");
+  });
+
+  it("refuses a member's direct update of a campaign's ruleset", { timeout: 90000 }, async () => {
+    const { gm } = await setUpTrio();
+    await signInAs(gm);
+    const campaignId = await createCampaign({
+      uid: gm.userId,
+      campaignName: "Fixed voyage",
+      campaignType: CampaignType.Coop,
+    });
+
+    // Members may update other campaign columns, but never the ruleset.
+    const attempt = await gm.client
+      .from("campaigns")
+      .update({ ruleset_id: "starforged" })
+      .eq("id", campaignId);
+    expect(attempt.error).toBeTruthy();
+    expect((await getCampaign(campaignId)).rulesetId).toBe("classic");
+  });
 });

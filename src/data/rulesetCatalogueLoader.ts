@@ -65,7 +65,7 @@ function readMountedRuleset(
   if (typeof id !== "string" || typeof name !== "string" || type !== "ruleset") {
     return undefined;
   }
-  return { id, name, source: "mounted" };
+  return { id, name, source: "mounted", hasRow: false };
 }
 
 function readRawSettings(value: unknown): Record<string, unknown> {
