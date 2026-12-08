@@ -1,13 +1,17 @@
 import { Datasworn } from "@datasworn-community/core";
 import { createDefaultRulesetLoader } from "./rulesetCatalogueLoader";
-import type { RulesetLoader } from "./rulesetCatalogueLoader";
+import type {
+  RulesetLoader,
+  RulesetTableRow,
+} from "./rulesetCatalogueLoader";
 
 export type {
   MountedRulesetPackage,
   RulesetLoader,
+  RulesetTableRow,
 } from "./rulesetCatalogueLoader";
 
-export type RulesetSource = "built-in" | "mounted";
+export type RulesetSource = "built-in" | "mounted" | "user";
 
 export interface RulesetCatalogueEntry {
   /** The catalogue id, which is not the package's Datasworn id. */
@@ -34,15 +38,36 @@ const BUILT_IN_RULESETS: RulesetCatalogueEntry[] = [
   { id: "starforged", name: "Starforged", source: "built-in" },
 ];
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The catalogue entry a table row lists as; the database calls it `builtin`. */
+function entryFromRow(row: RulesetTableRow): RulesetCatalogueEntry {
+  return {
+    id: row.id,
+    name: row.name,
+    source: row.source === "builtin" ? "built-in" : row.source,
+  };
+}
+
 export function createRulesetCatalogue(
   loader: RulesetLoader,
 ): RulesetCatalogue {
   return {
     async list() {
-      return [...BUILT_IN_RULESETS, ...(await loader.listMounted())];
+      const rows = await loader.listRulesetRows();
+      const rowIds = new Set(rows.map((row) => row.id));
+      const mounted = await loader.listMounted();
+      return [
+        ...rows.map(entryFromRow),
+        ...mounted.filter((entry) => !rowIds.has(entry.id)),
+      ];
     },
 
     async load(id) {
+      // Built-ins resolve from the shipped packages without reading the
+      // table, so start-up and the sign-in page work signed out.
       const builtIn = BUILT_IN_RULESETS.find((entry) => entry.id === id);
       if (builtIn) {
         const rulesetPackage = await loader.loadBuiltIn(id);
@@ -54,6 +79,19 @@ export function createRulesetCatalogue(
           name: builtIn.name,
           package: rulesetPackage,
           settings: {},
+        };
+      }
+
+      const row = await loader.loadRulesetRow(id);
+      if (row?.source === "user") {
+        if (!isRecord(row.content)) {
+          throw new Error(`Ruleset ${id} is missing its content`);
+        }
+        return {
+          id,
+          name: row.name,
+          package: row.content as unknown as Datasworn.Ruleset,
+          settings: isRecord(row.settings) ? { ...row.settings } : {},
         };
       }
 

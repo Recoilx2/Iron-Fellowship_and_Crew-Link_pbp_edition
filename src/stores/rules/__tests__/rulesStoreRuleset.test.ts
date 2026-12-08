@@ -6,6 +6,8 @@ const loader = vi.hoisted(() => ({
   loadBuiltIn: vi.fn(),
   listMounted: vi.fn(async () => []),
   loadMounted: vi.fn(async () => undefined),
+  listRulesetRows: vi.fn(async () => []),
+  loadRulesetRow: vi.fn(async () => undefined),
 }));
 
 vi.mock("data/rulesetCatalogueLoader", () => ({

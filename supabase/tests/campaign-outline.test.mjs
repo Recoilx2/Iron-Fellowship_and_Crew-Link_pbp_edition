@@ -40,6 +40,7 @@ describe("campaign outline migration (#131)", () => {
       "20261127000000_chat_post_search.sql",
       "20261128000002_realtime_shared_broadcasts.sql",
       "20261207120000_homebrew_move_oracles_cleanup.sql",
+      "20261208120000_rulesets.sql",
     ]);
     // Later migrations (the search trigram index among them) sort after the
     // outline, so they are excluded here. Each new migration re-adds this
