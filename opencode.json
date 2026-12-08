@@ -78,6 +78,11 @@
     },
     {
       "action": "shell",
+      "resource": "python3 tools/agents/job.py merge *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
       "resource": "python3 tools/agents/setup check *",
       "effect": "allow"
     },

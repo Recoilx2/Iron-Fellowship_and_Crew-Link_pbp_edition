@@ -144,7 +144,7 @@ def next_job(ctx, role: str, info: dict | None = None, relay: bool = False) -> s
         for p in prs:                                   # batch run: the implementer merges into batch/*
             if p["baseRefName"].startswith("batch/") and ready_for_review(p) and mine(p) \
                     and all(handed_off_done(by_n.get(r, {})) for r in closing_refs(p["body"])):
-                return f"Merge PR #{p['number']} into {p['baseRefName']}: `ticket.py merge {p['number']} --batch` (bt-implement-spec)."
+                return f"Merge PR #{p['number']} into {p['baseRefName']}: `job.py merge {p['number']} --batch` (bt-implement-spec)."
         if batch_job:                                   # interactive: after your own resume and merge
             return batch_job
         for i in issues:
@@ -178,10 +178,10 @@ def next_job(ctx, role: str, info: dict | None = None, relay: bool = False) -> s
             if info is not None:
                 info["owner"] = sorted(set(info["owner"] + [f"PR #{p['number']}"]))
             continue                                 # only the owner can approve it; do the next job
-        if valid_approval(p, author_may_approve=is_aggregate(p["headRefName"])):
-            return f"Merge PR #{p['number']}: `ticket.py merge {p['number']}` (bt-code-review approved it)."
-        return (f"Review PR #{p['number']} ({p['title']}): run bt-code-review in a fresh sub-agent, then "
-                f"`ticket.py review {p['number']} start` and `approved --head <sha> --file <review>` or `changes --file <findings>`.")
+        if valid_approval(p, is_aggregate(p["headRefName"]), [by_n[r] for r in closing_refs(p["body"]) if r in by_n]):
+            return f"Merge PR #{p['number']}: `job.py merge {p['number']}` (bt-code-review approved it)."
+        return (f"Review PR #{p['number']} ({p['title']}): run bt-code-review in a fresh reviewer#<n> (sub-agent or "
+                f"`relay.py review`); it records its verdict: `ticket.py review {p['number']} start`, then `approved --head <sha> --file <review>` or `changes --file <findings>`.")
     for i in issues:
         if ticket_type(i["body"]) == "decision" and door_field(i["body"]) == "two-way":
             return (f"Decide #{i['number']} ({i['title']}): it is a two-way door, so choose the recommended option and "
@@ -363,7 +363,7 @@ def checkpoint_due(ctx, issues: list[dict], closed_specs: list[dict] = (), info:
         if (p.get("mergedAt") or "") > since and not (p.get("baseRefName") or "").startswith("batch/"):
             events.append(p["mergedAt"])            # the orchestrator's merge
         for kw in (KW_APPROVED, KW_CHANGES):
-            events += [c["createdAt"] for c in keyword_comments(p.get("comments"), kw, by=ctx.orch)
+            events += [c["createdAt"] for by in (ctx.orch, "reviewer") for c in keyword_comments(p.get("comments"), kw, by=by)
                        if c["createdAt"] > since]
     if info is not None:
         info["unreported"] = len(events)            # `idle_note` says "Report due" before the orchestrator stops
@@ -410,7 +410,7 @@ def batch_end_job(ctx, issues: list[dict], by_n: dict) -> str | None:
         nums = ",".join(re.findall(r"\d+", m.group(1))) if m else ",".join(str(i["number"]) for i in members)
         return (f"End batch on spec #{spec}: `ticket.py batch end --tickets {nums} --spec {spec} "
                 f"--probes \"<command> green N/N\"`, then review the batch PR it opens (bt-code-review in a fresh "
-                f"sub-agent) and `ticket.py merge` it.")
+                f"sub-agent) and `job.py merge` it.")
     return None
 
 
@@ -472,7 +472,7 @@ def inflight_line(ctx) -> tuple[str, bool]:
 def idle_note(info: dict) -> str:
     """The sentence after "Nothing for the orchestrator": keep going, or stop."""
     ship = "".join(f' Spec #{s["spec"]} is ready to ship (PR #{s["pr"]}): tell the owner "{s["title"]} is ready. Here is what '
-                   f'it does and how it was proved. Ship it?" and merge with `ticket.py merge {s["pr"]} --owner-go-ahead '
+                   f'it does and how it was proved. Ship it?" and merge with `job.py merge {s["pr"]} --owner-go-ahead '
                    f'"<their words>"` once they say yes.' for s in info.get("ship", []))
     due = (f" Report due: {info['unreported']} merges and verdicts are unreported; post one (`ticket.py report`) before you stop."
            if info.get("unreported") else "")
