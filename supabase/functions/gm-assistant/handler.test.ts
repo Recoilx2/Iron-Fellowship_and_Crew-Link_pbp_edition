@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createGmAssistantHandler,
+  systemPrompt,
   type GmAssistantEnv,
   type UpstreamFetch,
 } from "./handler";
@@ -36,7 +37,6 @@ function baseEnv(overrides: Partial<GmAssistantEnv> = {}): GmAssistantEnv {
     supabaseUrl: "http://api-gw:8000",
     anonKey: "anon-key",
     siteUrl: "https://site.test",
-    gameSystem: "ironsworn",
     ...overrides,
   };
 }
@@ -73,6 +73,10 @@ interface FakeOptions {
   failChatAfterChunks?: boolean;
   /** Artificial pause between streamed chunks, to let heartbeats fire. */
   chatDelayBetweenChunksMs?: number;
+  /** The campaign row's ruleset id; the prompt names its catalogue name. */
+  campaignRulesetId?: string;
+  /** Catalogue rows by ruleset id, on top of the built-in names. */
+  rulesetNames?: Record<string, string>;
 }
 
 function makeFake(options: FakeOptions = {}): {
@@ -118,6 +122,25 @@ function makeFake(options: FakeOptions = {}): {
           return Response.json([{ role: options.rosterRole }]);
         }
         return Response.json([]);
+      }
+      if (url.includes("/campaigns?")) {
+        // The context builder reads `world_id` from the same table; only
+        // the ruleset lookup asks for `ruleset_id`.
+        const select = new URL(url).searchParams.get("select") ?? "";
+        if (!select.includes("ruleset_id")) return Response.json([]);
+        return Response.json([
+          { ruleset_id: options.campaignRulesetId ?? "classic" },
+        ]);
+      }
+      if (url.includes("/rulesets?")) {
+        const names: Record<string, string> = {
+          classic: "Ironsworn",
+          starforged: "Starforged",
+          ...options.rulesetNames,
+        };
+        const id = new URL(url).searchParams.get("id")?.replace(/^eq\./, "");
+        const name = id ? names[id] : undefined;
+        return Response.json(name ? [{ name }] : []);
       }
       if (url.includes("assistant_conversations")) {
         if (options.conversation === undefined) {
@@ -592,9 +615,9 @@ describe("gm assistant chat endpoint", () => {
     expect(outgoing.at(-1)).toMatchObject({ role: "user", content: "What next?" });
   });
 
-  it("names the deployment's game system in the system prompt", async () => {
-    const { fetchImpl, calls } = makeFake();
-    const handle = createGmAssistantHandler(baseEnv({ gameSystem: "starforged" }), fetchImpl);
+  it("names the campaign's Starforged ruleset in the system prompt", async () => {
+    const { fetchImpl, calls } = makeFake({ campaignRulesetId: "starforged" });
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
     const res = await handle(
       chatRequest({ conversationId: CONVERSATION_ID, message: "hi" }),
     );
@@ -603,6 +626,64 @@ describe("gm assistant chat endpoint", () => {
     const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
     const outgoing = (upstream?.body as { messages: Array<{ content: string }> }).messages;
     expect(outgoing[0].content).toContain("Starforged");
+    expect(outgoing[0].content).not.toContain("Ironsworn");
+  });
+
+  it("names the campaign's Ironsworn ruleset in the system prompt", async () => {
+    const { fetchImpl, calls } = makeFake({ campaignRulesetId: "classic" });
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "hi" }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
+    const outgoing = (upstream?.body as { messages: Array<{ content: string }> }).messages;
+    expect(outgoing[0].content).toContain("Ironsworn");
+    expect(outgoing[0].content).not.toContain("Starforged");
+  });
+
+  it("names a user ruleset by its catalogue name in the system prompt", async () => {
+    const { fetchImpl, calls } = makeFake({
+      campaignRulesetId: "user-ruleset-1",
+      rulesetNames: { "user-ruleset-1": "Frontier Voyages" },
+    });
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "hi" }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
+    const outgoing = (upstream?.body as { messages: Array<{ content: string }> }).messages;
+    expect(outgoing[0].content).toContain("Frontier Voyages");
+  });
+
+  it("falls back to an unnamed prompt when the catalogue has no such ruleset", async () => {
+    const { fetchImpl, calls } = makeFake({ campaignRulesetId: "missing-ruleset" });
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "hi" }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
+    const outgoing = (upstream?.body as { messages: Array<{ content: string }> }).messages;
+    expect(outgoing[0].content).toContain("play-by-post campaign.");
+    expect(outgoing[0].content).not.toContain("using the");
+  });
+
+  it("sizes the instruction by the campaign's ruleset prompt", async () => {
+    const { fetchImpl } = makeFake({ rosterRole: "gm", campaignRulesetId: "starforged" });
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      new Request(`http://x/gm-assistant/context-size?campaignId=${CAMPAIGN_ID}`, {
+        headers: { Authorization: `Bearer ${gmToken()}` },
+      }),
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { instructionChars: number };
+    expect(body.instructionChars).toBe(systemPrompt("Starforged").length);
   });
 
   it("forwards the conversation history ahead of the new message", async () => {

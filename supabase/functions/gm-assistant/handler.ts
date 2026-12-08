@@ -69,6 +69,7 @@ import type { GmAssistantEnv, UpstreamFetch } from "./env.ts";
 import { systemPrompt } from "./env.ts";
 import { corsHeaders, errorName, errorResponse, readBodyCapped } from "./http.ts";
 import {
+  campaignRulesetName,
   isCampaignGm,
   mintReference,
   UUID_PATTERN,
@@ -248,7 +249,8 @@ async function handleContextSize(
     const choice =
       preview ?? (await readSavedContext(env, callerToken, caller.sub, campaignId, fetchImpl));
     const built = await buildAssistantContext(env, callerToken, caller.sub, campaignId, choice, fetchImpl);
-    const instructionChars = systemPrompt(env.gameSystem).length;
+    const rulesetName = await campaignRulesetName(env, callerToken, campaignId, fetchImpl);
+    const instructionChars = systemPrompt(rulesetName).length;
     const headers = corsHeaders(req, env);
     headers.set("Content-Type", "application/json");
     return Response.json(
