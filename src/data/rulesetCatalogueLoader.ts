@@ -6,6 +6,7 @@ import {
   MOUNTED_MANIFEST_PATH,
   loadMountedManifest,
 } from "./mountedRulesets";
+import { includedRulesets } from "./rulesets";
 
 /** The package side of a mounted ruleset, as the loader found it. */
 export interface MountedRulesetPackage {
@@ -58,22 +59,7 @@ function readRawSettings(value: unknown): Record<string, unknown> {
 export function createDefaultRulesetLoader(): RulesetLoader {
   return {
     async loadBuiltIn(id) {
-      switch (id) {
-        case "classic": {
-          const { classic } = await import(
-            "@datasworn-community/ironsworn-classic"
-          );
-          return classic;
-        }
-        case "starforged": {
-          const { starforged } = await import(
-            "@datasworn-community/starforged"
-          );
-          return starforged;
-        }
-        default:
-          return undefined;
-      }
+      return includedRulesets[id]?.load();
     },
 
     async listMounted() {

@@ -217,11 +217,9 @@ export const includedExpansions: Record<
 // These preserve the existing interface expected by rules.slice.ts,
 // homebrew.slice.ts and useDataswornTree.ts.
 
-let loadedRuleset: Datasworn.Ruleset | undefined = undefined;
 const defaultExpansions: Record<string, Datasworn.Expansion> = {};
 const thirdPartyExpansions: Record<string, Datasworn.Expansion> = {};
 
-const rulesetLoadPromises: Record<string, Promise<Datasworn.Ruleset>> = {};
 const expansionLoadPromises: Record<string, Promise<Datasworn.Expansion>> = {};
 
 export function findIncludedExpansionConfig(
@@ -302,28 +300,6 @@ export function registerMountedPackages(): Promise<void> {
 /** Clears the cached registration for tests that change the mounted manifest. */
 export function resetMountedPackagesRegistration(): void {
   mountedPackagesRegistration = undefined;
-}
-
-export async function loadIncludedRuleset(
-  rulesetId = getActiveRulesetId(),
-): Promise<Datasworn.Ruleset> {
-  if (loadedRuleset?._id === rulesetId) {
-    return loadedRuleset;
-  }
-
-  const config = includedRulesets[rulesetId];
-  if (!config) {
-    throw new Error(`Unknown included ruleset: ${rulesetId}`);
-  }
-
-  rulesetLoadPromises[rulesetId] ??= config.load().then((loaded) => {
-    if (rulesetId === getActiveRulesetId()) {
-      loadedRuleset = loaded;
-    }
-    return loaded;
-  });
-
-  return rulesetLoadPromises[rulesetId];
 }
 
 export async function loadIncludedExpansion(
