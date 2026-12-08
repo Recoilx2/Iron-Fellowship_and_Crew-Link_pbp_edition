@@ -23,11 +23,7 @@ describe.skipIf(!config)("rulesets table", () => {
 
   afterEach(async () => {
     if (rowIds.length > 0) {
-      await adminClient(cfg)
-        .from("rulesets")
-        .delete()
-        .in("id", rowIds)
-        .catch(() => {});
+      await adminClient(cfg).from("rulesets").delete().in("id", rowIds);
       rowIds = [];
     }
     await Promise.all(
