@@ -106,16 +106,17 @@ def merge_base_in(ctx, pr: dict) -> tuple[str, str]:
 
 def minor_sync(ctx, pr: dict) -> str:
     """'a.b → a.c' when this `setup/sync-*` PR moves the contract forward within one MAJOR version,
-    read from both branches' contract.md on origin; '' otherwise, or if anything can't be read.
+    read from both branches' contract.md on origin (a merged PR: its merge commit and that commit's first parent); '' otherwise, or if anything can't be read.
     A MINOR sync is routine (one line in the next report); a MAJOR one needs the owner."""
     head, base = pr["headRefName"], pr["baseRefName"]
     if not head.startswith(SETUP_PREFIX + "sync-"):
         return ""
     if ctx.r.run_result(["git", "fetch", "--quiet", "origin", base, head])[0]:
         return ""
+    sha = (pr.get("mergeCommit") or {}).get("oid") if pr["state"] == "MERGED" else None   # after the merge the tips agree
     vers = []
-    for ref in (base, head):
-        code, out, _ = ctx.r.run_result(["git", "show", f"origin/{ref}:docs/agents/contract.md"])
+    for ref in ((f"{sha}^1", sha) if sha else (f"origin/{base}", f"origin/{head}")):
+        code, out, _ = ctx.r.run_result(["git", "show", f"{ref}:docs/agents/contract.md"])
         m = re.search(r"^Contract-Version:\s*(\d+)\.(\d+)\s*$", out, re.M) if code == 0 else None
         if not m:
             return ""
@@ -196,7 +197,7 @@ def closed_spec_of(ctx, b: str, pr: dict | None, seen: dict) -> int | None:
 
 
 def main_into_open_branches(ctx):
-    """After a setup PR lands: bring main into every spec/* branch whose spec is open, then each batch/* branch gets its own
+    """After a setup PR lands or a spec ships: bring main into every spec/* branch whose spec is open, then each batch/* branch gets its own
     base (its PR's base, else its spec branch, which now has main), so no batch ends up with two merge-bases.
     A branch that heads an open PR keeps its approval (see `merge_base_into_branch`). A conflict aborts that
     branch (it is named for a human or agent to resolve) and the others carry on. One line per branch."""
@@ -290,8 +291,8 @@ def cmd_merge(ctx, a):
                                 f"tickets' batch targets (set by the orchestrator) {targets or '{}'}")
     else:
         ctx.need_role("orchestrator", "merge outside a batch run")
-        author_may = orchestrator_may_post_own_verdict(head, pr_author_role(pr))
-        if not valid_approval(pr, author_may_approve=author_may):
+        author_may = orchestrator_may_post_own_verdict(head, pr_author_role(pr, issues))
+        if not valid_approval(pr, author_may_approve=author_may, issues=issues):
             raise ContractError("No valid Approved: it must be the latest review, after any Changes requested, "
                                 "for the PR's current head commit"
                                 + ("" if author_may else ", from a different role than the author"))
@@ -344,7 +345,7 @@ def cmd_merge(ctx, a):
                 pr = ctx.pr(a.number)                   # the new head, for --match-head-commit
                 pr["headRefOid"] = new                  # GitHub can lag a moment behind the push
                 if (not is_aggregate(head) and not a.batch
-                        and not valid_approval(pr, orchestrator_may_post_own_verdict(head, pr_author_role(pr)))):
+                        and not valid_approval(pr, orchestrator_may_post_own_verdict(head, pr_author_role(pr, issues)), issues)):
                     raise ContractError(f"PR #{a.number}'s approval doesn't cover the merged head")
                 base_merged = (f"\nBase merged by ticket.py; approved diff unchanged (patch-id {pid}); "
                                "verify green.")
@@ -372,13 +373,6 @@ def cmd_merge(ctx, a):
                                     f"then retry. ({e})")
             raise
         merged = {"mergeCommit": {"oid": "<merge-commit>"}} if ctx.r.dry_run else ctx.pr(a.number)
-        keep = (spec_branch_in_use(ctx, head, int(spec.group(1)) if spec else None)
-                if head.startswith("spec/") else "")
-        if head == standing_branch(ctx) or keep:
-            if keep:
-                print(f"note: kept remote branch '{head}': {keep}")
-        else:
-            delete_remote_head(ctx, head)
     else:
         merged = pr
     sha = (merged.get("mergeCommit") or {}).get("oid")
@@ -403,10 +397,18 @@ def cmd_merge(ctx, a):
             post_shipped(ctx, int(spec.group(1)), a.number, sha, a.owner_go_ahead)
             close_spec_if_done(ctx, int(spec.group(1)), pr)
             shipped = True
+    if not done:        # after the bookkeeping: landed tickets are closed by now, so they don't hold the branch
+        keep = (spec_branch_in_use(ctx, head, int(spec.group(1)) if spec else None)
+                if head.startswith("spec/") else "")
+        if head == standing_branch(ctx) or keep:
+            if keep:
+                print(f"note: kept remote branch '{head}': {keep}")
+        else:
+            delete_remote_head(ctx, head)
     print(note)
     if shipped:
         after_ship(ctx)
-    if head.startswith(SETUP_PREFIX):
+    if shipped or head.startswith(SETUP_PREFIX):
         main_into_open_branches(ctx)
     return 0
 
