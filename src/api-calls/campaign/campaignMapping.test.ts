@@ -14,6 +14,7 @@ function makeRow(overrides: Partial<CampaignRow> = {}): CampaignRow {
     id: "camp-1",
     name: "Fellowship",
     world_id: null,
+    ruleset_id: "classic",
     type: "guided",
     theme: null,
     custom_tracks: {},
@@ -61,6 +62,7 @@ describe("campaign row mapping", () => {
       gmIds: ["user-1"],
       characters: [{ uid: "user-2", characterId: "char-1" }],
       type: "guided",
+      rulesetId: "classic",
     });
   });
 
@@ -111,6 +113,14 @@ describe("campaign row mapping", () => {
       users: ["user-1"],
       gmIds: ["user-1"],
       characters: [],
+    });
+
+    expect(columns).toEqual({});
+  });
+
+  it("ignores ruleset changes in campaign updates (a campaign's ruleset is fixed)", () => {
+    const columns = campaignUpdateToColumns(makeRow(), {
+      rulesetId: "starforged",
     });
 
     expect(columns).toEqual({});

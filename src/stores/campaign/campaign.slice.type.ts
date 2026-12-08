@@ -16,7 +16,8 @@ export interface CampaignSliceActions {
 
   createCampaign: (
     campaignName: string,
-    campaignType: CampaignType
+    campaignType: CampaignType,
+    rulesetId?: string
   ) => Promise<string>;
   getCampaign: (campaignId: string) => Promise<CampaignDocument>;
   joinCampaign: (campaignId: string) => Promise<{ id: string; name: string }>;
