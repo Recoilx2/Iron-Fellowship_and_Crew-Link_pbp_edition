@@ -1,13 +1,9 @@
-import { getSystem } from "hooks/useGameSystem";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import type { RulesetProfile } from "config/rulesetProfile";
 
-export function getPublicAssetPath(filename: string) {
-  const system = getSystem();
-
-  switch (system) {
-    case GAME_SYSTEMS.STARFORGED:
-      return `/assets/starforged/${filename}`;
-    default:
-      return `/assets/ironsworn/${filename}`;
-  }
+/** A shipped picture path under the profile's asset folder. */
+export function getPublicAssetPath(
+  filename: string,
+  profile: RulesetProfile,
+): string {
+  return `/assets/${profile.assets.publicFolder}/${filename}`;
 }

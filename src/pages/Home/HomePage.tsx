@@ -1,7 +1,7 @@
 import { Box, Typography, Grid, Button, Stack } from "@mui/material";
 import { PageContent, PageHeader } from "components/shared/Layout";
 import { useAppName } from "hooks/useAppName";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
+import { useClassicRulesetProfile } from "hooks/useRulesetProfile";
 import {
   CHARACTER_ROUTES,
   constructCharacterPath,
@@ -9,7 +9,6 @@ import {
 import { Link } from "react-router-dom";
 import { BASE_ROUTES, basePaths } from "routes";
 import { useStore } from "stores/store";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
 import { ExampleStatsSection } from "./ExampleStatsSection";
 import { ExampleSupplySection } from "./ExampleSupplySection";
 import { ExampleTrackSection } from "./ExampleTrackSection";
@@ -20,10 +19,8 @@ export function HomePage() {
   const isLoggedIn = useStore((store) => !!store.auth.user);
 
   const appName = useAppName();
-  const gameSystem = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: "Ironsworn",
-    [GAME_SYSTEMS.STARFORGED]: "Starforged",
-  });
+  const profile = useClassicRulesetProfile();
+  const gameSystem = profile.labels.game;
 
   return (
     <>
@@ -113,7 +110,7 @@ export function HomePage() {
             <Box
               border={(theme) => `1px solid ${theme.palette.divider}`}
               component={"img"}
-              src={getPublicAssetPath("CharacterSheet.webp")}
+              src={getPublicAssetPath("CharacterSheet.webp", profile)}
               alt={`Screenshot of a character sheet in ${appName}`}
               width={"100%"}
               borderRadius={(theme) => `${theme.shape.borderRadius}px`}
@@ -148,7 +145,7 @@ export function HomePage() {
             <Box
               border={(theme) => `1px solid ${theme.palette.divider}`}
               component={"img"}
-              src={getPublicAssetPath("CampaignPage.webp")}
+              src={getPublicAssetPath("CampaignPage.webp", profile)}
               alt={`Screenshot of a campaign in ${appName}`}
               width={"100%"}
               borderRadius={(theme) => `${theme.shape.borderRadius}px`}
@@ -183,7 +180,7 @@ export function HomePage() {
             <Box
               border={(theme) => `1px solid ${theme.palette.divider}`}
               component={"img"}
-              src={getPublicAssetPath("GMTools.webp")}
+              src={getPublicAssetPath("GMTools.webp", profile)}
               alt={`Screenshot of the Guide tools in a campaign in ${appName}, including moves, oracles, tracks, notes, and more.`}
               width={"100%"}
               borderRadius={(theme) => `${theme.shape.borderRadius}px`}
@@ -218,7 +215,7 @@ export function HomePage() {
             <Box
               border={(theme) => `1px solid ${theme.palette.divider}`}
               component={"img"}
-              src={getPublicAssetPath("World.webp")}
+              src={getPublicAssetPath("World.webp", profile)}
               alt={`Screenshot of a world map in ${appName}.`}
               width={"100%"}
               borderRadius={(theme) => `${theme.shape.borderRadius}px`}

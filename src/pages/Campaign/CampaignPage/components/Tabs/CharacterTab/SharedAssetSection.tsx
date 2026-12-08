@@ -10,13 +10,14 @@ import { AssetDocument } from "api-calls/assets/_asset.type";
 import { AssetCard } from "components/features/assets/AssetCard";
 import { AssetCardDialog } from "components/features/assets/AssetCardDialog";
 import { SectionHeading } from "components/shared/SectionHeading";
-import { isStarforgedRuleset } from "data/activeRuleset";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { useConfirm } from "material-ui-confirm";
 import { useState } from "react";
 import { useStore } from "stores/store";
 
 export function SharedAssetSection() {
-  const isStarforged = isStarforgedRuleset();
+  const profile = useRulesetProfile();
+  const isStarforged = profile.assets.shared;
 
   const [isAssetDialogOpen, setIsAssetDialogOpen] = useState<boolean>(false);
 
