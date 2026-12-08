@@ -6,9 +6,12 @@ import {
 import { RulesSliceData } from "../rules.slice.type";
 import { idMap } from "data/idMap";
 
+type DataswornTree = Parameters<typeof IdParser.getMatches>[1];
+
 export function parseOraclesIntoMaps(
   oracles: Record<string, Datasworn.OracleTablesCollection>,
-  sort?: boolean
+  sort?: boolean,
+  tree: DataswornTree = IdParser.tree
 ): RulesSliceData["oracleMaps"] {
   const allOraclesMap: Record<
     string,
@@ -45,7 +48,7 @@ export function parseOraclesIntoMaps(
         if (replacesId.startsWith("oracle_collection:")) {
           const replaceMatches = IdParser.getMatches(
             replacesId as PrimaryStringId,
-            IdParser.tree
+            tree
           );
           replaceMatches.forEach((val, key) => {
             if (val.type === "oracle_collection") {
@@ -85,7 +88,7 @@ export function parseOraclesIntoMaps(
             if (replacesId.startsWith("oracle_rollable:")) {
               const replaceMatches = IdParser.getMatches(
                 replacesId as PrimaryStringId,
-                IdParser.tree
+                tree
               );
               replaceMatches.forEach((val, key) => {
                 if (val.type === "oracle_rollable") {

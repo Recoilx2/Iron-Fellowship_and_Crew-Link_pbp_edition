@@ -5,6 +5,7 @@ import { ruleset } from "data/rulesets";
 import { parseOraclesIntoMaps } from "./helpers/parseOraclesIntoMaps";
 import { parseMovesIntoMaps } from "./helpers/parseMovesIntoMaps";
 import { parseAssetsIntoMaps } from "./helpers/parseAssetsIntoMaps";
+import { resolveRules } from "./resolveRules";
 
 /** Every store default derived from the active base ruleset. */
 export interface BaseRulesDefaults {
@@ -27,24 +28,47 @@ export function deriveBaseRules(
   loadedRuleset?: Datasworn.Ruleset,
   rulesetId = getActiveRulesetId(),
 ): BaseRulesDefaults {
+  const progressTracks = getProgressTracks(rulesetId);
+
+  if (!loadedRuleset) {
+    return {
+      ruleset: undefined,
+      progressTracks,
+      stats: {},
+      conditionMeters: {},
+      specialTracks: {},
+      impacts: {},
+      rootOracleCollectionIds: [],
+      oracleMaps: parseOraclesIntoMaps({}),
+      rootMoveCollectionIds: [],
+      moveMaps: parseMovesIntoMaps({}),
+      assetMaps: parseAssetsIntoMaps({}),
+      nonLinearMeters: {},
+      worldTruths: {},
+    };
+  }
+
+  const resolved = resolveRules({
+    ruleset: loadedRuleset,
+    expansions: [],
+    homebrew: {},
+    mechanics: { progressTracks },
+  });
+
   return {
     ruleset: loadedRuleset,
-    progressTracks: getProgressTracks(rulesetId),
-    stats: loadedRuleset?.rules.stats ?? {},
-    conditionMeters: loadedRuleset?.rules.condition_meters ?? {},
-    specialTracks: loadedRuleset?.rules.special_tracks ?? {},
-    impacts: loadedRuleset?.rules.impacts ?? {},
-    rootOracleCollectionIds: Object.values(loadedRuleset?.oracles ?? {}).map(
-      (oracle) => oracle._id,
-    ),
-    oracleMaps: parseOraclesIntoMaps(loadedRuleset?.oracles ?? {}),
-    rootMoveCollectionIds: Object.values(loadedRuleset?.moves ?? {}).map(
-      (move) => move._id,
-    ),
-    moveMaps: parseMovesIntoMaps(loadedRuleset?.moves ?? {}),
-    assetMaps: parseAssetsIntoMaps(loadedRuleset?.assets ?? {}),
+    progressTracks: resolved.progressTracks,
+    stats: resolved.stats,
+    conditionMeters: resolved.conditionMeters,
+    specialTracks: resolved.specialTracks,
+    impacts: resolved.impacts,
+    rootOracleCollectionIds: resolved.rootOracleCollectionIds,
+    oracleMaps: resolved.oracleMaps,
+    rootMoveCollectionIds: resolved.rootMoveCollectionIds,
+    moveMaps: resolved.moveMaps,
+    assetMaps: resolved.assetMaps,
     nonLinearMeters: {},
-    worldTruths: loadedRuleset?.truths ?? {},
+    worldTruths: resolved.worldTruths,
   };
 }
 
