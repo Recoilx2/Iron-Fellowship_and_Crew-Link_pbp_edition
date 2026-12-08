@@ -19,7 +19,12 @@ import type { GmAssistantEnv, UpstreamFetch } from "./env.ts";
 import { systemPrompt } from "./env.ts";
 import { errorName, errorResponse, corsHeaders } from "./http.ts";
 import { logServerError } from "./log.ts";
-import { mintReference, UUID_PATTERN, type VerifiedCaller } from "./security.ts";
+import {
+  campaignRulesetName,
+  mintReference,
+  UUID_PATTERN,
+  type VerifiedCaller,
+} from "./security.ts";
 import { postgrest } from "./postgrest.ts";
 import { fetchUpstreamModels } from "./upstream.ts";
 import {
@@ -284,8 +289,14 @@ export async function handleChat(
     return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The assistant request failed.", ref, `context build failed (${errorName(error)})`);
   }
 
+  const rulesetName = await campaignRulesetName(
+    env,
+    callerToken,
+    conversation.campaignId,
+    fetchImpl,
+  );
   const outgoing = [
-    { role: "system", content: systemPrompt(env.gameSystem) },
+    { role: "system", content: systemPrompt(rulesetName) },
     ...(built.text
       ? [{ role: "system", content: `Campaign context chosen by the GM:\n\n${built.text}` }]
       : []),

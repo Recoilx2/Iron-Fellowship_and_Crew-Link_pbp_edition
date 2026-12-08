@@ -34,7 +34,6 @@ const handleGmAssistant = createGmAssistantHandler({
   supabaseUrl: Deno.env.get("SUPABASE_URL") ?? "",
   anonKey: Deno.env.get("SUPABASE_ANON_KEY") ?? "",
   siteUrl: Deno.env.get("SITE_URL") ?? "",
-  gameSystem: Deno.env.get("GAME_SYSTEM") ?? "",
 });
 
 Deno.serve((req: Request): Promise<Response> => {
