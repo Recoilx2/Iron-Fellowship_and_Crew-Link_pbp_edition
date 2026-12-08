@@ -4,6 +4,8 @@ const loader = vi.hoisted(() => ({
   loadBuiltIn: vi.fn(),
   listMounted: vi.fn(async () => []),
   loadMounted: vi.fn(async () => undefined),
+  listRulesetRows: vi.fn(async () => []),
+  loadRulesetRow: vi.fn(async () => undefined),
 }));
 
 vi.mock("data/rulesetCatalogueLoader", () => ({
@@ -20,5 +22,7 @@ describe("rules store import", () => {
     expect(loader.loadBuiltIn).not.toHaveBeenCalled();
     expect(loader.listMounted).not.toHaveBeenCalled();
     expect(loader.loadMounted).not.toHaveBeenCalled();
+    expect(loader.listRulesetRows).not.toHaveBeenCalled();
+    expect(loader.loadRulesetRow).not.toHaveBeenCalled();
   });
 });
