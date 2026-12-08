@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
 import { readFileSync } from "node:fs";
 import {
   campaignUrl,
-  createCampaignAs,
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
@@ -19,7 +19,9 @@ import {
  * reload. The shipped Ironsworn copy carries no truth sub-tables, so the
  * test mounts the fixture the replacement spec already uses, extended with
  * two truths -- one with a table, one without, so the chooser stays open
- * after the first choice.
+ * after the first choice. The campaign is created with Frontier as its
+ * ruleset (#284): a campaign plays by its own ruleset, so the mounted
+ * replacement the bootstrap loads is no longer what its pages show.
  *
  * Nothing here may skip: setup throws without a running stack.
  */
@@ -38,8 +40,28 @@ test.describe("world truth sub-options", () => {
   test.beforeAll(async () => {
     config = stackConfig();
     gm = await createPerson(config, "e2e-truths-gm");
+    // The campaign's ruleset must have a catalogue row for the foreign key
+    // (#284); the stack-start sync writes mounted rows once #291 lands, so
+    // until then the test writes Frontier's row with the service key.
+    const admin = createClient(config.url, config.serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error: rowError } = await admin.from("rulesets").upsert(
+      { id: "frontier", name: "Frontier Ruleset", creator: null, source: "mounted" },
+      { onConflict: "id", ignoreDuplicates: true },
+    );
+    if (rowError) {
+      throw new Error(`e2e: could not create frontier ruleset row: ${rowError.message}`);
+    }
     // Co-op makes the founder a GM, whose World tab shows the truth chooser.
-    campaignId = await createCampaignAs(gm, campaignName, "co-op");
+    const { data, error: campaignError } = await gm.client.rpc(
+      "create_campaign",
+      { cname: campaignName, ctype: "co-op", cruleset: "frontier" },
+    );
+    if (campaignError || !data) {
+      throw new Error(`e2e: could not create campaign: ${campaignError?.message}`);
+    }
+    campaignId = Array.isArray(data) ? data[0] : data;
 
     // The world starts with no truths chosen, so the chooser is shown.
     const worldId = crypto.randomUUID();

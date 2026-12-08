@@ -70,7 +70,8 @@ test.describe("campaign rulesets", () => {
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(page).toHaveURL(/\/campaigns\/[^/]+$/);
     await expect(page.getByRole("heading", { name })).toBeVisible();
-    return page.url().split("/campaigns/")[1];
+    // The campaign page adds ?tab=chat to the URL; the id is its last segment.
+    return new URL(page.url()).pathname.split("/").pop() ?? "";
   }
 
   async function addCampaignCharacter(
