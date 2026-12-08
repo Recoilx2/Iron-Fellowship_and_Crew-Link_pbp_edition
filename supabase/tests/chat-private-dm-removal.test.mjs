@@ -56,6 +56,7 @@ describe("removed campaign members keep no private access migration (#117)", () 
       "20261207120000_homebrew_move_oracles_cleanup.sql",
       "20261208120000_rulesets.sql",
       "20261208130000_campaign_ruleset.sql",
+      "20261208140000_character_ruleset.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) => /^\d{14}_.*\.sql$/.test(f) && f !== mine && !landedLater.has(f)

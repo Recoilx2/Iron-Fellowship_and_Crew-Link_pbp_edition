@@ -138,6 +138,39 @@ describe("createCharacter owner plumbing", () => {
     );
   });
 
+  it("a character created in a campaign takes the campaign's ruleset", async () => {
+    await signInAs("user-A");
+
+    await createCharacter({
+      uid: "user-A",
+      name: "Made In Campaign",
+      stats: {},
+      assets: [],
+      rulesetId: "starforged",
+    });
+
+    const inserted = state.inserted.find(
+      (entry) => entry.table === "characters"
+    )?.row;
+    expect(inserted?.ruleset_id).toBe("starforged");
+  });
+
+  it("creates a character without a ruleset by naming none, so the classic default applies", async () => {
+    await signInAs("user-A");
+
+    await createCharacter({
+      uid: "user-A",
+      name: "No Pick",
+      stats: {},
+      assets: [],
+    });
+
+    const inserted = state.inserted.find(
+      (entry) => entry.table === "characters"
+    )?.row;
+    expect(inserted).not.toHaveProperty("ruleset_id");
+  });
+
   it("refuses to create when nobody is signed in instead of hitting RLS", async () => {
     await expect(
       createCharacter({
