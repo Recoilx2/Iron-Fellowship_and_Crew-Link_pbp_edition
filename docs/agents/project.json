@@ -24,7 +24,7 @@
   "notify_command": "",
   "resume_command": "AGENT_SIGNATURE=orchestrator PATH=\"$PWD/tools/agents/guard:$PATH\" claude --model claude-opus-5-5 --effort high \"/bt-resume\"",
   "watch_stale_minutes": 30,
-  "small_fixes_spec": null,
+  "small_fixes_spec": 264,
   "harness_commands": {
     "OpenCode": [
       "opencode",

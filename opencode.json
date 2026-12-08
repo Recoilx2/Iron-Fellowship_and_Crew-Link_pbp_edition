@@ -53,7 +53,27 @@
     },
     {
       "action": "shell",
-      "resource": "python3 tools/agents/job.py *",
+      "resource": "python3 tools/agents/job.py verify *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python3 tools/agents/job.py wait *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python3 tools/agents/job.py tail *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python3 tools/agents/job.py status *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "python3 tools/agents/job.py revert-check *",
       "effect": "allow"
     },
     {
