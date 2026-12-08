@@ -122,7 +122,7 @@ export const createCharacterSlice: CreateSliceType<CharacterSlice> = (
       }
     },
 
-    createCharacter: (name, stats, assets, portrait, expansionIds) => {
+    createCharacter: (name, stats, assets, portrait, expansionIds, rulesetId) => {
       const uid = getState().auth.user?.uid;
       if (!uid) {
         return new Promise((res, reject) =>
@@ -136,6 +136,7 @@ export const createCharacterSlice: CreateSliceType<CharacterSlice> = (
           stats,
           assets,
           expansionIds,
+          rulesetId,
         }).then((characterId) => {
           if (
             portrait &&

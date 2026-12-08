@@ -76,12 +76,16 @@ test.describe("campaign rulesets", () => {
 
   async function addCampaignCharacter(
     campaignId: string,
-    name: string
+    name: string,
+    rulesetId: string
   ): Promise<void> {
+    // A character in a campaign carries that campaign's ruleset (#285):
+    // the database refuses a mismatch, so the insert names the pick.
     const { error } = await gm.client.from("characters").insert({
       owner_id: gm.userId,
       name,
       campaign_id: campaignId,
+      ruleset_id: rulesetId,
     });
     if (error) {
       throw new Error(`e2e: could not create campaign character: ${error.message}`);
@@ -134,7 +138,7 @@ test.describe("campaign rulesets", () => {
       true
     );
     campaignIds.push(starforgedId);
-    await addCampaignCharacter(starforgedId, "E2E Nova");
+    await addCampaignCharacter(starforgedId, "E2E Nova", "starforged");
     await expectCampaignRules(
       page,
       starforgedId,
@@ -147,7 +151,7 @@ test.describe("campaign rulesets", () => {
     await page.goto("/campaigns");
     const classicId = await createCampaignViaDialog(page, classicName, false);
     campaignIds.push(classicId);
-    await addCampaignCharacter(classicId, "E2E Rowan");
+    await addCampaignCharacter(classicId, "E2E Rowan", "classic");
     await expectCampaignRules(
       page,
       classicId,

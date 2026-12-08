@@ -46,6 +46,13 @@ export function CharacterCreatePageContent() {
 
   const stats = useStore((store) => store.rules.stats);
   const createCharacter = useStore((store) => store.characters.createCharacter);
+  // A character created in a campaign takes that campaign's ruleset (#285),
+  // so the join that follows carries a matching ruleset.
+  const campaignRulesetId = useStore((store) =>
+    campaignId
+      ? store.campaigns.campaignMap[campaignId]?.rulesetId
+      : undefined
+  );
 
   const { control, watch, handleSubmit } = useForm<Form>({
     disabled: loading,
@@ -69,7 +76,8 @@ export function CharacterCreatePageContent() {
       parsedStats,
       values.assets,
       values.portrait,
-      expansionIds
+      expansionIds,
+      campaignRulesetId
     )
       .then((characterId) => {
         if (campaignId) {

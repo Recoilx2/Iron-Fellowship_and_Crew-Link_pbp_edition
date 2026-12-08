@@ -12,10 +12,16 @@ export const createCharacter = createApiFunction<
     stats: StatsMap;
     assets: AssetDocument[];
     expansionIds?: string[];
+    /**
+     * The ruleset the character plays by: its campaign's ruleset when it
+     * is created in a campaign (#285). Omitted, the row takes the
+     * database default, classic.
+     */
+    rulesetId?: string;
   },
   string
 >(async (params) => {
-  const { name, stats, assets, expansionIds } = params;
+  const { name, stats, assets, expansionIds, rulesetId } = params;
   const client = getSupabaseClient();
 
   // Ownership always comes from the signed-in session: the INSERT policy
@@ -43,6 +49,7 @@ export const createCharacter = createApiFunction<
     name,
     stats,
     ...(expansionIds ? { expansion_ids: expansionIds } : {}),
+    ...(rulesetId ? { ruleset_id: rulesetId } : {}),
   });
   if (error) {
     throw error;
