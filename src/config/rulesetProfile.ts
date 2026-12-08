@@ -1,0 +1,255 @@
+import type { Datasworn } from "@datasworn-community/core";
+import type { AskTheOracle } from "config/system.config";
+import type { DefaultNPCSpecies } from "types/NPCs.type";
+import type { ProgressTracks, TrackTypes } from "types/Track.type";
+
+/** Ask-the-oracle oracle-table ids, keyed by the shipped ruleset id. */
+export const shippedAskTheOracleIds: Record<
+  "classic" | "starforged",
+  Record<AskTheOracle, string>
+> = {
+  classic: {
+    almost_certain:
+      "move.oracle_rollable:classic/fate/ask_the_oracle.almost_certain",
+    likely: "move.oracle_rollable:classic/fate/ask_the_oracle.likely",
+    fifty_fifty: "move.oracle_rollable:classic/fate/ask_the_oracle.fifty_fifty",
+    unlikely: "move.oracle_rollable:classic/fate/ask_the_oracle.unlikely",
+    small_chance:
+      "move.oracle_rollable:classic/fate/ask_the_oracle.small_chance",
+  },
+  starforged: {
+    almost_certain:
+      "move.oracle_rollable:starforged/fate/ask_the_oracle.almost_certain",
+    likely: "move.oracle_rollable:starforged/fate/ask_the_oracle.likely",
+    fifty_fifty:
+      "move.oracle_rollable:starforged/fate/ask_the_oracle.fifty_fifty",
+    unlikely: "move.oracle_rollable:starforged/fate/ask_the_oracle.unlikely",
+    small_chance:
+      "move.oracle_rollable:starforged/fate/ask_the_oracle.small_chance",
+  },
+};
+
+type TrackMoveKey = ProgressTracks | TrackTypes.SceneChallenge;
+
+/** Every value the in-scope features read per game system today. */
+export interface RulesetProfile {
+  /** The package's Datasworn id, which is the profile key. */
+  id: string;
+  name: string;
+  isStarforged: boolean;
+  labels: {
+    game: string;
+    impacts: string;
+    /** The campaign character card's track heading. */
+    characterTracks: string;
+    /** The character sheet's special-track heading. */
+    specialTracks: string;
+    /** "locations" or "sectors" in the world empty state. */
+    locations: string;
+    journey: string;
+    defaultAssets: string;
+  };
+  initiative: {
+    has: string;
+    doesNot: string;
+    doesNotShort: string;
+    outOfCombat: string;
+  };
+  tracks: {
+    moveIds: Record<TrackMoveKey, string>;
+    usesLegacyTracks: boolean;
+    showExperience: boolean;
+  };
+  world: {
+    /** The setting key a new world starts with. */
+    settingKey: string;
+    /** The locations config key the map and location dialogs read. */
+    locationConfigKey: string;
+    defaultNpcSpecies?: DefaultNPCSpecies;
+  };
+  oracles: {
+    askTheOracle: Record<AskTheOracle, string>;
+    characterNames: string[];
+    joinCharacterNames: boolean;
+    npcNames: string | string[];
+    npcNamesBySpecies?: Record<DefaultNPCSpecies, string | string[]>;
+    npcRole: string;
+    npcDisposition: string;
+    npcGoal: string;
+    npcCallsign?: string;
+    npcDescriptor?: string;
+    npcFirstLook?: string;
+    npcActivity?: string;
+    npcRevealedAspect?: string;
+  };
+  assets: {
+    /** Folder under `/assets/` that holds the shipped pictures. */
+    publicFolder: string;
+    shared: boolean;
+  };
+  maps: {
+    variant: "ironsworn" | "starforged";
+  };
+}
+
+const IRONSWORN_PROFILE: RulesetProfile = {
+  id: "classic",
+  name: "Ironsworn",
+  isStarforged: false,
+  labels: {
+    game: "Ironsworn",
+    impacts: "Debilities",
+    characterTracks: "XP and Bonds",
+    specialTracks: "Legacy Tracks",
+    locations: "locations",
+    journey: "Journey",
+    defaultAssets:
+      "When playing with the default rules, you should choose three assets when creating your character.",
+  },
+  initiative: {
+    has: "Has Initiative",
+    doesNot: "Does not have Initiative",
+    doesNotShort: "No Initiative",
+    outOfCombat: "Out of Combat",
+  },
+  tracks: {
+    moveIds: {
+      vow: "move:classic/quest/fulfill_your_vow",
+      journey: "move:classic/adventure/reach_your_destination",
+      fray: "move:classic/combat/end_the_fight",
+      delveSite: "move:delve/delve/locate_your_objective",
+      bondProgress: "",
+      sceneChallenge: "",
+    },
+    usesLegacyTracks: false,
+    showExperience: true,
+  },
+  world: {
+    settingKey: "ironlands",
+    locationConfigKey: "ironlands",
+    defaultNpcSpecies: "ironlander" as DefaultNPCSpecies,
+  },
+  oracles: {
+    askTheOracle: shippedAskTheOracleIds.classic,
+    characterNames: [
+      "classic/oracles/name/ironlander/a",
+      "classic/oracles/name/ironlander/b",
+    ],
+    joinCharacterNames: false,
+    npcNames: [
+      "classic/oracles/name/ironlander/a",
+      "classic/oracles/name/ironlander/b",
+    ],
+    npcNamesBySpecies: {
+      ironlander: [
+        "classic/oracles/name/ironlander/a",
+        "classic/oracles/name/ironlander/b",
+      ],
+      elf: "classic/oracles/name/elf",
+      giant: "classic/oracles/name/other/giants",
+      varou: "classic/oracles/name/other/varou",
+      troll: "classic/oracles/name/other/trolls",
+      other: [
+        "classic/oracles/name/ironlander/a",
+        "classic/oracles/name/ironlander/b",
+      ],
+    } as Record<DefaultNPCSpecies, string | string[]>,
+    npcRole: "classic/oracles/character/role",
+    npcDisposition: "delve/oracles/character/disposition",
+    npcGoal: "classic/oracles/character/goal",
+    npcDescriptor: "classic/oracles/character/descriptor",
+    npcActivity: "delve/oracles/character/activity",
+  },
+  assets: {
+    publicFolder: "ironsworn",
+    shared: false,
+  },
+  maps: {
+    variant: "ironsworn",
+  },
+};
+
+const STARFORGED_PROFILE: RulesetProfile = {
+  id: "starforged",
+  name: "Starforged",
+  isStarforged: true,
+  labels: {
+    game: "Starforged",
+    impacts: "Impacts",
+    characterTracks: "Legacy Tracks",
+    specialTracks: "Legacy Tracks",
+    locations: "sectors",
+    journey: "Expedition",
+    defaultAssets:
+      "When playing with the default rules, you should choose the Starship asset, two path assets, and one other non-deed asset when creating your character.",
+  },
+  initiative: {
+    has: "In Control",
+    doesNot: "In a Bad Spot",
+    doesNotShort: "In a Bad Spot",
+    outOfCombat: "Out of Combat",
+  },
+  tracks: {
+    moveIds: {
+      vow: "move:starforged/quest/fulfill_your_vow",
+      journey: "move:starforged/exploration/finish_an_expedition",
+      fray: "move:starforged/combat/take_decisive_action",
+      delveSite: "",
+      bondProgress: "move:starforged/connection/forge_a_bond",
+      sceneChallenge: "move:starforged/scene_challenge/finish_the_scene",
+    },
+    usesLegacyTracks: true,
+    showExperience: false,
+  },
+  world: {
+    settingKey: "the_forge",
+    locationConfigKey: "forge",
+  },
+  oracles: {
+    askTheOracle: shippedAskTheOracleIds.starforged,
+    characterNames: [
+      "starforged/oracles/characters/name/given",
+      "starforged/oracles/characters/name/family_name",
+    ],
+    joinCharacterNames: true,
+    npcNames: [
+      "starforged/oracles/characters/name/given",
+      "starforged/oracles/characters/name/family_name",
+    ],
+    npcRole: "starforged/oracles/characters/role",
+    npcDisposition: "starforged/oracles/characters/initial_disposition",
+    npcGoal: "starforged/oracles/characters/goal",
+    npcCallsign: "starforged/oracles/characters/name/callsign",
+    npcFirstLook: "starforged/oracles/characters/first_look",
+    npcRevealedAspect: "starforged/oracles/characters/revealed_aspect",
+  },
+  assets: {
+    publicFolder: "starforged",
+    shared: true,
+  },
+  maps: {
+    variant: "starforged",
+  },
+};
+
+/**
+ * The profile for a loaded package, keyed by its Datasworn id. Unknown ids
+ * reuse the Ironsworn profile (today's fallback) under their own name.
+ */
+export function profileFor(
+  ruleset: Pick<Datasworn.Ruleset, "_id" | "title">,
+): RulesetProfile {
+  switch (ruleset._id) {
+    case "classic":
+      return IRONSWORN_PROFILE;
+    case "starforged":
+      return STARFORGED_PROFILE;
+    default:
+      return {
+        ...IRONSWORN_PROFILE,
+        id: ruleset._id,
+        name: ruleset.title,
+        labels: { ...IRONSWORN_PROFILE.labels, game: ruleset.title },
+      };
+  }
+}
