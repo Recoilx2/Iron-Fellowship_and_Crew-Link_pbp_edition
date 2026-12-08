@@ -15,6 +15,8 @@ describe.skipIf(!config)("rulesets table", () => {
   const cfg = config as LiveStackConfig;
   let people: LivePerson[] = [];
   let rowIds: string[] = [];
+  let campaignIds: string[] = [];
+  let characterIds: string[] = [];
 
   const track = (person: LivePerson) => {
     people.push(person);
@@ -22,6 +24,16 @@ describe.skipIf(!config)("rulesets table", () => {
   };
 
   afterEach(async () => {
+    // Campaigns and characters using a ruleset refuse its deletion, so
+    // they go first; the ruleset rows follow.
+    if (campaignIds.length > 0) {
+      await adminClient(cfg).from("campaigns").delete().in("id", campaignIds);
+      campaignIds = [];
+    }
+    if (characterIds.length > 0) {
+      await adminClient(cfg).from("characters").delete().in("id", characterIds);
+      characterIds = [];
+    }
     if (rowIds.length > 0) {
       await adminClient(cfg).from("rulesets").delete().in("id", rowIds);
       rowIds = [];
@@ -195,5 +207,68 @@ describe.skipIf(!config)("rulesets table", () => {
       creator: null,
       source: "user",
     });
+  });
+
+  it("lets the creator delete an unused ruleset and refuses another user (#288)", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const outsider = track(await createPerson(cfg, "outsider"));
+    const row = await createUserRuleset(creator);
+
+    await outsider.client.from("rulesets").delete().eq("id", row.id);
+    expect(await readRowAsAdmin(row.id)).not.toBeNull();
+
+    const ownDelete = await creator.client
+      .from("rulesets")
+      .delete()
+      .eq("id", row.id);
+    expect(ownDelete.error).toBeNull();
+    expect(await readRowAsAdmin(row.id)).toBeNull();
+    rowIds = rowIds.filter((id) => id !== row.id);
+  });
+
+  it("refuses to delete a ruleset a campaign uses (#288)", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const row = await createUserRuleset(creator);
+
+    const { data: campaignId, error: campaignError } = await creator.client.rpc(
+      "create_campaign",
+      { cname: "Ruleset in use", ctype: "co-op", cruleset: row.id }
+    );
+    expect(campaignError).toBeNull();
+    const createdCampaignId = Array.isArray(campaignId)
+      ? campaignId[0]
+      : campaignId;
+    expect(typeof createdCampaignId).toBe("string");
+    campaignIds.push(createdCampaignId);
+
+    const attempt = await creator.client
+      .from("rulesets")
+      .delete()
+      .eq("id", row.id);
+    expect(attempt.error).toBeTruthy();
+    expect(await readRowAsAdmin(row.id)).not.toBeNull();
+  });
+
+  it("refuses to delete a ruleset a lone character uses (#288)", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const row = await createUserRuleset(creator);
+
+    const characterId = crypto.randomUUID();
+    const { error: characterError } = await creator.client
+      .from("characters")
+      .insert({
+        id: characterId,
+        owner_id: creator.userId,
+        name: "Lone Character",
+        ruleset_id: row.id,
+      });
+    expect(characterError).toBeNull();
+    characterIds.push(characterId);
+
+    const attempt = await creator.client
+      .from("rulesets").delete()
+      .eq("id", row.id);
+    expect(attempt.error).toBeTruthy();
+    expect(await readRowAsAdmin(row.id)).not.toBeNull();
   });
 });

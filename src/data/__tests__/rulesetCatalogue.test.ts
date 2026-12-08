@@ -67,12 +67,19 @@ describe("ruleset catalogue", () => {
 
     expect(entries).toEqual(
       expect.arrayContaining([
-        { id: "classic", name: "Ironsworn", source: "built-in", hasRow: true },
+        {
+          id: "classic",
+          name: "Ironsworn",
+          source: "built-in",
+          hasRow: true,
+          creator: null,
+        },
         {
           id: "starforged",
           name: "Starforged",
           source: "built-in",
           hasRow: true,
+          creator: null,
         },
       ]),
     );
@@ -99,6 +106,7 @@ describe("ruleset catalogue", () => {
       name: "My Ruleset",
       source: "user",
       hasRow: true,
+      creator: "someone",
     });
   });
 
@@ -160,7 +168,13 @@ describe("ruleset catalogue", () => {
     } as unknown as Datasworn.Ruleset;
     const loader = fakeLoader(builtInRows);
     loader.listMounted.mockResolvedValue([
-      { id: "frontier", name: "Frontier Ruleset", source: "mounted", hasRow: false },
+      {
+        id: "frontier",
+        name: "Frontier Ruleset",
+        source: "mounted",
+        hasRow: false,
+        creator: null,
+      },
     ]);
     loader.loadMounted.mockResolvedValue({
       name: "Frontier Ruleset",
@@ -175,6 +189,7 @@ describe("ruleset catalogue", () => {
       name: "Frontier Ruleset",
       source: "mounted",
       hasRow: false,
+      creator: null,
     });
 
     const loaded = await catalogue.load("frontier");
@@ -192,7 +207,13 @@ describe("ruleset catalogue", () => {
       tableRow({ id: "frontier", name: "Frontier Ruleset", source: "mounted" }),
     ]);
     loader.listMounted.mockResolvedValue([
-      { id: "frontier", name: "Frontier Ruleset", source: "mounted", hasRow: false },
+      {
+        id: "frontier",
+        name: "Frontier Ruleset",
+        source: "mounted",
+        hasRow: false,
+        creator: null,
+      },
     ]);
     loader.loadMounted.mockResolvedValue({
       name: "Frontier Ruleset",
@@ -203,7 +224,13 @@ describe("ruleset catalogue", () => {
 
     const entries = await catalogue.list();
     expect(entries.filter((entry) => entry.id === "frontier")).toEqual([
-      { id: "frontier", name: "Frontier Ruleset", source: "mounted", hasRow: true },
+      {
+        id: "frontier",
+        name: "Frontier Ruleset",
+        source: "mounted",
+        hasRow: true,
+        creator: null,
+      },
     ]);
 
     const loaded = await catalogue.load("frontier");

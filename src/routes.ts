@@ -9,6 +9,7 @@ export enum BASE_ROUTES {
   HOME,
   HOMEBREW,
   RULES,
+  RULESETS,
 }
 
 export const CHARACTER_PREFIX = "characters";
@@ -22,6 +23,7 @@ export const basePaths: { [key in BASE_ROUTES]: string } = {
   [BASE_ROUTES.WORLD]: "/worlds",
   [BASE_ROUTES.HOMEBREW]: "/homebrew",
   [BASE_ROUTES.RULES]: "/rules",
+  [BASE_ROUTES.RULESETS]: "/rulesets",
   [BASE_ROUTES.LOGIN]: "/login",
   [BASE_ROUTES.SIGNUP]: "/join",
   [BASE_ROUTES.HOME]: "/",
