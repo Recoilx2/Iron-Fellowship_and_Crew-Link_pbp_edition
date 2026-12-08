@@ -9,10 +9,8 @@ import { Datasworn } from "@datasworn-community/core";
 import { createRulesSlice } from "stores/rules/rules.slice";
 
 const rulesetsMock = vi.hoisted(() => ({
-  ruleset: undefined,
   defaultExpansions: {},
   thirdPartyExpansions: {},
-  loadIncludedRuleset: vi.fn(),
   loadIncludedExpansion: vi.fn(),
 }));
 vi.mock("hooks/useGameSystem", () => ({ getSystem: () => "ironsworn" }));
@@ -48,7 +46,8 @@ function buildState(
     (() => state) as never,
     undefined as never
   );
-  state.rules.setBaseRuleset(ruleset);
+  state.rules.baseRuleset = ruleset;
+  state.rules.activeRulesetId = ruleset._id;
   state.rules.expansionIds = [];
   state.rules.rebuildRules();
 

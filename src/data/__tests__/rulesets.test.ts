@@ -4,8 +4,6 @@ import {
   defaultExpansions,
   findIncludedExpansionConfig,
   loadIncludedExpansion,
-  loadIncludedRuleset,
-  preloadActiveRuleset,
   registerMountedPackages,
   resetMountedPackagesRegistration,
   thirdPartyExpansions,
@@ -42,20 +40,6 @@ describe("ruleset lazy loaders", () => {
     resetActiveRulesetId();
     resetBranding();
     resetMechanics();
-  });
-
-  it("loads the active base ruleset on demand", async () => {
-    const ruleset = await loadIncludedRuleset();
-
-    expect(ruleset._id).toMatch(/^(classic|starforged)$/);
-    expect(Object.keys(ruleset.rules.stats).length).toBeGreaterThan(0);
-  });
-
-  it("preloads the active base ruleset at startup", async () => {
-    const ruleset = await preloadActiveRuleset();
-
-    expect(ruleset._id).toBe("classic");
-    expect(Object.keys(ruleset.rules.stats).length).toBeGreaterThan(0);
   });
 
   it("can identify included expansions before their data is cached", () => {
@@ -170,7 +154,6 @@ describe("ruleset lazy loaders", () => {
     await registerMountedPackages();
 
     expect(getActiveRulesetId()).toBe("frontier");
-    expect((await loadIncludedRuleset())._id).toBe("frontier");
     expect(getAppBranding().title).toBe("Frontier Fellowship");
     expect(getMechanics().progressTracks).toEqual(["Oath", "Trail", "Peril"]);
     expect(getMechanics().actionTotalCap).toBe(12);

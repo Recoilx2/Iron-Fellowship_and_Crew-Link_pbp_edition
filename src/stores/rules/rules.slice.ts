@@ -8,9 +8,8 @@ import {
   loadIncludedExpansion,
   thirdPartyExpansions,
 } from "data/rulesets";
-import { bootstrapRules } from "data/bootstrapRules";
-import { getActiveRulesetId } from "data/activeRuleset";
-import { getBaseRulesDefaults } from "./baseRules";
+import { load as loadRuleset } from "data/rulesetCatalogue";
+import { getProgressTracks } from "config/mechanics.config";
 import { logError } from "functions/errorReference";
 import {
   resolveNonLinearMeters,
@@ -30,13 +29,13 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
   return {
     ...defaultRulesSlice,
 
-    setBaseRuleset: (ruleset) => {
+    setRuleset: async (id) => {
+      const loaded = await loadRuleset(id);
       set((store) => {
-        store.rules.baseRuleset = ruleset;
+        store.rules.activeRulesetId = id;
+        store.rules.baseRuleset = loaded.package;
       });
-
-      const state = getState();
-      state.rules.rebuildRules();
+      getState().rules.rebuildRules();
     },
 
     setExpansionIds: (expansionIds) => {
@@ -47,30 +46,6 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
       getState()
         .rules.loadIncludedExpansions(expansionIds)
         .catch((e) => logError("rules.slice", e));
-    },
-
-    loadBaseRuleset: async () => {
-      // Bootstrap registers mounted packages first: a replacing ruleset
-      // changes the active id, its branding/mechanics and the derived
-      // defaults before the store publishes them to consumers.
-      const ruleset = await bootstrapRules();
-      const defaults = getBaseRulesDefaults();
-      set((store) => {
-        store.rules.activeRulesetId = getActiveRulesetId();
-        store.rules.baseRuleset = ruleset;
-        store.rules.progressTracks = defaults.progressTracks;
-        store.rules.stats = defaults.stats;
-        store.rules.conditionMeters = defaults.conditionMeters;
-        store.rules.specialTracks = defaults.specialTracks;
-        store.rules.impacts = defaults.impacts;
-        store.rules.rootOracleCollectionIds = defaults.rootOracleCollectionIds;
-        store.rules.oracleMaps = defaults.oracleMaps;
-        store.rules.rootMoveCollectionIds = defaults.rootMoveCollectionIds;
-        store.rules.moveMaps = defaults.moveMaps;
-        store.rules.assetMaps = defaults.assetMaps;
-        store.rules.worldTruths = defaults.worldTruths ?? {};
-      });
-      getState().rules.rebuildRules();
     },
 
     loadIncludedExpansions: async (expansionIds) => {
@@ -137,7 +112,9 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
             state.homebrew.collections,
           ),
         },
-        mechanics: { progressTracks: getBaseRulesDefaults().progressTracks },
+        mechanics: {
+          progressTracks: getProgressTracks(state.rules.activeRulesetId),
+        },
       });
 
       // The store owns the one piece of module state the resolver cannot:
@@ -146,7 +123,6 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
 
       set((store) => {
         store.rules.progressTracks = resolved.progressTracks;
-        store.rules.activeRulesetId = getActiveRulesetId();
         store.rules.oracleMaps = resolved.oracleMaps;
         store.rules.rootOracleCollectionIds = resolved.rootOracleCollectionIds;
 
