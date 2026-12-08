@@ -91,7 +91,9 @@ describe("homebrew listener teardown", () => {
 
   it("keeps a mounted expansion and its rules after listener cleanup", async () => {
     const state = createTestState();
-    await state.rules.loadBaseRuleset();
+    state.rules.baseRuleset = baseRuleset as never;
+    state.rules.activeRulesetId = "classic";
+    state.rules.rebuildRules();
 
     const unsubscribe = state.homebrew.subscribeToHomebrewContent([
       "mounted_e2e",

@@ -12,17 +12,27 @@ function configuredRulesetId(): string {
   return SHIPPED_RULESET_IDS[system] ?? system;
 }
 
-/**
- * The id of the base ruleset this site is running. Without a mounted
- * replacement it follows the configured game (including local switching);
- * a manifest declaring `replacesBase` pins it to the operator's ruleset.
- * Keeping the choice in one module lets the formerly two-value helpers —
- * game system, branding, mechanics and homebrew selectors — agree on one id.
- */
 let replacingRulesetId: string | undefined;
+let readStoreRulesetId: (() => string | undefined) | undefined;
 
+/**
+ * The rules store registers this after creation. The shim cannot import the
+ * store directly (the store, branding and this module would form a cycle), so
+ * it reads the store lazily through the reader instead.
+ */
+export function registerActiveRulesetIdReader(
+  reader: () => string | undefined,
+): void {
+  readStoreRulesetId = reader;
+}
+
+/**
+ * The id of the ruleset in use. The store's current id wins once it has one;
+ * before then a mounted replacement pins it, and otherwise it follows the
+ * configured game. This keeps today's callers working while they migrate.
+ */
 export function getActiveRulesetId(): string {
-  return replacingRulesetId ?? configuredRulesetId();
+  return readStoreRulesetId?.() || replacingRulesetId || configuredRulesetId();
 }
 
 export function setActiveRulesetId(id: string): void {

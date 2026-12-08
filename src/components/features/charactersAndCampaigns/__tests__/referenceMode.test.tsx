@@ -85,7 +85,8 @@ state.rules = createRulesSlice(
   (() => state) as never,
   undefined as never
 );
-state.rules.setBaseRuleset(classic);
+state.rules.baseRuleset = classic;
+state.rules.activeRulesetId = "classic";
 state.rules.expansionIds = [];
 state.rules.rebuildRules();
 state.settings = {

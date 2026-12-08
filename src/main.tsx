@@ -10,6 +10,7 @@ import "@fontsource/bebas-neue";
 import { Dice } from "components/shared/Dice";
 import { markDiceUnavailable } from "stores/appState/rollers/rollDice";
 import { bootstrapRules } from "data/bootstrapRules";
+import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
 
 // Without WebGL the 3D dice cannot start. Rolls then skip them at once
@@ -28,10 +29,11 @@ function render() {
   );
 }
 
-// Mounted rules packages are fetched before the first render, so branding,
-// mechanics and the base-rules defaults already reflect the active ruleset
-// when any consumer reads them. A bad mount is logged and falls back to the
-// configured game rather than blocking the site.
+// Mounted rules packages are registered before the first render, so branding
+// and mechanics already reflect the replacing ruleset. Then the store loads
+// that one ruleset explicitly; nothing is preloaded at import. A bad mount or
+// load is logged and the site still renders rather than blocking.
 bootstrapRules()
+  .then((rulesetId) => useStore.getState().rules.setRuleset(rulesetId))
   .catch((e) => logError("bootstrapRules", e))
   .finally(render);

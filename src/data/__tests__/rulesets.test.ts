@@ -5,7 +5,6 @@ import {
   findIncludedExpansionConfig,
   loadIncludedExpansion,
   loadIncludedRuleset,
-  preloadActiveRuleset,
   registerMountedPackages,
   resetMountedPackagesRegistration,
   thirdPartyExpansions,
@@ -48,13 +47,6 @@ describe("ruleset lazy loaders", () => {
     const ruleset = await loadIncludedRuleset();
 
     expect(ruleset._id).toMatch(/^(classic|starforged)$/);
-    expect(Object.keys(ruleset.rules.stats).length).toBeGreaterThan(0);
-  });
-
-  it("preloads the active base ruleset at startup", async () => {
-    const ruleset = await preloadActiveRuleset();
-
-    expect(ruleset._id).toBe("classic");
     expect(Object.keys(ruleset.rules.stats).length).toBeGreaterThan(0);
   });
 

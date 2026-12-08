@@ -215,18 +215,14 @@ export const includedExpansions: Record<
 
 // ─── Backward-Compatible Lazy-Loaded Exports ─────────────────────────────────
 // These preserve the existing interface expected by rules.slice.ts,
-// homebrew.slice.ts, useDataswornTree.ts, and baseRules.ts.
+// homebrew.slice.ts and useDataswornTree.ts.
 
-let ruleset: Datasworn.Ruleset | undefined = undefined;
+let loadedRuleset: Datasworn.Ruleset | undefined = undefined;
 const defaultExpansions: Record<string, Datasworn.Expansion> = {};
 const thirdPartyExpansions: Record<string, Datasworn.Expansion> = {};
 
 const rulesetLoadPromises: Record<string, Promise<Datasworn.Ruleset>> = {};
 const expansionLoadPromises: Record<string, Promise<Datasworn.Expansion>> = {};
-
-export function preloadActiveRuleset(): Promise<Datasworn.Ruleset> {
-  return loadIncludedRuleset(getActiveRulesetId());
-}
 
 export function findIncludedExpansionConfig(
   expansionId: string
@@ -244,9 +240,9 @@ let mountedPackagesRegistration: Promise<void> | undefined;
 /**
  * Adds operator-supplied packages to the same registries the built-ins use,
  * so rebuildRules(), useDataswornTree(), homebrew loading and the expansion
- * selector all see them. Called from bootstrapRules(), before any consumer
- * reads the derived defaults. A replacing ruleset also becomes the active
- * base id and supplies branding and mechanics overrides from its package.
+ * selector all see them. Called from bootstrapRules(), before the store loads
+ * its ruleset. A replacing ruleset also becomes the active base id and
+ * supplies branding and mechanics overrides from its package.
  */
 export function registerMountedPackages(): Promise<void> {
   mountedPackagesRegistration ??= loadMountedManifest(getActiveRulesetId())
@@ -311,8 +307,8 @@ export function resetMountedPackagesRegistration(): void {
 export async function loadIncludedRuleset(
   rulesetId = getActiveRulesetId(),
 ): Promise<Datasworn.Ruleset> {
-  if (ruleset?._id === rulesetId) {
-    return ruleset;
+  if (loadedRuleset?._id === rulesetId) {
+    return loadedRuleset;
   }
 
   const config = includedRulesets[rulesetId];
@@ -320,11 +316,11 @@ export async function loadIncludedRuleset(
     throw new Error(`Unknown included ruleset: ${rulesetId}`);
   }
 
-  rulesetLoadPromises[rulesetId] ??= config.load().then((loadedRuleset) => {
+  rulesetLoadPromises[rulesetId] ??= config.load().then((loaded) => {
     if (rulesetId === getActiveRulesetId()) {
-      ruleset = loadedRuleset;
+      loadedRuleset = loaded;
     }
-    return loadedRuleset;
+    return loaded;
   });
 
   return rulesetLoadPromises[rulesetId];
@@ -356,6 +352,4 @@ export async function loadIncludedExpansion(
   return expansionLoadPromises[expansionId];
 }
 
-preloadActiveRuleset().catch((e) => logError("rulesets", e));
-
-export { ruleset, defaultExpansions, thirdPartyExpansions };
+export { defaultExpansions, thirdPartyExpansions };

@@ -48,7 +48,8 @@ function buildState(
     (() => state) as never,
     undefined as never
   );
-  state.rules.setBaseRuleset(ruleset);
+  state.rules.baseRuleset = ruleset;
+  state.rules.activeRulesetId = ruleset._id;
   state.rules.expansionIds = [];
   state.rules.rebuildRules();
 

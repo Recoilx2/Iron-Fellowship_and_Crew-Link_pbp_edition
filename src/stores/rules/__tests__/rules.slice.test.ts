@@ -1,9 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { createRulesSlice } from "../rules.slice";
-import {
-  resetActiveRulesetId,
-  setActiveRulesetId,
-} from "data/activeRuleset";
 import { applyMechanics, resetMechanics } from "config/mechanics.config";
 
 const baseRuleset = {
@@ -48,27 +44,14 @@ const replacementRuleset = {
   },
 };
 
-const mountedExpansion = {
-  _id: "mounted_e2e",
-  oracles: {},
-  moves: {},
-  assets: {},
-  truths: {},
-  rules: {
-    stats: { mounted_stat: { label: "Mounted" } },
-    condition_meters: {},
-    special_tracks: {},
-    impacts: {},
-  },
-};
-
 const rulesetsMock = vi.hoisted(() => ({
-  ruleset: undefined,
   defaultExpansions: {} as Record<string, unknown>,
   thirdPartyExpansions: {} as Record<string, unknown>,
-  loadIncludedRuleset: vi.fn(),
   loadIncludedExpansion: vi.fn(),
-  registerMountedPackages: vi.fn(),
+}));
+
+const catalogueMock = vi.hoisted(() => ({
+  load: vi.fn(),
 }));
 
 vi.mock("hooks/useGameSystem", () => ({
@@ -76,6 +59,7 @@ vi.mock("hooks/useGameSystem", () => ({
 }));
 
 vi.mock("data/rulesets", () => rulesetsMock);
+vi.mock("data/rulesetCatalogue", () => catalogueMock);
 
 type TestState = {
   rules: ReturnType<typeof createRulesSlice>;
@@ -108,16 +92,17 @@ function createTestState(): TestState {
 
 describe("createRulesSlice lazy loading", () => {
   beforeEach(() => {
-    resetActiveRulesetId();
     resetMechanics();
     delete rulesetsMock.defaultExpansions.delve;
     delete rulesetsMock.thirdPartyExpansions.delve;
-    delete rulesetsMock.thirdPartyExpansions.mounted_e2e;
-    rulesetsMock.loadIncludedRuleset.mockClear();
     rulesetsMock.loadIncludedExpansion.mockClear();
-    rulesetsMock.registerMountedPackages.mockReset();
-    rulesetsMock.registerMountedPackages.mockResolvedValue(undefined);
-    rulesetsMock.loadIncludedRuleset.mockResolvedValue(baseRuleset);
+    catalogueMock.load.mockReset();
+    catalogueMock.load.mockImplementation(async (id: string) => ({
+      id,
+      name: id,
+      package: id === "frontier" ? replacementRuleset : baseRuleset,
+      settings: {},
+    }));
     rulesetsMock.loadIncludedExpansion.mockImplementation(async (id: string) => {
       if (id !== "delve") {
         return undefined;
@@ -129,40 +114,23 @@ describe("createRulesSlice lazy loading", () => {
   });
 
   afterEach(() => {
-    resetActiveRulesetId();
     resetMechanics();
   });
 
-  it("loads and applies the base ruleset on demand", async () => {
+  it("loads a ruleset by id through the catalogue and builds it", async () => {
     const state = createTestState();
 
-    await state.rules.loadBaseRuleset();
+    await state.rules.setRuleset("classic");
 
-    expect(rulesetsMock.loadIncludedRuleset).toHaveBeenCalled();
+    expect(catalogueMock.load).toHaveBeenCalledWith("classic");
+    expect(state.rules.activeRulesetId).toBe("classic");
     expect(state.rules.baseRuleset?._id).toBe("classic");
     expect(state.rules.stats).toHaveProperty("edge");
   });
 
-  it("registers mounted packages before building the base rules", async () => {
-    rulesetsMock.registerMountedPackages.mockImplementation(async () => {
-      rulesetsMock.thirdPartyExpansions.mounted_e2e = mountedExpansion;
-    });
-
-    const state = createTestState();
-
-    await state.rules.loadBaseRuleset();
-
-    expect(rulesetsMock.registerMountedPackages).toHaveBeenCalledOnce();
-    expect(
-      rulesetsMock.registerMountedPackages.mock.invocationCallOrder[0],
-    ).toBeLessThan(rulesetsMock.loadIncludedRuleset.mock.invocationCallOrder[0]);
-    state.rules.setExpansionIds(["mounted_e2e"]);
-    expect(state.rules.stats).toHaveProperty("mounted_stat");
-  });
-
   it("loads included expansions and rebuilds rules after they resolve", async () => {
     const state = createTestState();
-    state.rules.setBaseRuleset(baseRuleset as never);
+    await state.rules.setRuleset("classic");
     state.rules.expansionIds = ["delve"];
 
     await state.rules.loadIncludedExpansions(["delve"]);
@@ -173,15 +141,11 @@ describe("createRulesSlice lazy loading", () => {
   });
 
   it("applies a replacing ruleset and rebuilds its progress tracks", async () => {
-    rulesetsMock.registerMountedPackages.mockImplementation(async () => {
-      setActiveRulesetId("frontier");
-      applyMechanics({ progressTracks: ["Oath", "Trail", "Peril"] });
-    });
-    rulesetsMock.loadIncludedRuleset.mockResolvedValue(replacementRuleset);
+    applyMechanics({ progressTracks: ["Oath", "Trail", "Peril"] });
 
     const state = createTestState();
 
-    await state.rules.loadBaseRuleset();
+    await state.rules.setRuleset("frontier");
 
     expect(state.rules.activeRulesetId).toBe("frontier");
     expect(state.rules.baseRuleset?._id).toBe("frontier");
@@ -191,7 +155,7 @@ describe("createRulesSlice lazy loading", () => {
 
   it("triggers included expansion loading when expansion IDs change", async () => {
     const state = createTestState();
-    state.rules.setBaseRuleset(baseRuleset as never);
+    await state.rules.setRuleset("classic");
 
     state.rules.setExpansionIds(["delve"]);
     await new Promise((resolve) => setTimeout(resolve, 0));
