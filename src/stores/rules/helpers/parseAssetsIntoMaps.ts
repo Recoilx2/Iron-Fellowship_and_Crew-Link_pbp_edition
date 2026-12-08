@@ -6,8 +6,11 @@ import {
 import { RulesSliceData } from "../rules.slice.type";
 import { idMap } from "data/idMap";
 
+type DataswornTree = Parameters<typeof IdParser.getMatches>[1];
+
 export function parseAssetsIntoMaps(
-  assetCategories: Record<string, Datasworn.AssetCollection>
+  assetCategories: Record<string, Datasworn.AssetCollection>,
+  tree: DataswornTree = IdParser.tree
 ): RulesSliceData["assetMaps"] {
   const assetCollectionMap: Record<string, Datasworn.AssetCollection> = {};
   const nonReplacedAssetCollectionMap: Record<
@@ -27,7 +30,7 @@ export function parseAssetsIntoMaps(
           if (replacesId.startsWith("asset_collection")) {
             const replaceMatches = IdParser.getMatches(
               replacesId as PrimaryStringId,
-              IdParser.tree
+              tree
             );
             replaceMatches.forEach((val, key) => {
               if (val.type === "asset_collection") {
