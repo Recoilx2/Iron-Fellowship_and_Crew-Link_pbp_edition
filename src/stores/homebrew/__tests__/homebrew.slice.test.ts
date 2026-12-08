@@ -31,13 +31,10 @@ const baseRuleset = {
 const MOUNTED_MOVE_ID = "move:mounted_e2e/mounted/check_the_mount";
 
 const rulesetsMock = vi.hoisted(() => ({
-  ruleset: undefined,
   defaultExpansions: {} as Record<string, unknown>,
   thirdPartyExpansions: {} as Record<string, unknown>,
   findIncludedExpansionConfig: vi.fn(),
-  loadIncludedRuleset: vi.fn(),
   loadIncludedExpansion: vi.fn(),
-  registerMountedPackages: vi.fn(),
 }));
 
 vi.mock("hooks/useGameSystem", () => ({
@@ -80,13 +77,11 @@ describe("homebrew listener teardown", () => {
         ? { id, name: "Mounted Test Expansion", type: "expansion" }
         : undefined,
     );
-    rulesetsMock.loadIncludedRuleset.mockResolvedValue(baseRuleset);
     rulesetsMock.loadIncludedExpansion.mockImplementation(async (id: string) => {
       if (id !== "mounted_e2e") return undefined;
       rulesetsMock.thirdPartyExpansions[id] = mountedExpansion;
       return mountedExpansion;
     });
-    rulesetsMock.registerMountedPackages.mockResolvedValue(undefined);
   });
 
   it("keeps a mounted expansion and its rules after listener cleanup", async () => {

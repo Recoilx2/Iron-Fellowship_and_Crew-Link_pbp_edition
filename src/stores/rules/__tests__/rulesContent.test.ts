@@ -12,10 +12,8 @@ import { starsmith } from "@datasworn-community/starsmith";
 import { ironsmith } from "@datasworn-community/ironsmith";
 
 const rulesetsMock = vi.hoisted(() => ({
-  ruleset: undefined,
   defaultExpansions: {} as Record<string, Datasworn.Expansion>,
   thirdPartyExpansions: {} as Record<string, Datasworn.Expansion>,
-  loadIncludedRuleset: vi.fn(),
   loadIncludedExpansion: vi.fn(),
 }));
 
