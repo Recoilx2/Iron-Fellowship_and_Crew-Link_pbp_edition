@@ -1,6 +1,9 @@
 import { getSupabaseClient } from "config/supabase.config";
-import { MAX_FILE_SIZE, MAX_FILE_SIZE_LABEL } from "api-calls/storage/imageLimits";
-import { shrinkImageFile } from "api-calls/storage/shrinkImage";
+import { imageSizeError } from "api-calls/storage/imageLimits";
+import {
+  MAX_UPLOAD_DIMENSION,
+  shrinkImageFile,
+} from "api-calls/storage/shrinkImage";
 
 /**
  * Image files in the private `world-images` bucket, one folder per world
@@ -28,13 +31,13 @@ export function worldImageFilePath(
 export async function uploadWorldImageFile(
   worldId: string,
   itemId: string,
-  image: File
+  image: File,
+  maxDimension: number = MAX_UPLOAD_DIMENSION
 ): Promise<string> {
-  const shrunk = await shrinkImageFile(image);
-  if (shrunk.size > MAX_FILE_SIZE) {
-    throw new Error(
-      `Image must be smaller than ${MAX_FILE_SIZE_LABEL} in size.`
-    );
+  const shrunk = await shrinkImageFile(image, maxDimension);
+  const tooLarge = imageSizeError(shrunk.size);
+  if (tooLarge) {
+    throw new Error(tooLarge);
   }
   const path = worldImageFilePath(worldId, itemId, shrunk.name);
   const { error } = await getSupabaseClient()

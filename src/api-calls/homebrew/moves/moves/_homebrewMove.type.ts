@@ -12,7 +12,6 @@ export interface GenericHomebrewMove {
   categoryId: string;
   label: string;
   text: string;
-  oracles?: string[];
   replacesId?: Nullable<string>;
   type: MoveType;
 }

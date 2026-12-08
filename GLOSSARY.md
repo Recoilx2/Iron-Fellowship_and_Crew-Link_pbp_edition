@@ -6,9 +6,25 @@ A companion app for Ironsworn and Starforged, reshaped so a group plays a campai
 
 ### Play
 
-**Game system**:
-The ruleset a deployment runs: Ironsworn or Starforged. One deployment runs one game system.
-_Avoid_: Ruleset (in prose), app, flavour
+**Ruleset**:
+The complete rules a campaign plays by: stats, moves, oracles and assets. It is a built-in one (Ironsworn, Starforged, Starforged with Sundered Isles) or one built from the owner's documents. Each campaign has exactly one; one server hosts campaigns with different rulesets side by side.
+_Avoid_: Game system, rule set, flavour
+
+**Playset**:
+A reusable world-and-adventure package: locations with maps, NPCs, lore, random tables, plot steps, an introduction for everyone, and content filters. Starting a campaign from a playset copies it into a new world, so play never changes the playset.
+_Avoid_: Module, setting, world (the copy a campaign plays in)
+
+**Builder**:
+The AI-assisted tool for setting up a ruleset or a playset. It reads the owner's documents (Markdown, plain text, or PDFs with real text) and works with the owner in conversation: extracting content, converting tables, and drafting house rules. Every change is a proposal the owner approves. It is separate from the GM assistant, which helps during play.
+_Avoid_: Importer, parser, playset builder
+
+**Token**:
+A marker on a location's hex map for a character, an NPC or the party. Players move only their own character's token (and the party token when it is assigned to them); GMs move any token.
+_Avoid_: Pin, marker, mini
+
+**Party token**:
+One token standing for the whole group, which the GM assigns to a single player to move.
+_Avoid_: Group token, team token
 
 **Campaign**:
 A shared game run by one or more GMs with a group of players and their characters. Play-by-post happens only inside a campaign.
@@ -34,7 +50,7 @@ _Avoid_: Log entry, game log (for a single roll)
 
 **Channel**:
 A named stream of posts within a campaign. Every campaign has an in-character channel and an out-of-character channel; GMs can create more.
-_Avoid_: Room, thread, chat (for a single stream)
+_Avoid_: Room, chat (for a single stream)
 
 **Private channel**:
 A channel visible only to the people on its roster plus the campaign's GMs. A GM creates it for chosen members and can add or remove people at any time; someone removed loses access straight away, including live updates.
@@ -42,7 +58,7 @@ _Avoid_: Secret channel
 
 **Direct message**:
 A channel between exactly two campaign members, opened from the People list. Only those two people can read it; even a GM who is not in it cannot read it or see that it exists.
-_Avoid_: DM (in prose), private message, whisper
+_Avoid_: DM (in prose), private message
 
 The code shortens "direct message" to `dm` in identifiers only: the `dm`
 value of `ChannelVisibility` (see `api-calls/chat/_chat.type.ts`), the
@@ -63,6 +79,28 @@ _Avoid_: Meta, table talk
 **Post**:
 A single entry in a channel: text, images, a roll, or a mix. It can be edited by whoever posted it.
 _Avoid_: Message, entry
+
+**Whisper**:
+A post in a shared channel that only its author, its chosen recipients and the campaign's GMs can read. Everyone else sees nothing of it, not even that it exists. It stays in the channel's flow; it is not a separate channel.
+_Avoid_: Secret post, private post, direct message (that is its own channel)
+
+**Reaction**:
+One of a fixed set of emoji that a person attaches to a post; each person can add several different ones to the same post.
+_Avoid_: Like, emote
+
+**Thread**:
+A post together with the posts that reply to it. It is one level deep: a post inside a thread cannot start its own thread.
+_Avoid_: Reply chain, reply (the GM assistant's answers are its replies)
+
+### Oracles
+
+**Cursed die**:
+An extra d10 rolled alongside an oracle roll in a Sundered Isles campaign, when the campaign has it turned on. On a 10, the roll uses the table's cursed table.
+_Avoid_: Curse roll
+
+**Cursed table**:
+The cursed version of an oracle table. Depending on its data, it either replaces the normal result (reusing the same roll) or adds a second roll on the cursed table.
+_Avoid_: Curse oracle
 
 ### GM tools
 

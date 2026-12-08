@@ -446,6 +446,41 @@ describe.skipIf(!config)("homebrew on Supabase", () => {
     });
   });
 
+  it("saves a homebrew move with no linked oracles", { timeout: 60000 }, async () => {
+    await setUpPeople();
+    const collectionId = await createCollection();
+
+    await createHomebrewMoveCategory({
+      moveCategory: { collectionId, label: "Moves" },
+      client: owner.client,
+    });
+    const [categoryId] = await idsInTable(
+      owner.client,
+      "homebrew_move_categories",
+      collectionId
+    );
+    await createHomebrewMove({
+      move: {
+        collectionId,
+        categoryId: categoryId as string,
+        label: "Strike",
+        text: "Do a thing.",
+        type: MoveType.NoRoll,
+      },
+      client: owner.client,
+    });
+
+    const { data, error } = await owner.client
+      .from("homebrew_moves")
+      .select("data")
+      .eq("collection_id", collectionId)
+      .single();
+    expect(error).toBeNull();
+    const stored = (data as unknown as { data: Record<string, unknown> }).data;
+    expect(stored).not.toHaveProperty("oracles");
+    expect(stored).toMatchObject({ label: "Strike" });
+  });
+
   it("treats invite keys as single-use and guards editor management", { timeout: 60000 }, async () => {
     await setUpPeople();
     const collectionId = await createCollection();

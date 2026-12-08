@@ -1,5 +1,5 @@
 import { createApiFunction } from "api-calls/createApiFunction";
-import { MAX_FILE_SIZE, MAX_FILE_SIZE_LABEL } from "api-calls/storage/imageLimits";
+import { homebrewImageSizeError } from "api-calls/storage/imageLimits";
 import {
   ClientOption,
   resolveClient,
@@ -18,8 +18,9 @@ export const uploadHomebrewImage = createApiFunction<
   string
 >(async (params) => {
   const { collectionId, file } = params;
-  if (file.size > MAX_FILE_SIZE) {
-    throw new Error(`Image must be smaller than ${MAX_FILE_SIZE_LABEL} in size.`);
+  const tooLarge = homebrewImageSizeError(file.size);
+  if (tooLarge) {
+    throw new Error(tooLarge);
   }
   const client = resolveClient({ client: params.client });
   const { error: bucketError } = await client.rpc(
