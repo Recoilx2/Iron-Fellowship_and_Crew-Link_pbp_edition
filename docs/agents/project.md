@@ -67,8 +67,8 @@ changes. Rule: Playwright is for exploring, tests are the proof. -->
 <!-- Written by `python3 tools/agents/setup smoke --harness <name>`: one `- <Harness> verified <date>: ...`
 line per harness, what the setup session checked from inside the harness's shell. -->
 
-- OpenCode implementer verified 2026-12-07: passed harness ran, guard on path, gh read, guarded write refused, signature set, viewer permission, issues enabled, labels creatable, push dry run, git guard on path, git write refused, allowlist allows ticket.py, allowlist refuses outside commands, unlisted tool refused, agent loaded, exit code meaning, log location, extra Playwright project config, extra Playwright tool call; role implementer, model opencode-go/deepseek-v4.1-flash, effort high
 - OpenCode reviewer verified 2026-12-07: passed harness ran, guard on path, gh read, guarded write refused, signature set, viewer permission, issues enabled, labels creatable, push dry run, git guard on path, git write refused, allowlist allows ticket.py, allowlist refuses outside commands, unlisted tool refused, agent loaded, exit code meaning, log location, extra Playwright project config, extra Playwright tool call; role reviewer, model opencode-go/muse-spark-1.3-contributor, effort high
+- OpenCode implementer verified 2026-12-08: passed harness ran, guard on path, gh read, guarded write refused, signature set, viewer permission, issues enabled, labels creatable, push dry run, git guard on path, git write refused, allowlist allows ticket.py, allowlist refuses outside commands, unlisted tool refused, agent loaded, plugin ran the guard, exit code meaning, log location, extra Playwright project config, extra Playwright tool call; role implementer, model opencode-go/deepseek-v4.1-flash, effort high
 
 ## Project-specific rules
 
