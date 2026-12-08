@@ -72,8 +72,6 @@ export interface GmAssistantEnv {
   anonKey: string;
   /** The site's own origin; the only origin CORS ever echoes. */
   siteUrl: string;
-  /** Game system of this copy (`ironsworn` or `starforged`). */
-  gameSystem: string;
 }
 
 /**
@@ -103,17 +101,16 @@ export function defaultContextTokens(raw: string): number {
     : DEFAULT_CONTEXT_TOKENS;
 }
 
-function gameSystemLabel(gameSystem: string): string {
-  const normalized = gameSystem.trim().toLowerCase();
-  if (normalized === "ironsworn") return "Ironsworn";
-  if (normalized === "starforged") return "Starforged";
-  return gameSystem.trim() || "Ironsworn";
-}
-
-export function systemPrompt(gameSystem: string): string {
-  const label = gameSystemLabel(gameSystem);
+/**
+ * The system prompt naming the campaign's ruleset by its catalogue name
+ * (ticket #292). A blank name (the catalogue lookup found nothing) asks
+ * simply for a play-by-post campaign, never for a guessed game.
+ */
+export function systemPrompt(rulesetName: string): string {
+  const label = rulesetName.trim();
+  const named = label ? ` using the ${label} ruleset` : "";
   return (
-    `You are the GM assistant for an ${label} play-by-post campaign. ` +
+    `You are the GM assistant for a play-by-post campaign${named}. ` +
     `You only draft: suggest scenes, dialogue and ideas the GM may use, ` +
     `change or discard. You never post, change or decide anything yourself; ` +
     `the GM decides what to use.`
