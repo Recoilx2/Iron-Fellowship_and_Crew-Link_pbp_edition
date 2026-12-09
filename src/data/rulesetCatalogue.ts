@@ -104,7 +104,17 @@ export function createRulesetCatalogue(
         };
       }
 
-      const row = await loader.loadRulesetRow(id);
+      // A mounted ruleset may have no row yet, and at signed-out start-up
+      // the table read itself can fail: fall through to the mounted
+      // package, but surface the read failure when nothing matches either
+      // (#455), so a failed read never reads as a missing ruleset.
+      let row: RulesetTableRow | undefined;
+      let rowError: unknown;
+      try {
+        row = await loader.loadRulesetRow(id);
+      } catch (e) {
+        rowError = e;
+      }
       if (row?.source === "user") {
         if (!isRecord(row.content)) {
           throw new Error(`Ruleset ${id} is missing its content`);
@@ -119,6 +129,9 @@ export function createRulesetCatalogue(
 
       const mounted = await loader.loadMounted(id);
       if (!mounted) {
+        if (rowError) {
+          throw rowError;
+        }
         throw new Error(`Unknown ruleset: ${id}`);
       }
       return { id, ...mounted };
