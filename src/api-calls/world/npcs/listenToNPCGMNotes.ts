@@ -1,5 +1,5 @@
 import { Unsubscribe } from "api-calls/helpers.type";
-import { listenToWorldItemNotes } from "api-calls/world/worldNotes";
+import { listenToWorldItemNotes } from "api-calls/world/listenToWorldItemNotes";
 
 /**
  * Follows one NPC's GM-only notes bytes. Only world GMs receive them;
