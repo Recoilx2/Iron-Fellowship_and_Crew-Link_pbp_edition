@@ -6,6 +6,11 @@ name: supabase-smoke
 on:
   pull_request:
 
+# A newer push to the same PR cancels the run still going on the old head.
+concurrency:
+  group: supabase-smoke-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   static:
     runs-on: ubuntu-latest
