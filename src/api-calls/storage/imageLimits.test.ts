@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   homebrewImageSizeError,
   imageSizeError,
+  imageSizeRefusalMessage,
   MAX_FILE_SIZE,
   MAX_FILE_SIZE_LABEL,
   MAX_HOMEBREW_IMAGE_SIZE,
@@ -22,6 +23,17 @@ describe("image upload limits", () => {
     expect(imageSizeError(11 * MB)).toMatch(/10 MB/);
     expect(MAX_FILE_SIZE).toBe(10 * MB);
     expect(MAX_FILE_SIZE_LABEL).toBe("10 MB");
+  });
+
+  it("recognises the shared refusal an upload throws, and nothing else", () => {
+    expect(
+      imageSizeRefusalMessage(new Error(imageSizeError(11 * MB) as string))
+    ).toBe("Image must be smaller than 10 MB in size.");
+    expect(imageSizeRefusalMessage(new Error("storage down"))).toBeNull();
+    expect(
+      imageSizeRefusalMessage("Image must be smaller than 10 MB in size.")
+    ).toBeNull();
+    expect(imageSizeRefusalMessage(undefined)).toBeNull();
   });
 
   it("refuses a homebrew image over its own 5 MB limit", () => {

@@ -29,6 +29,7 @@ import { GuideAndPlayerHeader, GuideOnlyHeader } from "../common";
 import {
   MAX_FILE_SIZE,
   MAX_FILE_SIZE_LABEL,
+  imageSizeRefusalMessage,
 } from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { mergeIcons } from "components/shared/GameIcons/mergeIcons";
@@ -236,7 +237,12 @@ export function OpenNPC(props: OpenNPCProps) {
         );
         return;
       }
-      uploadNPCImage(npcId, file).catch(() => {});
+      uploadNPCImage(npcId, file).catch((uploadError) => {
+        const refusal = imageSizeRefusalMessage(uploadError);
+        if (refusal) {
+          error(refusal);
+        }
+      });
     }
   };
 

@@ -8,6 +8,7 @@ import { useConfirm } from "material-ui-confirm";
 import {
   MAX_FILE_SIZE,
   MAX_FILE_SIZE_LABEL,
+  imageSizeRefusalMessage,
 } from "api-calls/storage/imageLimits";
 import { ResizeMapDialog } from "./ResizeMapDialog";
 
@@ -56,7 +57,12 @@ export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
         );
         return;
       }
-      uploadBackgroundImage(locationId, file).catch(() => {});
+      uploadBackgroundImage(locationId, file).catch((uploadError) => {
+        const refusal = imageSizeRefusalMessage(uploadError);
+        if (refusal) {
+          error(refusal);
+        }
+      });
     }
   };
 

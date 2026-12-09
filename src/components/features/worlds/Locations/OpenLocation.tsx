@@ -26,6 +26,7 @@ import { useWorldPermissions } from "../useWorldPermissions";
 import {
   MAX_FILE_SIZE,
   MAX_FILE_SIZE_LABEL,
+  imageSizeRefusalMessage,
 } from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { GuideAndPlayerHeader, GuideOnlyHeader } from "../common";
@@ -178,7 +179,12 @@ export function OpenLocation(props: OpenLocationProps) {
         );
         return;
       }
-      uploadLocationImage(locationId, file).catch(() => {});
+      uploadLocationImage(locationId, file).catch((uploadError) => {
+        const refusal = imageSizeRefusalMessage(uploadError);
+        if (refusal) {
+          error(refusal);
+        }
+      });
     }
   };
 
