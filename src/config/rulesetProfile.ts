@@ -1,7 +1,11 @@
 import type { Datasworn } from "@datasworn-community/core";
 import type { AskTheOracle } from "config/system.config";
 import type { DefaultNPCSpecies } from "types/NPCs.type";
-import type { ProgressTracks, TrackTypes } from "types/Track.type";
+import {
+  TrackTypes,
+  type ProgressTracks,
+  type TrackSectionTracks,
+} from "types/Track.type";
 
 /** Ask-the-oracle oracle-table ids, keyed by the shipped ruleset id. */
 export const shippedAskTheOracleIds: Record<
@@ -36,6 +40,8 @@ export interface RulesetProfile {
   /** The package's Datasworn id, which is the profile key. */
   id: string;
   name: string;
+  /** True for the shipped built-in profiles; the generic profile is not shipped. */
+  isShipped: boolean;
   isStarforged: boolean;
   labels: {
     game: string;
@@ -59,6 +65,18 @@ export interface RulesetProfile {
     moveIds: Record<TrackMoveKey, string>;
     usesLegacyTracks: boolean;
     showExperience: boolean;
+    /** Label for each track type; a generic profile maps its own progress tracks onto these. */
+    typeLabels: Record<TrackSectionTracks, string>;
+    /** Track types this ruleset makes available before any expansion is selected. */
+    baseTrackTypes: TrackSectionTracks[];
+    /** Expansion id to the track types that expansion makes available. */
+    expansionTrackTypes: Record<string, TrackSectionTracks[]>;
+    /** Expansion id to move ids for the track types it provides. */
+    expansionMoveIds: Record<string, Partial<Record<TrackMoveKey, string>>>;
+    legacyMoveIds: {
+      continueALegacy: string;
+      earnExperience: string;
+    };
   };
   world: {
     /** The setting key a new world starts with. */
@@ -92,9 +110,27 @@ export interface RulesetProfile {
   };
 }
 
+const expansionTrackTypes: RulesetProfile["tracks"]["expansionTrackTypes"] = {
+  delve: [TrackTypes.DelveSite],
+  lodestar: [TrackTypes.SceneChallenge],
+};
+
+const expansionMoveIds: RulesetProfile["tracks"]["expansionMoveIds"] = {
+  lodestar: {
+    [TrackTypes.SceneChallenge]:
+      "move:lodestar/scene_challenge/finish_the_scene",
+  },
+};
+
+const legacyMoveIds: RulesetProfile["tracks"]["legacyMoveIds"] = {
+  continueALegacy: "move:starforged/legacy/continue_a_legacy",
+  earnExperience: "move:starforged/legacy/earn_experience",
+};
+
 const IRONSWORN_PROFILE: RulesetProfile = {
   id: "classic",
   name: "Ironsworn",
+  isShipped: true,
   isStarforged: false,
   labels: {
     game: "Ironsworn",
@@ -123,6 +159,18 @@ const IRONSWORN_PROFILE: RulesetProfile = {
     },
     usesLegacyTracks: false,
     showExperience: true,
+    typeLabels: {
+      [TrackTypes.Fray]: "Combat Track",
+      [TrackTypes.Vow]: "Vow",
+      [TrackTypes.Journey]: "Journey",
+      [TrackTypes.DelveSite]: "Delve Site",
+      [TrackTypes.SceneChallenge]: "Scene Challenge",
+      [TrackTypes.Clock]: "Clock",
+    },
+    baseTrackTypes: [TrackTypes.Vow, TrackTypes.Fray, TrackTypes.Journey],
+    expansionTrackTypes,
+    expansionMoveIds,
+    legacyMoveIds,
   },
   world: {
     settingKey: "ironlands",
@@ -172,6 +220,7 @@ const IRONSWORN_PROFILE: RulesetProfile = {
 const STARFORGED_PROFILE: RulesetProfile = {
   id: "starforged",
   name: "Starforged",
+  isShipped: true,
   isStarforged: true,
   labels: {
     game: "Starforged",
@@ -200,6 +249,23 @@ const STARFORGED_PROFILE: RulesetProfile = {
     },
     usesLegacyTracks: true,
     showExperience: false,
+    typeLabels: {
+      [TrackTypes.Fray]: "Combat Track",
+      [TrackTypes.Vow]: "Vow",
+      [TrackTypes.Journey]: "Expedition",
+      [TrackTypes.DelveSite]: "Delve Site",
+      [TrackTypes.SceneChallenge]: "Scene Challenge",
+      [TrackTypes.Clock]: "Clock",
+    },
+    baseTrackTypes: [
+      TrackTypes.Vow,
+      TrackTypes.Fray,
+      TrackTypes.Journey,
+      TrackTypes.SceneChallenge,
+    ],
+    expansionTrackTypes,
+    expansionMoveIds,
+    legacyMoveIds,
   },
   world: {
     settingKey: "the_forge",
@@ -249,7 +315,12 @@ export function profileFor(
         ...IRONSWORN_PROFILE,
         id: ruleset._id,
         name: ruleset.title,
-        labels: { ...IRONSWORN_PROFILE.labels, game: ruleset.title },
+        isShipped: false,
+        labels: {
+          ...IRONSWORN_PROFILE.labels,
+          game: ruleset.title,
+          specialTracks: "Special Tracks",
+        },
       };
   }
 }

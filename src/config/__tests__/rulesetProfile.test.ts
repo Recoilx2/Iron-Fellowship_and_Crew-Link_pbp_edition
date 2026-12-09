@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AskTheOracle } from "config/system.config";
 import { DefaultNPCSpecies } from "types/NPCs.type";
+import { TrackTypes } from "types/Track.type";
 import { profileFor } from "../rulesetProfile";
 import type { RulesetProfile } from "../rulesetProfile";
 
@@ -17,6 +18,7 @@ const ASK_THE_ORACLE: Record<AskTheOracle, string> = {
 const CLASSIC_PROFILE: RulesetProfile = {
   id: "classic",
   name: "Ironsworn",
+  isShipped: true,
   isStarforged: false,
   labels: {
     game: "Ironsworn",
@@ -45,6 +47,32 @@ const CLASSIC_PROFILE: RulesetProfile = {
     },
     usesLegacyTracks: false,
     showExperience: true,
+    typeLabels: {
+      fray: "Combat Track",
+      vow: "Vow",
+      journey: "Journey",
+      delveSite: "Delve Site",
+      sceneChallenge: "Scene Challenge",
+      clock: "Clock",
+    },
+    baseTrackTypes: [
+      TrackTypes.Vow,
+      TrackTypes.Fray,
+      TrackTypes.Journey,
+    ],
+    expansionTrackTypes: {
+      delve: [TrackTypes.DelveSite],
+      lodestar: [TrackTypes.SceneChallenge],
+    },
+    expansionMoveIds: {
+      lodestar: {
+        sceneChallenge: "move:lodestar/scene_challenge/finish_the_scene",
+      },
+    },
+    legacyMoveIds: {
+      continueALegacy: "move:starforged/legacy/continue_a_legacy",
+      earnExperience: "move:starforged/legacy/earn_experience",
+    },
   },
   world: {
     settingKey: "ironlands",
@@ -94,6 +122,7 @@ const CLASSIC_PROFILE: RulesetProfile = {
 const STARFORGED_PROFILE: RulesetProfile = {
   id: "starforged",
   name: "Starforged",
+  isShipped: true,
   isStarforged: true,
   labels: {
     game: "Starforged",
@@ -122,6 +151,33 @@ const STARFORGED_PROFILE: RulesetProfile = {
     },
     usesLegacyTracks: true,
     showExperience: false,
+    typeLabels: {
+      fray: "Combat Track",
+      vow: "Vow",
+      journey: "Expedition",
+      delveSite: "Delve Site",
+      sceneChallenge: "Scene Challenge",
+      clock: "Clock",
+    },
+    baseTrackTypes: [
+      TrackTypes.Vow,
+      TrackTypes.Fray,
+      TrackTypes.Journey,
+      TrackTypes.SceneChallenge,
+    ],
+    expansionTrackTypes: {
+      delve: [TrackTypes.DelveSite],
+      lodestar: [TrackTypes.SceneChallenge],
+    },
+    expansionMoveIds: {
+      lodestar: {
+        sceneChallenge: "move:lodestar/scene_challenge/finish_the_scene",
+      },
+    },
+    legacyMoveIds: {
+      continueALegacy: "move:starforged/legacy/continue_a_legacy",
+      earnExperience: "move:starforged/legacy/earn_experience",
+    },
   },
   world: {
     settingKey: "the_forge",
@@ -176,7 +232,12 @@ describe("profileFor", () => {
       ...CLASSIC_PROFILE,
       id: "my_game",
       name: "My Game",
-      labels: { ...CLASSIC_PROFILE.labels, game: "My Game" },
+      isShipped: false,
+      labels: {
+        ...CLASSIC_PROFILE.labels,
+        game: "My Game",
+        specialTracks: "Special Tracks",
+      },
     });
   });
 });
