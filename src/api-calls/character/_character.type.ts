@@ -22,6 +22,14 @@ export interface CharacterDocument {
   campaignId?: Nullable<string>;
 
   /**
+   * The catalogue id of the ruleset this character plays by (#285). A
+   * character in a campaign always carries that campaign's ruleset (the
+   * database refuses a mismatch); a lone character defaults to classic
+   * until the picker in #302 names one at creation.
+   */
+  rulesetId?: string;
+
+  /**
    * Whether the character is the player's active character in its
    * campaign (#127): at most one per player per campaign. Retired
    * characters stay in the campaign as inactive. Always set: the column

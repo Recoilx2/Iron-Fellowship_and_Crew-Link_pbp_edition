@@ -1,35 +1,40 @@
-import {
-  defaultAssetMaps,
-  defaultConditionMeters,
-  defaultImpacts,
-  defaultMoveMaps,
-  defaultNonLinearMeters,
-  defaultOracleMaps,
-  defaultProgressTracks,
-  defaultRootMoveCollectionIds,
-  defaultRootOracleCollectionIds,
-  defaultRuleset,
-  defaultSpecialTracks,
-  defaultStats,
-  defaultWorldTruths,
-} from "./baseRules";
-import { getActiveRulesetId } from "data/activeRuleset";
 import { RulesSliceData } from "./rules.slice.type";
 
+/**
+ * Nothing is loaded at import: start-up loads a ruleset by id and fills these
+ * in. Consumers render empty until that load finishes.
+ */
 export const defaultRulesSlice: RulesSliceData = {
   expansionIds: [],
-  activeRulesetId: getActiveRulesetId(),
-  baseRuleset: defaultRuleset,
-  progressTracks: defaultProgressTracks,
-  stats: defaultStats,
-  conditionMeters: defaultConditionMeters,
-  specialTracks: defaultSpecialTracks,
-  impacts: defaultImpacts,
-  rootOracleCollectionIds: defaultRootOracleCollectionIds,
-  oracleMaps: defaultOracleMaps,
-  rootMoveCollectionIds: defaultRootMoveCollectionIds,
-  moveMaps: defaultMoveMaps,
-  assetMaps: defaultAssetMaps,
-  nonLinearMeters: defaultNonLinearMeters,
-  worldTruths: defaultWorldTruths ?? {},
+  activeRulesetId: "",
+  baseRuleset: undefined,
+  progressTracks: [],
+  stats: {},
+  conditionMeters: {},
+  nonLinearMeters: {},
+  specialTracks: {},
+  impacts: {},
+  rootOracleCollectionIds: [],
+  oracleMaps: {
+    allOraclesMap: {},
+    oracleCollectionMap: {},
+    nonReplacedOracleCollectionMap: {},
+    oracleRollableMap: {},
+    nonReplacedOracleRollableMap: {},
+    oracleTableRollableMap: {},
+    nonReplacedOracleTableRollableMap: {},
+  },
+  rootMoveCollectionIds: [],
+  moveMaps: {
+    moveCategoryMap: {},
+    nonReplacedMoveCategoryMap: {},
+    moveMap: {},
+    nonReplacedMoveMap: {},
+  },
+  assetMaps: {
+    assetCollectionMap: {},
+    nonReplacedAssetCollectionMap: {},
+    assetMap: {},
+  },
+  worldTruths: {},
 };

@@ -6,9 +6,12 @@ import {
 import { RulesSliceData } from "../rules.slice.type";
 import { idMap } from "data/idMap";
 
+type DataswornTree = Parameters<typeof IdParser.getMatches>[1];
+
 export function parseMovesIntoMaps(
   moveCategories: Record<string, Datasworn.MoveCategory>,
-  sort?: boolean
+  sort?: boolean,
+  tree: DataswornTree = IdParser.tree
 ): RulesSliceData["moveMaps"] {
   const moveCategoryMap: Record<string, Datasworn.MoveCategory> = {};
   const nonReplacedMoveCategoryMap: Record<string, Datasworn.MoveCategory> = {};
@@ -44,7 +47,7 @@ export function parseMovesIntoMaps(
             if (replacesId.startsWith("move")) {
               const replaceMatches = IdParser.getMatches(
                 replacesId as PrimaryStringId,
-                IdParser.tree
+                tree
               );
               replaceMatches.forEach((val, key) => {
                 if (val.type === "move") {
@@ -77,7 +80,7 @@ export function parseMovesIntoMaps(
           if (replacesId.startsWith("move_category")) {
             const replaceMatches = IdParser.getMatches(
               replacesId as PrimaryStringId,
-              IdParser.tree
+              tree
             );
             replaceMatches.forEach((val, key) => {
               if (val.type === "move_category") {

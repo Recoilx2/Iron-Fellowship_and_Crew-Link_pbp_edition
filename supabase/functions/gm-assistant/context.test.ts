@@ -51,7 +51,6 @@ function baseEnv(overrides: Partial<GmAssistantEnv> = {}): GmAssistantEnv {
     supabaseUrl: "http://api-gw:8000",
     anonKey: "anon-key",
     siteUrl: "https://site.test",
-    gameSystem: "ironsworn",
     ...overrides,
   };
 }

@@ -1,7 +1,5 @@
 import { ProgressTrack } from "components/features/ProgressTrack";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
 import { useState } from "react";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
 import {
   Difficulty,
   ProgressTrack as IProgressTrack,
@@ -10,27 +8,18 @@ import {
 } from "types/Track.type";
 import { TryItOut } from "./TryItOut";
 
+/** The home page has no play context, so the example is the classic one. */
+const trackDetails: Omit<IProgressTrack, "value"> = {
+  label: "Protect Kingsmark",
+  description:
+    "Serve Jarl Redflame to keep Kingsmark stable and safe from the forces that seek to overthrow him",
+  difficulty: Difficulty.Formidable,
+  type: TrackTypes.Vow,
+  status: TrackStatus.Active,
+  createdDate: new Date(),
+};
+
 export function ExampleTrackSection() {
-  const trackDetails = useGameSystemValue<Omit<IProgressTrack, "value">>({
-    [GAME_SYSTEMS.IRONSWORN]: {
-      label: "Protect Kingsmark",
-      description:
-        "Serve Jarl Redflame to keep Kingsmark stable and safe from the forces that seek to overthrow him",
-      difficulty: Difficulty.Formidable,
-      type: TrackTypes.Vow,
-      status: TrackStatus.Active,
-      createdDate: new Date(),
-    },
-    [GAME_SYSTEMS.STARFORGED]: {
-      label: "Find the missing Exodus Ship",
-      description:
-        "Find The Rebirth, the Exodus ship that recently vanished from the Forge.",
-      difficulty: Difficulty.Formidable,
-      type: TrackTypes.Vow,
-      status: TrackStatus.Active,
-      createdDate: new Date(),
-    },
-  });
 
   const [trackValue, setTrackValue] = useState(28);
 

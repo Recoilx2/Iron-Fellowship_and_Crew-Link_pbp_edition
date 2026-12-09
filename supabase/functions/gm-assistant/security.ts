@@ -139,3 +139,41 @@ export async function isCampaignGm(
   if (status !== 200) return false;
   return rows.some((row) => row.role === "gm");
 }
+
+/**
+ * The catalogue name of a campaign's ruleset (ticket #292): the campaign
+ * row names its ruleset id, and the rulesets catalogue names it. Both
+ * reads carry the caller's JWT, so row-level security stays the only
+ * gate. Any missing row or failed read names nothing (blank), and the
+ * caller falls back to a prompt that names no ruleset rather than
+ * failing the request over a label.
+ */
+export async function campaignRulesetName(
+  env: GmAssistantEnv,
+  callerToken: string,
+  campaignId: string,
+  fetchImpl: UpstreamFetch,
+): Promise<string> {
+  try {
+    const campaign = await postgrest(
+      env,
+      callerToken,
+      `campaigns?id=eq.${encodeURIComponent(campaignId)}&select=ruleset_id`,
+      fetchImpl,
+    );
+    if (campaign.status !== 200 || campaign.rows.length === 0) return "";
+    const rulesetId = (campaign.rows[0] as { ruleset_id?: unknown }).ruleset_id;
+    if (typeof rulesetId !== "string" || !rulesetId.trim()) return "";
+    const ruleset = await postgrest(
+      env,
+      callerToken,
+      `rulesets?id=eq.${encodeURIComponent(rulesetId)}&select=name`,
+      fetchImpl,
+    );
+    if (ruleset.status !== 200 || ruleset.rows.length === 0) return "";
+    const name = (ruleset.rows[0] as { name?: unknown }).name;
+    return typeof name === "string" ? name.trim() : "";
+  } catch {
+    return "";
+  }
+}

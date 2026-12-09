@@ -14,10 +14,8 @@ import { ReferenceModeContext, useReferenceMode } from "hooks/useReferenceMode";
  */
 
 const rulesetsMock = vi.hoisted(() => ({
-  ruleset: undefined,
   defaultExpansions: {},
   thirdPartyExpansions: {},
-  loadIncludedRuleset: vi.fn(),
   loadIncludedExpansion: vi.fn(),
 }));
 vi.mock("hooks/useGameSystem", () => ({ getSystem: () => "ironsworn" }));
@@ -85,7 +83,8 @@ state.rules = createRulesSlice(
   (() => state) as never,
   undefined as never
 );
-state.rules.setBaseRuleset(classic);
+state.rules.baseRuleset = classic;
+state.rules.activeRulesetId = "classic";
 state.rules.expansionIds = [];
 state.rules.rebuildRules();
 state.settings = {

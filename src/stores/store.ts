@@ -15,6 +15,7 @@ import { createAccessibilitySettingsSlice } from "./accessibilitySettings/access
 import { createAppStateSlice } from "./appState/appState.slice";
 import { createHomebrewSlice } from "./homebrew/homebrew.slice";
 import { createRulesSlice } from "./rules/rules.slice";
+import { registerActiveRulesetIdReader } from "data/activeRuleset";
 
 export const useStore = createWithEqualityFn<IStore>()(
   immer((...params) => ({
@@ -33,4 +34,9 @@ export const useStore = createWithEqualityFn<IStore>()(
     rules: createRulesSlice(...params),
   })),
   shallow
+);
+
+// The active-ruleset shim reads the store lazily to avoid an import cycle.
+registerActiveRulesetIdReader(
+  () => useStore.getState().rules.activeRulesetId || undefined,
 );

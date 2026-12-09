@@ -1,0 +1,262 @@
+import { describe, expect, it, vi } from "vitest";
+import { Datasworn } from "@datasworn-community/core";
+import { starforged } from "@datasworn-community/starforged";
+import {
+  createRulesetCatalogue,
+  MountedRulesetPackage,
+  RulesetCatalogueEntry,
+} from "../rulesetCatalogue";
+import type { RulesetTableRow } from "../rulesetCatalogueLoader";
+
+const defaultLoader = vi.hoisted(() => ({
+  loadBuiltIn: vi.fn(),
+  listMounted: vi.fn(),
+  loadMounted: vi.fn(),
+  listRulesetRows: vi.fn(),
+  loadRulesetRow: vi.fn(),
+}));
+
+vi.mock("../rulesetCatalogueLoader", () => ({
+  createDefaultRulesetLoader: () => defaultLoader,
+}));
+
+function tableRow(
+  row: Partial<RulesetTableRow> & Pick<RulesetTableRow, "id" | "name" | "source">,
+): RulesetTableRow {
+  return {
+    creator: null,
+    content: null,
+    settings: {},
+    copied_from: null,
+    ...row,
+  };
+}
+
+// A fake rulesets table: the loader's row reads answer from these rows the
+// way the database table would.
+function fakeLoader(rows: RulesetTableRow[] = []) {
+  return {
+    loadBuiltIn: vi.fn(async (id: string) =>
+      id === "starforged" ? starforged : undefined,
+    ),
+    listMounted: vi.fn(
+      async (): Promise<RulesetCatalogueEntry[]> => [],
+    ),
+    loadMounted: vi.fn(
+      async (): Promise<MountedRulesetPackage | undefined> => undefined,
+    ),
+    listRulesetRows: vi.fn(async (): Promise<RulesetTableRow[]> => rows),
+    loadRulesetRow: vi.fn(
+      async (id: string): Promise<RulesetTableRow | undefined> =>
+        rows.find((row) => row.id === id),
+    ),
+  };
+}
+
+const builtInRows: RulesetTableRow[] = [
+  tableRow({ id: "classic", name: "Ironsworn", source: "builtin" }),
+  tableRow({ id: "starforged", name: "Starforged", source: "builtin" }),
+];
+
+describe("ruleset catalogue", () => {
+  it("lists the built-in classic and starforged rulesets from the table", async () => {
+    const loader = fakeLoader(builtInRows);
+    const catalogue = createRulesetCatalogue(loader);
+
+    const entries = await catalogue.list();
+
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        {
+          id: "classic",
+          name: "Ironsworn",
+          source: "built-in",
+          hasRow: true,
+          creator: null,
+        },
+        {
+          id: "starforged",
+          name: "Starforged",
+          source: "built-in",
+          hasRow: true,
+          creator: null,
+        },
+      ]),
+    );
+    expect(loader.listRulesetRows).toHaveBeenCalledOnce();
+    expect(loader.loadBuiltIn).not.toHaveBeenCalled();
+  });
+
+  it("lists a user ruleset row from the table", async () => {
+    const loader = fakeLoader([
+      ...builtInRows,
+      tableRow({
+        id: "user-ruleset-1",
+        name: "My Ruleset",
+        source: "user",
+        creator: "someone",
+        content: { _id: "mine", type: "ruleset" },
+        settings: { actionTotalCap: 12 },
+      }),
+    ]);
+    const catalogue = createRulesetCatalogue(loader);
+
+    expect(await catalogue.list()).toContainEqual({
+      id: "user-ruleset-1",
+      name: "My Ruleset",
+      source: "user",
+      hasRow: true,
+      creator: "someone",
+    });
+  });
+
+  it("loads starforged's package through the loader, with no table call", async () => {
+    const loader = fakeLoader(builtInRows);
+    const catalogue = createRulesetCatalogue(loader);
+
+    const loaded = await catalogue.load("starforged");
+
+    expect(loaded.id).toBe("starforged");
+    expect(loaded.name).toBe("Starforged");
+    expect(loaded.package).toBe(starforged);
+    expect(loaded.settings).toEqual({});
+    expect(loader.loadBuiltIn).toHaveBeenCalledWith("starforged");
+    expect(loader.listRulesetRows).not.toHaveBeenCalled();
+    expect(loader.loadRulesetRow).not.toHaveBeenCalled();
+  });
+
+  it("loads a user row's content and settings from the table", async () => {
+    const content = {
+      _id: "mine",
+      type: "ruleset",
+    } as unknown as Datasworn.Ruleset;
+    const loader = fakeLoader([
+      tableRow({
+        id: "user-ruleset-1",
+        name: "My Ruleset",
+        source: "user",
+        creator: "someone",
+        content,
+        settings: { actionTotalCap: 12 },
+      }),
+    ]);
+    const catalogue = createRulesetCatalogue(loader);
+
+    const loaded = await catalogue.load("user-ruleset-1");
+
+    expect(loader.loadRulesetRow).toHaveBeenCalledWith("user-ruleset-1");
+    expect(loaded).toEqual({
+      id: "user-ruleset-1",
+      name: "My Ruleset",
+      package: content,
+      settings: { actionTotalCap: 12 },
+    });
+    expect(loader.loadBuiltIn).not.toHaveBeenCalled();
+    expect(loader.loadMounted).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unknown id with a message naming it", async () => {
+    const catalogue = createRulesetCatalogue(fakeLoader(builtInRows));
+
+    await expect(catalogue.load("nope")).rejects.toThrow("nope");
+  });
+
+  it("lists a mounted ruleset with no row yet and returns its raw settings", async () => {
+    const frontier = {
+      _id: "frontier",
+      type: "ruleset",
+    } as unknown as Datasworn.Ruleset;
+    const loader = fakeLoader(builtInRows);
+    loader.listMounted.mockResolvedValue([
+      {
+        id: "frontier",
+        name: "Frontier Ruleset",
+        source: "mounted",
+        hasRow: false,
+        creator: null,
+      },
+    ]);
+    loader.loadMounted.mockResolvedValue({
+      name: "Frontier Ruleset",
+      package: frontier,
+      settings: { actionTotalCap: 12 },
+    });
+
+    const catalogue = createRulesetCatalogue(loader);
+
+    expect(await catalogue.list()).toContainEqual({
+      id: "frontier",
+      name: "Frontier Ruleset",
+      source: "mounted",
+      hasRow: false,
+      creator: null,
+    });
+
+    const loaded = await catalogue.load("frontier");
+    expect(loaded.package).toBe(frontier);
+    expect(loaded.settings).toEqual({ actionTotalCap: 12 });
+  });
+
+  it("lists a mounted ruleset that has a row once, and loads it from the config files", async () => {
+    const frontier = {
+      _id: "frontier",
+      type: "ruleset",
+    } as unknown as Datasworn.Ruleset;
+    const loader = fakeLoader([
+      ...builtInRows,
+      tableRow({ id: "frontier", name: "Frontier Ruleset", source: "mounted" }),
+    ]);
+    loader.listMounted.mockResolvedValue([
+      {
+        id: "frontier",
+        name: "Frontier Ruleset",
+        source: "mounted",
+        hasRow: false,
+        creator: null,
+      },
+    ]);
+    loader.loadMounted.mockResolvedValue({
+      name: "Frontier Ruleset",
+      package: frontier,
+      settings: { actionTotalCap: 12 },
+    });
+    const catalogue = createRulesetCatalogue(loader);
+
+    const entries = await catalogue.list();
+    expect(entries.filter((entry) => entry.id === "frontier")).toEqual([
+      {
+        id: "frontier",
+        name: "Frontier Ruleset",
+        source: "mounted",
+        hasRow: true,
+        creator: null,
+      },
+    ]);
+
+    const loaded = await catalogue.load("frontier");
+    expect(loaded.package).toBe(frontier);
+    expect(loaded.settings).toEqual({ actionTotalCap: 12 });
+  });
+
+  it("does not call the default loader when the catalogue is imported", async () => {
+    await import("../rulesetCatalogue");
+
+    expect(defaultLoader.loadBuiltIn).not.toHaveBeenCalled();
+    expect(defaultLoader.listMounted).not.toHaveBeenCalled();
+    expect(defaultLoader.loadMounted).not.toHaveBeenCalled();
+    expect(defaultLoader.listRulesetRows).not.toHaveBeenCalled();
+    expect(defaultLoader.loadRulesetRow).not.toHaveBeenCalled();
+  });
+
+  it("does not call the loader when the catalogue is created", () => {
+    const loader = fakeLoader();
+
+    createRulesetCatalogue(loader);
+
+    expect(loader.loadBuiltIn).not.toHaveBeenCalled();
+    expect(loader.listMounted).not.toHaveBeenCalled();
+    expect(loader.loadMounted).not.toHaveBeenCalled();
+    expect(loader.listRulesetRows).not.toHaveBeenCalled();
+    expect(loader.loadRulesetRow).not.toHaveBeenCalled();
+  });
+});

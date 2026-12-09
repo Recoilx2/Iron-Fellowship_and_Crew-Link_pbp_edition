@@ -30,8 +30,7 @@ import {
 import { useSnackbar } from "providers/SnackbarProvider";
 import { GuideAndPlayerHeader, GuideOnlyHeader } from "../common";
 import { VisibilityToggleButton } from "../common/VisibilityToggleButton";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import {
   FieldConfig,
   ILocationConfig,
@@ -74,10 +73,7 @@ export function OpenLocation(props: OpenLocationProps) {
   const { showGMFields, showGMTips, isGuidedGame } = useWorldPermissions();
 
   // Todo - replace with world type from datasworn once released
-  const settingId = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: "ironlands",
-    [GAME_SYSTEMS.STARFORGED]: "forge",
-  });
+  const settingId = useRulesetProfile().world.locationConfigKey;
   let settingConfig: ILocationConfig = {
     defaultIcon: {
       key: "GiCompass",

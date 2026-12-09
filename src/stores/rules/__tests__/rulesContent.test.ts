@@ -12,10 +12,8 @@ import { starsmith } from "@datasworn-community/starsmith";
 import { ironsmith } from "@datasworn-community/ironsmith";
 
 const rulesetsMock = vi.hoisted(() => ({
-  ruleset: undefined,
   defaultExpansions: {} as Record<string, Datasworn.Expansion>,
   thirdPartyExpansions: {} as Record<string, Datasworn.Expansion>,
-  loadIncludedRuleset: vi.fn(),
   loadIncludedExpansion: vi.fn(),
 }));
 
@@ -38,7 +36,8 @@ function buildRules(ruleset: Datasworn.Ruleset, expansionIds: string[] = []) {
     undefined as never,
   );
 
-  state.rules.setBaseRuleset(ruleset);
+  state.rules.baseRuleset = ruleset;
+  state.rules.activeRulesetId = ruleset._id;
   state.rules.expansionIds = expansionIds;
   state.rules.rebuildRules();
 
@@ -197,7 +196,8 @@ describe("homebrew expansions", () => {
       (() => state) as never,
       undefined as never,
     );
-    state.rules.setBaseRuleset(classic);
+    state.rules.baseRuleset = classic;
+    state.rules.activeRulesetId = "classic";
     state.rules.expansionIds = ["my_homebrew"];
     state.rules.rebuildRules();
     return state.rules;

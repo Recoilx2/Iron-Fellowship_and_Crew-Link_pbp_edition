@@ -21,4 +21,6 @@ export interface CampaignDocument {
   specialTracks?: Record<string, LegacyTrack>;
   type?: CampaignType;
   theme?: Themes;
+  /** The catalogue id of the ruleset this campaign plays by; fixed at creation. */
+  rulesetId?: string;
 }

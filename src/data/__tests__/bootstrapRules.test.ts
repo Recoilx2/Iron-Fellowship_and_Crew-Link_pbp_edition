@@ -1,29 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootstrapRules } from "../bootstrapRules";
 import {
+  getActiveRulesetId,
   resetActiveRulesetId,
   setActiveRulesetId,
 } from "data/activeRuleset";
-import { resetMechanics } from "config/mechanics.config";
-import { getBaseRulesDefaults } from "stores/rules/baseRules";
-
-const replacementRuleset = {
-  _id: "frontier",
-  oracles: {},
-  moves: {},
-  assets: {},
-  rules: {
-    stats: { grit: { label: "Grit" } },
-    condition_meters: {},
-    special_tracks: {},
-    impacts: {},
-  },
-};
+import { applyMechanics, resetMechanics } from "config/mechanics.config";
 
 const rulesetsMock = vi.hoisted(() => ({
-  ruleset: undefined,
   registerMountedPackages: vi.fn(),
-  loadIncludedRuleset: vi.fn(),
 }));
 vi.mock("hooks/useGameSystem", () => ({ getSystem: () => "ironsworn" }));
 vi.mock("data/rulesets", () => rulesetsMock);
@@ -33,9 +18,7 @@ describe("async ruleset bootstrap", () => {
     resetActiveRulesetId();
     resetMechanics();
     rulesetsMock.registerMountedPackages.mockReset();
-    rulesetsMock.loadIncludedRuleset.mockReset();
     rulesetsMock.registerMountedPackages.mockResolvedValue(undefined);
-    rulesetsMock.loadIncludedRuleset.mockResolvedValue(replacementRuleset);
   });
 
   afterEach(() => {
@@ -43,25 +26,22 @@ describe("async ruleset bootstrap", () => {
     resetMechanics();
   });
 
-  it("registers mounted packages before reading the active ruleset", async () => {
-    await bootstrapRules();
-
-    expect(rulesetsMock.registerMountedPackages).toHaveBeenCalledOnce();
-    expect(
-      rulesetsMock.registerMountedPackages.mock.invocationCallOrder[0],
-    ).toBeLessThan(rulesetsMock.loadIncludedRuleset.mock.invocationCallOrder[0]);
-  });
-
-  it("derives defaults from the replacing ruleset after it is registered", async () => {
+  it("registers mounted packages before returning the ruleset id", async () => {
     rulesetsMock.registerMountedPackages.mockImplementation(async () => {
       setActiveRulesetId("frontier");
+      applyMechanics({ progressTracks: ["Oath", "Trail", "Peril"] });
     });
 
-    const ruleset = await bootstrapRules();
+    const rulesetId = await bootstrapRules();
 
-    expect(ruleset._id).toBe("frontier");
-    expect(rulesetsMock.loadIncludedRuleset).toHaveBeenCalledWith();
-    expect(getBaseRulesDefaults().ruleset).toBe(replacementRuleset);
-    expect(getBaseRulesDefaults().stats).toHaveProperty("grit");
+    expect(rulesetsMock.registerMountedPackages).toHaveBeenCalledOnce();
+    expect(rulesetId).toBe("frontier");
+    expect(getActiveRulesetId()).toBe("frontier");
+  });
+
+  it("returns the configured ruleset id without a mounted replacement", async () => {
+    const rulesetId = await bootstrapRules();
+
+    expect(rulesetId).toBe("classic");
   });
 });

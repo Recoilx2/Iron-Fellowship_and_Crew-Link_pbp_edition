@@ -8,13 +8,20 @@ import { createApiFunction } from "api-calls/createApiFunction";
  * sheet URL; joining goes through joinCampaign.
  */
 export const createCampaign = createApiFunction<
-  { uid: string; campaignName: string; campaignType: CampaignType },
+  {
+    uid: string;
+    campaignName: string;
+    campaignType: CampaignType;
+    /** The picked catalogue ruleset id; `classic` when the caller does not pick. */
+    rulesetId?: string;
+  },
   string
 >(async (params) => {
-  const { campaignName, campaignType } = params;
+  const { campaignName, campaignType, rulesetId } = params;
   const { data, error } = await getSupabaseClient().rpc("create_campaign", {
     cname: campaignName,
     ctype: campaignType,
+    cruleset: rulesetId ?? "classic",
   });
   if (error || !data) {
     throw error ?? new Error("Failed to create campaign.");

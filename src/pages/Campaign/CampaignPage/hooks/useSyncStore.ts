@@ -14,6 +14,7 @@ import { useListenToSharedAssets } from "stores/campaign/currentCampaign/sharedA
 import { useListenToLogs } from "stores/gameLog/useListenToLogs";
 import { useListenToHomebrewContent } from "stores/homebrew/useListenToHomebrewContent";
 import { useSyncTheme } from "providers/ThemeProvider/useSyncTheme";
+import { logError } from "functions/errorReference";
 
 export function useSyncStore() {
   const { campaignId } = useParams();
@@ -24,6 +25,10 @@ export function useSyncStore() {
   const expansionIds = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign?.expansionIds
   );
+  const rulesetId = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
+  );
+  const setRuleset = useStore((store) => store.rules.setRuleset);
 
   useEffect(() => {
     setCampaignId(campaignId);
@@ -31,6 +36,15 @@ export function useSyncStore() {
       setCampaignId(undefined);
     };
   }, [campaignId, setCampaignId]);
+
+  // The campaign plays by its own ruleset (#284): opening a campaign loads
+  // its rules through the catalogue, and opening another one after it
+  // reloads them with no page reload.
+  useEffect(() => {
+    if (rulesetId) {
+      setRuleset(rulesetId).catch((e) => logError("useSyncStore", e));
+    }
+  }, [rulesetId, setRuleset]);
 
   useListenToCurrentCampaignCharacters();
   useListenToCurrentCampaignCharacterAssets();

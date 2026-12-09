@@ -21,6 +21,7 @@ export interface CharacterRow {
   id: string;
   owner_id: string;
   campaign_id: string | null;
+  ruleset_id: string;
   is_active: boolean;
   world_id: string | null;
   name: string;
@@ -84,6 +85,7 @@ export function characterRowToDocument(row: CharacterRow): CharacterDocument {
   return {
     uid: row.owner_id,
     ...(row.campaign_id ? { campaignId: row.campaign_id } : {}),
+    ...(row.ruleset_id ? { rulesetId: row.ruleset_id } : {}),
     isActive: row.is_active,
     ...(row.world_id ? { worldId: row.world_id } : {}),
     name: row.name,
@@ -128,6 +130,7 @@ export function characterRowToDocument(row: CharacterRow): CharacterDocument {
 const documentFieldToColumn: Record<string, string> = {
   uid: "owner_id",
   campaignId: "campaign_id",
+  rulesetId: "ruleset_id",
   isActive: "is_active",
   worldId: "world_id",
   name: "name",
@@ -156,6 +159,7 @@ export function characterUpdateToColumns(
   const rowByDocumentField: Record<string, unknown> = {
     uid: row.owner_id,
     campaignId: row.campaign_id,
+    rulesetId: row.ruleset_id,
     isActive: row.is_active,
     worldId: row.world_id,
     name: row.name,
