@@ -74,3 +74,16 @@ line per harness, what the setup session checked from inside the harness's shell
 
 <!-- Rules that apply only to this project, each naming the incident that
 caused it. General rules go to the master copy instead. -->
+
+Stopgap rules until the matching Baton fixes are synced, then remove them:
+
+- A PR body never puts close/closes/closed/fix/fixes/fixed/resolve/resolves/resolved
+  before an issue number, except the ticket PR's own `Closes #<n>` line for its own
+  ticket. Incident: ship PR #268's "Follow-ups filed under Small fixes #264" closed
+  the Small fixes spec #264 on merge, and `ticket.py lint pr` did not catch it.
+- After any ship to `prod`, merge `origin/prod` into `spec/264-small-fixes` (through
+  `ticket.py`'s base-merge path) before promoting or handing out any Small fixes
+  ticket, and file a ship review's follow-ups `Blocked by: #<the spec>` until it
+  ships. Incident: #266 and #267 were claimed against `spec/264-small-fixes` while
+  their targets existed only on the unshipped `spec/246-...` branch, costing two
+  implementer sessions.
