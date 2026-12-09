@@ -1,16 +1,16 @@
 {
-  "contract_version": "8.4",
-  "master": "/config/.cache/baton",
-  "master_commit": "814ad8c",
+  "contract_version": "8.6",
+  "master": "/config/.cache/baton-8.6",
+  "master_commit": "37ccbc4",
   "master_repo": "Recoilx2/baton",
   "installed": "2026-12-07T18:35:20+00:00",
   "files": {
     ".claude/settings.json": "485e539eda6f44b83a4886c102ea0992eadeab12de5dbbbda18847bd7c032d27",
-    ".github/workflows/agents-contract.yml": "3981c3a812a22d187d8215eda506433e74c005d6f7f3239693473423f5b38236",
-    ".github/workflows/verify.yml.example": "bdba2dbab5a48c6fa3b87a6d5e6256a8bfc2299f39d9fb6f07cb82e0f924a420",
+    ".github/workflows/agents-contract.yml": "b836aaeec1b30c21adc531e6d437f9323ae60ca744747ba41c7c83f5e5dfca33",
+    ".github/workflows/verify.yml.example": "50b8999cbdb0298b73b72e885733083e5a7f5abb850f2e6a277d23411b97fd2c",
     "AGENTS.md": "d08532d0b79a4933f997b3050a57bde41c52a40e0bb29c7922b7ada7e357e4b4",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
-    "docs/agents/contract.md": "03835ac6064af391bf33404496f08768858a12bb86575a7dc6a0a415ff03af70",
+    "docs/agents/contract.md": "cc2a5c88810b4bfb287bfddfceccf252d5dd5b897c6367e44180aad030c39960",
     "docs/agents/labels.json": "62a05c61058313ef0d43b551580460184c92788d7bdfd82415fd893a8e331680",
     "docs/agents/skills.json": "fc7167ba579ed8fa4b0379d35e9586bb2b09b9c050c06e220196fa4d6b2e2b26",
     "docs/agents/templates/bug.md": "a2eb2a79d2276cbc638783097eeb4fbb24df7778957fe49e5bba0930f89f9ed1",
@@ -114,17 +114,17 @@
     "tools/agents/job.py": "0fd1d70dc23cf2f4429965ce9633b83e9f785f8a74acadc70b2bb94fa1439510",
     "tools/agents/mirror.py": "b0ce1ba9831ee6224115e14db67a1d22689afddd276c49675734db6e578cf0e1",
     "tools/agents/relay.py": "781dbfafe2d1d28639ca7f2ead65f3cbc8f6de52750ba9377e5da6701d0bd811",
-    "tools/agents/setup/README.md": "53a6ca7a4e627645d239fdbd88b91ea02ce3be9886fc54cf539fb4d92c05c09c",
+    "tools/agents/setup/README.md": "c9546c88c108ed7c8a891f21536c930b63dc96108311f6fcb75ad96173a13d4f",
     "tools/agents/setup/__init__.py": "b0fd2e3060210d616b457468d2c29e89e39a357f5d1b08db363611671506555c",
     "tools/agents/setup/__main__.py": "bc6412e3080ca8a4fd586e455a58a08cb8e3e96eacce34fff1901fbb72a25281",
     "tools/agents/setup/base.py": "c376424cfd6bfe8a4593f81d982cbba3e73db499d871aeb6441723b1b0540ae6",
     "tools/agents/setup/checks.py": "1ccc5884073924c4a71419bff29e0df57d57994d5210bbd17f5df4ac7598cb71",
-    "tools/agents/setup/ci.py": "4dd0b95d90d93a9118df47f38ecafe69c1e1856f87597f0dc1003fbfcc0b13bb",
+    "tools/agents/setup/ci.py": "ed9632b294a92f7a34bad7568d9f9a918b169e951409821e36bb4de3d56ab8e7",
     "tools/agents/setup/configs.py": "0603e05487d6ab986c94e5b06e7bc29cd24a54b78b5ee92907e6b2ebcafb9828",
     "tools/agents/setup/extras.py": "a0047cd61a22399e4d34b164acd0a0e1ffba2969f218a4c20bd6bc0a4a8713d6",
     "tools/agents/setup/gitignore.py": "42e518958500dd2affb1df9ee699ebba27950149a8dda713ab520947b2d390d0",
     "tools/agents/setup/guard.py": "2a8d1afe82d5cc224c795738f107a991bfd0f2b8232b7cb695e257b49b933a38",
-    "tools/agents/setup/lifecycle.py": "900ae761dc983927053c90946e7ef8b0ce30cce1b0708f2fe8c06fe549ca18ea",
+    "tools/agents/setup/lifecycle.py": "91f2b58c02411e6f68a53fb008820472f91e813a616ec6f454c60c02cc726000",
     "tools/agents/setup/probes.py": "5ed6c3de1e29548bc71659e1d17a2baaf2d135783db682d7bea2133a79420ebf",
     "tools/agents/setup/progress.py": "06b10c7c42ff1699458efc09d5da1be462aeb6cc4defd1223a1ff13e476dd9e1",
     "tools/agents/setup/project.py": "d2fbfcb1ccb8a888a266e24c4f920921dc0917fe29a79543bad8f89bd413bae5",
@@ -138,13 +138,13 @@
     "tools/agents/ticketlib/approval.py": "b9ce0bbc5c373ef05920595eae3a559f1d8865a6c26502e16e67f8de70dd03bf",
     "tools/agents/ticketlib/audit.py": "8075a77e6202783e37a47bc9c778d6918c52e49f16c1402bdb435b14bd85a4ca",
     "tools/agents/ticketlib/batch.py": "fc99b1858609a0f5e7bac5e6e57990aa802f4560205a709d00f5e89dc1426528",
-    "tools/agents/ticketlib/claims.py": "d244b6c5cc1d5d95af5e458a89d1c8555c79f4728a09909a468732422f30e0f1",
+    "tools/agents/ticketlib/claims.py": "727c6bd8c9530fc4d2c69578093ba1ed2295a26cfa28c0ebecf65d96dad1cae7",
     "tools/agents/ticketlib/cli.py": "cb2d451c7f9ceec50b4e223284424d50d4de1b7c181f0ced3549f057844f3e89",
     "tools/agents/ticketlib/decisions.py": "81c1eae00d1b3d28ad9dbd48fde2ad4df0b27b8ca3be44e92fb856080d9fed22",
     "tools/agents/ticketlib/github.py": "b1c89861900b9b2b408229f87457b59c96bbacd6f0ffdc6cb5c850ca81057725",
     "tools/agents/ticketlib/housekeep.py": "23c7727168adc6b79966f5a60d431667dc9fff99dbe8ca680ae62a539b43cd8e",
     "tools/agents/ticketlib/merge.py": "499fdfb8412cf15eec63a49c1b016c7d56df494123e122b5a96e35db305e0b68",
-    "tools/agents/ticketlib/model.py": "79ee86fe12320c0953abaa46db478be9cbab5e1179d890431399f464ff255443",
+    "tools/agents/ticketlib/model.py": "b1638fe0d06d994e4bcdbbde1b86dc346dd0f26ec518e7a3b1137f2932a836d6",
     "tools/agents/ticketlib/nextjob.py": "2ef3cb072dde5bc0e744f20da81b6e99125991f00327d2836fb04bc2eb970205",
     "tools/agents/ticketlib/planning.py": "171d745684ff17a42801d253d43af7f98ca941c40fbe720ae2f95da85090be5c",
     "tools/agents/ticketlib/reports.py": "642c3f01396dea38f7db9ee02f24f72e6e158c7b539178bad740f1a632708853",
@@ -162,11 +162,11 @@
     "preexisting": [],
     "files": {
       ".github/workflows/verify.yml": {
-        "after": "d4198c55fcc69dd779dcaf52705067f8431a3db96ec008b8c6a65873d22286da"
+        "after": "876c2a6b01772d44f11b0d8a21e5b8d5e012061b72964c3327042af913acf996"
       }
     },
     "gitignore_created": false,
     "work_created": true
   },
-  "synced": "2026-12-08T13:41:51+00:00"
+  "synced": "2026-12-09T18:36:14+00:00"
 }
