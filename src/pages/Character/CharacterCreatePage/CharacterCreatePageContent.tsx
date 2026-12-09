@@ -11,7 +11,14 @@ import { ExpansionsAndHomebrew } from "./components/ExpansionsAndHomebrew";
 import { Stats } from "./components/Stats";
 import { Assets } from "./components/Assets";
 import { AssetDocument } from "api-calls/assets/_asset.type";
-import { Box, Button } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  LinearProgress,
+  Stack,
+  Typography,
+} from "@mui/material";
 import { useStore } from "stores/store";
 import { addCharacterToCampaign } from "api-calls/campaign/addCharacterToCampaign";
 import {
@@ -57,16 +64,38 @@ export function CharacterCreatePageContent() {
   const setRuleset = useStore((store) => store.rules.setRuleset);
   const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
 
+  const [rulesetLoadFailed, setRulesetLoadFailed] = useState(false);
+  const [rulesetLoadAttempt, setRulesetLoadAttempt] = useState(0);
+
   // Build the character against its campaign's ruleset (#455): on a fresh
   // page load the store still holds the start-up ruleset, so load the
   // campaign's first. This also covers arriving in-app from elsewhere.
   useEffect(() => {
-    if (campaignRulesetId && campaignRulesetId !== activeRulesetId) {
-      setRuleset(campaignRulesetId).catch((e) =>
-        logError("CharacterCreatePageContent", e)
-      );
+    if (
+      campaignRulesetId &&
+      campaignRulesetId !== activeRulesetId &&
+      !rulesetLoadFailed
+    ) {
+      setRuleset(campaignRulesetId).catch((e) => {
+        logError("CharacterCreatePageContent", e);
+        setRulesetLoadFailed(true);
+      });
     }
-  }, [campaignRulesetId, activeRulesetId, setRuleset]);
+  }, [
+    campaignRulesetId,
+    activeRulesetId,
+    setRuleset,
+    rulesetLoadFailed,
+    rulesetLoadAttempt,
+  ]);
+
+  // Nothing of the form may build against the start-up ruleset while the
+  // campaign's ruleset (or the campaign itself) is still loading: stats,
+  // assets and name oracles would come from the wrong ruleset.
+  const awaitingCampaignRuleset =
+    Boolean(campaignId) &&
+    !rulesetLoadFailed &&
+    (!campaignRulesetId || activeRulesetId !== campaignRulesetId);
 
   const { control, watch, handleSubmit } = useForm<Form>({
     disabled: loading,
@@ -125,22 +154,47 @@ export function CharacterCreatePageContent() {
           "&>form>:not(*:first-of-type)": { mt: 2 },
         }}
       >
-        <form onSubmit={handleSubmit(onSubmit)}>
-          <CharacterDetails control={control} watch={watch} />
-          {!campaignId && <ExpansionsAndHomebrew control={control} />}
-          <Stats control={control} />
-          <Assets control={control} campaignId={campaignId || undefined} />
-          <Box display={"flex"} justifyContent={"flex-end"}>
-            <Button
-              variant={"contained"}
-              type={"submit"}
-              onClick={() => {}}
-              disabled={loading}
-            >
-              Create Character
-            </Button>
-          </Box>
-        </form>
+        {rulesetLoadFailed ? (
+          <Stack spacing={2}>
+            <Alert severity={"error"}>
+              Could not load this campaign&apos;s ruleset.
+            </Alert>
+            <Box>
+              <Button
+                variant={"outlined"}
+                type={"button"}
+                onClick={() => {
+                  setRulesetLoadFailed(false);
+                  setRulesetLoadAttempt((attempt) => attempt + 1);
+                }}
+              >
+                Retry
+              </Button>
+            </Box>
+          </Stack>
+        ) : awaitingCampaignRuleset ? (
+          <Stack spacing={2}>
+            <LinearProgress />
+            <Typography>Loading this campaign&apos;s ruleset…</Typography>
+          </Stack>
+        ) : (
+          <form onSubmit={handleSubmit(onSubmit)}>
+            <CharacterDetails control={control} watch={watch} />
+            {!campaignId && <ExpansionsAndHomebrew control={control} />}
+            <Stats control={control} />
+            <Assets control={control} campaignId={campaignId || undefined} />
+            <Box display={"flex"} justifyContent={"flex-end"}>
+              <Button
+                variant={"contained"}
+                type={"submit"}
+                onClick={() => {}}
+                disabled={loading}
+              >
+                Create Character
+              </Button>
+            </Box>
+          </form>
+        )}
       </PageContent>
     </>
   );
