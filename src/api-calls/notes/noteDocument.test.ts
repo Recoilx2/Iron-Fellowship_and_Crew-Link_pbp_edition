@@ -256,6 +256,9 @@ describe("note document (session store)", () => {
 
     expect(opened).toEqual(KINDS.map((kind) => kind.documentName));
     expect(closes).toBe(KINDS.length);
+    // A successful write never touches the saved copy: no contents
+    // table (or worlds row) is queried on the way through (ticket #475).
+    expect(fake.fromCalls).toEqual([]);
     for (const { documentName } of KINDS) {
       expect(
         readNoteTextFromDoc(docs.get(documentName) as Y.Doc)
