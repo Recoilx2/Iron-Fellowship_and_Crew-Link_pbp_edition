@@ -7,23 +7,23 @@ A companion app for Ironsworn and Starforged, reshaped so a group plays a campai
 ### Play
 
 **Ruleset**:
-The complete rules a campaign plays by: stats, moves, oracles and assets. It is a built-in one (Ironsworn, Starforged, Starforged with Sundered Isles) or one built from the owner's documents. Each campaign has exactly one; one server hosts campaigns with different rulesets side by side.
+The complete rules a campaign plays by: stats, moves, oracles and assets. It is a built-in one (Ironsworn, Starforged, Starforged with Sundered Isles) or one built from the owner's documents. Planned: each campaign will have exactly one, and one server will host campaigns with different rulesets side by side.
 _Avoid_: Game system, rule set, flavour
 
 **Playset**:
-A reusable world-and-adventure package: locations with maps, NPCs, lore, random tables, plot steps, an introduction for everyone, and content filters. Starting a campaign from a playset copies it into a new world, so play never changes the playset.
+Planned: a reusable world-and-adventure package: locations with maps, NPCs, lore, random tables, plot steps, an introduction for everyone, and content filters. Starting a campaign from a playset copies it into a new world, so play never changes the playset.
 _Avoid_: Module, setting, world (the copy a campaign plays in)
 
 **Builder**:
-The AI-assisted tool for setting up a ruleset or a playset. It reads the owner's documents (Markdown, plain text, or PDFs with real text) and works with the owner in conversation: extracting content, converting tables, and drafting house rules. Every change is a proposal the owner approves. It is separate from the GM assistant, which helps during play.
+Planned: the AI-assisted tool for setting up a ruleset or a playset. It reads the owner's documents (Markdown, plain text, or PDFs with real text) and works with the owner in conversation: extracting content, converting tables, and drafting house rules. Every change is a proposal the owner approves. It is separate from the GM assistant, which helps during play.
 _Avoid_: Importer, parser, playset builder
 
 **Token**:
-A marker on a location's hex map for a character, an NPC or the party. Players move only their own character's token (and the party token when it is assigned to them); GMs move any token.
+Planned: a marker on a location's hex map for a character, an NPC or the party. Players move only their own character's token (and the party token when it is assigned to them); GMs move any token.
 _Avoid_: Pin, marker, mini
 
 **Party token**:
-One token standing for the whole group, which the GM assigns to a single player to move.
+Planned: one token standing for the whole group, which the GM assigns to a single player to move.
 _Avoid_: Group token, team token
 
 **Campaign**:
@@ -81,25 +81,25 @@ A single entry in a channel: text, images, a roll, or a mix. It can be edited by
 _Avoid_: Message, entry
 
 **Whisper**:
-A post in a shared channel that only its author, its chosen recipients and the campaign's GMs can read. Everyone else sees nothing of it, not even that it exists. It stays in the channel's flow; it is not a separate channel.
+Planned: a post in a shared channel that only its author, its chosen recipients and the campaign's GMs can read. Everyone else sees nothing of it, not even that it exists. It stays in the channel's flow; it is not a separate channel.
 _Avoid_: Secret post, private post, direct message (that is its own channel)
 
 **Reaction**:
-One of a fixed set of emoji that a person attaches to a post; each person can add several different ones to the same post.
+Planned: one of a fixed set of emoji that a person attaches to a post; each person can add several different ones to the same post.
 _Avoid_: Like, emote
 
 **Thread**:
-A post together with the posts that reply to it. It is one level deep: a post inside a thread cannot start its own thread.
+Planned: a post together with the posts that reply to it. It is one level deep: a post inside a thread cannot start its own thread.
 _Avoid_: Reply chain, reply (the GM assistant's answers are its replies)
 
 ### Oracles
 
 **Cursed die**:
-An extra d10 rolled alongside an oracle roll in a Sundered Isles campaign, when the campaign has it turned on. On a 10, the roll uses the table's cursed table.
+Planned: an extra d10 rolled alongside an oracle roll in a Sundered Isles campaign, when the campaign has it turned on. On a 10, the roll uses the table's cursed table.
 _Avoid_: Curse roll
 
 **Cursed table**:
-The cursed version of an oracle table. Depending on its data, it either replaces the normal result (reusing the same roll) or adds a second roll on the cursed table.
+Planned: the cursed version of an oracle table. Depending on its data, it either replaces the normal result (reusing the same roll) or adds a second roll on the cursed table.
 _Avoid_: Curse oracle
 
 ### GM tools
