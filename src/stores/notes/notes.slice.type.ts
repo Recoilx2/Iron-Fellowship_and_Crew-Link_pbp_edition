@@ -51,9 +51,7 @@ export interface NotesSliceActions {
     campaignId: string | undefined,
     characterId: string | undefined,
     noteId: string,
-    title: string,
-    content: Uint8Array | undefined,
-    isBeaconRequest?: boolean
+    title: string
   ) => Promise<void>;
   updateNoteOrder: (
     note: { source: NoteSource; id: string },
