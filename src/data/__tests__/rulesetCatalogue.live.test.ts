@@ -249,6 +249,48 @@ describe.skipIf(!config)("rulesets table", () => {
     expect(await readRowAsAdmin(row.id)).not.toBeNull();
   });
 
+  it("refuses inserting a user ruleset with an explicit id, or changing its id later (#455, decision #299)", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+
+    const explicit = await creator.client.from("rulesets").insert({
+      id: "chosen-by-browser",
+      name: "Chosen Id Ruleset",
+      creator: creator.userId,
+      source: "user",
+      content: { _id: "chosen", type: "ruleset" },
+      settings: {},
+    });
+    expect(explicit.error).toBeTruthy();
+    const { data: explicitRows } = await adminClient(cfg)
+      .from("rulesets")
+      .select("id")
+      .eq("id", "chosen-by-browser");
+    expect(explicitRows).toEqual([]);
+
+    // Omitting the id still works, and the database generates it.
+    const row = await createUserRuleset(creator);
+    expect(row.id).not.toBe("chosen-by-browser");
+
+    for (const newId of ["chosen-by-browser", crypto.randomUUID()]) {
+      const change = await creator.client
+        .from("rulesets")
+        .update({ id: newId })
+        .eq("id", row.id);
+      expect(change.error).toBeTruthy();
+    }
+    expect(await readRowAsAdmin(row.id)).toMatchObject({
+      id: row.id,
+      name: "My Ruleset",
+      source: "user",
+      creator: creator.userId,
+    });
+    const { data: shadowRows } = await adminClient(cfg)
+      .from("rulesets")
+      .select("id")
+      .eq("id", "chosen-by-browser");
+    expect(shadowRows).toEqual([]);
+  });
+
   it("refuses to delete a ruleset a lone character uses (#288)", { timeout: 60000 }, async () => {
     const creator = track(await createPerson(cfg, "creator"));
     const row = await createUserRuleset(creator);
