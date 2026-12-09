@@ -2,7 +2,11 @@ import { CreateSliceType } from "stores/store.type";
 import { NoteSource, NotesSlice } from "./notes.slice.type";
 import { defaultNotesSlice } from "./notes.slice.default";
 import { listenToNotes } from "api-calls/notes/listenToNotes";
-import { listenToNoteContent } from "api-calls/notes/listenToNoteContent";
+import {
+  campaignNoteRef,
+  characterNoteRef,
+  noteDocumentStore,
+} from "api-calls/notes/noteDocument";
 import { addNote } from "api-calls/notes/addNote";
 import { updateNote } from "api-calls/notes/updateNote";
 import { updateNoteOrder } from "api-calls/notes/updateNoteOrder";
@@ -56,10 +60,12 @@ export const createNotesSlice: CreateSliceType<NotesSlice> = (
       return () => {};
     }
 
-    return listenToNoteContent(
-      note.source === NoteSource.Campaign ? campaignId : undefined,
-      note.source === NoteSource.Character ? characterId : undefined,
-      note.id,
+    const ref =
+      note.source === NoteSource.Campaign
+        ? campaignNoteRef(note.id)
+        : characterNoteRef(note.id);
+    return noteDocumentStore.followSavedBytes(
+      ref,
       (content) => {
         set((store) => {
           if (
@@ -73,7 +79,11 @@ export const createNotesSlice: CreateSliceType<NotesSlice> = (
       (error) => {
         logError("notes.slice", error);
       },
-      currentUserIsGm(state)
+      {
+        campaignId:
+          note.source === NoteSource.Campaign ? campaignId : undefined,
+        isGM: currentUserIsGm(state),
+      }
     );
   },
 
@@ -124,22 +134,12 @@ export const createNotesSlice: CreateSliceType<NotesSlice> = (
     });
   },
 
-  updateNote: (
-    source,
-    campaignId,
-    characterId,
-    noteId,
-    title,
-    content,
-    isBeaconRequest
-  ) => {
+  updateNote: (source, campaignId, characterId, noteId, title) => {
     return updateNote({
       campaignId: source === NoteSource.Campaign ? campaignId : undefined,
       characterId: source === NoteSource.Character ? characterId : undefined,
       noteId,
       title,
-      content,
-      isBeaconRequest,
     });
   },
 

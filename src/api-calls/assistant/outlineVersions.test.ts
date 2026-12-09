@@ -29,6 +29,30 @@ function editorContentsRow(text: string): Record<string, unknown> {
 }
 
 vi.mock("config/supabase.config");
+
+// The Note document module's session opener is spied on here
+// (ticket #469 item 6), delegating to the real one: Apply and Undo must
+// open their session through the module, not a bespoke note-server
+// session of their own, which the provider seam below cannot tell apart.
+const openedSessions = vi.hoisted(() => ({
+  calls: [] as unknown[][],
+}));
+vi.mock("api-calls/notes/noteDocument", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("api-calls/notes/noteDocument")>();
+  return {
+    ...actual,
+    openNoteDocumentSession: (
+      ...args: Parameters<typeof actual.openNoteDocumentSession>
+    ) => {
+      openedSessions.calls.push(args);
+      return actual.openNoteDocumentSession(...args);
+    },
+  };
+});
+
+const SAVE_FAILED = /Couldn't save the note\. Try again\. \(ref: [A-Z0-9]{6}\)/;
+
 vi.mock("config/hocuspocus.config", () => ({
   getCampaignNoteDocumentName: (id: string) => `campaign-notes/${id}`,
   getHocuspocusUrl: () => "ws://notes.test/hocuspocus",
@@ -166,6 +190,7 @@ beforeEach(() => {
   state.contentRows = [];
   state.lookups = [];
   server.docs.clear();
+  openedSessions.calls.length = 0;
   server.opened = [];
   server.destroyed = 0;
   server.acknowledge = true;
@@ -275,6 +300,35 @@ describe("outline versions", () => {
     // Nothing is written over REST any more.
     expect(state.upsertedContents).toHaveLength(0);
     expect(server.destroyed).toBe(1);
+  });
+
+  it("apply opens its session through the Note document module", async () => {
+    seedServer("campaign-notes/outline-1", "Act one.");
+
+    await applyOutlineRevision({
+      campaignId: "campaign-1",
+      outlineId: "outline-1",
+      proposedText: "Act one revised.",
+    });
+
+    expect(openedSessions.calls).toEqual([
+      [{ kind: "campaign", id: "outline-1" }],
+    ]);
+    expect(serverText("campaign-notes/outline-1")).toBe("Act one revised.");
+  });
+
+  it("apply that cannot reach the note server fails with the module's generic message and correlation id", async () => {
+    server.authFail = true;
+
+    await expect(
+      applyOutlineRevision({
+        campaignId: "campaign-1",
+        outlineId: "outline-1",
+        proposedText: "New.",
+      })
+    ).rejects.toThrow(SAVE_FAILED);
+    expect(state.inserted).toHaveLength(0);
+    expect(state.upsertedContents).toHaveLength(0);
   });
 
   it("apply with a blank outline replaces without keeping a version", async () => {
@@ -441,6 +495,41 @@ describe("outline versions", () => {
     expect(state.upsertedContents).toHaveLength(0);
     expect(serverText("campaign-notes/outline-1")).toBe("First plan.");
     expect(state.deleted).toEqual([{ column: "id", value: "version-1" }]);
+  });
+
+  it("undo opens its session through the Note document module", async () => {
+    state.versionRows = [
+      versionRow("version-1", "First plan.", "2026-11-14T00:01:00Z"),
+    ];
+    seedServer("campaign-notes/outline-1", "Later plan.");
+
+    await undoOutlineRevision({
+      campaignId: "campaign-1",
+      outlineId: "outline-1",
+      versionId: "version-1",
+    });
+
+    expect(openedSessions.calls).toEqual([
+      [{ kind: "campaign", id: "outline-1" }],
+    ]);
+    expect(serverText("campaign-notes/outline-1")).toBe("First plan.");
+  });
+
+  it("undo that cannot reach the note server fails with the module's generic message and correlation id", async () => {
+    state.versionRows = [
+      versionRow("version-1", "First plan.", "2026-11-14T00:01:00Z"),
+    ];
+    server.authFail = true;
+
+    await expect(
+      undoOutlineRevision({
+        campaignId: "campaign-1",
+        outlineId: "outline-1",
+        versionId: "version-1",
+      })
+    ).rejects.toThrow(SAVE_FAILED);
+    expect(state.deleted).toHaveLength(0);
+    expect(state.upsertedContents).toHaveLength(0);
   });
 
   it("undo whose row delete misses after the restore counts as done", async () => {
