@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { decodeNoteText } from "../src/api-calls/notes/noteText";
 import {
   campaignUrl,
   createCampaignAs,
@@ -86,6 +87,27 @@ test.describe("world description", () => {
     return editor;
   }
 
+  // The note server persists its copy to the world row with a delay of
+  // up to 10 seconds, so a reload right after typing can re-seed the
+  // old text. Poll the saved copy first, as the outline second-page
+  // spec does, so the reload below is deterministic (ticket #469).
+  async function savedDescriptionText(): Promise<string> {
+    const { data, error } = await gm.client
+      .from("worlds")
+      .select("description")
+      .eq("id", worldId);
+    expect(error).toBeNull();
+    const description = (data?.[0] as { description?: unknown } | undefined)
+      ?.description;
+    if (typeof description !== "string") {
+      return "";
+    }
+    return decodeNoteText(description)
+      .split("\n")
+      .filter((line) => line.trim().length > 0)
+      .join("\n");
+  }
+
   test("the GM edits the world description and reloads to see it; a guided player reads it", async ({
     browser,
     page,
@@ -96,6 +118,9 @@ test.describe("world description", () => {
     await editor.click();
     await page.keyboard.type(descriptionText);
     await expect(editor).toContainText(descriptionText);
+    await expect
+      .poll(() => savedDescriptionText(), { timeout: 30000 })
+      .toBe(descriptionText);
 
     await page.reload();
     const reloadedEditor = await openWorldDescription(page);

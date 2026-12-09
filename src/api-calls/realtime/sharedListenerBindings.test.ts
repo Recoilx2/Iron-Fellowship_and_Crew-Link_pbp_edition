@@ -146,7 +146,7 @@ beforeEach(() => {
 describe("shared-data listeners use broadcasts only", () => {
   it("notes: GMs get both campaign topics, players only the shared one", async () => {
     listenToNotes("campaign-1", undefined, noop, noop, true);
-    listenToNoteContent("campaign-1", undefined, "note-1", noop, noop, true);
+    listenToNoteContent("campaign-1", false, "note-1", noop, noop, true);
     await settle();
     expect(spies.params).toHaveLength(2);
     for (const params of spies.params) {
@@ -158,7 +158,7 @@ describe("shared-data listeners use broadcasts only", () => {
 
     spies.params.splice(0);
     listenToNotes("campaign-1", undefined, noop, noop);
-    listenToNoteContent("campaign-1", undefined, "note-1", noop, noop);
+    listenToNoteContent("campaign-1", false, "note-1", noop, noop);
     await settle();
     expect(spies.params).toHaveLength(2);
     for (const params of spies.params) {
@@ -318,7 +318,7 @@ describe("owner-only listeners stay on postgres_changes", () => {
     listenToProgressTracks("campaign-1", undefined, "active", noop, noop, noop);
     listenToProgressTracks(undefined, "character-1", "active", noop, noop, noop);
     listenToNotes(undefined, "character-1", noop, noop);
-    listenToNoteContent(undefined, "character-1", "note-1", noop, noop);
+    listenToNoteContent(undefined, true, "note-1", noop, noop);
 
     expect(spies.params.length).toBeGreaterThanOrEqual(16);
     for (const params of spies.params) {

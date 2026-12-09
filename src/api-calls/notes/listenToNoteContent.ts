@@ -26,15 +26,18 @@ import { decodeNoteContent } from "./noteContent";
  */
 export function listenToNoteContent(
   campaignId: string | undefined,
-  characterId: string | undefined,
+  // A flag, not an id (ticket #469): the character branch reads only
+  // the note id below, so callers say which kind of note this is
+  // instead of passing an id that is never used as one.
+  isCharacterNote: boolean,
   noteId: string,
   onContent: (content?: Uint8Array) => void,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   onError: (error: any) => void,
   isGM = false
 ): PlainUnsubscribe {
-  if (!characterId && !campaignId) {
-    onError("Either campaign or character ID is required.");
+  if (!isCharacterNote && !campaignId) {
+    onError("A campaign ID or a character note is required.");
     return () => {};
   }
   const client = getSupabaseClient();
@@ -50,7 +53,7 @@ export function listenToNoteContent(
       onContent(undefined);
     }
   };
-  if (characterId) {
+  if (isCharacterNote) {
     return listenToRows<CharacterNoteContentRow>({
       client,
       channelName: constructCharacterNoteContentChannelName(noteId),
@@ -79,7 +82,7 @@ export function listenToNoteContent(
     });
   }
   if (!campaignId) {
-    onError("Either campaign or character ID is required.");
+    onError("A campaign ID or a character note is required.");
     return () => {};
   }
   return listenToRows<CampaignNoteContentRow>({
