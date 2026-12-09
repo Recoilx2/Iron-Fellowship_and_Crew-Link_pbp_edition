@@ -10,7 +10,11 @@ import {
   getWorldDescriptionDocumentName,
   getWorldNoteDocumentName,
 } from "config/hocuspocus.config";
-import { logError, mintErrorReference } from "functions/errorReference";
+import {
+  logError,
+  mintErrorReference,
+  rememberReference,
+} from "functions/errorReference";
 import type { Unsubscribe } from "api-calls/helpers.type";
 import {
   CAMPAIGN_NOTE_CONTENTS_TABLE,
@@ -148,10 +152,20 @@ export interface NoteDocumentStore {
   ): Unsubscribe;
 }
 
-function noteSaveFailed(cause: unknown): Error {
+/**
+ * The module's generic write-failure error: a plain message plus a
+ * correlation id, with the cause logged under the same id. Session
+ * callers that open a session directly (outline Apply and Undo) route
+ * their session failures through here (ticket #469) so they show the
+ * same message as every other note write. The id is remembered on the
+ * error, so a surrounding API wrapper shows the same one.
+ */
+export function noteSaveFailed(cause: unknown): Error {
   const ref = mintErrorReference();
+  const error = new Error(`Couldn't save the note. Try again. (ref: ${ref})`);
+  rememberReference(error, ref);
   logError(`Could not save the note (ref: ${ref})`, cause);
-  return new Error(`Couldn't save the note. Try again. (ref: ${ref})`);
+  return error;
 }
 
 /**
@@ -321,6 +335,19 @@ function decodeSavedContent(content: string | null): Uint8Array | null {
 }
 
 /**
+ * The seed bytes for a world row's saved description (ticket #469): the
+ * world row carries the description's saved copy as base64, and this
+ * module is the one place that decodes that column, so the world row
+ * mapping hands its saved description here instead of decoding it
+ * itself. A missing or undecodable saved copy seeds nothing.
+ */
+export function worldDescriptionSeedBytes(
+  savedDescription: string | null
+): Uint8Array | undefined {
+  return decodeSavedContent(savedDescription) ?? undefined;
+}
+
+/**
  * Reads saved copies straight from their tables: the note contents rows
  * for note kinds, the world row's description column for a world
  * description. This module is the one place that names those tables for
@@ -400,7 +427,7 @@ function followSavedBytesFromTables(
     case "character":
       return listenToNoteContent(
         undefined,
-        ref.id,
+        true,
         ref.id,
         onBytes,
         onError
@@ -408,7 +435,7 @@ function followSavedBytesFromTables(
     case "campaign":
       return listenToNoteContent(
         options?.campaignId,
-        undefined,
+        false,
         ref.id,
         onBytes,
         onError,

@@ -47,6 +47,35 @@ vi.mock("config/supabase.config", () => ({
   }),
 }));
 
+// The saved-copy listeners the session store delegates to (ticket #469
+// item 7): recorded here so the delegation test can check the session
+// store's follower reaches the right listener for each note kind,
+// without a live stack.
+const followerCalls = vi.hoisted(() => ({
+  noteContent: [] as unknown[][],
+  worldNoteContent: [] as unknown[][],
+  world: [] as unknown[][],
+}));
+vi.mock("./listenToNoteContent", () => ({
+  listenToNoteContent: (...args: unknown[]) => {
+    followerCalls.noteContent.push(args);
+    return () => {};
+  },
+}));
+vi.mock("api-calls/world/worldNotes", () => ({
+  WORLD_NOTE_CONTENTS_TABLE: "world_note_contents",
+  listenToWorldNoteContent: (...args: unknown[]) => {
+    followerCalls.worldNoteContent.push(args);
+    return () => {};
+  },
+}));
+vi.mock("api-calls/world/listenToWorld", () => ({
+  listenToWorld: (...args: unknown[]) => {
+    followerCalls.world.push(args);
+    return () => {};
+  },
+}));
+
 function savedContent(text: string): string {
   const doc = new Y.Doc();
   replaceNoteTextInDoc(doc, text);
@@ -87,6 +116,9 @@ const KINDS: Array<{ label: string; ref: NoteRef; documentName: string }> = [
 beforeEach(() => {
   fake.saved.clear();
   fake.fromCalls.length = 0;
+  followerCalls.noteContent.length = 0;
+  followerCalls.worldNoteContent.length = 0;
+  followerCalls.world.length = 0;
 });
 
 // Seam under test: the Note document module's interface (ticket #425),
@@ -310,5 +342,71 @@ describe("note document (session store)", () => {
       "world_note_contents",
       "worlds",
     ]);
+  });
+
+  it("delegates its saved-copy follower to the saved-copy listeners for each note kind", () => {
+    const store = createSessionNoteDocumentStore({
+      openSession: async () => {
+        throw new Error("must not open a session for a saved-copy follow");
+      },
+    });
+    const seenBytes: Array<Uint8Array | undefined> = [];
+    const seenErrors: unknown[] = [];
+    const onBytes = (bytes?: Uint8Array) => {
+      seenBytes.push(bytes);
+    };
+    const onError = (error: unknown) => {
+      seenErrors.push(error);
+    };
+
+    store.followSavedBytes(
+      characterNoteRef("character-note-1"),
+      onBytes,
+      onError
+    );
+    expect(followerCalls.noteContent).toEqual([
+      [undefined, true, "character-note-1", onBytes, onError],
+    ]);
+
+    store.followSavedBytes(
+      campaignNoteRef("campaign-note-1"),
+      onBytes,
+      onError,
+      { campaignId: "campaign-1", isGM: true }
+    );
+    expect(followerCalls.noteContent.at(-1)).toEqual([
+      "campaign-1",
+      false,
+      "campaign-note-1",
+      onBytes,
+      onError,
+      true,
+    ]);
+
+    store.followSavedBytes(worldNoteRef("world-note-1"), onBytes, onError, {
+      isGM: true,
+    });
+    expect(followerCalls.worldNoteContent).toEqual([
+      ["world-note-1", onBytes, onError, true],
+    ]);
+
+    const stop = store.followSavedBytes(
+      worldDescriptionRef("world-1"),
+      onBytes,
+      onError,
+      { isGM: true }
+    );
+    expect(typeof stop).toBe("function");
+    const worldCall = followerCalls.world.at(-1);
+    expect(worldCall?.[0]).toBe("world-1");
+    expect(worldCall?.[2]).toBe(onError);
+    expect(worldCall?.[3]).toBe(true);
+    const onWorld = worldCall?.[1] as (
+      world?: { worldDescription?: Uint8Array }
+    ) => void;
+    onWorld({ worldDescription: new Uint8Array([7, 8]) });
+    onWorld(undefined);
+    expect(seenBytes).toEqual([new Uint8Array([7, 8]), undefined]);
+    expect(seenErrors).toEqual([]);
   });
 });

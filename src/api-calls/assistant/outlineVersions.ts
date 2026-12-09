@@ -11,7 +11,9 @@ import {
   campaignNoteRef,
   noteDocumentName,
   noteDocumentStore,
+  noteSaveFailed,
   openNoteDocumentSession,
+  type NoteDocumentSession,
   type NoteDocumentStore,
 } from "api-calls/notes/noteDocument";
 import { logError } from "functions/errorReference";
@@ -138,6 +140,22 @@ async function pruneOldOutlineVersions(
 }
 
 /**
+ * Opens the outline's note-server session through the Note document
+ * module, routing a session that cannot be reached through the
+ * module's generic failure message (ticket #469), like every other
+ * note write.
+ */
+async function openOutlineSession(
+  outlineId: string
+): Promise<NoteDocumentSession> {
+  try {
+    return await openNoteDocumentSession(campaignNoteRef(outlineId));
+  } catch (error) {
+    throw noteSaveFailed(error);
+  }
+}
+
+/**
  * Applies a proposed outline revision: keeps the text the note server
  * holds as a version (unless the outline is currently blank, when there is
  * nothing worth keeping), then replaces the outline through the note
@@ -178,9 +196,7 @@ export const applyOutlineRevision = createApiFunction<
   // and would write a REST change back over. What the server holds is
   // also the truth for the kept version, so it includes edits made in
   // the last seconds.
-  const session = await openNoteDocumentSession(
-    campaignNoteRef(outlineId)
-  );
+  const session = await openOutlineSession(outlineId);
   try {
     const previous = session.text().trim();
     let versionId: string | null = null;
@@ -217,7 +233,7 @@ export const applyOutlineRevision = createApiFunction<
           logError("Could not drop the unused outline version", cleanupError);
         }
       }
-      throw error;
+      throw noteSaveFailed(error);
     }
     if (session.text().trim() !== proposed) {
       // The replace landed (the version stays for Undo), but someone
@@ -291,11 +307,13 @@ export const undoOutlineRevision = createApiFunction<
     throw new OutlineVersionGoneError();
   }
 
-  const session = await openNoteDocumentSession(
-    campaignNoteRef(outlineId)
-  );
+  const session = await openOutlineSession(outlineId);
   try {
-    await session.replace(version.content);
+    try {
+      await session.replace(version.content);
+    } catch (error) {
+      throw noteSaveFailed(error);
+    }
     if (session.text().trim() !== version.content.trim()) {
       throw new Error(
         "The outline changed while the revision was undone. Check the outline."
