@@ -14,8 +14,7 @@ import { AssetCard } from "components/features/assets/AssetCard";
 import { InitiativeStatusChip } from "components/features/characters/InitiativeStatusChip";
 import { PortraitAvatar } from "components/features/characters/PortraitAvatar/PortraitAvatar";
 import { useStore } from "stores/store";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { IronswornTracks } from "./IronswornTracks";
 import { LegacyTracks } from "./LegacyTracks";
 import {
@@ -41,16 +40,11 @@ export function CharacterCard(props: CharacterCardProps) {
   const stats = useStore((store) => store.rules.stats);
   const conditionMeters = useStore((store) => store.rules.conditionMeters);
 
-  const trackLabel = useGameSystemValue<string>({
-    [GAME_SYSTEMS.IRONSWORN]: "XP and Bonds",
-    [GAME_SYSTEMS.STARFORGED]: "Legacy Tracks",
-  });
-  const TrackComponent = useGameSystemValue<
-    (props: { characterId: string }) => JSX.Element
-  >({
-    [GAME_SYSTEMS.IRONSWORN]: IronswornTracks,
-    [GAME_SYSTEMS.STARFORGED]: LegacyTracks,
-  });
+  const profile = useRulesetProfile();
+  const trackLabel = profile.labels.characterTracks;
+  const TrackComponent = profile.tracks.usesLegacyTracks
+    ? LegacyTracks
+    : IronswornTracks;
 
   const { showGuidedPlayerView } = useCampaignType();
 

@@ -1,20 +1,9 @@
-import { getActiveRulesetId } from "data/activeRuleset";
-import { TrackSectionProgressTracks, TrackSectionTracks, TrackTypes } from "types/Track.type";
-
-export interface TrackTypeAvailability {
-  isDelveEnabled: boolean;
-  isIronsworn: boolean;
-  isLodestarEnabled: boolean;
-  isStarforged: boolean;
-  /** Labels of the active base ruleset, in its own declared order. */
-  progressTracks?: string[];
-  activeRulesetId?: string;
-}
-
-export interface TrackTypeLabelOptions {
-  progressTracks?: string[];
-  activeRulesetId?: string;
-}
+import type { RulesetProfile } from "config/rulesetProfile";
+import {
+  TrackSectionProgressTracks,
+  TrackSectionTracks,
+  TrackTypes,
+} from "types/Track.type";
 
 /** The three core labels of a shipped or replacement ruleset's track list. */
 const CORE_TRACK_ORDER: TrackSectionProgressTracks[] = [
@@ -23,74 +12,62 @@ const CORE_TRACK_ORDER: TrackSectionProgressTracks[] = [
   TrackTypes.Journey,
 ];
 
-function isReplacementRuleset(rulesetId: string): boolean {
-  return rulesetId !== "classic" && rulesetId !== "starforged";
-}
-
 /**
- * A replacement ruleset supplies its own track labels; they are mapped onto
- * the three canonical core track keys so existing stored tracks need no
- * migration. The shipped games keep their exact current labels.
+ * Shipped profiles carry their own track type labels. A generic profile
+ * maps its ruleset's progress tracks onto the three canonical core track
+ * keys so existing stored tracks need no migration.
  */
 export function getTrackTypeLabel(
+  profile: RulesetProfile,
   trackType: TrackSectionTracks,
-  isStarforged: boolean,
-  options: TrackTypeLabelOptions = {},
+  progressTracks?: string[],
 ): string {
-  const rulesetId = options.activeRulesetId ?? getActiveRulesetId();
-  if (isReplacementRuleset(rulesetId) && options.progressTracks?.length) {
+  if (!profile.isShipped && progressTracks?.length) {
     const index = CORE_TRACK_ORDER.indexOf(
       trackType as TrackSectionProgressTracks,
     );
-    const customLabel = index >= 0 ? options.progressTracks[index] : undefined;
+    const customLabel = index >= 0 ? progressTracks[index] : undefined;
     if (customLabel) return customLabel;
   }
 
-  switch (trackType) {
-    case TrackTypes.Fray:
-      return "Combat Track";
-    case TrackTypes.Vow:
-      return "Vow";
-    case TrackTypes.Journey:
-      return isStarforged ? "Expedition" : "Journey";
-    case TrackTypes.DelveSite:
-      return "Delve Site";
-    case TrackTypes.SceneChallenge:
-      return "Scene Challenge";
-    case TrackTypes.Clock:
-      return "Clock";
-  }
+  return profile.tracks.typeLabels[trackType];
 }
 
 /**
- * Track types available for creation. Delve and Scene Challenge follow the
- * installed expansions (or an explicit replacement label), not the game
- * system baked into the image.
+ * Track types available for creation: the profile's base types, the types
+ * its selected expansions add, and a generic ruleset's own scene challenge
+ * label when it declares one.
  */
 export function getAvailableTrackTypes(
-  availability: TrackTypeAvailability,
+  profile: RulesetProfile,
+  expansionIds: string[],
+  progressTracks?: string[],
 ): TrackSectionTracks[] {
-  const rulesetId = availability.activeRulesetId ?? getActiveRulesetId();
-  const trackTypes: TrackSectionTracks[] = [
-    TrackTypes.Vow,
-    TrackTypes.Fray,
-    TrackTypes.Journey,
-  ];
+  const trackTypes: TrackSectionTracks[] = [...profile.tracks.baseTrackTypes];
 
-  if (availability.isDelveEnabled) {
-    trackTypes.push(TrackTypes.DelveSite);
-  }
+  const addTrackType = (trackType: TrackSectionTracks) => {
+    if (!trackTypes.includes(trackType)) {
+      trackTypes.push(trackType);
+    }
+  };
+
+  Object.entries(profile.tracks.expansionTrackTypes).forEach(
+    ([expansionId, expansionTrackTypes]) => {
+      if (expansionIds.includes(expansionId)) {
+        expansionTrackTypes.forEach(addTrackType);
+      }
+    },
+  );
+
   if (
-    availability.isStarforged ||
-    availability.isLodestarEnabled ||
-    (isReplacementRuleset(rulesetId) &&
-      availability.progressTracks?.some(
-        (label) => label.trim().toLowerCase() === "scene challenge",
-      ))
+    !profile.isShipped &&
+    progressTracks?.some(
+      (label) => label.trim().toLowerCase() === "scene challenge",
+    )
   ) {
-    trackTypes.push(TrackTypes.SceneChallenge);
+    addTrackType(TrackTypes.SceneChallenge);
   }
 
-  trackTypes.push(TrackTypes.Clock);
+  addTrackType(TrackTypes.Clock);
   return trackTypes;
 }

@@ -21,10 +21,9 @@ import CompleteIcon from "@mui/icons-material/Check";
 import DieIcon from "@mui/icons-material/Casino";
 import { useConfirm } from "material-ui-confirm";
 import { useRoller } from "stores/appState/useRoller";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { useStore } from "stores/store";
 import { DebouncedClockCircle } from "../charactersAndCampaigns/Clocks/DebouncedClockCircle";
-import { trackMoveIdSystemValues } from "./trackMoveIdSystemValues";
 import { getProgressTrackValueText } from "functions/trackValueText";
 
 export interface BaseProgressTrackProps {
@@ -114,10 +113,8 @@ export function ProgressTrack(props: ProgressTracksProps) {
     alwaysRollMax,
   } = props;
 
-  const trackMoveIds = useGameSystemValue(trackMoveIdSystemValues);
-  const isLodestarEnabled = useStore((store) =>
-    store.rules.expansionIds.includes("lodestar"),
-  );
+  const profile = useRulesetProfile();
+  const expansionIds = useStore((store) => store.rules.expansionIds);
 
   const announce = useStore((store) => store.appState.announce);
 
@@ -125,17 +122,20 @@ export function ProgressTrack(props: ProgressTracksProps) {
   const openDialog = useStore((store) => store.appState.openDialog);
 
   const moveMap = useStore((store) => store.rules.moveMaps.moveMap);
-  const resolvedSceneChallengeMove =
-    trackType === TrackTypes.SceneChallenge &&
-    !trackMoveIds[TrackTypes.SceneChallenge] &&
-    isLodestarEnabled
-      ? "move:lodestar/scene_challenge/finish_the_scene"
-      : trackMoveIds[TrackTypes.SceneChallenge];
-  const resolvedTrackMoveIds = {
-    ...trackMoveIds,
-    [TrackTypes.SceneChallenge]: resolvedSceneChallengeMove,
-  };
-  const move = trackType ? moveMap[resolvedTrackMoveIds[trackType]] : undefined;
+  // An expansion only fills a track move the profile itself leaves empty.
+  const trackMoveIds = { ...profile.tracks.moveIds };
+  if (!trackMoveIds[TrackTypes.SceneChallenge]) {
+    expansionIds.forEach((expansionId) => {
+      const expansionMoveId =
+        profile.tracks.expansionMoveIds[expansionId]?.[
+          TrackTypes.SceneChallenge
+        ];
+      if (expansionMoveId) {
+        trackMoveIds[TrackTypes.SceneChallenge] = expansionMoveId;
+      }
+    });
+  }
+  const move = trackType ? moveMap[trackMoveIds[trackType]] : undefined;
 
   const [checks, setChecks] = useState<number[]>([]);
 
@@ -191,7 +191,7 @@ export function ProgressTrack(props: ProgressTracksProps) {
 
   const handleRollClick = () => {
     if (trackType) {
-      openDialog(resolvedTrackMoveIds[trackType]);
+      openDialog(trackMoveIds[trackType]);
       rollTrackProgress(
         label || "",
         alwaysRollMax ? 10 : Math.min(Math.floor(value / 4), 10),
