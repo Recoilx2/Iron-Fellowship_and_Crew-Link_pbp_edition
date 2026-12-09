@@ -50,14 +50,8 @@ export function OpenLore(props: OpenLoreProps) {
   const updateLore = useStore(
     (store) => store.worlds.currentWorld.currentWorldLore.updateLore
   );
-  const updateLoreGMNotes = useStore(
-    (store) => store.worlds.currentWorld.currentWorldLore.updateLoreGMNotes
-  );
   const deleteLore = useStore(
     (store) => store.worlds.currentWorld.currentWorldLore.deleteLore
-  );
-  const updateLoreNotes = useStore(
-    (store) => store.worlds.currentWorld.currentWorldLore.updateLoreNotes
   );
   const uploadLoreImage = useStore(
     (store) => store.worlds.currentWorld.currentWorldLore.uploadLoreImage
@@ -211,7 +205,7 @@ export function OpenLore(props: OpenLoreProps) {
                     <RtcRichTextEditor
                       id={loreId}
                       documentName={getWorldNoteDocumentName(lore.gmNoteId)}
-                      onSave={updateLoreGMNotes}
+                      editable
                       initialValue={lore.gmProperties?.gmNotes}
                       serverPersisted
                     />
@@ -239,7 +233,7 @@ export function OpenLore(props: OpenLoreProps) {
                     <RtcRichTextEditor
                       id={loreId}
                       documentName={getWorldNoteDocumentName(lore.publicNoteId)}
-                      onSave={updateLoreNotes}
+                      editable
                       initialValue={lore.notes || undefined}
                       serverPersisted
                     />

@@ -160,6 +160,9 @@ export async function buildAssistantContext(
     return status === 200 ? rows : [];
   };
 
+  // Reads the saved copy. The note server persists a document to that
+  // copy with a delay of up to 10 seconds after an edit, so the
+  // assistant may see note text that old (spec #424).
   const readNoteText = async (contentsTable: string, noteId: string): Promise<string> => {
     const rows = await readRows(
       `${contentsTable}?note_id=eq.${encodeURIComponent(noteId)}&select=content`,

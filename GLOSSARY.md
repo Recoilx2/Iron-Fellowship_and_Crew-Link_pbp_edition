@@ -112,6 +112,10 @@ _Avoid_: AI GM, bot, narrator
 A GM-only note holding the planned story of a campaign, which the GM can revise with the GM assistant.
 _Avoid_: Plot, script, story bible
 
+**Note document**:
+The one place in the browser that reads and writes a note's text — character, campaign and world item notes, and the world description — through the note server, so a change applied while the note is open elsewhere is never lost. Reads fall back to the last saved copy when the note server cannot be reached; writes fail instead of touching the saved copy. The editor keeps its own live connection.
+_Avoid_: Note session, collaborative document
+
 **Assistant context**:
 The campaign material the GM has chosen to let the GM assistant read, such as specific lore, NPCs, notes or channels.
 _Avoid_: Memory, knowledge base

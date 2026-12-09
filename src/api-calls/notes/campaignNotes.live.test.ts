@@ -99,7 +99,7 @@ describe.skipIf(!config)("campaign notes end to end", () => {
     unsubscribes.push(
       listenToNoteContent(
         campaignId,
-        undefined,
+        false,
         noteId,
         (content) => contents.push(content),
         (error) => {
