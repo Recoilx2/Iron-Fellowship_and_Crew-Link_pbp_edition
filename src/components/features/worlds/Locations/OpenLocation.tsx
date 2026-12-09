@@ -23,10 +23,7 @@ import { useListenToCurrentLocation } from "stores/world/currentWorld/locations/
 import { BondsSection } from "components/features/worlds/BondsSection";
 import { LocationNPCs } from "./LocationNPCs";
 import { useWorldPermissions } from "../useWorldPermissions";
-import {
-  MAX_FILE_SIZE,
-  MAX_FILE_SIZE_LABEL,
-} from "api-calls/storage/imageLimits";
+import { imageSizeError } from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { GuideAndPlayerHeader, GuideOnlyHeader } from "../common";
 import { VisibilityToggleButton } from "../common/VisibilityToggleButton";
@@ -172,10 +169,9 @@ export function OpenLocation(props: OpenLocationProps) {
 
   const onFileUpload = (file: File) => {
     if (file) {
-      if (file.size > MAX_FILE_SIZE) {
-        error(
-          `File is too large. The max file size is ${MAX_FILE_SIZE_LABEL}.`
-        );
+      const tooLarge = imageSizeError(file.size);
+      if (tooLarge) {
+        error(tooLarge);
         return;
       }
       uploadLocationImage(locationId, file).catch(() => {});

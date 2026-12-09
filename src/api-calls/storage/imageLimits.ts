@@ -1,10 +1,28 @@
 /**
- * Client-side image limits. 10 MB matches the storage server's own file size
- * limit (FILE_SIZE_LIMIT 10485760), so the browser and the server refuse the
- * same files. Homebrew images live in their own bucket, capped at 5 MB.
+ * Client-side image limits. The cap comes from the VITE_CHAT_IMAGE_MAX_MB
+ * deployment setting (default 10 MB) -- the same setting bin/gen-env.py
+ * derives the storage server's own file size limit (FILE_SIZE_LIMIT) from.
+ * Chat images reuse these constants (see chatImageLimits.ts), so the browser
+ * and the server refuse the same files on any deployment. Homebrew images
+ * live in their own bucket, capped at 5 MB.
  */
-export const MAX_FILE_SIZE = 10 * 1024 * 1024;
-export const MAX_FILE_SIZE_LABEL = "10 MB";
+const DEFAULT_MAX_FILE_SIZE_MB = 10;
+
+/** The deployment's per-image cap in megabytes: a positive integer, or the default when the setting is missing or broken. */
+function configuredMaxMb(): number {
+  const raw = import.meta.env.VITE_CHAT_IMAGE_MAX_MB as string | undefined;
+  // The deployment start checks reject anything but a positive integer
+  // (supabase/site/check-image-cap.sh), so a numeric prefix like "5abc"
+  // or "5.9" is broken here too, not a 5 MB cap.
+  if (!raw || !/^[1-9]\d*$/.test(raw)) {
+    return DEFAULT_MAX_FILE_SIZE_MB;
+  }
+  return Number.parseInt(raw, 10);
+}
+
+export const MAX_FILE_SIZE_MB = configuredMaxMb();
+export const MAX_FILE_SIZE = MAX_FILE_SIZE_MB * 1024 * 1024;
+export const MAX_FILE_SIZE_LABEL = `${MAX_FILE_SIZE_MB} MB`;
 
 export const MAX_HOMEBREW_IMAGE_SIZE = 5 * 1024 * 1024;
 export const MAX_HOMEBREW_IMAGE_LABEL = "5 MB";
