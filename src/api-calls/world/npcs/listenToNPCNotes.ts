@@ -8,7 +8,7 @@ import { listenToWorldItemNotes } from "api-calls/world/listenToWorldItemNotes";
 export function listenToNPCNotes(
   worldId: string,
   npcId: string,
-  updateNPCNotes: (notes: Uint8Array | undefined) => void,
+  onNotes: (notes: Uint8Array | undefined) => void,
   onError: (error: string) => void,
   isGM = false
 ): Unsubscribe {
@@ -16,7 +16,7 @@ export function listenToNPCNotes(
     "npc",
     npcId,
     false,
-    updateNPCNotes,
+    onNotes,
     onError,
     isGM
   );

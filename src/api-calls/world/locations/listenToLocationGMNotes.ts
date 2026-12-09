@@ -9,7 +9,7 @@ import { listenToWorldItemNotes } from "api-calls/world/listenToWorldItemNotes";
 export function listenToLocationGMNotes(
   worldId: string,
   locationId: string,
-  updateLocationGMNotes: (notes: Uint8Array | undefined) => void,
+  onNotes: (notes: Uint8Array | undefined) => void,
   onError: (error: string) => void,
   isGM = false
 ): Unsubscribe {
@@ -17,7 +17,7 @@ export function listenToLocationGMNotes(
     "location",
     locationId,
     true,
-    updateLocationGMNotes,
+    onNotes,
     onError,
     isGM
   );

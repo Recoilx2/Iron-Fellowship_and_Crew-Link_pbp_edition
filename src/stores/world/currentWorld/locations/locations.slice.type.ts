@@ -52,19 +52,9 @@ export interface LocationsSliceActions {
     row: number | undefined,
     col: number | undefined
   ) => Promise<void>;
-  updateLocationGMNotes: (
-    locationId: string,
-    notes: Uint8Array,
-    isBeaconRequest?: boolean
-  ) => Promise<void>;
   updateLocationGMProperties: (
     locationId: string,
     gmProperties: Partial<GMLocation>
-  ) => Promise<void>;
-  updateLocationNotes: (
-    locationId: string,
-    notes: Uint8Array,
-    isBeaconRequest?: boolean
   ) => Promise<void>;
   updateLocationCharacterBond: (
     locationId: string,
