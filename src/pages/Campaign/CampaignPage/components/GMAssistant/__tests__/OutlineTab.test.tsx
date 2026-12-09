@@ -65,12 +65,7 @@ vi.mock("components/shared/RichTextEditor/RtcRichTextEditor", () => ({
     initialValue?: Uint8Array;
     showTitle?: boolean;
     serverPersisted?: boolean;
-    onSave?: (
-      id: string,
-      notes: Uint8Array,
-      isBeaconRequest?: boolean,
-      title?: string
-    ) => Promise<unknown>;
+    onSave?: (id: string, title?: string) => Promise<unknown>;
   }) => (
     <div
       data-document-name={props.documentName}
@@ -80,7 +75,7 @@ vi.mock("components/shared/RichTextEditor/RtcRichTextEditor", () => ({
       <button
         aria-label={"Save outline"}
         onClick={() =>
-          props.onSave?.(props.id, new Uint8Array([1, 2, 3]), false, "Planned arc")
+          props.onSave?.(props.id, "Planned arc")
         }
       >
         Save

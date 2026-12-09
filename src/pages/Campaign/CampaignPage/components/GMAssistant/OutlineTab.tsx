@@ -11,7 +11,7 @@ import {
 import { updateNote } from "api-calls/notes/updateNote";
 import { getCampaignNoteDocumentName } from "config/hocuspocus.config";
 import { RtcRichTextEditor } from "components/shared/RichTextEditor/RtcRichTextEditor";
-import { decodeOutlineBytes } from "api-calls/assistant/outlineText";
+import { decodeNoteBytes } from "api-calls/notes/noteText";
 import { createConversation } from "api-calls/assistant/createConversation";
 import {
   extractOutlineProposal,
@@ -91,12 +91,7 @@ export function OutlineTab(props: { campaignId: string }) {
   );
 
   const save = useCallback(
-    (
-      _id: string,
-      _notes: Uint8Array,
-      _isBeaconRequest: boolean | undefined,
-      title: string | undefined
-    ) => {
+    (_id: string, title: string | undefined) => {
       if (!outlineId) {
         return Promise.resolve();
       }
@@ -123,7 +118,7 @@ export function OutlineTab(props: { campaignId: string }) {
       // The "current" side is read fresh from the note server, so the
       // preview never shows a stale subscription value.
       const stored = await fetchOutlineContentBytes(outlineId).catch(() => null);
-      const current = stored ? decodeOutlineBytes(stored) : text;
+      const current = stored ? decodeNoteBytes(stored) : text;
       const conversationId = await createConversation({ campaignId });
       const result = await streamAssistantChat({
         conversationId,

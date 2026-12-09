@@ -68,10 +68,8 @@ export function Notes(props: NotesProps) {
   const saveCallback = useCallback(
     (
       unparsedId: string,
-      // The editor's bytes stay on the note server; only the title is saved
-      // here, so the content and beacon arguments are not forwarded.
-      _notes: Uint8Array,
-      _isBeaconRequest: boolean | undefined,
+      // The editor's bytes stay on the note server; only the title is
+      // saved here.
       title?: string
     ) => {
       const note = parseNoteId(unparsedId);
