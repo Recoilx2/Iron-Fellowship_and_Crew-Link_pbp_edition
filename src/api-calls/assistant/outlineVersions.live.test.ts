@@ -7,8 +7,8 @@ import { createCampaign } from "api-calls/campaign/createCampaign";
 import { joinCampaign } from "api-calls/campaign/joinCampaign";
 import { CampaignType } from "api-calls/campaign/_campaign.type";
 import { getOrCreateCampaignOutline } from "api-calls/notes/campaignOutline";
+import { decodeNoteText } from "api-calls/notes/noteText";
 import {
-  decodeOutlineContent,
   readOutlineFromDoc,
   replaceOutlineInDoc,
 } from "api-calls/assistant/outlineText";
@@ -65,7 +65,7 @@ async function outlineTextAs(
     .eq("note_id", outlineId);
   if (error) return null;
   const content = (data?.[0] as { content?: unknown } | undefined)?.content;
-  return typeof content === "string" ? decodeOutlineContent(content) : null;
+  return typeof content === "string" ? decodeNoteText(content) : null;
 }
 
 /** Waits until the stored outline reads as `expected` (the server persists on a debounce). */
