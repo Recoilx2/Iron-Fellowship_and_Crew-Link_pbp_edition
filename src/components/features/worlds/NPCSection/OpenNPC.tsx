@@ -122,13 +122,6 @@ export function OpenNPC(props: OpenNPCProps) {
     (store) => store.worlds.currentWorld.currentWorldNPCs.updateNPCGMProperties
   );
 
-  const updateNPCGMNotes = useStore(
-    (store) => store.worlds.currentWorld.currentWorldNPCs.updateNPCGMNotes
-  );
-  const updateNPCNotes = useStore(
-    (store) => store.worlds.currentWorld.currentWorldNPCs.updateNPCNotes
-  );
-
   const handleUpdateNPC = (doc: Partial<NPC>) => {
     updateNPC(npcId, doc).catch(() => {});
   };
@@ -523,7 +516,7 @@ export function OpenNPC(props: OpenNPCProps) {
                     <RtcRichTextEditor
                       id={npcId}
                       documentName={getWorldNoteDocumentName(npc.gmNoteId)}
-                      onSave={updateNPCGMNotes}
+                      editable
                       initialValue={npc.gmProperties?.gmNotes}
                       serverPersisted
                     />
@@ -598,7 +591,7 @@ export function OpenNPC(props: OpenNPCProps) {
                     <RtcRichTextEditor
                       id={npcId}
                       documentName={getWorldNoteDocumentName(npc.publicNoteId)}
-                      onSave={updateNPCNotes}
+                      editable
                       initialValue={npc.notes || undefined}
                       serverPersisted
                     />

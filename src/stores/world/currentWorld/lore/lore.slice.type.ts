@@ -25,20 +25,6 @@ export interface LoreSliceActions {
   createLore: () => Promise<string>;
   deleteLore: (loreId: string) => Promise<void>;
   updateLore: (loreId: string, lore: Partial<Lore>) => Promise<void>;
-  updateLoreGMNotes: (
-    loreId: string,
-    notes: Uint8Array,
-    isBeaconRequest?: boolean
-  ) => Promise<void>;
-  updateLoreGMProperties: (
-    loreId: string,
-    gmProperties: Partial<GMLore>
-  ) => Promise<void>;
-  updateLoreNotes: (
-    loreId: string,
-    notes: Uint8Array,
-    isBeaconRequest?: boolean
-  ) => Promise<void>;
   uploadLoreImage: (loreId: string, image: File) => Promise<void>;
   removeLoreImage: (loreId: string) => Promise<void>;
   subscribeToOpenLore: (loreId: string) => Unsubscribe;

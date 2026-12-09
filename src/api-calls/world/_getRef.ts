@@ -2,7 +2,7 @@ import type {
   PostgresChangePayload,
   RowChange,
 } from "api-calls/realtime/listenToRows";
-import { decodeNoteContent } from "api-calls/notes/noteContent";
+import { worldDescriptionSeedBytes } from "api-calls/notes/noteDocument";
 import { World } from "api-calls/world/_world.type";
 
 /**
@@ -45,7 +45,9 @@ export function constructWorldIdFilter(worldId: string): string {
  * Turns a world row into the document shape stores and pages read. The
  * description travels as base64 beside the row; the note server owns the
  * live bytes (see the world-descriptions scope), so this is the initial
- * value for a fresh document.
+ * value for a fresh document. The saved copy is decoded through the
+ * Note document module (ticket #469), the one place that decodes the
+ * description column.
  */
 export function worldRowToDocument(row: WorldRow): World {
   const doc: World = {
@@ -53,8 +55,9 @@ export function worldRowToDocument(row: WorldRow): World {
     name: row.name,
     ownerIds: row.owner_ids ?? [],
   };
-  if (row.description) {
-    doc.worldDescription = decodeNoteContent(row.description);
+  const seed = worldDescriptionSeedBytes(row.description);
+  if (seed) {
+    doc.worldDescription = seed;
   }
   if (row.new_truths && Object.keys(row.new_truths).length > 0) {
     doc.newTruths = row.new_truths as World["newTruths"];
@@ -69,12 +72,14 @@ const documentFieldToColumn: Record<string, string> = {
 };
 
 /**
- * Converts an app-level world update into row columns. The description has
- * its own function (updateWorldDescription) because it is a Yjs document on
- * the note server; owner_ids is intentionally absent -- ownership changes go
- * only through the owners-only add/remove_world_guide RPCs, so a direct row
- * update can never carry it (the database rejects owner_ids changes from
- * non-owners too).
+ * Converts an app-level world update into row columns. The description is
+ * absent here: it is a Yjs document on the note server, read through the
+ * Note document module (exports bulk-read it; the sheet seeds from the
+ * row-mapped bytes above), with no direct write path (ticket #429).
+ * owner_ids is intentionally absent -- ownership changes go only through
+ * the owners-only add/remove_world_guide RPCs, so a direct row update can
+ * never carry it (the database rejects owner_ids changes from non-owners
+ * too).
  */
 export function worldUpdateToColumns(
   update: Partial<World>
