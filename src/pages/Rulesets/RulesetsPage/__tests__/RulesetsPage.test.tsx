@@ -86,6 +86,7 @@ describe("RulesetsPage", () => {
     const view = await renderPage();
 
     expect(view.textContent).toContain("Error loading your rulesets.");
+    expect(view.textContent).not.toContain("No rulesets found.");
     expect(listRulesetRows).toHaveBeenCalled();
   });
 

@@ -123,11 +123,11 @@ export function RulesetsPage() {
             This ruleset is in use by a campaign or character
           </Alert>
         )}
-        {entries.length === 0 ? (
+        {entries.length === 0 && !loadFailed ? (
           <Typography color={"text.secondary"} sx={{ pt: 2, px: { xs: 2, sm: 0 } }}>
             No rulesets found.
           </Typography>
-        ) : (
+        ) : entries.length === 0 ? null : (
           <Box component={"ul"} sx={{ listStyle: "none", m: 0, p: 0 }}>
             {entries.map((entry) => (
               <Box
