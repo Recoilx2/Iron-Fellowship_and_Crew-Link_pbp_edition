@@ -20,6 +20,12 @@ export interface RulesetCatalogueEntry {
   source: RulesetSource;
   /** Whether the entry has a row in the rulesets table (#305's picker rule). */
   hasRow: boolean;
+  /**
+   * The user who made a user ruleset, or null for built-in and mounted
+   * entries and for a user ruleset whose creator account is gone (#288
+   * shows a delete action only to this user).
+   */
+  creator: string | null;
 }
 
 export interface LoadedRuleset {
@@ -36,8 +42,20 @@ export interface RulesetCatalogue {
 }
 
 const BUILT_IN_RULESETS: RulesetCatalogueEntry[] = [
-  { id: "classic", name: "Ironsworn", source: "built-in", hasRow: true },
-  { id: "starforged", name: "Starforged", source: "built-in", hasRow: true },
+  {
+    id: "classic",
+    name: "Ironsworn",
+    source: "built-in",
+    hasRow: true,
+    creator: null,
+  },
+  {
+    id: "starforged",
+    name: "Starforged",
+    source: "built-in",
+    hasRow: true,
+    creator: null,
+  },
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -51,6 +69,7 @@ function entryFromRow(row: RulesetTableRow): RulesetCatalogueEntry {
     name: row.name,
     source: row.source === "builtin" ? "built-in" : row.source,
     hasRow: true,
+    creator: row.creator,
   };
 }
 
