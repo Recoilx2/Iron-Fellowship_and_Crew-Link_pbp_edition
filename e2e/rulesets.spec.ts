@@ -143,7 +143,12 @@ test.describe("rulesets page", () => {
     await expect(
       page.getByRole("heading", { name: orphanName, exact: true })
     ).toBeVisible();
-    await expect(page.getByText(`User ruleset by ${gm.tag}`)).toBeVisible();
+    await expect(
+      page
+        .getByRole("listitem")
+        .filter({ hasText: ownName })
+        .getByText(`User ruleset by ${gm.tag}`)
+    ).toBeVisible();
     await expect(page.getByText(`User ruleset by ${otherTag}`)).toBeVisible();
     await expect(page.getByText(/creator removed/)).toBeVisible();
 
