@@ -1,5 +1,9 @@
 import { getSupabaseClient } from "config/supabase.config";
-import { imageSizeError } from "api-calls/storage/imageLimits";
+import {
+  imageSizeError,
+  MAX_FILE_SIZE,
+  MAX_FILE_SIZE_LABEL,
+} from "api-calls/storage/imageLimits";
 import {
   MAX_UPLOAD_DIMENSION,
   shrinkImageFile,
@@ -14,11 +18,12 @@ import {
 
 export const WORLD_IMAGES_BUCKET = "world-images";
 
-// Selection cap for the world image pickers. Large images are shrunk in the
-// browser before upload (see shrinkImage.ts); this only stops files no
-// browser should be asked to decode.
-export const MAX_WORLD_IMAGE_SELECTION_BYTES = 10 * 1024 * 1024;
-export const MAX_WORLD_IMAGE_SELECTION_LABEL = "10 MB";
+// Selection cap for the world image pickers: the deployment's image size
+// limit (see imageLimits.ts). Large images are shrunk in the browser before
+// upload (see shrinkImage.ts); this only stops files no browser should be
+// asked to decode.
+export const MAX_WORLD_IMAGE_SELECTION_BYTES = MAX_FILE_SIZE;
+export const MAX_WORLD_IMAGE_SELECTION_LABEL = MAX_FILE_SIZE_LABEL;
 
 export function worldImageFilePath(
   worldId: string,

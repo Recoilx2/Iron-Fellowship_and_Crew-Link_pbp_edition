@@ -77,8 +77,10 @@ describe("image upload limits", () => {
 
   it("keeps the world and portrait selection caps on the deployment setting", async () => {
     vi.stubEnv("VITE_CHAT_IMAGE_MAX_MB", "5");
-    const { MAX_WORLD_IMAGE_SELECTION_BYTES, MAX_WORLD_IMAGE_SELECTION_LABEL } =
-      await import("api-calls/world/worldImageStorage");
+    const {
+      MAX_WORLD_IMAGE_SELECTION_BYTES,
+      MAX_WORLD_IMAGE_SELECTION_LABEL,
+    } = await import("api-calls/world/worldImageStorage");
     const { MAX_PORTRAIT_SELECTION_BYTES, MAX_PORTRAIT_SELECTION_LABEL } =
       await import("api-calls/character/portraitStorage");
     expect(MAX_WORLD_IMAGE_SELECTION_BYTES).toBe(5 * MB);
@@ -88,8 +90,11 @@ describe("image upload limits", () => {
   });
 
   it("refuses a homebrew image over its own 5 MB limit whatever the deployment setting", async () => {
-    const { homebrewImageSizeError, MAX_HOMEBREW_IMAGE_SIZE, MAX_HOMEBREW_IMAGE_LABEL } =
-      await loadWithEnv({ VITE_CHAT_IMAGE_MAX_MB: "25" });
+    const {
+      homebrewImageSizeError,
+      MAX_HOMEBREW_IMAGE_SIZE,
+      MAX_HOMEBREW_IMAGE_LABEL,
+    } = await loadWithEnv({ VITE_CHAT_IMAGE_MAX_MB: "25" });
     expect(homebrewImageSizeError(5 * MB)).toBeNull();
     expect(homebrewImageSizeError(6 * MB)).toMatch(/5 MB/);
     expect(MAX_HOMEBREW_IMAGE_SIZE).toBe(5 * MB);
