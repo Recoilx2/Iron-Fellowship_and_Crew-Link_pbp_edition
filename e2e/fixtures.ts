@@ -47,7 +47,7 @@ export function storageKeyFor(supabaseUrl: string): string {
   return `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`;
 }
 
-function adminClient(config: StackConfig): SupabaseClient {
+export function adminClient(config: StackConfig): SupabaseClient {
   return createClient(config.url, config.serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });

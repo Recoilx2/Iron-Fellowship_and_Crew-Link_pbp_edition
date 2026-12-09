@@ -1,14 +1,11 @@
 import { Datasworn } from "@datasworn-community/core";
+import type { RulesetTableRow } from "api-calls/rulesets/_getRef";
 import { createDefaultRulesetLoader } from "./rulesetCatalogueLoader";
-import type {
-  RulesetLoader,
-  RulesetTableRow,
-} from "./rulesetCatalogueLoader";
+import type { RulesetLoader } from "./rulesetCatalogueLoader";
 
 export type {
   MountedRulesetPackage,
   RulesetLoader,
-  RulesetTableRow,
 } from "./rulesetCatalogueLoader";
 
 export type RulesetSource = "built-in" | "mounted" | "user";

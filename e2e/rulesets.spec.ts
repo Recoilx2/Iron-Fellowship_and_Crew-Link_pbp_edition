@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { createClient } from "@supabase/supabase-js";
 import {
+  adminClient,
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
@@ -99,10 +99,10 @@ test.describe("rulesets page", () => {
     }
     if (orphanRulesetId) {
       // No creator remains who could delete it, so the service key does.
-      const admin = createClient(config.url, config.serviceRoleKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
-      await admin.from("rulesets").delete().eq("id", orphanRulesetId);
+      await adminClient(config)
+        .from("rulesets")
+        .delete()
+        .eq("id", orphanRulesetId);
     }
     if (gm) {
       await deletePerson(config, gm.userId).catch(() => {});

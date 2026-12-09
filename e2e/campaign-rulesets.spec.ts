@@ -45,15 +45,13 @@ test.describe("campaign rulesets", () => {
 
   test.afterAll(async () => {
     for (const characterId of createdCharacterIds) {
-      try {
-        await gm.client
-          .from("character_assets")
-          .delete()
-          .eq("character_id", characterId);
-        await gm.client.from("characters").delete().eq("id", characterId);
-      } catch {
-        // Best-effort cleanup; the admin campaign delete below follows.
-      }
+      // Best-effort cleanup: supabase-js resolves with an error instead of
+      // throwing, so a failed delete does not stop the cleanup below.
+      await gm.client
+        .from("character_assets")
+        .delete()
+        .eq("character_id", characterId);
+      await gm.client.from("characters").delete().eq("id", characterId);
     }
     for (const campaignId of campaignIds) {
       await deleteCampaignAsAdmin(config, campaignId).catch(() => {});

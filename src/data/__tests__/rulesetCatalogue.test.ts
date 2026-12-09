@@ -6,7 +6,7 @@ import {
   MountedRulesetPackage,
   RulesetCatalogueEntry,
 } from "../rulesetCatalogue";
-import type { RulesetTableRow } from "../rulesetCatalogueLoader";
+import type { RulesetTableRow } from "api-calls/rulesets/_getRef";
 
 const defaultLoader = vi.hoisted(() => ({
   loadBuiltIn: vi.fn(),

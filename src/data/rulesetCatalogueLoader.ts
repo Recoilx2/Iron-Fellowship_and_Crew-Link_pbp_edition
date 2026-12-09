@@ -1,10 +1,7 @@
 import { Datasworn } from "@datasworn-community/core";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
 import { listRulesetRows } from "api-calls/rulesets/listRulesetRows";
-import type {
-  RulesetRowSource,
-  RulesetTableRow,
-} from "api-calls/rulesets/_getRef";
+import type { RulesetTableRow } from "api-calls/rulesets/_getRef";
 import { logError } from "functions/errorReference";
 import type { RulesetCatalogueEntry } from "./rulesetCatalogue";
 import {
@@ -13,8 +10,6 @@ import {
   loadMountedManifest,
 } from "./mountedRulesets";
 import { includedRulesets } from "./rulesets";
-
-export type { RulesetRowSource, RulesetTableRow };
 
 /** The package side of a mounted ruleset, as the loader found it. */
 export interface MountedRulesetPackage {
