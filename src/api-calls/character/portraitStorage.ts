@@ -1,9 +1,5 @@
 import { getSupabaseClient } from "config/supabase.config";
-import {
-  imageSizeError,
-  MAX_FILE_SIZE,
-  MAX_FILE_SIZE_LABEL,
-} from "api-calls/storage/imageLimits";
+import { imageSizeError } from "api-calls/storage/imageLimits";
 import { shrinkImageFile } from "api-calls/storage/shrinkImage";
 
 /**
@@ -14,13 +10,6 @@ import { shrinkImageFile } from "api-calls/storage/shrinkImage";
  */
 
 export const PORTRAITS_BUCKET = "portraits";
-
-// Selection cap for the portrait pickers: the deployment's image size limit
-// (see imageLimits.ts). Large images are shrunk in the browser before upload
-// (see shrinkImage.ts); this only stops files no browser should be asked to
-// decode.
-export const MAX_PORTRAIT_SELECTION_BYTES = MAX_FILE_SIZE;
-export const MAX_PORTRAIT_SELECTION_LABEL = MAX_FILE_SIZE_LABEL;
 
 export function portraitFilePath(
   uid: string,

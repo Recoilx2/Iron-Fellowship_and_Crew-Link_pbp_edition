@@ -11,10 +11,13 @@ const DEFAULT_MAX_FILE_SIZE_MB = 10;
 /** The deployment's per-image cap in megabytes: a positive integer, or the default when the setting is missing or broken. */
 function configuredMaxMb(): number {
   const raw = import.meta.env.VITE_CHAT_IMAGE_MAX_MB as string | undefined;
-  const parsed = Number.parseInt(raw ?? "", 10);
-  return Number.isInteger(parsed) && parsed > 0
-    ? parsed
-    : DEFAULT_MAX_FILE_SIZE_MB;
+  // The deployment start checks reject anything but a positive integer
+  // (supabase/site/check-image-cap.sh), so a numeric prefix like "5abc"
+  // or "5.9" is broken here too, not a 5 MB cap.
+  if (!raw || !/^[1-9]\d*$/.test(raw)) {
+    return DEFAULT_MAX_FILE_SIZE_MB;
+  }
+  return Number.parseInt(raw, 10);
 }
 
 export const MAX_FILE_SIZE_MB = configuredMaxMb();
