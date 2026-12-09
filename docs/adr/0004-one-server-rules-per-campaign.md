@@ -1,8 +1,9 @@
 # One server; each campaign picks its own ruleset
 
-The app runs as a single stack, and every campaign chooses its own ruleset
+Decided direction, being built in spec #247, not current behaviour: the app
+will run as a single stack, and every campaign will choose its own ruleset
 (Ironsworn, Starforged, Starforged with Sundered Isles, or one the owner built
-from their own documents). The owner runs one server and starts campaigns in
+from their own documents). The owner will run one server and start campaigns in
 different systems side by side, the way a virtual tabletop does; standing up a
 new instance per game system is the cost this decision removes. Nobody uses the
 app yet, so merging the stacks moves no data.
@@ -18,10 +19,10 @@ app yet, so merging the stacks moves no data.
 
 ## Consequences
 
-- Everything that loads rules reads them from the campaign, not the site:
+- Everything that loads rules will read them from the campaign, not the site:
   characters, moves, oracles, assets, the GM assistant's system prompt, and
-  rulesets mounted from config files (which become rulesets a campaign can
+  rulesets mounted from config files (which will become rulesets a campaign can
   pick, not the site's base).
-- A character outside any campaign needs its own ruleset choice.
-- Site-wide branding (Iron Fellowship versus Crew Link) gives way to the
+- A character outside any campaign will need its own ruleset choice.
+- Site-wide branding (Iron Fellowship versus Crew Link) will give way to the
   per-campaign themes that already exist.

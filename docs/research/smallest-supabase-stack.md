@@ -1,3 +1,5 @@
+Historical, written 2026-11-11 before the migration; the code has moved on.
+
 # Smallest self-hosted Supabase stack
 
 Research for issue #2 (part of the map in #1). Researched 2026-11-11.

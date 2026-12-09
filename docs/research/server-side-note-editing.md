@@ -1,3 +1,5 @@
+Historical, written 2026-11-11 before the migration; the code has moved on.
+
 # Persisting Yjs note documents in self-hosted Supabase
 
 Researched 2026-11-11. Every **Fact** has a cited source. Each **Inference** is my own reasoning and has no source.
