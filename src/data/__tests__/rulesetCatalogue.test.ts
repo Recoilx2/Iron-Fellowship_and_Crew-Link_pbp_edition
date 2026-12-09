@@ -155,6 +155,14 @@ describe("ruleset catalogue", () => {
     expect(loader.loadMounted).not.toHaveBeenCalled();
   });
 
+  it("rejects a list when the catalogue read fails, instead of reading as empty", async () => {
+    const loader = fakeLoader(builtInRows);
+    loader.listRulesetRows.mockRejectedValue(new Error("rulesets request failed: boom"));
+    const catalogue = createRulesetCatalogue(loader);
+
+    await expect(catalogue.list()).rejects.toThrow("boom");
+  });
+
   it("rejects an unknown id with a message naming it", async () => {
     const catalogue = createRulesetCatalogue(fakeLoader(builtInRows));
 
