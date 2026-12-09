@@ -35,6 +35,16 @@ export function getActiveRulesetId(): string {
   return readStoreRulesetId?.() || replacingRulesetId || configuredRulesetId();
 }
 
+/**
+ * The server-wide ruleset id: a mounted replacement pins it, otherwise it
+ * follows the configured game. Branding reads this, never the store's
+ * current id, so opening a campaign cannot rename the whole shell (#297;
+ * #294 will source the site name from server config instead).
+ */
+export function getServerRulesetId(): string {
+  return replacingRulesetId || configuredRulesetId();
+}
+
 export function setActiveRulesetId(id: string): void {
   replacingRulesetId = id;
 }

@@ -5,6 +5,8 @@ import {
   resetBranding,
 } from "../branding.config";
 import {
+  getActiveRulesetId,
+  registerActiveRulesetIdReader,
   resetActiveRulesetId,
   setActiveRulesetId,
 } from "data/activeRuleset";
@@ -13,6 +15,7 @@ import { Themes } from "providers/ThemeProvider/themes/theme.types";
 afterEach(() => {
   resetBranding();
   resetActiveRulesetId();
+  registerActiveRulesetIdReader(() => undefined);
 });
 
 describe("branding selection", () => {
@@ -32,6 +35,21 @@ describe("branding selection", () => {
       title: "Crew Link for Starforged",
       faviconPath: "/theme/eidolon.svg",
       theme: Themes.Eidolon,
+    });
+  });
+
+  it("keeps the server-wide branding after the store loads another campaign's ruleset", () => {
+    setActiveRulesetId("classic");
+    // The store reader is what the rules store registers: its current id is
+    // the last campaign opened, which branding must ignore (#297).
+    registerActiveRulesetIdReader(() => "starforged");
+
+    expect(getActiveRulesetId()).toBe("starforged");
+    expect(getAppBranding()).toMatchObject({
+      appName: "Iron Fellowship",
+      title: "Iron Fellowship for Ironsworn",
+      faviconPath: "/theme/sunset.svg",
+      theme: Themes.Sunset,
     });
   });
 

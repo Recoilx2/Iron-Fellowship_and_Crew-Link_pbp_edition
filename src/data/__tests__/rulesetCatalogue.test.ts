@@ -6,7 +6,7 @@ import {
   MountedRulesetPackage,
   RulesetCatalogueEntry,
 } from "../rulesetCatalogue";
-import type { RulesetTableRow } from "../rulesetCatalogueLoader";
+import type { RulesetTableRow } from "api-calls/rulesets/_getRef";
 
 const defaultLoader = vi.hoisted(() => ({
   loadBuiltIn: vi.fn(),
@@ -153,6 +153,40 @@ describe("ruleset catalogue", () => {
     });
     expect(loader.loadBuiltIn).not.toHaveBeenCalled();
     expect(loader.loadMounted).not.toHaveBeenCalled();
+  });
+
+  it("rejects a list when the catalogue read fails, instead of reading as empty", async () => {
+    const loader = fakeLoader(builtInRows);
+    loader.listRulesetRows.mockRejectedValue(new Error("rulesets request failed: boom"));
+    const catalogue = createRulesetCatalogue(loader);
+
+    await expect(catalogue.list()).rejects.toThrow("boom");
+  });
+
+  it("loads a mounted ruleset when the table read fails, as at signed-out start-up", async () => {
+    const frontier = {
+      _id: "frontier",
+      type: "ruleset",
+    } as unknown as Datasworn.Ruleset;
+    const loader = fakeLoader(builtInRows);
+    loader.loadRulesetRow.mockRejectedValue(new Error("rulesets request failed: boom"));
+    loader.loadMounted.mockResolvedValue({
+      name: "Frontier Ruleset",
+      package: frontier,
+      settings: {},
+    });
+    const catalogue = createRulesetCatalogue(loader);
+
+    const loaded = await catalogue.load("frontier");
+    expect(loaded.package).toBe(frontier);
+  });
+
+  it("still rejects with the read failure when no mounted ruleset matches either", async () => {
+    const loader = fakeLoader(builtInRows);
+    loader.loadRulesetRow.mockRejectedValue(new Error("rulesets request failed: boom"));
+    const catalogue = createRulesetCatalogue(loader);
+
+    await expect(catalogue.load("user-ruleset-1")).rejects.toThrow("boom");
   });
 
   it("rejects an unknown id with a message naming it", async () => {

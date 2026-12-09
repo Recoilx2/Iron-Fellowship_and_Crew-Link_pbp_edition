@@ -1,5 +1,6 @@
 import { LoadingButton } from "@mui/lab";
 import {
+  Alert,
   Button,
   Dialog,
   DialogActions,
@@ -39,12 +40,16 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
   // that have a row in the rulesets table.
   const [rulesetId, setRulesetId] = useState<string>("classic");
   const [rulesets, setRulesets] = useState<RulesetCatalogueEntry[]>([]);
+  // A failed catalogue read must show as a failure here, not as an empty
+  // picker the user cannot tell apart from having no rulesets (#455).
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     if (!open) {
       return;
     }
     let cancelled = false;
+    setLoadFailed(false);
     listRulesets()
       .then((entries) => {
         if (cancelled) {
@@ -52,6 +57,7 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
         }
         const withRows = entries.filter((entry) => entry.hasRow);
         setRulesets(withRows);
+        setLoadFailed(false);
         setRulesetId((current) =>
           withRows.some((entry) => entry.id === current)
             ? current
@@ -60,7 +66,12 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
               current,
         );
       })
-      .catch((e) => logError("CreateCampaignDialog", e));
+      .catch((e) => {
+        logError("CreateCampaignDialog", e);
+        if (!cancelled) {
+          setLoadFailed(true);
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -121,6 +132,11 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
             </MenuItem>
           ))}
         </TextField>
+        {loadFailed && (
+          <Alert severity={"error"} sx={{ mt: 2 }}>
+            Error loading your rulesets.
+          </Alert>
+        )}
       </DialogContent>
       <DialogActions>
         <Button
@@ -135,6 +151,7 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
           loading={loading}
           loadingPosition={"end"}
           variant={"contained"}
+          disabled={loadFailed}
           onClick={() => handleCreate()}
         >
           Create

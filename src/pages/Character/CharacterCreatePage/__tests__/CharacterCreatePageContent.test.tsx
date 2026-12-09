@@ -1,0 +1,165 @@
+/** @vitest-environment jsdom */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot, Root } from "react-dom/client";
+import { ThemeProvider, createTheme } from "@mui/material";
+
+(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const setRuleset = vi.hoisted(() => vi.fn(async () => {}));
+const createCharacter = vi.hoisted(() =>
+  vi.fn(async () => "character-1")
+);
+
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => vi.fn(),
+  useSearchParams: () => [new URLSearchParams("campaignId=campaign-1")],
+}));
+vi.mock("hooks/useAppName", () => ({ useAppName: () => "Iron Fellowship" }));
+vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
+vi.mock("components/shared/Layout", () => ({
+  PageContent: (props: { children?: React.ReactNode }) => (
+    <div>{props.children}</div>
+  ),
+  PageHeader: (props: { label?: string }) => <h1>{props.label}</h1>,
+}));
+vi.mock("../hooks/useSyncHomebrewContent", () => ({
+  useSyncHomebrewContent: () => {},
+}));
+vi.mock("../components/CharacterDetails", () => ({
+  CharacterDetails: () => <div>details-form</div>,
+}));
+vi.mock("../components/ExpansionsAndHomebrew", () => ({
+  ExpansionsAndHomebrew: () => null,
+}));
+vi.mock("../components/Stats", () => ({
+  Stats: () => <div>stats-form</div>,
+}));
+vi.mock("../components/Assets", () => ({
+  Assets: () => <div>assets-form</div>,
+}));
+vi.mock("api-calls/campaign/addCharacterToCampaign", () => ({
+  addCharacterToCampaign: vi.fn(async () => {}),
+}));
+
+type TestState = {
+  auth: { uid: string };
+  rules: {
+    stats: Record<string, { label: string }>;
+    activeRulesetId: string;
+    setRuleset: typeof setRuleset;
+  };
+  characters: { createCharacter: typeof createCharacter };
+  campaigns: {
+    campaignMap: Record<string, { rulesetId: string }>;
+  };
+};
+
+const state: TestState = {
+  auth: { uid: "me" },
+  rules: {
+    stats: { edge: { label: "edge" } },
+    activeRulesetId: "classic",
+    setRuleset,
+  },
+  characters: { createCharacter },
+  campaigns: {
+    campaignMap: { "campaign-1": { rulesetId: "starforged" } },
+  },
+};
+vi.mock("stores/store", () => ({
+  useStore: (selector: (store: TestState) => unknown) => selector(state),
+}));
+
+import { CharacterCreatePageContent } from "../CharacterCreatePageContent";
+
+const theme = createTheme();
+
+describe("CharacterCreatePageContent in a campaign", () => {
+  let root: Root | undefined;
+  let container: HTMLDivElement | undefined;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+    state.rules.activeRulesetId = "classic";
+    vi.clearAllMocks();
+  });
+
+  function renderPage() {
+    if (!container) {
+      container = document.createElement("div");
+      document.body.appendChild(container);
+      root = createRoot(container);
+    }
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <CharacterCreatePageContent />
+        </ThemeProvider>
+      );
+    });
+    return container;
+  }
+
+  async function settle() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it("does not build the form from the start-up ruleset until the campaign's ruleset load settles", async () => {
+    const view = renderPage();
+    await settle();
+
+    expect(setRuleset).toHaveBeenCalledWith("starforged");
+    // The store still holds the start-up ruleset, so no part of the form
+    // may be built against it yet.
+    expect(view.textContent).not.toContain("stats-form");
+    expect(view.textContent).not.toContain("assets-form");
+    expect(view.textContent).not.toContain("details-form");
+    expect(view.textContent).contain("Loading");
+    expect(view.textContent).not.toContain("Create Character");
+
+    // The load lands in the store: the form now builds, against the
+    // campaign's ruleset.
+    state.rules.activeRulesetId = "starforged";
+    renderPage();
+    await settle();
+
+    expect(view.textContent).toContain("stats-form");
+    expect(view.textContent).toContain("assets-form");
+    expect(view.textContent).toContain("Create Character");
+  });
+
+  it("shows a failure and a retry when the campaign's ruleset load fails", async () => {
+    setRuleset.mockRejectedValueOnce(new Error("ruleset load failed"));
+
+    const view = renderPage();
+    await settle();
+
+    expect(view.textContent).toContain(
+      "Could not load this campaign's ruleset."
+    );
+    expect(view.textContent).not.toContain("stats-form");
+    expect(setRuleset).toHaveBeenCalledTimes(1);
+
+    const retry = Array.from(view.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("Retry")
+    );
+    expect(retry).toBeDefined();
+    act(() => {
+      retry?.click();
+    });
+    await settle();
+
+    expect(setRuleset).toHaveBeenCalledTimes(2);
+    expect(view.textContent).not.toContain(
+      "Could not load this campaign's ruleset."
+    );
+  });
+});

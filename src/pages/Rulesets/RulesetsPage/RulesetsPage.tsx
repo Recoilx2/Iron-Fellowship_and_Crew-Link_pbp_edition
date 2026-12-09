@@ -17,12 +17,18 @@ const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
 
 /**
  * Every ruleset this server offers (#288): its name and where it came from.
- * Only the user who made a ruleset sees its delete action; deleting one a
- * campaign or character still uses is refused and the page says so, while
- * any other failure takes the usual generic message.
+ * A user ruleset names the user who made it, or marks an orphaned one
+ * "creator removed" when their account is gone (#305). Only the user who
+ * made a ruleset sees its delete action; deleting one a campaign or
+ * character still uses is refused and the page says so, while any other
+ * failure takes the usual generic message.
  */
 export function RulesetsPage() {
   const uid = useStore((store) => store.auth.uid);
+  const userMap = useStore((store) => store.users.userMap);
+  const loadUserDocuments = useStore(
+    (store) => store.users.loadUserDocuments
+  );
 
   const [entries, setEntries] = useState<RulesetCatalogueEntry[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -48,6 +54,29 @@ export function RulesetsPage() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!entries) {
+      return;
+    }
+    const creatorIds = entries
+      .map((entry) => entry.creator)
+      .filter((creator): creator is string => creator !== null);
+    if (creatorIds.length > 0) {
+      loadUserDocuments(creatorIds);
+    }
+  }, [entries, loadUserDocuments]);
+
+  const sourceLabel = (entry: RulesetCatalogueEntry): string => {
+    if (entry.source !== "user") {
+      return SOURCE_LABELS[entry.source];
+    }
+    if (entry.creator === null) {
+      return "User ruleset · creator removed";
+    }
+    const creatorName = userMap[entry.creator]?.doc?.displayName;
+    return creatorName ? `User ruleset by ${creatorName}` : "User ruleset";
+  };
 
   const handleDelete = (entry: RulesetCatalogueEntry) => {
     setInUseRulesetId(null);
@@ -94,11 +123,11 @@ export function RulesetsPage() {
             This ruleset is in use by a campaign or character
           </Alert>
         )}
-        {entries.length === 0 ? (
+        {entries.length === 0 && !loadFailed ? (
           <Typography color={"text.secondary"} sx={{ pt: 2, px: { xs: 2, sm: 0 } }}>
             No rulesets found.
           </Typography>
-        ) : (
+        ) : entries.length === 0 ? null : (
           <Box component={"ul"} sx={{ listStyle: "none", m: 0, p: 0 }}>
             {entries.map((entry) => (
               <Box
@@ -118,7 +147,7 @@ export function RulesetsPage() {
                     {entry.name}
                   </Typography>
                   <Typography variant={"body2"} color={"text.secondary"}>
-                    {SOURCE_LABELS[entry.source]}
+                    {sourceLabel(entry)}
                   </Typography>
                 </Stack>
                 {entry.creator !== null && entry.creator === uid && (
