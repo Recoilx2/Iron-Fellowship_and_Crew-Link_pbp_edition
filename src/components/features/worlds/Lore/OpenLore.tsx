@@ -16,8 +16,7 @@ import { LoreDocumentWithGMProperties } from "stores/world/currentWorld/lore/lor
 import { useListenToCurrentLoreDocument } from "stores/world/currentWorld/lore/useListenToCurrentLoreDocument";
 import { useWorldPermissions } from "../useWorldPermissions";
 import {
-  MAX_FILE_SIZE,
-  MAX_FILE_SIZE_LABEL,
+  imageSizeError,
   imageSizeRefusalMessage,
 } from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
@@ -90,10 +89,9 @@ export function OpenLore(props: OpenLoreProps) {
 
   const onFileUpload = (file: File) => {
     if (file) {
-      if (file.size > MAX_FILE_SIZE) {
-        error(
-          `File is too large. The max file size is ${MAX_FILE_SIZE_LABEL}.`
-        );
+      const tooLarge = imageSizeError(file.size);
+      if (tooLarge) {
+        error(tooLarge);
         return;
       }
       uploadLoreImage(loreId, file).catch((uploadError) => {

@@ -176,6 +176,19 @@ describe("chat image access rules (#118)", () => {
       /VITE_CHAT_IMAGE_MAX_MB/.test(limits),
       "the client cap does not read VITE_CHAT_IMAGE_MAX_MB"
     );
+    // The setting is read once, in storage/imageLimits.ts, and chat reuses
+    // its constants, so chat and storage uploads share one client cap.
+    const storageLimits = readRepo("src/api-calls/storage/imageLimits.ts");
+    assert.match(
+      storageLimits,
+      /import\.meta\.env\.VITE_CHAT_IMAGE_MAX_MB/,
+      "the shared client cap does not read VITE_CHAT_IMAGE_MAX_MB"
+    );
+    assert.match(
+      limits,
+      /from\s*"api-calls\/storage\/imageLimits"/,
+      "chat limits do not reuse the shared client cap"
+    );
   });
 
   it("never edits the original chat-images migration", () => {

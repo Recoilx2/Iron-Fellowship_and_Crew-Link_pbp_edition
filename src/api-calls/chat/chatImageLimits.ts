@@ -9,6 +9,11 @@
  * types on the server; this only stops files no browser should be asked
  * to decode.
  */
+import {
+  MAX_FILE_SIZE,
+  MAX_FILE_SIZE_LABEL,
+  MAX_FILE_SIZE_MB,
+} from "api-calls/storage/imageLimits";
 
 export const ACCEPTED_CHAT_IMAGE_TYPES: ReadonlySet<string> = new Set([
   "image/png",
@@ -17,23 +22,12 @@ export const ACCEPTED_CHAT_IMAGE_TYPES: ReadonlySet<string> = new Set([
   "image/webp",
 ]);
 
-const DEFAULT_CHAT_IMAGE_MAX_MB = 10;
-
-/**
- * The deployment's per-image cap in megabytes: a positive integer, or the
- * default when the setting is missing or broken.
- */
-function configuredMaxMb(): number {
-  const raw = import.meta.env.VITE_CHAT_IMAGE_MAX_MB as string | undefined;
-  const parsed = Number.parseInt(raw ?? "", 10);
-  return Number.isInteger(parsed) && parsed > 0
-    ? parsed
-    : DEFAULT_CHAT_IMAGE_MAX_MB;
-}
-
-export const MAX_CHAT_IMAGE_MB = configuredMaxMb();
-export const MAX_CHAT_IMAGE_BYTES = MAX_CHAT_IMAGE_MB * 1024 * 1024;
-export const MAX_CHAT_IMAGE_LABEL = `${MAX_CHAT_IMAGE_MB} MB`;
+// The cap itself is read once, in storage/imageLimits.ts, from the same
+// VITE_CHAT_IMAGE_MAX_MB deployment setting; chat and storage uploads share
+// it so their limits cannot drift apart.
+export const MAX_CHAT_IMAGE_MB = MAX_FILE_SIZE_MB;
+export const MAX_CHAT_IMAGE_BYTES = MAX_FILE_SIZE;
+export const MAX_CHAT_IMAGE_LABEL = MAX_FILE_SIZE_LABEL;
 
 /**
  * Refuses files outside the accepted types or over the pre-shrink cap, with

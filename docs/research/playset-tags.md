@@ -1,6 +1,6 @@
 # Research: Datasworn tags and current content selection (for "playsets")
 
-Date: 2026-12-07. Read-only; builds on `.work/research-cursed-oracles-playsets.md` (not repeated here).
+Date: 2026-12-07. Read-only; builds on prior research (not repeated here).
 Installed: `@datasworn-community/*` 0.3.0 (starforged-giveaways 0.3.1).
 
 ## 1. Every tag key in installed Datasworn packages
