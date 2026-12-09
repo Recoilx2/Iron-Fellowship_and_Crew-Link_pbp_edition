@@ -8,10 +8,7 @@ import {
   TextField,
 } from "@mui/material";
 import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithCloseButton";
-import {
-  MAX_PORTRAIT_SELECTION_BYTES,
-  MAX_PORTRAIT_SELECTION_LABEL,
-} from "api-calls/character/portraitStorage";
+import { imageSizeError } from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { ChangeEventHandler, useEffect, useState } from "react";
 import { useStore } from "stores/store";
@@ -81,10 +78,9 @@ export function ChangeNamePortraitDialog(
     const files = evt.currentTarget.files;
 
     if (files && files.length > 0) {
-      if (files[0].size > MAX_PORTRAIT_SELECTION_BYTES) {
-        error(
-          `File is too large. The max file size is ${MAX_PORTRAIT_SELECTION_LABEL}.`
-        );
+      const tooLarge = imageSizeError(files[0].size);
+      if (tooLarge) {
+        error(tooLarge);
         evt.target.value = "";
         return;
       }

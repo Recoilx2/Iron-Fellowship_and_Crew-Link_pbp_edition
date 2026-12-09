@@ -13,10 +13,7 @@ import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithClo
 import { GameIcon } from "components/shared/GameIcons/GameIcon";
 import { IconColorSelector } from "components/shared/GameIcons/IconColorSelector";
 import { IconSelector } from "components/shared/GameIcons/IconSelector";
-import {
-  MAX_FILE_SIZE,
-  MAX_FILE_SIZE_LABEL,
-} from "api-calls/storage/imageLimits";
+import { imageSizeError } from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { ChangeEvent, useCallback, useRef, useState } from "react";
 import { IconColors, IconDefinition } from "types/Icon.type";
@@ -70,10 +67,9 @@ export function ImageEditorDialog(props: ImageEditorDialogProps) {
     const files = evt.target.files;
     const file = files?.[0];
     if (file) {
-      if (files[0].size > MAX_FILE_SIZE) {
-        error(
-          `File is too large. The max file size is ${MAX_FILE_SIZE_LABEL}.`
-        );
+      const tooLarge = imageSizeError(file.size);
+      if (tooLarge) {
+        error(tooLarge);
         evt.target.value = "";
         return;
       }
