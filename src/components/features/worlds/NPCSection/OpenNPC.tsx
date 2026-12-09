@@ -26,7 +26,10 @@ import { useGameSystemValue } from "hooks/useGameSystemValue";
 import { GAME_SYSTEMS } from "types/GameSystems.type";
 import { Difficulty } from "types/Track.type";
 import { GuideAndPlayerHeader, GuideOnlyHeader } from "../common";
-import { imageSizeError } from "api-calls/storage/imageLimits";
+import {
+  imageSizeError,
+  imageSizeRefusalMessage,
+} from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { mergeIcons } from "components/shared/GameIcons/mergeIcons";
 import { IconColors } from "types/Icon.type";
@@ -232,7 +235,12 @@ export function OpenNPC(props: OpenNPCProps) {
         error(tooLarge);
         return;
       }
-      uploadNPCImage(npcId, file).catch(() => {});
+      uploadNPCImage(npcId, file).catch((uploadError) => {
+        const refusal = imageSizeRefusalMessage(uploadError);
+        if (refusal) {
+          error(refusal);
+        }
+      });
     }
   };
 

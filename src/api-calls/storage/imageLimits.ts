@@ -42,6 +42,23 @@ export function imageSizeError(
   return `Image must be smaller than ${label} in size.`;
 }
 
+/**
+ * The refusal to show when an upload failed because the shrunk image is
+ * still over the limit, or null for any other failure. Upload paths throw
+ * the `imageSizeError` text as an Error (see `uploadWorldImageFile`);
+ * pickers show that message instead of swallowing the rejection. Other
+ * failures keep their existing generic handling.
+ */
+export function imageSizeRefusalMessage(error: unknown): string | null {
+  if (!(error instanceof Error)) {
+    return null;
+  }
+  return error.message.startsWith("Image must be smaller than ") &&
+    error.message.endsWith(" in size.")
+    ? error.message
+    : null;
+}
+
 /** The refusal message for a homebrew image over its bucket's 5 MB cap. */
 export function homebrewImageSizeError(size: number): string | null {
   return imageSizeError(

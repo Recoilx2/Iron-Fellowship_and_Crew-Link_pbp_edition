@@ -23,7 +23,10 @@ import { useListenToCurrentLocation } from "stores/world/currentWorld/locations/
 import { BondsSection } from "components/features/worlds/BondsSection";
 import { LocationNPCs } from "./LocationNPCs";
 import { useWorldPermissions } from "../useWorldPermissions";
-import { imageSizeError } from "api-calls/storage/imageLimits";
+import {
+  imageSizeError,
+  imageSizeRefusalMessage,
+} from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { GuideAndPlayerHeader, GuideOnlyHeader } from "../common";
 import { VisibilityToggleButton } from "../common/VisibilityToggleButton";
@@ -174,7 +177,12 @@ export function OpenLocation(props: OpenLocationProps) {
         error(tooLarge);
         return;
       }
-      uploadLocationImage(locationId, file).catch(() => {});
+      uploadLocationImage(locationId, file).catch((uploadError) => {
+        const refusal = imageSizeRefusalMessage(uploadError);
+        if (refusal) {
+          error(refusal);
+        }
+      });
     }
   };
 

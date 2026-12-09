@@ -15,7 +15,10 @@ import { useStore } from "stores/store";
 import { LoreDocumentWithGMProperties } from "stores/world/currentWorld/lore/lore.slice.type";
 import { useListenToCurrentLoreDocument } from "stores/world/currentWorld/lore/useListenToCurrentLoreDocument";
 import { useWorldPermissions } from "../useWorldPermissions";
-import { imageSizeError } from "api-calls/storage/imageLimits";
+import {
+  imageSizeError,
+  imageSizeRefusalMessage,
+} from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { GuideAndPlayerHeader, GuideOnlyHeader } from "../common";
 import { mergeIcons } from "components/shared/GameIcons/mergeIcons";
@@ -91,7 +94,12 @@ export function OpenLore(props: OpenLoreProps) {
         error(tooLarge);
         return;
       }
-      uploadLoreImage(loreId, file).catch(() => {});
+      uploadLoreImage(loreId, file).catch((uploadError) => {
+        const refusal = imageSizeRefusalMessage(uploadError);
+        if (refusal) {
+          error(refusal);
+        }
+      });
     }
   };
 

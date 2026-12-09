@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // here; what the storage server enforces is covered by the storage live
 // tests. That the pickers themselves refuse through this helper is covered
 // by the picker behaviour tests in
-// components/features/worlds/__tests__/imagePickerLimits.test.tsx.
+// components/features/worlds/__tests__/imagePickerLimits.test.tsx, and that
+// a post-shrink refusal thrown by an upload is recognised for the pickers
+// to show is covered below and by postShrinkImageRefusal.test.tsx.
 const MB = 1024 * 1024;
 
 describe("image upload limits", () => {
@@ -74,6 +76,18 @@ describe("image upload limits", () => {
       vi.resetModules();
       vi.unstubAllEnvs();
     }
+  });
+
+  it("recognises the shared refusal an upload throws, and nothing else", async () => {
+    const { imageSizeError, imageSizeRefusalMessage } = await loadWithEnv({});
+    expect(
+      imageSizeRefusalMessage(new Error(imageSizeError(11 * MB) as string))
+    ).toBe("Image must be smaller than 10 MB in size.");
+    expect(imageSizeRefusalMessage(new Error("storage down"))).toBeNull();
+    expect(
+      imageSizeRefusalMessage("Image must be smaller than 10 MB in size.")
+    ).toBeNull();
+    expect(imageSizeRefusalMessage(undefined)).toBeNull();
   });
 
   it("refuses a homebrew image over its own 5 MB limit whatever the deployment setting", async () => {

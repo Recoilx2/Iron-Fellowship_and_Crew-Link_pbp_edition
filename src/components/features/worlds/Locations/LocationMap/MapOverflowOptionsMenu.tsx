@@ -5,7 +5,10 @@ import OverflowMenuIcon from "@mui/icons-material/MoreHoriz";
 import { useStore } from "stores/store";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { useConfirm } from "material-ui-confirm";
-import { imageSizeError } from "api-calls/storage/imageLimits";
+import {
+  imageSizeError,
+  imageSizeRefusalMessage,
+} from "api-calls/storage/imageLimits";
 import { ResizeMapDialog } from "./ResizeMapDialog";
 
 export interface MapOverflowOptionsMenuProps {
@@ -52,7 +55,12 @@ export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
         error(tooLarge);
         return;
       }
-      uploadBackgroundImage(locationId, file).catch(() => {});
+      uploadBackgroundImage(locationId, file).catch((uploadError) => {
+        const refusal = imageSizeRefusalMessage(uploadError);
+        if (refusal) {
+          error(refusal);
+        }
+      });
     }
   };
 
