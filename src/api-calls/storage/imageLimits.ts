@@ -1,10 +1,10 @@
 /**
  * Client-side image limits. The cap comes from the VITE_CHAT_IMAGE_MAX_MB
  * deployment setting (default 10 MB) -- the same setting bin/gen-env.py
- * derives the storage server's own file size limit (FILE_SIZE_LIMIT) from,
- * and the one chat images already read -- so on any deployment the browser
- * and the server refuse the same files. Homebrew images live in their own
- * bucket, capped at 5 MB.
+ * derives the storage server's own file size limit (FILE_SIZE_LIMIT) from.
+ * Chat images reuse these constants (see chatImageLimits.ts), so the browser
+ * and the server refuse the same files on any deployment. Homebrew images
+ * live in their own bucket, capped at 5 MB.
  */
 const DEFAULT_MAX_FILE_SIZE_MB = 10;
 
@@ -17,10 +17,9 @@ function configuredMaxMb(): number {
     : DEFAULT_MAX_FILE_SIZE_MB;
 }
 
-const maxFileSizeMb = configuredMaxMb();
-
-export const MAX_FILE_SIZE = maxFileSizeMb * 1024 * 1024;
-export const MAX_FILE_SIZE_LABEL = `${maxFileSizeMb} MB`;
+export const MAX_FILE_SIZE_MB = configuredMaxMb();
+export const MAX_FILE_SIZE = MAX_FILE_SIZE_MB * 1024 * 1024;
+export const MAX_FILE_SIZE_LABEL = `${MAX_FILE_SIZE_MB} MB`;
 
 export const MAX_HOMEBREW_IMAGE_SIZE = 5 * 1024 * 1024;
 export const MAX_HOMEBREW_IMAGE_LABEL = "5 MB";
