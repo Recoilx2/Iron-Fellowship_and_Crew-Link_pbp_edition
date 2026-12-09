@@ -3,7 +3,6 @@ import { CurrentWorldSlice } from "./currentWorld.slice.type";
 import { defaultCurrentWorldSlice } from "./currentWorld.default.type";
 import { createLocationsSlice } from "./locations/locations.slice";
 import { updateWorld } from "api-calls/world/updateWorld";
-import { updateWorldDescription } from "api-calls/world/updateWorldDescription";
 import { createNPCsSlice } from "./npcs/npcs.slice";
 import { createLoreSlice } from "./lore/lore.slice";
 import { updateWorldTruth } from "api-calls/world/updateWorldTruth";
@@ -39,13 +38,6 @@ export const createCurrentWorldSlice: CreateSliceType<CurrentWorldSlice> = (
         return new Promise((res, reject) => {
           reject("No world id defined.");
         });
-    },
-    updateCurrentWorldDescription: (worldId, description, isBeaconRequest) => {
-      return updateWorldDescription({
-        worldId,
-        description,
-        isBeaconRequest,
-      });
     },
     updateCurrentWorldTruth: (truthKey, truth) => {
       const worldId = getState().worlds.currentWorld.currentWorldId;

@@ -1,10 +1,7 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { GMLocation, Location } from "types/Locations.type";
-import { decodeNoteContent } from "api-calls/notes/noteContent";
-import {
-  getWorldItemNoteIds,
-  WORLD_NOTE_CONTENTS_TABLE,
-} from "api-calls/world/worldNotes";
+import type { NoteDocumentStore } from "api-calls/notes/noteDocument";
+import { getWorldItemNotesForExport } from "api-calls/world/getWorldItemNotesForExport";
 import {
   WORLD_LOCATIONS_TABLE,
   WORLD_LOCATION_GM_DETAILS_TABLE,
@@ -22,26 +19,10 @@ export interface LocationExportRecord {
   gmProperties: Omit<GMLocation, "gmNotes"> | null;
 }
 
-async function readNoteBytes(noteId: string | undefined): Promise<Uint8Array | null> {
-  if (!noteId) return null;
-  const { data, error } = await getSupabaseClient()
-    .from(WORLD_NOTE_CONTENTS_TABLE)
-    .select("content")
-    .eq("note_id", noteId)
-    .maybeSingle();
-  if (error || !data) return null;
-  const content = (data as { content: string | null }).content;
-  if (!content) return null;
-  try {
-    return decodeNoteContent(content);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * One-shot bulk read of all location documents (and their sub-documents)
- * for export.
+ * for export. Note bytes come through the shared world item notes export
+ * read (the Note document module's bulk read).
  *
  * - isOwner=true  → reads all locations plus public notes, GM notes, and GM
  *                   properties.
@@ -50,7 +31,8 @@ async function readNoteBytes(noteId: string | undefined): Promise<Uint8Array | n
  */
 export async function getAllLocationsForExport(
   worldId: string,
-  isOwner: boolean
+  isOwner: boolean,
+  store?: NoteDocumentStore
 ): Promise<LocationExportRecord[]> {
   const client = getSupabaseClient();
   let query = client
@@ -67,12 +49,17 @@ export async function getAllLocationsForExport(
   }
   const rows = data as unknown as LocationRow[];
 
+  const notesByItem = await getWorldItemNotesForExport(
+    "location",
+    rows.map((row) => row.id),
+    isOwner,
+    store
+  );
+
   return Promise.all(
     rows.map(async (row): Promise<LocationExportRecord> => {
-      const ids = await getWorldItemNoteIds("location", row.id).catch(
-        (): { publicNoteId?: string; gmNoteId?: string } => ({})
-      );
-      const notes = await readNoteBytes(ids.publicNoteId);
+      const itemNotes = notesByItem.get(row.id);
+      const notes = itemNotes?.notes ?? null;
       if (!isOwner) {
         return { id: row.id, doc: locationRowToDocument(row), notes, gmNotes: null, gmProperties: null };
       }
@@ -81,7 +68,7 @@ export async function getAllLocationsForExport(
         .select("*")
         .eq("location_id", row.id)
         .maybeSingle();
-      const gmNotes = await readNoteBytes(ids.gmNoteId);
+      const gmNotes = itemNotes?.gmNotes ?? null;
       const gmRow = gmData as unknown as LocationGMDetailsRow | null;
       return {
         id: row.id,

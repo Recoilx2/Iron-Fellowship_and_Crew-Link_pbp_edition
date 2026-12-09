@@ -1,10 +1,7 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { Lore } from "types/Lore.type";
-import { decodeNoteContent } from "api-calls/notes/noteContent";
-import {
-  getWorldItemNoteIds,
-  WORLD_NOTE_CONTENTS_TABLE,
-} from "api-calls/world/worldNotes";
+import type { NoteDocumentStore } from "api-calls/notes/noteDocument";
+import { getWorldItemNotesForExport } from "api-calls/world/getWorldItemNotesForExport";
 import { WORLD_LORE_TABLE, loreRowToDocument, type LoreRow } from "./_getRef";
 
 export interface LoreExportRecord {
@@ -14,25 +11,10 @@ export interface LoreExportRecord {
   gmNotes: Uint8Array | null;
 }
 
-async function readNoteBytes(noteId: string | undefined): Promise<Uint8Array | null> {
-  if (!noteId) return null;
-  const { data, error } = await getSupabaseClient()
-    .from(WORLD_NOTE_CONTENTS_TABLE)
-    .select("content")
-    .eq("note_id", noteId)
-    .maybeSingle();
-  if (error || !data) return null;
-  const content = (data as { content: string | null }).content;
-  if (!content) return null;
-  try {
-    return decodeNoteContent(content);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * One-shot bulk read of all lore documents (and their notes) for export.
+ * Note bytes come through the shared world item notes export read (the
+ * Note document module's bulk read).
  *
  * - isOwner=true  → reads all lore plus public notes and GM notes.
  * - isOwner=false → reads only lore shared with players, and only public
@@ -40,7 +22,8 @@ async function readNoteBytes(noteId: string | undefined): Promise<Uint8Array | n
  */
 export async function getAllLoreForExport(
   worldId: string,
-  isOwner: boolean
+  isOwner: boolean,
+  store?: NoteDocumentStore
 ): Promise<LoreExportRecord[]> {
   const client = getSupabaseClient();
   let query = client.from(WORLD_LORE_TABLE).select("*").eq("world_id", worldId);
@@ -54,19 +37,20 @@ export async function getAllLoreForExport(
   }
   const rows = data as unknown as LoreRow[];
 
-  return Promise.all(
-    rows.map(async (row): Promise<LoreExportRecord> => {
-      const ids = await getWorldItemNoteIds("lore", row.id).catch(
-        (): { publicNoteId?: string; gmNoteId?: string } => ({})
-      );
-      const notes = await readNoteBytes(ids.publicNoteId);
-      const gmNotes = isOwner ? await readNoteBytes(ids.gmNoteId) : null;
-      return {
-        id: row.id,
-        doc: loreRowToDocument(row),
-        notes,
-        gmNotes,
-      };
-    })
+  const notesByItem = await getWorldItemNotesForExport(
+    "lore",
+    rows.map((row) => row.id),
+    isOwner,
+    store
   );
+
+  return rows.map((row): LoreExportRecord => {
+    const itemNotes = notesByItem.get(row.id);
+    return {
+      id: row.id,
+      doc: loreRowToDocument(row),
+      notes: itemNotes?.notes ?? null,
+      gmNotes: isOwner ? (itemNotes?.gmNotes ?? null) : null,
+    };
+  });
 }
