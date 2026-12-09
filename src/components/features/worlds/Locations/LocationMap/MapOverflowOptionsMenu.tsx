@@ -5,10 +5,7 @@ import OverflowMenuIcon from "@mui/icons-material/MoreHoriz";
 import { useStore } from "stores/store";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { useConfirm } from "material-ui-confirm";
-import {
-  MAX_FILE_SIZE,
-  MAX_FILE_SIZE_LABEL,
-} from "api-calls/storage/imageLimits";
+import { imageSizeError } from "api-calls/storage/imageLimits";
 import { ResizeMapDialog } from "./ResizeMapDialog";
 
 export interface MapOverflowOptionsMenuProps {
@@ -50,10 +47,9 @@ export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
   const confirm = useConfirm();
   const handleFileUpload = (file: File) => {
     if (file) {
-      if (file.size > MAX_FILE_SIZE) {
-        error(
-          `File is too large. The max file size is ${MAX_FILE_SIZE_LABEL}.`
-        );
+      const tooLarge = imageSizeError(file.size);
+      if (tooLarge) {
+        error(tooLarge);
         return;
       }
       uploadBackgroundImage(locationId, file).catch(() => {});

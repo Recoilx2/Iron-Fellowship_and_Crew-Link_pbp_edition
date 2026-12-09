@@ -26,10 +26,7 @@ import { useGameSystemValue } from "hooks/useGameSystemValue";
 import { GAME_SYSTEMS } from "types/GameSystems.type";
 import { Difficulty } from "types/Track.type";
 import { GuideAndPlayerHeader, GuideOnlyHeader } from "../common";
-import {
-  MAX_FILE_SIZE,
-  MAX_FILE_SIZE_LABEL,
-} from "api-calls/storage/imageLimits";
+import { imageSizeError } from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { mergeIcons } from "components/shared/GameIcons/mergeIcons";
 import { IconColors } from "types/Icon.type";
@@ -230,10 +227,9 @@ export function OpenNPC(props: OpenNPCProps) {
 
   const onFileUpload = (file: File) => {
     if (file) {
-      if (file.size > MAX_FILE_SIZE) {
-        error(
-          `File is too large. The max file size is ${MAX_FILE_SIZE_LABEL}.`
-        );
+      const tooLarge = imageSizeError(file.size);
+      if (tooLarge) {
+        error(tooLarge);
         return;
       }
       uploadNPCImage(npcId, file).catch(() => {});

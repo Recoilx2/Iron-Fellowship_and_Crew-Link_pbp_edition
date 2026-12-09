@@ -14,12 +14,6 @@ import {
 
 export const WORLD_IMAGES_BUCKET = "world-images";
 
-// Selection cap for the world image pickers. Large images are shrunk in the
-// browser before upload (see shrinkImage.ts); this only stops files no
-// browser should be asked to decode.
-export const MAX_WORLD_IMAGE_SELECTION_BYTES = 10 * 1024 * 1024;
-export const MAX_WORLD_IMAGE_SELECTION_LABEL = "10 MB";
-
 export function worldImageFilePath(
   worldId: string,
   itemId: string,

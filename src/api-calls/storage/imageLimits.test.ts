@@ -1,30 +1,87 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  homebrewImageSizeError,
-  imageSizeError,
-  MAX_FILE_SIZE,
-  MAX_FILE_SIZE_LABEL,
-  MAX_HOMEBREW_IMAGE_SIZE,
-  MAX_HOMEBREW_IMAGE_LABEL,
-} from "api-calls/storage/imageLimits";
-
-// Seam under test: the client-side size checks every upload path uses. The
-// 10 MB limit matches the storage server's own file size limit; homebrew
-// images have their own 5 MB bucket. Only the refusal text and the limits
-// are specified here; what the storage server enforces is covered by the
-// storage live tests.
+// Seam under test: the client-side size checks every world, location, NPC,
+// lore and portrait upload path uses. The limit follows the deployment's
+// image size setting (VITE_CHAT_IMAGE_MAX_MB, default 10 MB) -- the same
+// setting the storage server derives its file size limit from -- so the
+// browser and the server refuse the same files. Homebrew images keep their
+// own 5 MB bucket cap. Only the refusal text and the limits are specified
+// here; what the storage server enforces is covered by the storage live
+// tests. That the pickers themselves refuse through this helper is covered
+// by the picker behaviour tests in
+// components/features/worlds/__tests__/imagePickerLimits.test.tsx.
 const MB = 1024 * 1024;
 
 describe("image upload limits", () => {
-  it("accepts a 9 MB image and refuses an 11 MB one naming the 10 MB limit", () => {
-    expect(imageSizeError(9 * MB)).toBeNull();
-    expect(imageSizeError(11 * MB)).toMatch(/10 MB/);
-    expect(MAX_FILE_SIZE).toBe(10 * MB);
-    expect(MAX_FILE_SIZE_LABEL).toBe("10 MB");
+  beforeEach(() => {
+    vi.resetModules();
+    vi.unstubAllEnvs();
   });
 
-  it("refuses a homebrew image over its own 5 MB limit", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function loadWithEnv(env: Record<string, string>) {
+    for (const [key, value] of Object.entries(env)) {
+      vi.stubEnv(key, value);
+    }
+    return import("api-calls/storage/imageLimits");
+  }
+
+  it("defaults to 10 MB and refuses an image over it naming the limit", async () => {
+    const { imageSizeError, MAX_FILE_SIZE, MAX_FILE_SIZE_LABEL } =
+      await loadWithEnv({});
+    expect(MAX_FILE_SIZE).toBe(10 * MB);
+    expect(MAX_FILE_SIZE_LABEL).toBe("10 MB");
+    expect(imageSizeError(9 * MB)).toBeNull();
+    expect(imageSizeError(10 * MB)).toBeNull();
+    expect(imageSizeError(10 * MB + 1)).toBe(
+      "Image must be smaller than 10 MB in size."
+    );
+  });
+
+  it("follows a smaller deployment setting instead of accepting files the server refuses", async () => {
+    const { imageSizeError, MAX_FILE_SIZE, MAX_FILE_SIZE_LABEL } =
+      await loadWithEnv({ VITE_CHAT_IMAGE_MAX_MB: "5" });
+    expect(MAX_FILE_SIZE).toBe(5 * MB);
+    expect(MAX_FILE_SIZE_LABEL).toBe("5 MB");
+    expect(imageSizeError(5 * MB)).toBeNull();
+    // The reported bug: a 7 MB upload on a 5 MB deployment was accepted by
+    // the browser and then refused by the storage server.
+    expect(imageSizeError(7 * MB)).toBe(
+      "Image must be smaller than 5 MB in size."
+    );
+  });
+
+  it("follows a larger deployment setting for the bytes and the label", async () => {
+    const { imageSizeError, MAX_FILE_SIZE, MAX_FILE_SIZE_LABEL } =
+      await loadWithEnv({ VITE_CHAT_IMAGE_MAX_MB: "25" });
+    expect(MAX_FILE_SIZE).toBe(25 * MB);
+    expect(MAX_FILE_SIZE_LABEL).toBe("25 MB");
+    expect(imageSizeError(11 * MB)).toBeNull();
+    expect(imageSizeError(25 * MB)).toBeNull();
+    expect(imageSizeError(25 * MB + 1)).toMatch(/25 MB/);
+  });
+
+  it("falls back to the 10 MB default on a missing or broken deployment value", async () => {
+    for (const value of ["", "huge", "0", "-4", "5abc", "5.9"]) {
+      const { MAX_FILE_SIZE, MAX_FILE_SIZE_LABEL } = await loadWithEnv({
+        VITE_CHAT_IMAGE_MAX_MB: value,
+      });
+      expect(MAX_FILE_SIZE).toBe(10 * MB);
+      expect(MAX_FILE_SIZE_LABEL).toBe("10 MB");
+      vi.resetModules();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("refuses a homebrew image over its own 5 MB limit whatever the deployment setting", async () => {
+    const {
+      homebrewImageSizeError,
+      MAX_HOMEBREW_IMAGE_SIZE,
+      MAX_HOMEBREW_IMAGE_LABEL,
+    } = await loadWithEnv({ VITE_CHAT_IMAGE_MAX_MB: "25" });
     expect(homebrewImageSizeError(5 * MB)).toBeNull();
     expect(homebrewImageSizeError(6 * MB)).toMatch(/5 MB/);
     expect(MAX_HOMEBREW_IMAGE_SIZE).toBe(5 * MB);
