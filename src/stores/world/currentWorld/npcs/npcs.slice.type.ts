@@ -25,19 +25,9 @@ export interface NPCsSliceActions {
   createNPC: (npc?: Partial<NPC>) => Promise<string>;
   deleteNPC: (npcId: string) => Promise<void>;
   updateNPC: (npcId: string, npc: Partial<NPC>) => Promise<void>;
-  updateNPCGMNotes: (
-    npcId: string,
-    notes: Uint8Array,
-    isBeaconRequest?: boolean
-  ) => Promise<void>;
   updateNPCGMProperties: (
     npcId: string,
     gmProperties: Partial<GMNPC>
-  ) => Promise<void>;
-  updateNPCNotes: (
-    npcId: string,
-    notes: Uint8Array,
-    isBeaconRequest?: boolean
   ) => Promise<void>;
   updateNPCCharacterBond: (
     npcId: string,

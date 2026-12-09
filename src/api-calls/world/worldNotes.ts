@@ -12,7 +12,7 @@ import type {
   PostgresChangePayload,
   RowChange,
 } from "api-calls/realtime/listenToRows";
-import { decodeNoteContent, encodeNoteContent } from "api-calls/notes/noteContent";
+import { decodeNoteContent } from "api-calls/notes/noteContent";
 
 /**
  * World item notes (public and GM-only notes for locations, lore and
@@ -214,33 +214,6 @@ export async function ensureWorldItemNotes(
     getOrInsert(existing.gmNoteId, true),
   ]);
   return { publicNoteId, gmNoteId };
-}
-
-/**
- * Writes note bytes to a contents row, creating the note row first when
- * the item predates notes. The live Yjs bytes already sit on the note
- * server; this is the fallback path and what unsharing revocation reads.
- */
-export async function writeWorldNoteContent(
-  worldId: string,
-  kind: WorldNoteItemKind,
-  itemId: string,
-  gmOnly: boolean,
-  notes: Uint8Array
-): Promise<void> {
-  const ids = await ensureWorldItemNotes(worldId, kind, itemId);
-  const noteId = gmOnly ? ids.gmNoteId : ids.publicNoteId;
-  // The RETURNING check reads the row back through the SELECT policy, so
-  // an RLS-filtered write returns no rows: rejecting on empty tells a
-  // stranger their write matched nothing instead of resolving silently
-  // (the #69 pattern).
-  const { data: upserted, error } = await getSupabaseClient()
-    .from(WORLD_NOTE_CONTENTS_TABLE)
-    .upsert({ note_id: noteId, content: encodeNoteContent(notes) })
-    .select("note_id");
-  if (error || !upserted || upserted.length === 0) {
-    throw error ?? new Error("Failed to save note content.");
-  }
 }
 
 /**

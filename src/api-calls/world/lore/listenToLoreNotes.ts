@@ -8,7 +8,7 @@ import { listenToWorldItemNotes } from "api-calls/world/listenToWorldItemNotes";
 export function listenToLoreNotes(
   worldId: string,
   loreId: string,
-  updateLoreNotes: (notes: Uint8Array | undefined) => void,
+  onNotes: (notes: Uint8Array | undefined) => void,
   onError: (error: string) => void,
   isGM = false
 ): Unsubscribe {
@@ -16,7 +16,7 @@ export function listenToLoreNotes(
     "lore",
     loreId,
     false,
-    updateLoreNotes,
+    onNotes,
     onError,
     isGM
   );
