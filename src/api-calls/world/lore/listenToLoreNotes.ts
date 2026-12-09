@@ -1,5 +1,5 @@
 import { Unsubscribe } from "api-calls/helpers.type";
-import { listenToWorldItemNotes } from "api-calls/world/worldNotes";
+import { listenToWorldItemNotes } from "api-calls/world/listenToWorldItemNotes";
 
 /**
  * Follows one lore document's public notes bytes. Viewers of shared lore
