@@ -1,14 +1,19 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { createApiFunction } from "api-calls/createApiFunction";
-import { CAMPAIGN_NOTE_CONTENTS_TABLE } from "api-calls/notes/_getRef";
-import { decodeNoteContent } from "api-calls/notes/noteContent";
+
 import {
   ASSISTANT_OUTLINE_VERSIONS_TABLE,
   outlineVersionRowToDocument,
   type AssistantOutlineVersion,
   type AssistantOutlineVersionRow,
 } from "./_getRef";
-import { openOutlineSession } from "./outlineSession";
+import {
+  campaignNoteRef,
+  noteDocumentName,
+  noteDocumentStore,
+  openNoteDocumentSession,
+  type NoteDocumentStore,
+} from "api-calls/notes/noteDocument";
 import { logError } from "functions/errorReference";
 
 /**
@@ -53,20 +58,12 @@ type ContentsClient = Pick<
  * timing.
  */
 export async function fetchOutlineContentBytes(
-  outlineId: string
+  outlineId: string,
+  store: NoteDocumentStore = noteDocumentStore
 ): Promise<Uint8Array | null> {
-  const { data, error } = await getSupabaseClient()
-    .from(CAMPAIGN_NOTE_CONTENTS_TABLE)
-    .select("content")
-    .eq("note_id", outlineId);
-  if (error) {
-    throw error;
-  }
-  const stored = (data?.[0] as { content?: unknown } | undefined)?.content;
-  if (typeof stored !== "string" || !stored) {
-    return null;
-  }
-  return decodeNoteContent(stored);
+  const ref = campaignNoteRef(outlineId);
+  const saved = await store.readSavedBytes([ref]);
+  return saved.get(noteDocumentName(ref)) ?? null;
 }
 
 /**
@@ -176,11 +173,14 @@ export const applyOutlineRevision = createApiFunction<
   const gmId = await signedInGmId();
   const client = getSupabaseClient();
 
-  // The outline is edited through the note server, never over REST: the
-  // server keeps open documents in memory and would write a REST change
-  // back over. What the server holds is also the truth for the kept
-  // version, so it includes edits made in the last seconds.
-  const session = await openOutlineSession(outlineId);
+  // The outline is edited through the Note document module's note-server
+  // session, never over REST: the server keeps open documents in memory
+  // and would write a REST change back over. What the server holds is
+  // also the truth for the kept version, so it includes edits made in
+  // the last seconds.
+  const session = await openNoteDocumentSession(
+    campaignNoteRef(outlineId)
+  );
   try {
     const previous = session.text().trim();
     let versionId: string | null = null;
@@ -291,7 +291,9 @@ export const undoOutlineRevision = createApiFunction<
     throw new OutlineVersionGoneError();
   }
 
-  const session = await openOutlineSession(outlineId);
+  const session = await openNoteDocumentSession(
+    campaignNoteRef(outlineId)
+  );
   try {
     await session.replace(version.content);
     if (session.text().trim() !== version.content.trim()) {

@@ -100,16 +100,8 @@ export function OpenLocation(props: OpenLocationProps) {
     (store) => store.worlds.currentWorld.currentWorldLocations.updateLocation
   );
 
-  const updateLocationGMNotes = useStore(
-    (store) =>
-      store.worlds.currentWorld.currentWorldLocations.updateLocationGMNotes
-  );
   const deleteLocation = useStore(
     (store) => store.worlds.currentWorld.currentWorldLocations.deleteLocation
-  );
-  const updateLocationNotes = useStore(
-    (store) =>
-      store.worlds.currentWorld.currentWorldLocations.updateLocationNotes
   );
   const uploadLocationImage = useStore(
     (store) =>
@@ -404,7 +396,7 @@ export function OpenLocation(props: OpenLocationProps) {
                           documentName={getWorldNoteDocumentName(
                             location.gmNoteId
                           )}
-                          onSave={updateLocationGMNotes}
+                          editable
                           initialValue={location.gmProperties?.gmNotes}
                           serverPersisted
                         />
@@ -452,7 +444,7 @@ export function OpenLocation(props: OpenLocationProps) {
                             documentName={getWorldNoteDocumentName(
                               location.publicNoteId
                             )}
-                            onSave={updateLocationNotes}
+                            editable
                             initialValue={location.notes || undefined}
                             serverPersisted
                           />
