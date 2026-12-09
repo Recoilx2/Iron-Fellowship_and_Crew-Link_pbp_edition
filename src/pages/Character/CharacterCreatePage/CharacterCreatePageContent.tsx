@@ -4,7 +4,8 @@ import { Head } from "providers/HeadProvider/Head";
 import { SubmitHandler, useForm } from "react-hook-form";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useSyncHomebrewContent } from "./hooks/useSyncHomebrewContent";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { logError } from "functions/errorReference";
 import { CharacterDetails } from "./components/CharacterDetails";
 import { ExpansionsAndHomebrew } from "./components/ExpansionsAndHomebrew";
 import { Stats } from "./components/Stats";
@@ -53,6 +54,19 @@ export function CharacterCreatePageContent() {
       ? store.campaigns.campaignMap[campaignId]?.rulesetId
       : undefined
   );
+  const setRuleset = useStore((store) => store.rules.setRuleset);
+  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+
+  // Build the character against its campaign's ruleset (#455): on a fresh
+  // page load the store still holds the start-up ruleset, so load the
+  // campaign's first. This also covers arriving in-app from elsewhere.
+  useEffect(() => {
+    if (campaignRulesetId && campaignRulesetId !== activeRulesetId) {
+      setRuleset(campaignRulesetId).catch((e) =>
+        logError("CharacterCreatePageContent", e)
+      );
+    }
+  }, [campaignRulesetId, activeRulesetId, setRuleset]);
 
   const { control, watch, handleSubmit } = useForm<Form>({
     disabled: loading,
