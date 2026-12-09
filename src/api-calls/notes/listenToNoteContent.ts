@@ -17,6 +17,13 @@ import {
 } from "./_getRef";
 import { decodeNoteContent } from "./noteContent";
 
+/**
+ * The saved-copy follower behind the Note document module (#425): the
+ * module's `followSavedBytes` delegates here for character and campaign
+ * notes (ticket #426), so this listener is the one place besides
+ * `noteDocument.ts` that reads the note contents tables. Callers outside
+ * the module seed editors through `noteDocumentStore.followSavedBytes`.
+ */
 export function listenToNoteContent(
   campaignId: string | undefined,
   characterId: string | undefined,
