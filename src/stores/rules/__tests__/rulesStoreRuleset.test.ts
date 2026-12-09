@@ -108,4 +108,37 @@ describe("rules store ruleset selection", () => {
       "move:classic/combat/strike",
     );
   });
+
+  it("never lets a slower earlier load overwrite a newer one", async () => {
+    const state = createTestState();
+
+    let resolveClassic: (ruleset: Datasworn.Ruleset) => void = () => {};
+    loader.loadBuiltIn.mockImplementation(async (id: string) => {
+      if (id === "classic") {
+        return new Promise<Datasworn.Ruleset>((resolve) => {
+          resolveClassic = resolve;
+        });
+      }
+      if (id === "starforged") return starforged;
+      return undefined;
+    });
+
+    const classicLoad = state.rules.setRuleset("classic");
+    await state.rules.setRuleset("starforged");
+
+    expect(state.rules.activeRulesetId).toBe("starforged");
+
+    resolveClassic(classic);
+    await classicLoad;
+
+    expect(state.rules.activeRulesetId).toBe("starforged");
+    expect(state.rules.stats).toHaveProperty("grit");
+    expect(state.rules.stats).not.toHaveProperty("edge");
+    expect(state.rules.moveMaps.moveMap).toHaveProperty(
+      "move:starforged/combat/strike",
+    );
+    expect(state.rules.moveMaps.moveMap).not.toHaveProperty(
+      "move:classic/combat/strike",
+    );
+  });
 });

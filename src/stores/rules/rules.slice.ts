@@ -26,11 +26,19 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
   set,
   getState,
 ) => {
+  // Only the latest setRuleset request may write the store: switching
+  // campaigns quickly must not let a slower earlier load win (#455).
+  let latestSetRulesetRequest = 0;
+
   return {
     ...defaultRulesSlice,
 
     setRuleset: async (id) => {
+      const request = ++latestSetRulesetRequest;
       const loaded = await loadRuleset(id);
+      if (request !== latestSetRulesetRequest) {
+        return;
+      }
       set((store) => {
         store.rules.activeRulesetId = id;
         store.rules.baseRuleset = loaded.package;

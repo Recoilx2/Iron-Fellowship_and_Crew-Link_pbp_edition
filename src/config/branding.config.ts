@@ -1,5 +1,5 @@
 import { appDetails } from "config/appDetails.config";
-import { getActiveRulesetId } from "data/activeRuleset";
+import { getServerRulesetId } from "data/activeRuleset";
 import { Themes } from "providers/ThemeProvider/themes/theme.types";
 import {
   GAME_SYSTEMS,
@@ -56,8 +56,13 @@ export function resetBranding(): void {
   mountedBranding = undefined;
 }
 
-/** Branding for the given ruleset, with the shipped games kept unchanged. */
-export function getAppBranding(rulesetId = getActiveRulesetId()): AppBranding {
+/**
+ * Branding for the given ruleset, with the shipped games kept unchanged.
+ * The default is the server-wide ruleset, not whichever campaign's ruleset
+ * the store last loaded, so the site name, title and default theme stay put
+ * while a campaign is open (#297).
+ */
+export function getAppBranding(rulesetId = getServerRulesetId()): AppBranding {
   const details = getValueForSystem(appDetails, rulesetId);
   const theme = getValueForSystem(shippedThemes, rulesetId);
   const defaultFavicon = shippedFavicons[theme];
