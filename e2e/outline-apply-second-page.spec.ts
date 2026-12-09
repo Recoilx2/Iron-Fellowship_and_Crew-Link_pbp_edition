@@ -1,7 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
-import * as Y from "yjs";
-import { TiptapTransformer } from "@hocuspocus/transformer";
+import { decodeNoteText } from "../src/api-calls/notes/noteText";
 import {
   campaignUrl,
   createCampaignAs,
@@ -39,43 +38,6 @@ const TEST_API_KEY = "sk-e2e-outline-apply-second-page-key-001";
 const ORIGINAL = `E2E two-page original ${Date.now()} the bell rings twice`;
 const PROPOSED = "E2E two-page revised plan: the bell cracks in act one.";
 
-function resolveEnvFile(value: string): string {
-  if (isAbsolute(value)) {
-    return value;
-  }
-  return resolve(dirname(__dirname), "supabase", basename(value));
-}
-
-function inlineText(node: unknown): string {
-  if (Array.isArray(node)) {
-    return node.map(inlineText).join("");
-  }
-  if (node && typeof node === "object") {
-    const record = node as { text?: unknown; content?: unknown };
-    if (typeof record.text === "string") {
-      return record.text;
-    }
-    if (Array.isArray(record.content)) {
-      return inlineText(record.content);
-    }
-  }
-  return "";
-}
-
-function outlineBytesToText(content: string): string {
-  const doc = new Y.Doc();
-  Y.applyUpdate(doc, new Uint8Array(Buffer.from(content, "base64")));
-  const json = TiptapTransformer.fromYdoc(doc, "default") as {
-    content?: unknown;
-  };
-  const blocks = Array.isArray(json.content) ? json.content : [];
-  const tipTap = blocks.map(inlineText).join("\n");
-  if (tipTap.trim().length > 0) {
-    return tipTap;
-  }
-  return doc.getText("body").toString();
-}
-
 test.describe("outline apply with a second page open", () => {
   let config: StackConfig;
   let functionsBase: string;
@@ -90,7 +52,10 @@ test.describe("outline apply with a second page open", () => {
   test.beforeAll(async () => {
     config = stackConfig();
     functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
+    const envFileValue = process.env.ENV_FILE ?? ".env.live";
+    const envFile = isAbsolute(envFileValue)
+      ? envFileValue
+      : resolve(dirname(__dirname), "supabase", basename(envFileValue));
     const vars = readEnvFile(envFile);
     if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
       throw new Error(
@@ -161,7 +126,7 @@ test.describe("outline apply with a second page open", () => {
     if (typeof content !== "string") {
       return null;
     }
-    return outlineBytesToText(content)
+    return decodeNoteText(content)
       .split("\n")
       .filter((line) => line.trim().length > 0)
       .join("\n");

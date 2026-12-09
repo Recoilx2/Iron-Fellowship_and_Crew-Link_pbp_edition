@@ -72,7 +72,7 @@ function inlineText(node: unknown): string {
 // The editor binds its content to the TipTap `default` fragment (the
 // collaboration extension's default field); fixtures that seed bytes by
 // hand use the plain `body` text instead. Read the fragment first, then
-// the body, mirroring src/api-calls/assistant/outlineText.ts (kept local
+// the body, mirroring src/api-calls/notes/noteText.ts (kept local
 // because the browser runner does not resolve the repo's src aliases).
 function outlineBytesToText(content: string): string {
   const doc = new Y.Doc();
