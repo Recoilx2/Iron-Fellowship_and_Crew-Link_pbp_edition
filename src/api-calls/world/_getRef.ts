@@ -69,12 +69,14 @@ const documentFieldToColumn: Record<string, string> = {
 };
 
 /**
- * Converts an app-level world update into row columns. The description has
- * its own function (updateWorldDescription) because it is a Yjs document on
- * the note server; owner_ids is intentionally absent -- ownership changes go
- * only through the owners-only add/remove_world_guide RPCs, so a direct row
- * update can never carry it (the database rejects owner_ids changes from
- * non-owners too).
+ * Converts an app-level world update into row columns. The description is
+ * absent here: it is a Yjs document on the note server, read through the
+ * Note document module (exports bulk-read it; the sheet seeds from the
+ * row-mapped bytes above), with no direct write path (ticket #429).
+ * owner_ids is intentionally absent -- ownership changes go only through
+ * the owners-only add/remove_world_guide RPCs, so a direct row update can
+ * never carry it (the database rejects owner_ids changes from non-owners
+ * too).
  */
 export function worldUpdateToColumns(
   update: Partial<World>

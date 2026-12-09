@@ -3,7 +3,6 @@ import { SectionHeading } from "components/shared/SectionHeading";
 import { WorldNameSection } from "pages/World/WorldSheetPage/components/WorldNameSection";
 import { useStore } from "stores/store";
 import { RtcRichTextEditor } from "components/shared/RichTextEditor/RtcRichTextEditor";
-import { useCallback } from "react";
 import { WorldTruths } from "./WorldTruths";
 import { getWorldDescriptionDocumentName } from "config/hocuspocus.config";
 
@@ -17,18 +16,6 @@ export function WorldSheet(props: WorldSheetProps) {
 
   const world = useStore((store) => store.worlds.currentWorld.currentWorld);
   const worldId = useStore((store) => store.worlds.currentWorld.currentWorldId);
-
-  const updateWorldDescription = useStore(
-    (store) => store.worlds.currentWorld.updateCurrentWorldDescription
-  );
-
-  const updateWorldDescriptionCallback = useCallback(
-    (documentId: string, content: Uint8Array, isBeaconRequest?: boolean) =>
-      worldId
-        ? updateWorldDescription(worldId, content, isBeaconRequest)
-        : new Promise<void>((res) => res()),
-    [updateWorldDescription, worldId]
-  );
 
   if (!world || !worldId) return null;
 
@@ -61,7 +48,7 @@ export function WorldSheet(props: WorldSheetProps) {
           <RtcRichTextEditor
             id={worldId}
             documentName={getWorldDescriptionDocumentName(worldId)}
-            onSave={canEdit ? updateWorldDescriptionCallback : undefined}
+            editable={canEdit}
             initialValue={world.worldDescription}
             serverPersisted
           />
