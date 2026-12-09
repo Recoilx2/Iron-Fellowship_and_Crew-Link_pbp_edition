@@ -1,7 +1,6 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { createApiFunction } from "api-calls/createApiFunction";
-import { CAMPAIGN_NOTE_CONTENTS_TABLE } from "api-calls/notes/_getRef";
-import { decodeNoteContent } from "api-calls/notes/noteContent";
+
 import {
   ASSISTANT_OUTLINE_VERSIONS_TABLE,
   outlineVersionRowToDocument,
@@ -10,7 +9,10 @@ import {
 } from "./_getRef";
 import {
   campaignNoteRef,
+  noteDocumentName,
+  noteDocumentStore,
   openNoteDocumentSession,
+  type NoteDocumentStore,
 } from "api-calls/notes/noteDocument";
 import { logError } from "functions/errorReference";
 
@@ -56,20 +58,12 @@ type ContentsClient = Pick<
  * timing.
  */
 export async function fetchOutlineContentBytes(
-  outlineId: string
+  outlineId: string,
+  store: NoteDocumentStore = noteDocumentStore
 ): Promise<Uint8Array | null> {
-  const { data, error } = await getSupabaseClient()
-    .from(CAMPAIGN_NOTE_CONTENTS_TABLE)
-    .select("content")
-    .eq("note_id", outlineId);
-  if (error) {
-    throw error;
-  }
-  const stored = (data?.[0] as { content?: unknown } | undefined)?.content;
-  if (typeof stored !== "string" || !stored) {
-    return null;
-  }
-  return decodeNoteContent(stored);
+  const ref = campaignNoteRef(outlineId);
+  const saved = await store.readSavedBytes([ref]);
+  return saved.get(noteDocumentName(ref)) ?? null;
 }
 
 /**

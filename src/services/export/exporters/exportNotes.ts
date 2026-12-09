@@ -10,6 +10,7 @@ import {
   slugifyExportName,
 } from "services/export/exportFilename";
 import { yjsUpdateToMarkdown } from "services/export/yjsToMarkdown";
+import type { NoteDocumentStore } from "api-calls/notes/noteDocument";
 
 export function slugify(title: string, noteId: string): string {
   return slugifyExportName(title, noteId);
@@ -31,6 +32,8 @@ export interface NotesExporterParams {
   campaignId?: string;
   characterId?: string;
   includeUnsharedCampaignNotes: boolean;
+  /** The Note document store the note reads go through; defaults to the app's. */
+  store?: NoteDocumentStore;
 }
 
 export class NotesExporter implements Exporter {
@@ -42,6 +45,8 @@ export class NotesExporter implements Exporter {
 
   private readonly includeUnsharedCampaignNotes: boolean;
 
+  private readonly store?: NoteDocumentStore;
+
   private readonly campaignPrefix: string;
 
   private readonly characterPrefix: string;
@@ -52,6 +57,7 @@ export class NotesExporter implements Exporter {
     this.campaignId = params.campaignId;
     this.characterId = params.characterId;
     this.includeUnsharedCampaignNotes = params.includeUnsharedCampaignNotes;
+    this.store = params.store;
 
     const hasBoth = !!params.campaignId && !!params.characterId;
     this.campaignPrefix = hasBoth ? "notes/campaign/" : "notes/";
@@ -71,6 +77,7 @@ export class NotesExporter implements Exporter {
           source: "campaign",
           ownerId: this.campaignId,
           onlyShared: !this.includeUnsharedCampaignNotes,
+          store: this.store,
         }).then((notes) =>
           notes.map((n) => ({
             source: "campaign" as const,
@@ -88,6 +95,7 @@ export class NotesExporter implements Exporter {
           ownerId: this.characterId,
           // Character notes are always private to the owner — no shared filter.
           onlyShared: false,
+          store: this.store,
         }).then((notes) =>
           notes.map((n) => ({
             source: "character" as const,
