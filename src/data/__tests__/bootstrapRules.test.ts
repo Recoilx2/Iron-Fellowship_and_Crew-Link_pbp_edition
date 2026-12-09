@@ -5,7 +5,6 @@ import {
   resetActiveRulesetId,
   setActiveRulesetId,
 } from "data/activeRuleset";
-import { applyMechanics, resetMechanics } from "config/mechanics.config";
 
 const rulesetsMock = vi.hoisted(() => ({
   registerMountedPackages: vi.fn(),
@@ -16,20 +15,17 @@ vi.mock("data/rulesets", () => rulesetsMock);
 describe("async ruleset bootstrap", () => {
   beforeEach(() => {
     resetActiveRulesetId();
-    resetMechanics();
     rulesetsMock.registerMountedPackages.mockReset();
     rulesetsMock.registerMountedPackages.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
     resetActiveRulesetId();
-    resetMechanics();
   });
 
   it("registers mounted packages before returning the ruleset id", async () => {
     rulesetsMock.registerMountedPackages.mockImplementation(async () => {
       setActiveRulesetId("frontier");
-      applyMechanics({ progressTracks: ["Oath", "Trail", "Peril"] });
     });
 
     const rulesetId = await bootstrapRules();

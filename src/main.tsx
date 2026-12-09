@@ -30,9 +30,9 @@ function render() {
 }
 
 // Mounted rules packages are registered before the first render, so branding
-// and mechanics already reflect the replacing ruleset. Then the store loads
-// that one ruleset explicitly; nothing is preloaded at import. A bad mount or
-// load is logged and the site still renders rather than blocking.
+// already reflects the replacing ruleset. Then the store loads that one
+// ruleset explicitly, settings included; nothing is preloaded at import. A
+// bad mount or load is logged and the site still renders rather than blocking.
 bootstrapRules()
   .then((rulesetId) => useStore.getState().rules.setRuleset(rulesetId))
   .catch((e) => logError("bootstrapRules", e))

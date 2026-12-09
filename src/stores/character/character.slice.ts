@@ -39,7 +39,16 @@ export const createCharacterSlice: CreateSliceType<CharacterSlice> = (
                     characterDocument.debilities ?? {}
                   ).filter((debility) => debility).length;
 
-                  let momentumResetValue = getActiveMomentumTrack().startingValue;
+                  const rules = store.rules;
+                  let momentumResetValue = getActiveMomentumTrack(
+                    rules
+                      ? {
+                          id: rules.activeRulesetId,
+                          package: rules.baseRuleset,
+                          settings: rules.rulesetSettings,
+                        }
+                      : undefined,
+                  ).startingValue;
 
                   if (numberOfActiveDebilities >= 2) {
                     momentumResetValue = 0;

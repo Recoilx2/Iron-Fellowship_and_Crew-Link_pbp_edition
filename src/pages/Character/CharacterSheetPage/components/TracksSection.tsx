@@ -35,7 +35,15 @@ export function TracksSection() {
     (store) => store.characters.currentCharacter.currentCharacter?.momentum ?? 0
   );
 
-  const activeMomentumTrack = getActiveMomentumTrack();
+  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const baseRuleset = useStore((store) => store.rules.baseRuleset);
+  const rulesetSettings = useStore((store) => store.rules.rulesetSettings);
+
+  const activeMomentumTrack = getActiveMomentumTrack({
+    id: activeRulesetId,
+    package: baseRuleset,
+    settings: rulesetSettings,
+  });
   const maxMomentum = activeMomentumTrack.max - numberOfActiveDebilities;
 
   let momentumResetValue = activeMomentumTrack.startingValue;

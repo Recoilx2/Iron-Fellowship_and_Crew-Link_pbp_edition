@@ -7,7 +7,10 @@ import dataswornSchema from "@datasworn-community/core/json/datasworn.schema.jso
 import { logError } from "functions/errorReference";
 import { RulesetBranding } from "config/branding.config";
 import { AskTheOracle } from "config/system.config";
-import { MechanicsConfig, MechanicsOverride } from "config/mechanics.config";
+import type {
+  MomentumBurnSettings,
+  RulesetSettingsOverride,
+} from "config/rulesetSettings";
 import { Themes } from "providers/ThemeProvider/themes/theme.types";
 
 /** Where nginx serves a copy's read-only ruleset volume. */
@@ -54,7 +57,7 @@ export interface MountedRulesets {
 export const BRANDING_KEY = "x-branding";
 export const MECHANICS_KEY = "x-mechanics";
 
-export type MountedRulesetMechanics = MechanicsOverride;
+export type MountedRulesetMechanics = RulesetSettingsOverride;
 
 const EMPTY_MANIFEST: MountedManifest = { version: 1, expansions: [] };
 
@@ -257,7 +260,7 @@ function parseMechanics(value: unknown): MountedRulesetMechanics | undefined {
         (burn.min as number) < (burn.max as number),
       `${MECHANICS_KEY}.momentumBurn.min must be below max`,
     );
-    mechanics.momentumBurn = burn as unknown as MechanicsConfig["momentumBurn"];
+    mechanics.momentumBurn = burn as Partial<MomentumBurnSettings>;
   }
   if (value.progressTracks !== undefined) {
     assert(

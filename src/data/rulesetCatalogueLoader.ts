@@ -5,9 +5,9 @@ import type { RulesetTableRow } from "api-calls/rulesets/_getRef";
 import { logError } from "functions/errorReference";
 import type { RulesetCatalogueEntry } from "./rulesetCatalogue";
 import {
-  MECHANICS_KEY,
   MOUNTED_MANIFEST_PATH,
   loadMountedManifest,
+  parseRulesetMechanics,
 } from "./mountedRulesets";
 import { includedRulesets } from "./rulesets";
 
@@ -55,11 +55,11 @@ function readMountedRuleset(
 }
 
 function readRawSettings(value: unknown): Record<string, unknown> {
-  if (!isRecord(value)) {
-    return {};
-  }
-  const settings = value[MECHANICS_KEY];
-  return isRecord(settings) ? { ...settings } : {};
+  // The validated `x-mechanics` values, as before: a config file with an
+  // invalid mechanics entry is skipped whole (the parser logs it), so the
+  // ruleset reads its defaults instead.
+  const parsed = parseRulesetMechanics(value);
+  return parsed ? ({ ...parsed } as Record<string, unknown>) : {};
 }
 
 export function createDefaultRulesetLoader(): RulesetLoader {

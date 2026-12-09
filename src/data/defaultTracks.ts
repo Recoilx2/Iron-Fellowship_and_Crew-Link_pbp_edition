@@ -1,4 +1,8 @@
-import { getMomentumTrack } from "config/mechanics.config";
+import {
+  getCurrentRuleset,
+  settingFor,
+  type RulesetSettingsSource,
+} from "config/rulesetSettings";
 
 /** Ironsworn's momentum track, kept as a named export for legacy callers. */
 export const momentumTrack = {
@@ -7,7 +11,10 @@ export const momentumTrack = {
   startingValue: 2,
 };
 
-/** Momentum track of the active base ruleset (Ironsworn math by default). */
-export function getActiveMomentumTrack() {
-  return getMomentumTrack();
+/** The momentum track of the given ruleset (Ironsworn math by default). */
+export function getActiveMomentumTrack(
+  ruleset: RulesetSettingsSource | undefined = getCurrentRuleset(),
+) {
+  const { min, max, startingValue } = settingFor(ruleset, "momentumBurn");
+  return { min, max, startingValue };
 }

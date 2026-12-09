@@ -6,6 +6,7 @@ import { isFullyReplacingMoveCategory } from "./helpers/isFullyReplacingMoveCate
 import { parseAssetsIntoMaps } from "./helpers/parseAssetsIntoMaps";
 import { parseMovesIntoMaps } from "./helpers/parseMovesIntoMaps";
 import { parseOraclesIntoMaps } from "./helpers/parseOraclesIntoMaps";
+import { settingFor } from "config/rulesetSettings";
 import type { RulesSliceData } from "./rules.slice.type";
 
 type DataswornTree = Parameters<typeof IdParser.getMatches>[1];
@@ -29,17 +30,13 @@ export interface ResolveRulesHomebrew {
   >;
 }
 
-/** The mechanics values the caller read; the resolver imports no config. */
-export interface ResolveRulesMechanics {
-  progressTracks: string[];
-}
-
 export interface ResolveRulesInput {
   ruleset: Datasworn.Ruleset;
   /** The selected expansion packages, in selection order. */
   expansions: ResolveRulesExpansion[];
   homebrew: ResolveRulesHomebrew;
-  mechanics: ResolveRulesMechanics;
+  /** The base ruleset's raw setting values, as the catalogue loaded them. */
+  settings: Record<string, unknown>;
 }
 
 /**
@@ -64,14 +61,14 @@ export interface ResolvedRules {
 
 /**
  * Resolves the rules state from a base ruleset, the selected expansions and
- * homebrew, and the mechanics values. It reads no module state, so two calls
- * with different rulesets need no reset between them.
+ * homebrew, and the base ruleset's settings. It reads no module state, so
+ * two calls with different rulesets need no reset between them.
  */
 export function resolveRules({
   ruleset,
   expansions,
   homebrew,
-  mechanics,
+  settings,
 }: ResolveRulesInput): ResolvedRules {
   const tree: Record<string, Datasworn.RulesPackage> = {
     [ruleset._id]: ruleset,
@@ -166,7 +163,10 @@ export function resolveRules({
 
   return {
     tree,
-    progressTracks: [...mechanics.progressTracks],
+    progressTracks: settingFor(
+      { id: ruleset._id, package: ruleset, settings },
+      "progressTracks",
+    ),
     rootOracleCollectionIds,
     oracleMaps,
     rootMoveCollectionIds,
