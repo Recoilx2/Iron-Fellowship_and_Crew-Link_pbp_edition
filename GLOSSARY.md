@@ -113,7 +113,7 @@ A GM-only note holding the planned story of a campaign, which the GM can revise 
 _Avoid_: Plot, script, story bible
 
 **Note document**:
-The one place in the browser that reads and writes a note's text — character, campaign and world item notes, and the world description — through the note server, so a change applied while the note is open elsewhere is never lost. Reads fall back to the last saved copy when the note server cannot be reached; writes fail instead of touching the saved copy. The editor keeps its own live connection.
+The one place in the browser that reads and writes a note's text — character, campaign and world item notes, and the world description — through the note server, so a change applied while the note is open elsewhere is never lost; the world description is loaded with the world row and decoded through this module. Reads fall back to the last saved copy when the note server cannot be reached; writes fail instead of touching the saved copy. The editor keeps its own live connection.
 _Avoid_: Note session, collaborative document
 
 **Assistant context**:
