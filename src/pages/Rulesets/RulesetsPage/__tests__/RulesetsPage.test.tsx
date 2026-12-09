@@ -88,4 +88,62 @@ describe("RulesetsPage", () => {
     expect(view.textContent).toContain("Error loading your rulesets.");
     expect(listRulesetRows).toHaveBeenCalled();
   });
+
+  it("names a user ruleset's creator, marks an orphaned one creator removed, and offers delete only to its creator", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ status: 404, ok: false, json: async () => ({}) }))
+    );
+    const loadUserDocuments = vi.fn(() => {});
+    state.users.loadUserDocuments = loadUserDocuments;
+    state.users.userMap = {
+      me: { doc: { displayName: "Me Myself" } },
+      "other-id": { doc: { displayName: "Ada Other" } },
+    };
+    listRulesetRows.mockResolvedValue([
+      {
+        id: "own-1",
+        name: "Own Ruleset",
+        creator: "me",
+        source: "user",
+        content: null,
+        settings: {},
+        copied_from: null,
+      },
+      {
+        id: "other-1",
+        name: "Other Ruleset",
+        creator: "other-id",
+        source: "user",
+        content: null,
+        settings: {},
+        copied_from: null,
+      },
+      {
+        id: "orphan-1",
+        name: "Orphan Ruleset",
+        creator: null,
+        source: "user",
+        content: null,
+        settings: {},
+        copied_from: null,
+      },
+    ]);
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("User ruleset by Me Myself");
+    expect(view.textContent).toContain("User ruleset by Ada Other");
+    expect(view.textContent).toContain("creator removed");
+    expect(loadUserDocuments).toHaveBeenCalledWith(
+      expect.arrayContaining(["me", "other-id"])
+    );
+    const labels = Array.from(view.querySelectorAll("button")).map((button) =>
+      button.getAttribute("aria-label")
+    );
+    expect(labels).toContain("Delete Own Ruleset");
+    expect(labels).not.toContain("Delete Other Ruleset");
+    expect(labels).not.toContain("Delete Orphan Ruleset");
+    vi.unstubAllGlobals();
+  });
 });
