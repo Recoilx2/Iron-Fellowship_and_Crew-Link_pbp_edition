@@ -8,7 +8,10 @@ import {
   type AssistantOutlineVersion,
   type AssistantOutlineVersionRow,
 } from "./_getRef";
-import { openOutlineSession } from "./outlineSession";
+import {
+  campaignNoteRef,
+  openNoteDocumentSession,
+} from "api-calls/notes/noteDocument";
 import { logError } from "functions/errorReference";
 
 /**
@@ -176,11 +179,14 @@ export const applyOutlineRevision = createApiFunction<
   const gmId = await signedInGmId();
   const client = getSupabaseClient();
 
-  // The outline is edited through the note server, never over REST: the
-  // server keeps open documents in memory and would write a REST change
-  // back over. What the server holds is also the truth for the kept
-  // version, so it includes edits made in the last seconds.
-  const session = await openOutlineSession(outlineId);
+  // The outline is edited through the Note document module's note-server
+  // session, never over REST: the server keeps open documents in memory
+  // and would write a REST change back over. What the server holds is
+  // also the truth for the kept version, so it includes edits made in
+  // the last seconds.
+  const session = await openNoteDocumentSession(
+    campaignNoteRef(outlineId)
+  );
   try {
     const previous = session.text().trim();
     let versionId: string | null = null;
@@ -291,7 +297,9 @@ export const undoOutlineRevision = createApiFunction<
     throw new OutlineVersionGoneError();
   }
 
-  const session = await openOutlineSession(outlineId);
+  const session = await openNoteDocumentSession(
+    campaignNoteRef(outlineId)
+  );
   try {
     await session.replace(version.content);
     if (session.text().trim() !== version.content.trim()) {
