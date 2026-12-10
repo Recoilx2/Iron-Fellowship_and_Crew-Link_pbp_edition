@@ -312,6 +312,16 @@ export function profileForSettingKey(settingKey: string): RulesetProfile {
 }
 
 /**
+ * The profile for a ruleset id alone, for records that carry the id but
+ * no package (a campaign's or character's `rulesetId`). The id stands in
+ * for the title, which only names the generic profile of an unknown id;
+ * its setting key is the Ironsworn one either way.
+ */
+export function profileForRulesetId(rulesetId: string): RulesetProfile {
+  return profileFor({ _id: rulesetId, title: rulesetId });
+}
+
+/**
  * The profile for a loaded package, keyed by its Datasworn id. Unknown ids
  * reuse the Ironsworn profile (today's fallback) under their own name.
  */

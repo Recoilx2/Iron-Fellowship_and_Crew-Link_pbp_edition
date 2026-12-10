@@ -193,7 +193,13 @@ test.describe("rules page", () => {
     await expect(move).toBeVisible();
     await openAndSettle(move);
     await expect(move).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByText("Follow the fastest path")).toBeVisible();
+    // A phrase from the move's own text (its strong-hit outcome), not
+    // asset text that merely mentions the move.
+    await expect(
+      page.getByText(
+        "you reach your destination and the situation there favors you"
+      )
+    ).toBeVisible();
   });
 
   test("a signed-out visitor is sent to log in", async ({ page }) => {

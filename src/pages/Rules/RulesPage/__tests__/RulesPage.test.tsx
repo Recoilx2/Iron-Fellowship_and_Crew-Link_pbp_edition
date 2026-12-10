@@ -274,10 +274,15 @@ describe("RulesPage", () => {
   }
 
   function rulesetSelect(view: HTMLElement): HTMLSelectElement {
-    const select = view.querySelector<HTMLSelectElement>(
-      "select[aria-label='Ruleset'], select"
+    // The native select is labelled by its <label for>, as Playwright's
+    // getByLabel finds it: no bare-select fallback, so an unlabelled
+    // picker fails here too.
+    const label = Array.from(view.querySelectorAll("label")).find(
+      (candidate) =>
+        candidate.textContent?.trim() === "Ruleset" && candidate.htmlFor
     );
-    if (!select) {
+    const select = label ? document.getElementById(label.htmlFor) : null;
+    if (!select || !(select instanceof HTMLSelectElement)) {
       throw new Error("No ruleset picker");
     }
     return select;
@@ -314,6 +319,33 @@ describe("RulesPage", () => {
       "Quickness, agility, and prowess"
     );
     expect(stats.textContent).not.toContain("when fighting at a distance");
+  });
+
+  it("falls back to the first entry when classic is not listed", async () => {
+    catalogueMock.list.mockResolvedValue([
+      {
+        id: "starforged",
+        name: "Starforged",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+    ]);
+    const view = render();
+    await flushCatalogue();
+    // The mock store is not reactive: re-render reads the loaded rules.
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <RulesPage />
+        </ThemeProvider>
+      );
+    });
+
+    expect(rulesetSelect(view).value).toBe("starforged");
+    expect(listNamed(view, "Stats").textContent).toContain(
+      "Quickness, agility, and prowess when fighting at a distance."
+    );
   });
 
   it("shows Starforged stats, meters and moves after picking it", async () => {

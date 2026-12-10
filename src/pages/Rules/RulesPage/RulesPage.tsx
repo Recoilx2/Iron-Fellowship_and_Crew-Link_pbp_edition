@@ -1,5 +1,5 @@
 import { Alert, Box, TextField, Typography } from "@mui/material";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId } from "react";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
 import { PageHeader } from "components/shared/Layout/PageHeader";
@@ -9,10 +9,7 @@ import { MovesSection } from "components/features/charactersAndCampaigns/MovesSe
 import { OracleSection } from "components/features/charactersAndCampaigns/OracleSection";
 import { ReferenceModeContext } from "hooks/useReferenceMode";
 import { useStore } from "stores/store";
-import {
-  list as listRulesets,
-  type RulesetCatalogueEntry,
-} from "data/rulesetCatalogue";
+import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
 import { logError } from "functions/errorReference";
 
 interface RuleTerm {
@@ -65,11 +62,12 @@ export function RulesPage() {
   const setRuleset = useStore((store) => store.rules.setRuleset);
   const setExpansionIds = useStore((store) => store.rules.setExpansionIds);
 
-  const [entries, setEntries] = useState<RulesetCatalogueEntry[] | null>(
-    null
-  );
-  const [catalogueFailed, setCatalogueFailed] = useState(false);
-  const [pickedId, setPickedId] = useState<string>("classic");
+  const {
+    entries,
+    loadFailed: catalogueFailed,
+    pickedId,
+    setPickedId,
+  } = useRulesetCatalogue();
 
   const loadPicked = useCallback(
     (id: string) => {
@@ -79,41 +77,12 @@ export function RulesPage() {
     [setExpansionIds, setRuleset]
   );
 
-  // Opening the page shows classic with no expansions; the catalogue read
-  // only fills the picker (and names a fallback if classic is not listed).
+  // Opening the page shows classic with no expansions; this also loads
+  // the catalogue's fallback pick (when classic is not listed) and
+  // every later pick.
   useEffect(() => {
-    loadPicked("classic");
-  }, [loadPicked]);
-
-  useEffect(() => {
-    let cancelled = false;
-    listRulesets()
-      .then((loaded) => {
-        if (cancelled) {
-          return;
-        }
-        setEntries(loaded);
-        if (!loaded.some((entry) => entry.id === "classic") && loaded[0]) {
-          setPickedId(loaded[0].id);
-          loadPicked(loaded[0].id);
-        }
-      })
-      .catch((e) => {
-        logError("RulesPage", e);
-        if (!cancelled) {
-          setCatalogueFailed(true);
-          setEntries([]);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadPicked]);
-
-  const handlePick = (id: string) => {
-    setPickedId(id);
-    loadPicked(id);
-  };
+    loadPicked(pickedId);
+  }, [pickedId, loadPicked]);
 
   const statTerms = Object.entries(stats).map(([key, stat]) => ({
     key,
@@ -136,7 +105,7 @@ export function RulesPage() {
             select
             label={"Ruleset"}
             value={pickedId}
-            onChange={(evt) => handlePick(evt.target.value)}
+            onChange={(evt) => setPickedId(evt.target.value)}
             SelectProps={{ native: true }}
             disabled={entries === null || catalogueFailed}
             sx={{ minWidth: 220 }}

@@ -92,6 +92,20 @@ describe("createWorld", () => {
     });
   });
 
+  it("takes the classic setting key with no campaign or character, not the loaded ruleset's", async () => {
+    const state = createTestState();
+    // The worlds list page has neither context (decision #297's fixed
+    // rule): the setting is classic even when Starforged is loaded.
+    state.rules.baseRuleset = { _id: "starforged", title: "Starforged" };
+
+    await state.worlds.createWorld();
+
+    expect(createWorldMock).toHaveBeenCalledWith({
+      name: "New World",
+      settingKey: "ironlands",
+    });
+  });
+
   it("takes the setting key from the creating character's profile without a campaign", async () => {
     const state = createTestState();
     state.characters.currentCharacter.currentCharacter = {
