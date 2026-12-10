@@ -264,4 +264,79 @@ describe("CharacterCreatePageContent in a campaign", () => {
     ) as HTMLButtonElement | undefined;
     expect(createButton?.disabled).toBe(true);
   });
+
+  it("keeps the picker in the failure branch so a lone user can choose another ruleset (#302)", async () => {
+    searchParams.current = "";
+    listRulesets.mockResolvedValue([
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+      {
+        id: "starforged",
+        name: "Starforged",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+      {
+        id: "frontier",
+        name: "Frontier",
+        source: "mounted",
+        hasRow: true,
+        creator: null,
+      },
+    ]);
+    // The picked ruleset's file is missing on the server: its load fails.
+    setRuleset.mockRejectedValueOnce(new Error("ruleset load failed"));
+
+    const view = renderPage();
+    await settle();
+    expect(view.textContent).toContain("stats-form");
+
+    async function pickRuleset(name: string) {
+      const picker = view.querySelector('[role="combobox"]');
+      expect(picker).not.toBeNull();
+      act(() => {
+        picker?.dispatchEvent(
+          new MouseEvent("mousedown", { bubbles: true })
+        );
+      });
+      await settle();
+      const option = Array.from(
+        document.body.querySelectorAll('[role="option"]')
+      ).find((element) => element.textContent?.trim() === name);
+      expect(option).toBeDefined();
+      act(() => {
+        option?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await settle();
+    }
+
+    await pickRuleset("Frontier");
+
+    expect(setRuleset).toHaveBeenCalledWith("frontier");
+    expect(view.textContent).toContain("Could not load this ruleset.");
+    expect(view.textContent).not.toContain("stats-form");
+    // The picker is still there, on the failed pick, not just Retry.
+    expect(view.querySelector('[role="combobox"]')).not.toBeNull();
+    expect(view.textContent).toContain("Frontier");
+
+    await pickRuleset("Starforged");
+
+    // The new pick loads: the failure clears and the form waits for it.
+    expect(setRuleset).toHaveBeenCalledWith("starforged");
+    expect(view.textContent).not.toContain("Could not load this ruleset.");
+    expect(view.textContent).not.toContain("stats-form");
+    expect(view.textContent).toContain("Loading");
+
+    state.rules.activeRulesetId = "starforged";
+    renderPage();
+    await settle();
+
+    expect(view.textContent).toContain("stats-form");
+  });
 });

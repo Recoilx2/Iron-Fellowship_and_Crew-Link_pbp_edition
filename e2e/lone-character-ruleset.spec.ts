@@ -160,21 +160,22 @@ test.describe("lone character ruleset", () => {
     const campaignId = Array.isArray(data) ? data[0] : data;
     campaignIds.push(campaignId);
 
-    const { data: classicRow, error: classicError } = await gm.client
-      .from("characters")
-      .insert({
-        owner_id: gm.userId,
-        name: classicCharacterName,
-        ruleset_id: "classic",
-      })
-      .select("id")
-      .single();
-    if (classicError || !classicRow) {
+    // Generate the id locally: INSERT ... RETURNING re-checks the row
+    // through characters' self-referencing SELECT policy and fails RLS
+    // (#69), as in rulesets-mounted.spec.ts.
+    const classicCharacterId = crypto.randomUUID();
+    const { error: classicError } = await gm.client.from("characters").insert({
+      id: classicCharacterId,
+      owner_id: gm.userId,
+      name: classicCharacterName,
+      ruleset_id: "classic",
+    });
+    if (classicError) {
       throw new Error(
-        `e2e: could not create lone Ironsworn character: ${classicError?.message}`
+        `e2e: could not create lone Ironsworn character: ${classicError.message}`
       );
     }
-    createdCharacterIds.push(classicRow.id);
+    createdCharacterIds.push(classicCharacterId);
 
     await page.goto(campaignUrl(campaignId));
     await expect(page.getByRole("heading", { name: campaignName })).toBeVisible();

@@ -7,7 +7,8 @@ import { useSyncHomebrewContent } from "./hooks/useSyncHomebrewContent";
 import { useEffect, useState } from "react";
 import { logError } from "functions/errorReference";
 import { CharacterDetails } from "./components/CharacterDetails";
-import { RulesetPicker } from "./components/RulesetPicker";
+import { RulesetPicker } from "components/features/rulesets/RulesetPicker";
+import { SectionHeading } from "components/shared/SectionHeading";
 import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
 import { ExpansionsAndHomebrew } from "./components/ExpansionsAndHomebrew";
 import { Stats } from "./components/Stats";
@@ -157,6 +158,24 @@ export function CharacterCreatePageContent() {
       .finally(() => setLoading(false));
   };
 
+  // Picking another ruleset after a failed load clears the failure, so
+  // the effect loads the new pick: a lone user is never stuck on Retry
+  // for a ruleset that will never load (PR #503 review, round 1).
+  const handleLoneRulesetChange = (rulesetId: string) => {
+    setLoneRulesetId(rulesetId);
+    setRulesetLoadFailed(false);
+  };
+
+  const loneRulesetPicker = (
+    <RulesetPicker
+      rulesetId={loneRulesetId}
+      rulesets={loneRulesets}
+      onChange={handleLoneRulesetChange}
+      disabled={loading || loneCatalogueLoadFailed}
+      heading={<SectionHeading breakContainer label={"Ruleset"} />}
+    />
+  );
+
   return (
     <>
       <Head
@@ -179,6 +198,7 @@ export function CharacterCreatePageContent() {
                   ? "Could not load this campaign's ruleset."
                   : "Could not load this ruleset.")}
             </Alert>
+            {!campaignId && loneRulesetPicker}
             <Box>
               <Button
                 variant={"outlined"}
@@ -203,14 +223,7 @@ export function CharacterCreatePageContent() {
           </Stack>
         ) : (
           <form onSubmit={handleSubmit(onSubmit)}>
-            {!campaignId && (
-              <RulesetPicker
-                rulesetId={loneRulesetId}
-                rulesets={loneRulesets}
-                onChange={setLoneRulesetId}
-                disabled={loading || loneCatalogueLoadFailed}
-              />
-            )}
+            {!campaignId && loneRulesetPicker}
             {!campaignId && loneCatalogueLoadFailed && (
               <Alert severity={"error"}>Error loading your rulesets.</Alert>
             )}
