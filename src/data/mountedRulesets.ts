@@ -199,33 +199,86 @@ function parseManifest(value: unknown): MountedManifest {
   };
 }
 
+/**
+ * The first problem with a Datasworn package (#289): "" when the package
+ * passes the schema at the shipped Datasworn version and matches the
+ * expected id and type, when those are given. Import reuses this one
+ * validator so its refusal names the first problem. The mounted path
+ * below asks for all schema problems instead, as it always has, so a
+ * config-file author debugging a bad package sees every problem in the
+ * skip log. An expansion's own Datasworn `ruleset` field says which
+ * ruleset it belongs to; the schema has already required and shaped
+ * that field, and registration files the expansion under it (#291, #298).
+ */
+export function dataswornPackageProblem(
+  data: unknown,
+  expected: { id?: string; type?: string } = {},
+): string {
+  return packageProblem(data, expected, false);
+}
+
+function packageProblem(
+  data: unknown,
+  expected: { id?: string; type?: string },
+  allSchemaProblems: boolean,
+): string {
+  if (!isRecord(data)) {
+    return "package is not an object";
+  }
+  if (!isValidDataswornPackage(data)) {
+    const errors = isValidDataswornPackage.errors ?? [];
+    if (allSchemaProblems) {
+      return errors.length > 0
+        ? ajv.errorsText(errors, { separator: "; " })
+        : "package fails the Datasworn schema";
+    }
+    const [first] = errors;
+    return first
+      ? ajv.errorsText([first], { separator: "; " })
+      : "package fails the Datasworn schema";
+  }
+  if (data.datasworn_version !== DATASWORN_SCHEMA_VERSION) {
+    return `datasworn_version is ${String(
+      data.datasworn_version,
+    )}, expected ${DATASWORN_SCHEMA_VERSION}`;
+  }
+  if (expected.id !== undefined && data._id !== expected.id) {
+    return `package _id is ${String(data._id)}`;
+  }
+  if (expected.type !== undefined && data.type !== expected.type) {
+    return `package type is ${String(data.type)}, expected ${expected.type}`;
+  }
+  return "";
+}
+
 function packageValidationError(
   data: unknown,
   ref: MountedPackageRef,
 ): string {
+  const problem = packageProblem(
+    data,
+    {
+      id: ref.id,
+      type: ref.type,
+    },
+    true,
+  );
+  return problem ? `${ref.id}: ${problem}` : "";
+}
+
+/**
+ * A package's `x-mechanics` settings (#289): the raw values a config
+ * file carries, or none when it carries no object there. The catalogue
+ * loader and ruleset-file import read settings through this one parse.
+ */
+export function readMechanicsSettings(
+  data: unknown,
+): Record<string, unknown> {
   if (!isRecord(data)) {
-    return `${ref.id}: package is not an object`;
+    return {};
   }
-  if (!isValidDataswornPackage(data)) {
-    return `${ref.id}: ${ajv.errorsText(isValidDataswornPackage.errors, {
-      separator: "; ",
-    })}`;
-  }
-  if (data.datasworn_version !== DATASWORN_SCHEMA_VERSION) {
-    return `${ref.id}: datasworn_version is ${String(
-      data.datasworn_version,
-    )}, expected ${DATASWORN_SCHEMA_VERSION}`;
-  }
-  if (data._id !== ref.id) {
-    return `${ref.id}: package _id is ${String(data._id)}`;
-  }
-  if (data.type !== ref.type) {
-    return `${ref.id}: package type is ${String(data.type)}, expected ${ref.type}`;
-  }
-  // An expansion's own Datasworn `ruleset` field says which ruleset it
-  // belongs to; the schema above has already required and shaped that
-  // field, and registration files the expansion under it (#291, #298).
-  return "";
+  const settings = data[MECHANICS_KEY];
+  return isRecord(settings) ? { ...settings } : {};
 }
 
 function logSkipped(error: unknown): void {
