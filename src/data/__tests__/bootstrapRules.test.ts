@@ -35,7 +35,7 @@ describe("async ruleset bootstrap", () => {
     expect(getActiveRulesetId()).toBe("frontier");
   });
 
-  it("returns the configured ruleset id without a mounted replacement", async () => {
+  it("returns the configured ruleset id when registration changes nothing", async () => {
     const rulesetId = await bootstrapRules();
 
     expect(rulesetId).toBe("classic");

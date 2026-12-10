@@ -36,10 +36,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The catalogue has no active ruleset, so it reads only the manifest's
- * ruleset ref; loading the package happens in `loadMounted`. The legacy
- * manifest loader validates a whole stack against an active id, which this
- * module deliberately does not have.
+ * Listing reads only the manifest's ruleset ref; loading the package
+ * happens in `loadMounted`. A leftover replacement key is logged and
+ * ignored here as in the manifest loader (#298).
  */
 function readMountedRuleset(
   manifest: unknown,
@@ -50,6 +49,12 @@ function readMountedRuleset(
   const { id, name, type } = manifest.ruleset;
   if (typeof id !== "string" || typeof name !== "string" || type !== "ruleset") {
     return undefined;
+  }
+  if (manifest.ruleset.replacesBase !== undefined) {
+    logError(
+      "rulesetCatalogue",
+      new Error(`${id}: replacesBase ignored`),
+    );
   }
   return { id, name, source: "mounted", hasRow: false, creator: null };
 }
@@ -88,7 +93,7 @@ export function createDefaultRulesetLoader(): RulesetLoader {
     },
 
     async loadMounted(id) {
-      const { packages } = await loadMountedManifest(id);
+      const { packages } = await loadMountedManifest();
       const mounted = packages.find(
         ({ ref }) => ref.type === "ruleset" && ref.id === id,
       );

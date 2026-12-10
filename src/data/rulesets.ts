@@ -1,14 +1,6 @@
 import { Datasworn } from "@datasworn-community/core";
 import { logError } from "functions/errorReference";
-import {
-  getActiveRulesetId,
-  setActiveRulesetId,
-} from "data/activeRuleset";
-import { applyMountedBranding } from "config/branding.config";
-import {
-  loadMountedManifest,
-  parseRulesetBranding,
-} from "./mountedRulesets";
+import { loadMountedManifest } from "./mountedRulesets";
 
 export interface IRulesetConfig {
   id: string;
@@ -237,19 +229,16 @@ let mountedPackagesRegistration: Promise<void> | undefined;
  * Adds operator-supplied packages to the same registries the built-ins use,
  * so rebuildRules(), useDataswornTree(), homebrew loading and the expansion
  * selector all see them. Called from bootstrapRules(), before the store loads
- * its ruleset. A replacing ruleset also becomes the active base id and
- * supplies branding from its package; its `x-mechanics` settings arrive
- * with the catalogue load that follows, through the rules store.
+ * its ruleset. A mounted ruleset joins the catalogue registries only: it
+ * does not become the active base or supply site branding, and its
+ * `x-mechanics` settings arrive with the catalogue load that follows,
+ * through the rules store. A mounted expansion is filed under the ruleset
+ * named by its own Datasworn `ruleset` field, not the active ruleset.
  */
 export function registerMountedPackages(): Promise<void> {
-  mountedPackagesRegistration ??= loadMountedManifest(getActiveRulesetId())
+  mountedPackagesRegistration ??= loadMountedManifest()
     .then(({ packages }) => {
-      // Register rulesets first: a replacing ruleset changes the active id
-      // that its accompanying expansions must be filed under.
-      const ordered = [...packages].sort(
-        (a, b) => (b.ref.type === "ruleset" ? 1 : 0) - (a.ref.type === "ruleset" ? 1 : 0),
-      );
-      for (const { ref, data } of ordered) {
+      for (const { ref, data } of packages) {
         if (ref.type === "ruleset") {
           if (includedRulesets[ref.id]) {
             logError(
@@ -266,10 +255,6 @@ export function registerMountedPackages(): Promise<void> {
             isHomebrew: false,
             load: async () => ruleset,
           };
-          if (ref.replacesBase) {
-            setActiveRulesetId(ref.id);
-            applyMountedBranding(parseRulesetBranding(data));
-          }
         } else if (findIncludedExpansionConfig(ref.id)) {
           logError(
             "rulesets",
@@ -286,7 +271,7 @@ export function registerMountedPackages(): Promise<void> {
             licenseInfo: ref.licenseInfo,
             load: async () => expansion,
           };
-          (includedExpansions[getActiveRulesetId()] ??= {})[ref.id] = config;
+          (includedExpansions[expansion.ruleset] ??= {})[ref.id] = config;
           thirdPartyExpansions[ref.id] = expansion;
         }
       }

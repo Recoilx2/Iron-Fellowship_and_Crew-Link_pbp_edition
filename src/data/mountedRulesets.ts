@@ -5,8 +5,6 @@ import {
 import Ajv from "ajv";
 import dataswornSchema from "@datasworn-community/core/json/datasworn.schema.json";
 import { logError } from "functions/errorReference";
-import { RulesetBranding } from "config/branding.config";
-import { Themes } from "providers/ThemeProvider/themes/theme.types";
 
 /** Where nginx serves a copy's read-only ruleset volume. */
 export const MOUNTED_RULESETS_PATH = "/config/rulesets";
@@ -17,7 +15,6 @@ export interface MountedPackageRef {
   path: string;
   name: string;
   type: "ruleset" | "expansion";
-  replacesBase?: boolean;
   isHomebrew?: boolean;
   note?: string;
   licenseInfo?: {
@@ -46,10 +43,10 @@ export interface MountedRulesets {
 
 /**
  * Optional extension fields on a mounted Datasworn ruleset. Datasworn
- * allows additional properties, so a package can carry its own branding and
- * mechanics overrides without a second config file.
+ * allows additional properties, so a package can carry its own mechanics
+ * overrides without a second config file. The retired branding block is
+ * ignored with a log line when a package still carries one (#298).
  */
-export const BRANDING_KEY = "x-branding";
 export const MECHANICS_KEY = "x-mechanics";
 
 const EMPTY_MANIFEST: MountedManifest = { version: 1, expansions: [] };
@@ -114,11 +111,9 @@ function parseRef(value: unknown, label: string): MountedPackageRef {
 
   const ref: MountedPackageRef = { id, path, name, type };
   if (value.replacesBase !== undefined) {
-    assert(
-      typeof value.replacesBase === "boolean",
-      `${label} has an invalid replacesBase`,
-    );
-    ref.replacesBase = value.replacesBase;
+    // Retired in #291: a config-file ruleset joins the catalogue instead
+    // of replacing the base, so the old key is ignored, not honoured (#298).
+    logSkipped(new Error(`${label}: replacesBase ignored`));
   }
   if (value.isHomebrew !== undefined) {
     assert(
@@ -153,73 +148,6 @@ function parseRef(value: unknown, label: string): MountedPackageRef {
   return ref;
 }
 
-/** Same-origin asset paths only: the mount, or the site's built-in assets. */
-function brandingAssetPath(value: unknown, label: string): string {
-  assert(
-    typeof value === "string" && value.startsWith("/"),
-    `${label} must be a root-relative path`,
-  );
-  assert(
-    !/[\\? #%]/.test(value) && !value.includes(".."),
-    `${label} must not contain traversal or URL syntax: ${value}`,
-  );
-  if (value.startsWith(`${MOUNTED_RULESETS_PATH}/`)) {
-    return mountedPackageUrl(value).pathname;
-  }
-  assert(
-    /^\/(assets|theme)\//.test(value),
-    `${label} must point inside the mount or the built-in assets`,
-  );
-  return value;
-}
-
-function parseBranding(value: unknown): RulesetBranding | undefined {
-  if (value === undefined) return undefined;
-  assert(isRecord(value), `${BRANDING_KEY} must be an object`);
-  const branding: RulesetBranding = {};
-  for (const key of ["appName", "title", "description"] as const) {
-    const text = value[key];
-    if (text !== undefined) {
-      assert(
-        typeof text === "string" && text.trim().length > 0,
-        `${BRANDING_KEY}.${key} must be a non-empty string`,
-      );
-      branding[key] = text;
-    }
-  }
-  if (value.faviconPath !== undefined) {
-    branding.faviconPath = brandingAssetPath(
-      value.faviconPath,
-      `${BRANDING_KEY}.faviconPath`,
-    );
-  }
-  if (value.openGraphPath !== undefined) {
-    branding.openGraphPath = brandingAssetPath(
-      value.openGraphPath,
-      `${BRANDING_KEY}.openGraphPath`,
-    );
-  }
-  if (value.theme !== undefined) {
-    assert(
-      Object.values(Themes).includes(value.theme as Themes),
-      `${BRANDING_KEY}.theme is not a known theme`,
-    );
-    branding.theme = value.theme as Themes;
-  }
-  return branding;
-}
-
-/** Validated branding carried by a mounted ruleset package, if any. */
-export function parseRulesetBranding(data: unknown): RulesetBranding | undefined {
-  if (!isRecord(data)) return undefined;
-  try {
-    return parseBranding(data[BRANDING_KEY]);
-  } catch (e) {
-    logSkipped(e);
-    return undefined;
-  }
-}
-
 function parseManifest(value: unknown): MountedManifest {
   assert(isRecord(value), "manifest must be an object");
   assert(value.version === 1, "manifest version must be 1");
@@ -242,8 +170,6 @@ function parseManifest(value: unknown): MountedManifest {
 function packageValidationError(
   data: unknown,
   ref: MountedPackageRef,
-  activeRulesetId: string,
-  replacingRulesetId?: string,
 ): string {
   if (!isRecord(data)) {
     return `${ref.id}: package is not an object`;
@@ -264,15 +190,9 @@ function packageValidationError(
   if (data.type !== ref.type) {
     return `${ref.id}: package type is ${String(data.type)}, expected ${ref.type}`;
   }
-  if (
-    ref.type === "expansion" &&
-    data.ruleset !== activeRulesetId &&
-    data.ruleset !== replacingRulesetId
-  ) {
-    return `${ref.id}: expansion ruleset is ${String(
-      data.ruleset,
-    )}, expected ${activeRulesetId}`;
-  }
+  // An expansion's own Datasworn `ruleset` field says which ruleset it
+  // belongs to; the schema above has already required and shaped that
+  // field, and registration files the expansion under it (#291, #298).
   return "";
 }
 
@@ -286,9 +206,7 @@ function logSkipped(error: unknown): void {
  * Anything malformed is logged and skipped so one bad file never stops the
  * site from starting.
  */
-export async function loadMountedManifest(
-  activeRulesetId: string,
-): Promise<MountedRulesets> {
+export async function loadMountedManifest(): Promise<MountedRulesets> {
   let manifest: MountedManifest;
   try {
     const response = await fetch(MOUNTED_MANIFEST_PATH);
@@ -308,11 +226,6 @@ export async function loadMountedManifest(
     ...(manifest.ruleset ? [manifest.ruleset] : []),
     ...manifest.expansions,
   ];
-  // Expansions built for the configured base still load when a package
-  // replaces that base (e.g. an Ironsworn expansion under an OSR ruleset).
-  const replacingRulesetId = manifest.ruleset?.replacesBase
-    ? manifest.ruleset.id
-    : undefined;
   const packages: MountedPackage[] = [];
   const seenIds = new Set<string>();
   const seenPaths = new Set<string>();
@@ -340,13 +253,12 @@ export async function loadMountedManifest(
         throw new Error(`${ref.path}: HTTP ${response.status}`);
       }
       const data: unknown = await response.json();
-      const error = packageValidationError(
-        data,
-        ref,
-        activeRulesetId,
-        replacingRulesetId,
-      );
+      const error = packageValidationError(data, ref);
       if (error) throw new Error(error);
+      if (isRecord(data) && "x-branding" in data) {
+        // Retired with the replace-the-base mode (#298): logged, not used.
+        logSkipped(new Error(`${ref.id}: x-branding ignored`));
+      }
       packages.push({
         ref,
         data: data as Datasworn.Ruleset | Datasworn.Expansion,

@@ -35,6 +35,9 @@ services:
     volumes:
       - ./migrate/apply.sh:/migrate/apply.sh:ro
       - ./migrations:/migrations:ro
+      # The per-copy rulesets config, so apply.sh can sync the mounted
+      # ruleset's catalogue row from its manifest on every start (#291).
+      - ${RULESETS_CONFIG_DIR:-./site/config}:/config:ro
     env_file:
       - ${ENV_FILE:-.env}
     environment:

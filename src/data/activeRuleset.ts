@@ -12,7 +12,7 @@ function configuredRulesetId(): string {
   return SHIPPED_RULESET_IDS[system] ?? system;
 }
 
-let replacingRulesetId: string | undefined;
+let pinnedRulesetId: string | undefined;
 let readStoreRulesetId: (() => string | undefined) | undefined;
 
 /**
@@ -28,30 +28,30 @@ export function registerActiveRulesetIdReader(
 
 /**
  * The id of the ruleset in use. The store's current id wins once it has one;
- * before then a mounted replacement pins it, and otherwise it follows the
- * configured game. This keeps today's callers working while they migrate.
+ * before then a pinned id wins, and otherwise it follows the configured
+ * game. This keeps today's callers working while they migrate.
  */
 export function getActiveRulesetId(): string {
-  return readStoreRulesetId?.() || replacingRulesetId || configuredRulesetId();
+  return readStoreRulesetId?.() || pinnedRulesetId || configuredRulesetId();
 }
 
 /**
- * The server-wide ruleset id: a mounted replacement pins it, otherwise it
- * follows the configured game. Branding reads this, never the store's
- * current id, so opening a campaign cannot rename the whole shell (#297;
- * #294 will source the site name from server config instead).
+ * The server-wide ruleset id: a pinned id wins, otherwise it follows the
+ * configured game. Branding reads this, never the store's current id, so
+ * opening a campaign cannot rename the whole shell (#297; #294 will source
+ * the site name from server config instead).
  */
 export function getServerRulesetId(): string {
-  return replacingRulesetId || configuredRulesetId();
+  return pinnedRulesetId || configuredRulesetId();
 }
 
 export function setActiveRulesetId(id: string): void {
-  replacingRulesetId = id;
+  pinnedRulesetId = id;
 }
 
 /** Restores the configured id; used by tests and local development. */
 export function resetActiveRulesetId(): void {
-  replacingRulesetId = undefined;
+  pinnedRulesetId = undefined;
 }
 
 export function isShippedRuleset(id = getActiveRulesetId()): boolean {
@@ -59,7 +59,7 @@ export function isShippedRuleset(id = getActiveRulesetId()): boolean {
     id === SHIPPED_RULESET_IDS[GAME_SYSTEMS.STARFORGED];
 }
 
-/** Shipped Starforged keeps its legacy/assets/world wording; replacements reuse Ironsworn defaults. */
+/** Shipped Starforged keeps its legacy/assets/world wording; other rulesets reuse Ironsworn defaults. */
 export function isStarforgedRuleset(id = getActiveRulesetId()): boolean {
   return id === GAME_SYSTEMS.STARFORGED;
 }

@@ -31,20 +31,24 @@ dev workflow, see `SETUP.md` at the repo root; this file is for operators.
 A copy can mount Datasworn packages at runtime; the site reads
 `/config/rulesets/manifest.json` on boot (no image rebuild). Point
 `RULESETS_CONFIG_DIR` at a directory holding the manifest and its packages.
-`manifest.json` lists `expansions` to add content and may name a `ruleset`
-with `"replacesBase": true` to replace the shipped base ruleset outright.
-A replacing ruleset's package can carry two optional extension fields:
+`manifest.json` lists `expansions` to add content and may name one `ruleset`;
+that ruleset joins the catalogue instead of replacing the site's base, and
+the `migrate` service (which mounts the same config) upserts its catalogue
+row — id and name only, no creator — on every stack start. A manifest id
+matching a built-in is skipped with a log line, and a row whose file has
+been removed stays. A mounted expansion belongs to the ruleset named by
+its own Datasworn `ruleset` field. Leftover `"replacesBase"` and
+`"x-branding"` keys from the old replace-the-base mode are ignored with a
+log line. A mounted ruleset's package can carry one optional extension
+field:
 
-- `"x-branding"`: `appName`, `title`, `description`, `faviconPath`,
-  `openGraphPath` and `theme` (`sunset`, `hinterlands`, `eidolon`, `myriad`).
-  Paths must stay inside `/config/rulesets/` or the site's built-in assets.
 - `"x-mechanics"`: `actionTotalCap`, `momentumBurn` (`enabled`, `min`, `max`,
   `startingValue`, `liftOnTie`, `negativeMomentumCancels`), `progressTracks`
   and `oracleThresholds` (odds to oracle ids).
 
-Anything omitted keeps Ironsworn's dice math. `site/config/` holds the
-additive fixture; `site/config-replacement/` holds a complete replacement
-example. Bad packages are logged and skipped, never fatal.
+Anything omitted keeps the ruleset setting's default. `site/config/` holds
+the example config-file ruleset (`frontier`) and the mounted expansion
+fixture. Bad packages are logged and skipped, never fatal.
 
 ## Start and stop
 
