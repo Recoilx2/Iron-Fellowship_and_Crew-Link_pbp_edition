@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   getChatRollSummary,
@@ -10,7 +10,11 @@ import {
   type ChatRollContext,
   type DiceRoller,
 } from "../chatRolls";
-import { ROLL_RESULT, ROLL_TYPE } from "types/DieRolls.type";
+import { ROLL_RESULT, ROLL_TYPE, type StatRoll } from "types/DieRolls.type";
+import {
+  registerCurrentRulesetReader,
+  type RulesetSettingsSource,
+} from "config/rulesetSettings";
 
 // Seam under test: the composer's roll math before a roll attaches to the
 // draft. Dice come from an injected roller, so these tests pin the rules --
@@ -37,6 +41,10 @@ function fixedRoller(values: number[]): DiceRoller {
     rollExpression: async () => values[cursor++],
   };
 }
+
+afterEach(() => {
+  registerCurrentRulesetReader(() => undefined);
+});
 
 describe("mixed dice notation", () => {
   it("reads a single group with an optional modifier", () => {
@@ -224,6 +232,43 @@ describe("chat custom dice rolls", () => {
 });
 
 describe("chat roll one-line summaries", () => {
+  const rollAboveTen: StatRoll = {
+    type: ROLL_TYPE.STAT,
+    action: 12,
+    modifier: 0,
+    challenge1: 9,
+    challenge2: 9,
+    result: ROLL_RESULT.HIT,
+    rollLabel: "Edge",
+    timestamp: new Date(),
+    characterId: "character-1",
+    uid: "player-1",
+    gmsOnly: false,
+  };
+
+  it("caps the summary total at the ruleset's action total cap", () => {
+    const cap12: RulesetSettingsSource = {
+      settings: { actionTotalCap: 12 },
+    };
+
+    expect(getChatRollSummary(rollAboveTen, cap12)).toBe(
+      "Strong Hit · 12 vs 9, 9",
+    );
+    expect(getChatRollSummary(rollAboveTen)).toBe(
+      "Strong Hit · 10 vs 9, 9",
+    );
+  });
+
+  it("reads the cap from the current ruleset when none is passed", () => {
+    registerCurrentRulesetReader(() => ({
+      settings: { actionTotalCap: 12 },
+    }));
+
+    expect(getChatRollSummary(rollAboveTen)).toBe(
+      "Strong Hit · 12 vs 9, 9",
+    );
+  });
+
   it("summarises a move roll the way the prototype did", () => {
     return rollChatStat(
       "Edge",
