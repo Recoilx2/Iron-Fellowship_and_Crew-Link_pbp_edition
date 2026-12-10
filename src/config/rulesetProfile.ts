@@ -299,6 +299,19 @@ const STARFORGED_PROFILE: RulesetProfile = {
 };
 
 /**
+ * The shipped profile whose new worlds start with this setting key.
+ * Worlds carry no ruleset (decision #277), so a page with only a world
+ * (the world sheet, decision #297) reads its profile from the setting
+ * key; every other key, the classic one included, is the classic
+ * profile.
+ */
+export function profileForSettingKey(settingKey: string): RulesetProfile {
+  return settingKey === STARFORGED_PROFILE.world.settingKey
+    ? STARFORGED_PROFILE
+    : IRONSWORN_PROFILE;
+}
+
+/**
  * The profile for a loaded package, keyed by its Datasworn id. Unknown ids
  * reuse the Ironsworn profile (today's fallback) under their own name.
  */

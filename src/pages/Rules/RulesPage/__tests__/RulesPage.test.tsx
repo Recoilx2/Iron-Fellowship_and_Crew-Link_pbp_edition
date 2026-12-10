@@ -16,6 +16,12 @@ const rulesetsMock = vi.hoisted(() => ({
 vi.mock("hooks/useGameSystem", () => ({ getSystem: () => "ironsworn" }));
 vi.mock("data/rulesets", () => rulesetsMock);
 
+const catalogueMock = vi.hoisted(() => ({
+  list: vi.fn(),
+  load: vi.fn(),
+}));
+vi.mock("data/rulesetCatalogue", () => catalogueMock);
+
 const rollStat = vi.fn();
 const rollOracleTable = vi.fn();
 const openDialog = vi.fn();
@@ -121,6 +127,30 @@ describe("RulesPage", () => {
 
   beforeEach(() => {
     state = buildState(false);
+    catalogueMock.list.mockResolvedValue([
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+      {
+        id: "starforged",
+        name: "Starforged",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+    ]);
+    catalogueMock.load.mockImplementation(
+      async (id: string) => ({
+        id,
+        name: id === "starforged" ? "Starforged" : "Ironsworn",
+        package: id === "starforged" ? starforged : classic,
+        settings: {},
+      })
+    );
   });
 
   afterEach(() => {
@@ -236,12 +266,72 @@ describe("RulesPage", () => {
     ]);
   });
 
-  it("follows the game system: Starforged stats, meters and moves", () => {
-    state = buildState(false, starforged);
+  /** Flushes the catalogue list/load promises the picker runs on mount. */
+  async function flushCatalogue() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  function rulesetSelect(view: HTMLElement): HTMLSelectElement {
+    const select = view.querySelector<HTMLSelectElement>(
+      "select[aria-label='Ruleset'], select"
+    );
+    if (!select) {
+      throw new Error("No ruleset picker");
+    }
+    return select;
+  }
+
+  async function pickRuleset(view: HTMLElement, id: string) {
+    const select = rulesetSelect(view);
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLSelectElement.prototype,
+      "value"
+    )?.set;
+    await act(async () => {
+      setter?.call(select, id);
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it("lists the catalogue and defaults to classic", async () => {
     const view = render();
+    await flushCatalogue();
+
+    expect(catalogueMock.list).toHaveBeenCalled();
+    const select = rulesetSelect(view);
+    expect(select.value).toBe("classic");
+    expect(
+      Array.from(select.querySelectorAll("option")).map(
+        (option) => option.textContent
+      )
+    ).toEqual(["Ironsworn", "Starforged"]);
 
     const stats = listNamed(view, "Stats");
-    expect(stats.textContent).toContain("edge");
+    expect(stats.textContent).toContain(
+      "Quickness, agility, and prowess"
+    );
+    expect(stats.textContent).not.toContain("when fighting at a distance");
+  });
+
+  it("shows Starforged stats, meters and moves after picking it", async () => {
+    const view = render();
+    await flushCatalogue();
+
+    await pickRuleset(view, "starforged");
+    // The mock store is not reactive: re-render reads the switched rules.
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <RulesPage />
+        </ThemeProvider>
+      );
+    });
+
+    expect(rulesetSelect(view).value).toBe("starforged");
+    const stats = listNamed(view, "Stats");
     expect(stats.textContent).toContain(
       "Quickness, agility, and prowess when fighting at a distance."
     );

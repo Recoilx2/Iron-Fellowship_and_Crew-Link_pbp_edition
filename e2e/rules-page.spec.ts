@@ -14,7 +14,8 @@ import { expectCollapseOpenAfter } from "./collapse";
  * The Rules page as a person with no character and no campaign sees it
  * (ticket #113): opened from the main navigation, it shows the moves with
  * their text expanding in place, the oracles, and the stats and condition
- * meters of the site's game system, and nothing on it rolls.
+ * meters of the picked ruleset (defaulting to classic, ticket #293), and
+ * nothing on it rolls.
  *
  * Nothing here may skip: setup throws without a running stack copy, so a
  * misconfigured run fails instead of passing silently.
@@ -171,6 +172,28 @@ test.describe("rules page", () => {
 
     await readTheRules(page);
     await nothingRolls(page);
+  });
+
+  test("picking Starforged shows a Starforged move", async ({ page }) => {
+    await signInAs(page, config, person, "/characters");
+
+    await page.getByRole("link", { name: "Rules", exact: true }).click();
+    await expect(page).toHaveURL(/\/rules$/);
+
+    const picker = page.getByLabel("Ruleset", { exact: true });
+    await expect(picker).toHaveValue("classic");
+    await picker.selectOption("starforged");
+    await expect(picker).toHaveValue("starforged");
+
+    // "Set a Course" exists only in Starforged; picking it there puts the
+    // move on the page, expanding in place to its text.
+    const filter = page.getByRole("textbox", { name: "Filter Moves" });
+    await filter.fill("Set a Course");
+    const move = page.getByRole("button", { name: "Set a Course" });
+    await expect(move).toBeVisible();
+    await openAndSettle(move);
+    await expect(move).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByText("Follow the fastest path")).toBeVisible();
   });
 
   test("a signed-out visitor is sent to log in", async ({ page }) => {
