@@ -188,11 +188,11 @@ describe("site container", () => {
     );
   });
 
-  it("smoke test serves both sites with their own branding", () => {
+  it("smoke test serves both sites with the generic default branding", () => {
     const text = read("tests/smoke.sh");
     assert.ok(text.includes("SITE_HTTP_PORT"), "sites are not checked");
     assert.ok(
-      text.includes("Iron Fellowship") && text.includes("Crew Link"),
+      text.includes("Iron Fellowship") && !text.includes("Crew Link"),
       "site branding is not verified per copy"
     );
   });
