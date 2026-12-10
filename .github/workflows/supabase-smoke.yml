@@ -1,6 +1,8 @@
 # Starts both Supabase copies from the template and runs the smoke test, and
 # runs every stack behavior test (*.live.test.ts) against one copy.
 # The sandbox has no Docker, so this runs in GitHub Actions on every pull request.
+# The stack jobs (smoke, live, e2e) skip when a pull request changes no app
+# code (see the changes job); a skipped job still reports under its name.
 name: supabase-smoke
 
 on:
@@ -12,6 +14,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    # One cheap checkout and diff decides whether the stack jobs run. The
+    # workflow itself counts as app code, so a change to it (including the
+    # path list below) always runs them. Docs- and tooling-only changes --
+    # docs/, tools/, .agents/, other workflows, README and the like -- match
+    # none of the patterns and skip the stack jobs.
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Decide whether app code changed
+        id: filter
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          changed="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
+          app=false
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            case "$file" in
+              src/*|supabase/*|e2e/*|public/*|index.html|package.json|package-lock.json|vite.config.*|vitest.config.*|playwright.config.*|tsconfig*.json|.github/workflows/supabase-smoke.yml)
+                app=true
+                break
+                ;;
+            esac
+          done <<< "$changed"
+          echo "app=${app}" >> "$GITHUB_OUTPUT"
+
   static:
     runs-on: ubuntu-latest
     steps:
@@ -24,6 +59,8 @@ jobs:
       - run: node --test "supabase/tests/*.test.mjs" "supabase/mailer/render.test.mjs"
 
   smoke:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -63,6 +100,8 @@ jobs:
     # Runs every src/**/*.live.test.ts against one real stack copy.
     # tests/live.sh fails the run when any behavior test is skipped, so a
     # misconfigured job can never pass silently.
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -230,6 +269,8 @@ jobs:
     # run when any browser test is skipped, so a misconfigured job can never
     # pass silently. Traces and screenshots stay here as CI artifacts; they
     # are never posted to issues or pull requests (public repo).
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
