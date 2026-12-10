@@ -11,10 +11,9 @@ export function HeadProvider(props: PropsWithChildren) {
   const url = window.location.origin + pathname;
 
   const details = getAppBranding();
-  // Shipped sites keep the icon that follows the selected theme; a mounted
-  // ruleset can still supply its own favicon explicitly.
+  // The icon follows the selected theme.
   const themedIcon = useThemeValue("iconPath") as string | undefined;
-  const icon = details.mountedFaviconPath ?? themedIcon ?? details.faviconPath;
+  const icon = themedIcon ?? details.faviconPath;
 
   return (
     <HelmetProvider>

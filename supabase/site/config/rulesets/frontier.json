@@ -3,7 +3,7 @@
   "type": "ruleset",
   "datasworn_version": "0.3.0",
   "title": "Frontier Ruleset",
-  "description": "An operator-supplied base ruleset used to test replacement.",
+  "description": "An example config-file ruleset mounted by the stack template.",
   "url": "https://example.com/frontier-ruleset",
   "license": "https://creativecommons.org/licenses/by/4.0",
   "date": "2026-11-27",
@@ -66,14 +66,6 @@
     }
   },
   "assets": {},
-  "x-branding": {
-    "appName": "Frontier Fellowship",
-    "title": "Frontier Fellowship",
-    "description": "A play-by-post game of frontier oaths.",
-    "faviconPath": "/config/rulesets/frontier-favicon.svg",
-    "openGraphPath": "/config/rulesets/frontier-favicon.svg",
-    "theme": "hinterlands"
-  },
   "x-mechanics": {
     "progressTracks": ["Oath", "Trail", "Peril"],
     "actionTotalCap": 12,

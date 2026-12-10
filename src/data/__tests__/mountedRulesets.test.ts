@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   loadMountedManifest,
+  parseMountedRulesetListRef,
   MOUNTED_MANIFEST_PATH,
-  parseRulesetBranding,
   type MountedManifest,
 } from "../mountedRulesets";
 
@@ -114,7 +114,7 @@ describe("loadMountedManifest", () => {
       [PACKAGE_PATH]: expansion(),
     });
 
-    const result = await loadMountedManifest("classic");
+    const result = await loadMountedManifest();
 
     expect(result.manifest.version).toBe(1);
     expect(result.packages.map(({ ref }) => ref.id)).toEqual([
@@ -133,7 +133,7 @@ describe("loadMountedManifest", () => {
   it("treats an absent manifest as an empty mount", async () => {
     stubFetch({});
 
-    const result = await loadMountedManifest("classic");
+    const result = await loadMountedManifest();
 
     expect(result.packages).toEqual([]);
     expect(logError).not.toHaveBeenCalled();
@@ -145,7 +145,7 @@ describe("loadMountedManifest", () => {
       [PACKAGE_PATH]: expansion({ title: 42 }),
     });
 
-    const result = await loadMountedManifest("classic");
+    const result = await loadMountedManifest();
 
     expect(result.packages).toEqual([]);
     expect(logError).toHaveBeenCalledOnce();
@@ -157,7 +157,7 @@ describe("loadMountedManifest", () => {
       [PACKAGE_PATH]: expansion({ datasworn_version: "0.2.0" }),
     });
 
-    const result = await loadMountedManifest("classic");
+    const result = await loadMountedManifest();
 
     expect(result.packages).toEqual([]);
     expect(logError).toHaveBeenCalledOnce();
@@ -189,7 +189,7 @@ describe("loadMountedManifest", () => {
       }),
     });
 
-    const result = await loadMountedManifest("classic");
+    const result = await loadMountedManifest();
 
     expect(result.packages).toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -211,13 +211,13 @@ describe("loadMountedManifest", () => {
       "/config/rulesets/duplicate.json": expansion(),
     });
 
-    const result = await loadMountedManifest("classic");
+    const result = await loadMountedManifest();
 
     expect(result.packages.map(({ ref }) => ref.id)).toEqual(["mounted_e2e"]);
     expect(logError).toHaveBeenCalledOnce();
   });
 
-  it("skips a package whose id or ruleset does not match its ref", async () => {
+  it("skips a package whose id does not match its ref, and loads an expansion for another ruleset", async () => {
     stubFetch({
       [MOUNTED_MANIFEST_PATH]: manifest({
         expansions: [
@@ -237,44 +237,60 @@ describe("loadMountedManifest", () => {
       }),
     });
 
-    const result = await loadMountedManifest("classic");
+    const result = await loadMountedManifest();
 
-    expect(result.packages).toEqual([]);
-    expect(logError).toHaveBeenCalledTimes(2);
+    expect(result.packages.map(({ ref }) => ref.id)).toEqual([
+      "other_ruleset",
+    ]);
+    expect(
+      (result.packages[0].data as { ruleset?: string }).ruleset,
+    ).toBe("starforged");
+    expect(logError).toHaveBeenCalledOnce();
   });
 
-  it("loads a replacing ruleset with its branding", async () => {
-    const fetchMock = stubFetch({
-      [MOUNTED_MANIFEST_PATH]: fixture("config-replacement/manifest.json"),
-      "/config/rulesets/frontier.json": fixture("config-replacement/frontier.json"),
-    });
-
-    const result = await loadMountedManifest("classic");
-
-    expect(result.packages.map(({ ref }) => ref.id)).toEqual(["frontier"]);
-    expect(result.packages[0].ref.replacesBase).toBe(true);
-    expect(fetchMock).toHaveBeenCalledWith("/config/rulesets/frontier.json");
-    expect(parseRulesetBranding(result.packages[0].data)).toMatchObject({
+  it("loads the example config-file ruleset and ignores retired replacement keys with a log line", async () => {
+    const manifestData = fixture("config/rulesets/manifest.json");
+    manifestData.ruleset.replacesBase = true;
+    const frontier = fixture("config/rulesets/frontier.json");
+    frontier["x-branding"] = {
       appName: "Frontier Fellowship",
       theme: "hinterlands",
-      faviconPath: "/config/rulesets/frontier-favicon.svg",
+    };
+    const fetchMock = stubFetch({
+      [MOUNTED_MANIFEST_PATH]: manifestData,
+      "/config/rulesets/frontier.json": frontier,
+      [PACKAGE_PATH]: fixture("config/rulesets/mounted_e2e.json"),
     });
-    expect(logError).not.toHaveBeenCalled();
+
+    const result = await loadMountedManifest();
+
+    expect(result.packages.map(({ ref }) => ref.id)).toEqual([
+      "frontier",
+      "mounted_e2e",
+    ]);
+    expect(result.packages[0].ref).not.toHaveProperty("replacesBase");
+    expect(fetchMock).toHaveBeenCalledWith("/config/rulesets/frontier.json");
+    const messages = (
+      logError as unknown as {
+        mock: { calls: [string, { message?: string }][] };
+      }
+    ).mock.calls.map((call) => String(call[1]?.message ?? ""));
+    expect(messages.some((m) => m.includes("replacesBase"))).toBe(true);
+    expect(messages.some((m) => m.includes("x-branding"))).toBe(true);
   });
 
-  it("accepts expansions built for the base a package replaces", async () => {
+  it("loads a mounted ruleset with an expansion for another ruleset", async () => {
     stubFetch({
       [MOUNTED_MANIFEST_PATH]: manifest({
         ruleset: {
-          id: "replacement",
-          path: "/config/rulesets/replacement.json",
-          name: "Replacement",
+          id: "mounted_ruleset",
+          path: "/config/rulesets/mounted_ruleset.json",
+          name: "Mounted Ruleset",
           type: "ruleset",
-          replacesBase: true,
         },
       }),
-      "/config/rulesets/replacement.json": {
-        _id: "replacement",
+      "/config/rulesets/mounted_ruleset.json": {
+        _id: "mounted_ruleset",
         type: "ruleset",
         datasworn_version: "0.3.0",
         ...source,
@@ -292,50 +308,58 @@ describe("loadMountedManifest", () => {
       [PACKAGE_PATH]: expansion({ ruleset: "classic" }),
     });
 
-    const result = await loadMountedManifest("classic");
+    const result = await loadMountedManifest();
 
     expect(result.packages.map(({ ref }) => ref.id)).toEqual([
-      "replacement",
+      "mounted_ruleset",
       "mounted_e2e",
     ]);
     expect(logError).not.toHaveBeenCalled();
   });
 
-  it("skips invalid branding overrides, keeping the ruleset", async () => {
-    const data = fixture("config-replacement/frontier.json");
-    data["x-branding"] = { theme: "unknown-theme" };
-    stubFetch({
-      [MOUNTED_MANIFEST_PATH]: fixture("config-replacement/manifest.json"),
-      "/config/rulesets/frontier.json": data,
-    });
-
-    const result = await loadMountedManifest("classic");
-
-    expect(result.packages.map(({ ref }) => ref.id)).toEqual(["frontier"]);
-    expect(parseRulesetBranding(result.packages[0].data)).toBeUndefined();
-    expect(logError).toHaveBeenCalledTimes(1);
-  });
-
-  it("refuses a branding asset path that escapes the mount", () => {
-    expect(
-      parseRulesetBranding({
-        "x-branding": { faviconPath: "/config/rulesets/../../etc/passwd" },
-      }),
-    ).toBeUndefined();
-    expect(logError).toHaveBeenCalled();
-  });
-
-  it("accepts the Datasworn fixture shipped in the stack template", async () => {
+  it("accepts the Datasworn fixtures shipped in the stack template", async () => {
     stubFetch({
       [MOUNTED_MANIFEST_PATH]: fixture("config/rulesets/manifest.json"),
+      "/config/rulesets/frontier.json": fixture(
+        "config/rulesets/frontier.json",
+      ),
       [PACKAGE_PATH]: fixture("config/rulesets/mounted_e2e.json"),
     });
 
-    const result = await loadMountedManifest("classic");
+    const result = await loadMountedManifest();
 
-    expect(result.packages).toHaveLength(1);
-    expect(result.packages[0].ref.name).toBe("Mounted Test Expansion");
-    expect(result.packages[0].data.type).toBe("expansion");
+    expect(result.packages.map(({ ref }) => ref.id)).toEqual([
+      "frontier",
+      "mounted_e2e",
+    ]);
+    expect(result.packages[0].data.type).toBe("ruleset");
+    expect(result.packages[1].ref.name).toBe("Mounted Test Expansion");
+    expect(result.packages[1].data.type).toBe("expansion");
     expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("parses the manifest ruleset ref for listing, ignoring a retired replacement key with a log line", () => {
+    expect(
+      parseMountedRulesetListRef({
+        id: "frontier",
+        name: "Frontier Ruleset",
+        type: "ruleset",
+        replacesBase: true,
+      }),
+    ).toEqual({ id: "frontier", name: "Frontier Ruleset" });
+    expect(logError).toHaveBeenCalledOnce();
+
+    expect(
+      parseMountedRulesetListRef({ id: "Bad Id", name: "Nope", type: "ruleset" }),
+    ).toBeUndefined();
+    expect(
+      parseMountedRulesetListRef({
+        id: "frontier",
+        name: "Frontier Ruleset",
+        type: "expansion",
+      }),
+    ).toBeUndefined();
+    expect(parseMountedRulesetListRef("frontier")).toBeUndefined();
+    expect(logError).toHaveBeenCalledOnce();
   });
 });

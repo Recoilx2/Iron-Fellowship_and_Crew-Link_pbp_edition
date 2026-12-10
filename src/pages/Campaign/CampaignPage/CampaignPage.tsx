@@ -1,7 +1,7 @@
 import { useStore } from "stores/store";
 import { useSyncStore } from "./hooks/useSyncStore";
 import { useEffect, useState } from "react";
-import { Button, LinearProgress, Stack } from "@mui/material";
+import { Alert, Box, Button, LinearProgress, Stack } from "@mui/material";
 import { PageContent, PageHeader } from "components/shared/Layout";
 import { EmptyState } from "components/shared/EmptyState";
 import { LinkComponent } from "components/shared/LinkComponent";
@@ -31,6 +31,11 @@ export function CampaignPage() {
     useStore(
       (store) => store.campaigns.currentCampaign.currentCampaign?.gmIds ?? []
     ).length > 0;
+  const rulesetLoadError = useStore((store) => store.rules.rulesetLoadError);
+  const campaignRulesetId = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
+  );
+  const setRuleset = useStore((store) => store.rules.setRuleset);
   const { showGuidedPlayerView, campaignType } = useCampaignType();
   const [syncLoading, setSyncLoading] = useState(true);
   useEffect(() => {
@@ -77,6 +82,37 @@ export function CampaignPage() {
               </Button>
             }
           />
+        </PageContent>
+      </>
+    );
+  }
+
+  // A campaign whose ruleset file is gone must not play by another
+  // ruleset's rules in silence (#298): the store records the catalogue's
+  // message, and this page shows it instead of the campaign.
+  if (rulesetLoadError) {
+    return (
+      <>
+        <Head title={"Ruleset could not be loaded"} />
+        <PageHeader label={campaignName ?? ""} />
+        <PageContent isPaper>
+          <Stack spacing={2}>
+            <Alert severity={"error"}>{rulesetLoadError}</Alert>
+            <Box>
+              <Button
+                variant={"outlined"}
+                type={"button"}
+                disabled={!campaignRulesetId}
+                onClick={() => {
+                  if (campaignRulesetId) {
+                    setRuleset(campaignRulesetId).catch(() => {});
+                  }
+                }}
+              >
+                Retry
+              </Button>
+            </Box>
+          </Stack>
         </PageContent>
       </>
     );

@@ -59,31 +59,32 @@ describe("site container", () => {
     );
   });
 
-  it("ships a replacement ruleset fixture with branding and mechanics", () => {
-    const manifest = JSON.parse(read("site/config-replacement/manifest.json"));
+  it("ships an example config-file ruleset fixture with mechanics", () => {
+    const manifest = JSON.parse(read("site/config/rulesets/manifest.json"));
     assert.equal(manifest.version, 1);
     const ref = manifest.ruleset;
     assert.equal(ref.type, "ruleset");
-    assert.equal(ref.replacesBase, true);
+    assert.equal(ref.replacesBase, undefined);
     assert.equal(ref.path, "/config/rulesets/frontier.json");
 
-    const pkg = JSON.parse(read(`site/config-replacement/${ref.path.split("/").pop()}`));
+    const pkg = JSON.parse(read(`site/config/rulesets/${ref.path.split("/").pop()}`));
     assert.equal(pkg._id, ref.id);
     assert.equal(pkg.datasworn_version, "0.3.0");
-    assert.equal(pkg["x-branding"].theme, "hinterlands");
-    assert.equal(pkg["x-branding"].appName, "Frontier Fellowship");
     assert.deepEqual(pkg["x-mechanics"].progressTracks, ["Oath", "Trail", "Peril"]);
     assert.equal(pkg["x-mechanics"].actionTotalCap, 12);
     assert.equal(
       pkg.rules.special_tracks.legacy_of_oaths.label,
       "Legacy of Oaths",
-      "fixture has a special track driven by the replacement ruleset"
+      "fixture has a special track driven by the config-file ruleset"
     );
-    assert.ok(exists(`site/config-replacement/${pkg["x-branding"].faviconPath.split("/").pop()}`), "fixture favicon missing");
     assert.equal(
       pkg.moves.frontier_moves.contents.swear_an_oath.name,
       "Swear a Frontier Oath",
-      "fixture has no move to render on the Rules page"
+      "fixture has no move to render in a campaign"
+    );
+    assert.ok(
+      !exists("site/config-replacement"),
+      "the replacement config folder was not removed"
     );
   });
 

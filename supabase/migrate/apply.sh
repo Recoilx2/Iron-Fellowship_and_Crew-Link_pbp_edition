@@ -62,4 +62,77 @@ esac
 chat_image_bytes=$((chat_image_max_mb * 1048576))
 $PSQL -c "DO \$cap\$ BEGIN UPDATE storage.buckets SET public = false, file_size_limit = ${chat_image_bytes}, allowed_mime_types = ARRAY['image/png', 'image/jpeg', 'image/gif', 'image/webp'] WHERE id = 'chat-images'; IF NOT FOUND THEN INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types) VALUES ('chat-images', 'chat-images', false, ${chat_image_bytes}, ARRAY['image/png', 'image/jpeg', 'image/gif', 'image/webp']); END IF; IF (SELECT file_size_limit FROM storage.buckets WHERE id = 'chat-images') IS DISTINCT FROM ${chat_image_bytes} THEN RAISE EXCEPTION 'chat-images bucket cap % bytes disagrees with CHAT_IMAGE_MAX_MB=%', (SELECT file_size_limit FROM storage.buckets WHERE id = 'chat-images'), ${chat_image_max_mb}; END IF; END \$cap\$;"
 echo "migrate: chat-images cap is ${chat_image_bytes} bytes (CHAT_IMAGE_MAX_MB=${chat_image_max_mb})"
+
+# Mounted ruleset sync (#291, decisions #272, #298, #305): the rulesets
+# config mounted into this service at /config names at most one ruleset in
+# its manifest. That ruleset joins the catalogue as a row holding only its
+# id and name (creator null), upserted on every start. A row whose source
+# is not 'mounted' is never changed, a manifest id matching a built-in is
+# skipped with a log line, and the row is rewritten only when the name
+# changed, so a restart sends no reload to open campaigns. No manifest, or
+# a manifest naming no ruleset, syncs nothing; a row whose file has been
+# removed stays. The manifest is embedded as a SQL string literal with its
+# single quotes doubled, and parsed by Postgres, so its formatting and
+# names need no other tool in this image. A bad manifest logs and skips
+# rather than stopping the stack starting; a failed write is not a bad
+# manifest, so it fails the start instead of leaving the picker empty.
+mounted_manifest="${MOUNTED_RULESETS_MANIFEST:-/config/rulesets/manifest.json}"
+if [ -f "$mounted_manifest" ]; then
+  mounted_sql="$(mktemp)"
+  {
+    printf '%s\n' "DO \$mounted\$ DECLARE manifest_text text := '"
+    sed "s/'/''/g" "$mounted_manifest"
+    printf '%s\n' "';"
+    cat <<'SQL'
+  manifest_json jsonb;
+  ref jsonb;
+  rid text;
+  rname text;
+  existing_source text;
+BEGIN
+  BEGIN
+    manifest_json := manifest_text::jsonb;
+    ref := manifest_json -> 'ruleset';
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'migrate: mounted ruleset skipped, bad manifest: %', SQLERRM;
+    RETURN;
+  END;
+  IF ref IS NULL THEN
+    RAISE NOTICE 'migrate: mounted rulesets manifest names no ruleset, nothing to sync';
+    RETURN;
+  END IF;
+  IF to_regclass('public.rulesets') IS NULL THEN
+    RAISE EXCEPTION 'migrate: mounted ruleset row not synced, rulesets table missing';
+  END IF;
+  rid := ref ->> 'id';
+  rname := ref ->> 'name';
+  IF ref ? 'replacesBase' THEN
+    RAISE NOTICE 'migrate: mounted ruleset %: replacesBase ignored', rid;
+  END IF;
+  IF rid IS NULL OR rid !~ '^[a-z][a-z0-9_]*$' OR ref ->> 'type' IS DISTINCT FROM 'ruleset' OR rname IS NULL OR btrim(rname) = '' THEN
+    RAISE NOTICE 'migrate: mounted ruleset skipped, invalid id, name or type in manifest';
+    RETURN;
+  END IF;
+  SELECT source INTO existing_source FROM public.rulesets WHERE id = rid;
+  IF existing_source = 'builtin' THEN
+    RAISE NOTICE 'migrate: mounted ruleset % skipped, id matches a built-in ruleset', rid;
+    RETURN;
+  END IF;
+  IF existing_source IS NOT NULL AND existing_source <> 'mounted' THEN
+    RAISE NOTICE 'migrate: mounted ruleset % skipped, a % ruleset row already uses this id', rid, existing_source;
+    RETURN;
+  END IF;
+  INSERT INTO public.rulesets (id, name, creator, source)
+  VALUES (rid, rname, NULL, 'mounted')
+  ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name
+    WHERE public.rulesets.source = 'mounted'
+      AND public.rulesets.name IS DISTINCT FROM EXCLUDED.name;
+END $mounted$;
+SQL
+  } > "$mounted_sql"
+  $PSQL -f "$mounted_sql"
+  rm -f "$mounted_sql"
+else
+  echo "migrate: no mounted rulesets manifest at $mounted_manifest, mounted ruleset row not synced"
+fi
 echo "migrate: done, $applied of $pending pending migration(s) applied"

@@ -2,11 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  applyMountedBranding,
-  resetBranding,
-} from "config/branding.config";
-import { Themes } from "providers/ThemeProvider/themes/theme.types";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -37,21 +32,11 @@ function renderHead() {
 }
 
 afterEach(() => {
-  resetBranding();
   document.body.innerHTML = "";
 });
 
 describe("HeadProvider favicon", () => {
-  it("follows the selected theme when no package favicon is set", () => {
+  it("follows the selected theme", () => {
     expect(renderHead()).toBe("/theme/eidolon.svg");
-  });
-
-  it("uses a ruleset package's favicon when supplied", () => {
-    applyMountedBranding({
-      title: "Frontier Fellowship",
-      faviconPath: "/config/rulesets/frontier-favicon.svg",
-      theme: Themes.Hinterlands,
-    });
-    expect(renderHead()).toBe("/config/rulesets/frontier-favicon.svg");
   });
 });

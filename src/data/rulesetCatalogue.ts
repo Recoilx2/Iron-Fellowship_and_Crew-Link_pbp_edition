@@ -126,6 +126,14 @@ export function createRulesetCatalogue(
 
       const mounted = await loader.loadMounted(id);
       if (!mounted) {
+        if (row?.source === "mounted") {
+          // The row written at stack start stays when its file is removed;
+          // a campaign using it gets this plain message instead of its
+          // rules (#298).
+          throw new Error(
+            `Ruleset ${id} (${row.name}) cannot be loaded: this ruleset's file is missing on the server`,
+          );
+        }
         if (rowError) {
           throw rowError;
         }

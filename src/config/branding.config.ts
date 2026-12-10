@@ -7,24 +7,12 @@ import {
   getValueForSystem,
 } from "types/GameSystems.type";
 
-/** Branding an operator's ruleset package can supply. */
-export interface RulesetBranding {
-  appName?: string;
-  title?: string;
-  description?: string;
-  faviconPath?: string;
-  openGraphPath?: string;
-  theme?: Themes;
-}
-
 export interface AppBranding {
   appName: string;
   title: string;
   description: string;
-  /** Theme-derived default icon; used only when no package favicon is set. */
+  /** Theme-derived default icon. */
   faviconPath: string;
-  /** Explicit favicon from the active ruleset package, if it supplied one. */
-  mountedFaviconPath?: string;
   openGraphPath: string;
   theme: Themes;
 }
@@ -45,16 +33,6 @@ const shippedFavicons: Record<Themes, string> = {
   [Themes.Eidolon]: "/theme/eidolon.svg",
   [Themes.Myriad]: "/theme/myriad.svg",
 };
-
-let mountedBranding: RulesetBranding | undefined;
-
-export function applyMountedBranding(branding?: RulesetBranding): void {
-  mountedBranding = branding;
-}
-
-export function resetBranding(): void {
-  mountedBranding = undefined;
-}
 
 /**
  * Branding for the given ruleset, with the shipped games kept unchanged.
@@ -79,11 +57,7 @@ export function getAppBranding(rulesetId = getServerRulesetId()): AppBranding {
     title: details.title,
     description: details.description,
     faviconPath: defaultFavicon,
-    ...(mountedBranding?.faviconPath
-      ? { mountedFaviconPath: mountedBranding.faviconPath }
-      : {}),
     openGraphPath: `/assets/${openGraphFolder}/opengraph-default.png`,
     theme,
-    ...(mountedBranding ?? {}),
   };
 }

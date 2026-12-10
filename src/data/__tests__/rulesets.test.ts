@@ -3,16 +3,15 @@ import { readFileSync } from "node:fs";
 import {
   defaultExpansions,
   findIncludedExpansionConfig,
+  includedExpansions,
+  includedRulesets,
   loadIncludedExpansion,
   registerMountedPackages,
   resetMountedPackagesRegistration,
   thirdPartyExpansions,
 } from "../rulesets";
-import {
-  getActiveRulesetId,
-  resetActiveRulesetId,
-} from "data/activeRuleset";
-import { getAppBranding, resetBranding } from "config/branding.config";
+import { getActiveRulesetId } from "data/activeRuleset";
+import { getAppBranding } from "config/branding.config";
 import { settingFor } from "config/rulesetSettings";
 import { load as loadRuleset } from "data/rulesetCatalogue";
 
@@ -31,14 +30,10 @@ vi.mock("hooks/useGameSystem", () => ({
 describe("ruleset lazy loaders", () => {
   beforeEach(() => {
     resetMountedPackagesRegistration();
-    resetActiveRulesetId();
-    resetBranding();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    resetActiveRulesetId();
-    resetBranding();
   });
 
   it("can identify included expansions before their data is cached", () => {
@@ -132,16 +127,71 @@ describe("ruleset lazy loaders", () => {
     }
   });
 
-  it("registers a replacing base ruleset and its branding and settings", async () => {
+  it("files a mounted expansion under its own Datasworn ruleset, not the active one", async () => {
+    const pkg = {
+      ...JSON.parse(
+        readFileSync(
+          new URL(
+            "../../../supabase/site/config/rulesets/mounted_e2e.json",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      ),
+      _id: "mounted_starforged_expansion",
+      ruleset: "starforged",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => ({
+        ok: true,
+        status: 200,
+        json: async () =>
+          url === "/config/rulesets/manifest.json"
+            ? {
+                version: 1,
+                expansions: [
+                  {
+                    id: "mounted_starforged_expansion",
+                    path: "/config/rulesets/mounted_starforged_expansion.json",
+                    name: "Mounted Starforged Expansion",
+                    type: "expansion",
+                    isHomebrew: true,
+                  },
+                ],
+              }
+            : pkg,
+      })),
+    );
+
+    try {
+      // The mock above builds the site for Ironsworn, so classic is active.
+      expect(getActiveRulesetId()).toBe("classic");
+      await registerMountedPackages();
+
+      expect(
+        includedExpansions.starforged.mounted_starforged_expansion?.name,
+      ).toBe("Mounted Starforged Expansion");
+      expect(
+        includedExpansions.classic.mounted_starforged_expansion,
+      ).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("registers a mounted ruleset without replacing the active one or its branding", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
         const path =
           url === "/config/rulesets/manifest.json"
-            ? "config-replacement/manifest.json"
+            ? "config/rulesets/manifest.json"
             : url.endsWith("/frontier.json")
-              ? "config-replacement/frontier.json"
-              : undefined;
+              ? "config/rulesets/frontier.json"
+              : url.endsWith("/mounted_e2e.json")
+                ? "config/rulesets/mounted_e2e.json"
+                : undefined;
         return {
           ok: path !== undefined,
           status: path === undefined ? 404 : 200,
@@ -150,13 +200,19 @@ describe("ruleset lazy loaders", () => {
       }),
     );
 
+    // The shipped manifest also names mounted_e2e, registered by an
+    // earlier test; clear it so this registration starts clean.
+    delete includedExpansions.classic.mounted_e2e;
     await registerMountedPackages();
 
-    expect(getActiveRulesetId()).toBe("frontier");
-    expect(getAppBranding().title).toBe("Frontier Fellowship");
+    expect(includedRulesets.frontier?.name).toBe("Frontier Ruleset");
+    // A config-file ruleset joins the catalogue; it does not become the
+    // site's base, so the configured ruleset and shipped branding stay.
+    expect(getActiveRulesetId()).toBe("classic");
+    expect(getAppBranding().title).toBe("Iron Fellowship for Ironsworn");
 
-    // The replacing ruleset's x-mechanics now arrive as settings through
-    // the catalogue load the store performs, not a global at registration.
+    // The mounted ruleset's x-mechanics arrive as settings through the
+    // catalogue load the store performs, not a global at registration.
     const loaded = await loadRuleset("frontier");
     expect(settingFor(loaded, "progressTracks")).toEqual([
       "Oath",
@@ -167,7 +223,7 @@ describe("ruleset lazy loaders", () => {
   });
 
   it("passes a config file's x-mechanics through raw, per-setting", async () => {
-    const frontier = fixture("config-replacement/frontier.json");
+    const frontier = fixture("config/rulesets/frontier.json");
     frontier["x-mechanics"] = {
       actionTotalCap: 0,
       momentumBurn: { min: "deep" },
@@ -184,7 +240,7 @@ describe("ruleset lazy loaders", () => {
           status: isManifest || isFrontier ? 200 : 404,
           json: async () =>
             isManifest
-              ? fixture("config-replacement/manifest.json")
+              ? fixture("config/rulesets/manifest.json")
               : isFrontier
                 ? frontier
                 : {},

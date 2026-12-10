@@ -49,6 +49,7 @@ type TestState = {
   rules: {
     stats: Record<string, { label: string }>;
     activeRulesetId: string;
+    rulesetLoadError?: string;
     setRuleset: typeof setRuleset;
   };
   characters: { createCharacter: typeof createCharacter };
@@ -87,6 +88,7 @@ describe("CharacterCreatePageContent in a campaign", () => {
     root = undefined;
     container = undefined;
     state.rules.activeRulesetId = "classic";
+    state.rules.rulesetLoadError = undefined;
     vi.clearAllMocks();
   });
 
@@ -161,5 +163,17 @@ describe("CharacterCreatePageContent in a campaign", () => {
     expect(view.textContent).not.toContain(
       "Could not load this campaign's ruleset."
     );
+  });
+
+  it("shows the catalogue's missing-file message when that is why the load failed (#298)", async () => {
+    setRuleset.mockRejectedValueOnce(new Error("load failed"));
+    state.rules.rulesetLoadError =
+      "Ruleset frontier (Frontier Ruleset) cannot be loaded: this ruleset's file is missing on the server";
+
+    const view = renderPage();
+    await settle();
+
+    expect(view.textContent).toContain("file is missing on the server");
+    expect(view.textContent).not.toContain("stats-form");
   });
 });
