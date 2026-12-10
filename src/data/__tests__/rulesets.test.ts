@@ -13,7 +13,8 @@ import {
   resetActiveRulesetId,
 } from "data/activeRuleset";
 import { getAppBranding, resetBranding } from "config/branding.config";
-import { getMechanics, resetMechanics } from "config/mechanics.config";
+import { settingFor } from "config/rulesetSettings";
+import { load as loadRuleset } from "data/rulesetCatalogue";
 
 const fixture = (name: string) =>
   JSON.parse(
@@ -32,14 +33,12 @@ describe("ruleset lazy loaders", () => {
     resetMountedPackagesRegistration();
     resetActiveRulesetId();
     resetBranding();
-    resetMechanics();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
     resetActiveRulesetId();
     resetBranding();
-    resetMechanics();
   });
 
   it("can identify included expansions before their data is cached", () => {
@@ -133,7 +132,7 @@ describe("ruleset lazy loaders", () => {
     }
   });
 
-  it("registers a replacing base ruleset and its branding and mechanics", async () => {
+  it("registers a replacing base ruleset and its branding and settings", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
@@ -155,7 +154,52 @@ describe("ruleset lazy loaders", () => {
 
     expect(getActiveRulesetId()).toBe("frontier");
     expect(getAppBranding().title).toBe("Frontier Fellowship");
-    expect(getMechanics().progressTracks).toEqual(["Oath", "Trail", "Peril"]);
-    expect(getMechanics().actionTotalCap).toBe(12);
+
+    // The replacing ruleset's x-mechanics now arrive as settings through
+    // the catalogue load the store performs, not a global at registration.
+    const loaded = await loadRuleset("frontier");
+    expect(settingFor(loaded, "progressTracks")).toEqual([
+      "Oath",
+      "Trail",
+      "Peril",
+    ]);
+    expect(settingFor(loaded, "actionTotalCap")).toBe(12);
+  });
+
+  it("passes a config file's x-mechanics through raw, per-setting", async () => {
+    const frontier = fixture("config-replacement/frontier.json");
+    frontier["x-mechanics"] = {
+      actionTotalCap: 0,
+      momentumBurn: { min: "deep" },
+      progressTracks: ["Oath", "Trail"],
+      futureSetting: true,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const isManifest = url === "/config/rulesets/manifest.json";
+        const isFrontier = url.endsWith("/frontier.json");
+        return {
+          ok: isManifest || isFrontier,
+          status: isManifest || isFrontier ? 200 : 404,
+          json: async () =>
+            isManifest
+              ? fixture("config-replacement/manifest.json")
+              : isFrontier
+                ? frontier
+                : {},
+        };
+      }),
+    );
+
+    const loaded = await loadRuleset("frontier");
+
+    // Raw values survive untouched, including keys no setting reads yet.
+    expect(loaded.settings).toEqual(frontier["x-mechanics"]);
+    // Each setting falls back on its own: the malformed cap and burn read
+    // their defaults while the good progress tracks still win.
+    expect(settingFor(loaded, "progressTracks")).toEqual(["Oath", "Trail"]);
+    expect(settingFor(loaded, "actionTotalCap")).toBe(10);
+    expect(settingFor(loaded, "momentumBurn").min).toBe(-6);
   });
 });

@@ -9,7 +9,6 @@ import {
   thirdPartyExpansions,
 } from "data/rulesets";
 import { load as loadRuleset } from "data/rulesetCatalogue";
-import { getProgressTracks } from "config/mechanics.config";
 import { logError } from "functions/errorReference";
 import {
   resolveNonLinearMeters,
@@ -42,6 +41,7 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
       set((store) => {
         store.rules.activeRulesetId = id;
         store.rules.baseRuleset = loaded.package;
+        store.rules.rulesetSettings = { ...loaded.settings };
       });
       getState().rules.rebuildRules();
     },
@@ -120,9 +120,7 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
             state.homebrew.collections,
           ),
         },
-        mechanics: {
-          progressTracks: getProgressTracks(state.rules.activeRulesetId),
-        },
+        settings: state.rules.rulesetSettings,
       });
 
       // The store owns the one piece of module state the resolver cannot:

@@ -1,6 +1,5 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { createRulesSlice } from "../rules.slice";
-import { applyMechanics, resetMechanics } from "config/mechanics.config";
 
 const baseRuleset = {
   _id: "classic",
@@ -92,7 +91,6 @@ function createTestState(): TestState {
 
 describe("createRulesSlice lazy loading", () => {
   beforeEach(() => {
-    resetMechanics();
     delete rulesetsMock.defaultExpansions.delve;
     delete rulesetsMock.thirdPartyExpansions.delve;
     rulesetsMock.loadIncludedExpansion.mockClear();
@@ -101,7 +99,10 @@ describe("createRulesSlice lazy loading", () => {
       id,
       name: id,
       package: id === "frontier" ? replacementRuleset : baseRuleset,
-      settings: {},
+      settings:
+        id === "frontier"
+          ? { progressTracks: ["Oath", "Trail", "Peril"] }
+          : {},
     }));
     rulesetsMock.loadIncludedExpansion.mockImplementation(async (id: string) => {
       if (id !== "delve") {
@@ -111,10 +112,6 @@ describe("createRulesSlice lazy loading", () => {
       rulesetsMock.defaultExpansions.delve = delveExpansion;
       return delveExpansion;
     });
-  });
-
-  afterEach(() => {
-    resetMechanics();
   });
 
   it("loads a ruleset by id through the catalogue and builds it", async () => {
@@ -141,14 +138,15 @@ describe("createRulesSlice lazy loading", () => {
   });
 
   it("applies a replacing ruleset and rebuilds its progress tracks", async () => {
-    applyMechanics({ progressTracks: ["Oath", "Trail", "Peril"] });
-
     const state = createTestState();
 
     await state.rules.setRuleset("frontier");
 
     expect(state.rules.activeRulesetId).toBe("frontier");
     expect(state.rules.baseRuleset?._id).toBe("frontier");
+    expect(state.rules.rulesetSettings).toEqual({
+      progressTracks: ["Oath", "Trail", "Peril"],
+    });
     expect(state.rules.stats).toHaveProperty("grit");
     expect(state.rules.progressTracks).toEqual(["Oath", "Trail", "Peril"]);
   });

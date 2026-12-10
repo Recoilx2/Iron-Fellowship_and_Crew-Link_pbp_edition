@@ -84,7 +84,7 @@ describe("resolveRules", () => {
         },
       ],
       homebrew: {},
-      mechanics: { progressTracks: ["Vow", "Combat"] },
+      settings: { progressTracks: ["Vow", "Combat"] },
     });
 
     expect(resolved.progressTracks).toEqual(["Vow", "Combat"]);
@@ -116,19 +116,17 @@ describe("resolveRules", () => {
   });
 
   it("resolves two different base rulesets without resetting module state", () => {
-    const mechanics = { progressTracks: [] };
-
     const classic = resolveRules({
       ruleset: ruleset("classic", "edge", "health"),
       expansions: [],
       homebrew: {},
-      mechanics,
+      settings: {},
     });
     const starforged = resolveRules({
       ruleset: ruleset("starforged", "grit", "integrity"),
       expansions: [],
       homebrew: {},
-      mechanics,
+      settings: {},
     });
 
     expect(classic.stats).toHaveProperty("edge");
@@ -138,5 +136,9 @@ describe("resolveRules", () => {
 
     expect(classic.conditionMeters).toHaveProperty("health");
     expect(starforged.conditionMeters).toHaveProperty("integrity");
+
+    // With no stored values, each ruleset's shipped progress tracks apply.
+    expect(classic.progressTracks).toEqual(["Combat", "Vow", "Journey"]);
+    expect(starforged.progressTracks).toContain("Scene Challenge");
   });
 });

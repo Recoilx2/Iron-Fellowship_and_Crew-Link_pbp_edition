@@ -5,6 +5,8 @@ export interface RulesSliceData {
   expansionIds: string[];
   activeRulesetId: string;
   baseRuleset?: Datasworn.Ruleset;
+  /** Raw setting values the loaded ruleset carries, as the catalogue returned them. */
+  rulesetSettings: Record<string, unknown>;
   mergedRuleset?: Datasworn.Ruleset;
   progressTracks: string[];
   rootOracleCollectionIds: string[];

@@ -5,11 +5,9 @@ import {
   setActiveRulesetId,
 } from "data/activeRuleset";
 import { applyMountedBranding } from "config/branding.config";
-import { applyMechanics } from "config/mechanics.config";
 import {
   loadMountedManifest,
   parseRulesetBranding,
-  parseRulesetMechanics,
 } from "./mountedRulesets";
 
 export interface IRulesetConfig {
@@ -240,7 +238,8 @@ let mountedPackagesRegistration: Promise<void> | undefined;
  * so rebuildRules(), useDataswornTree(), homebrew loading and the expansion
  * selector all see them. Called from bootstrapRules(), before the store loads
  * its ruleset. A replacing ruleset also becomes the active base id and
- * supplies branding and mechanics overrides from its package.
+ * supplies branding from its package; its `x-mechanics` settings arrive
+ * with the catalogue load that follows, through the rules store.
  */
 export function registerMountedPackages(): Promise<void> {
   mountedPackagesRegistration ??= loadMountedManifest(getActiveRulesetId())
@@ -270,7 +269,6 @@ export function registerMountedPackages(): Promise<void> {
           if (ref.replacesBase) {
             setActiveRulesetId(ref.id);
             applyMountedBranding(parseRulesetBranding(data));
-            applyMechanics(parseRulesetMechanics(data));
           }
         } else if (findIncludedExpansionConfig(ref.id)) {
           logError(

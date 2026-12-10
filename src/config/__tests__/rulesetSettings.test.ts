@@ -1,0 +1,269 @@
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  RULESET_SETTINGS,
+  registerCurrentRulesetReader,
+  settingFor,
+  type RulesetSettingsSource,
+} from "../rulesetSettings";
+import { getActiveMomentumTrack } from "data/defaultTracks";
+import {
+  burnMomentumResult,
+  isMomentumBurnUseful,
+} from "functions/momentumBurn";
+import { askTheOracleIdsFor } from "hooks/useSystemOracle";
+import { scoreStatRoll } from "stores/appState/rollers/scoreStatRoll";
+import { ROLL_RESULT, ROLL_TYPE, type StatRoll } from "types/DieRolls.type";
+import { AskTheOracle } from "../system.config";
+
+function loaded(
+  settings: Record<string, unknown> = {},
+  packageId = "classic",
+): RulesetSettingsSource {
+  return {
+    id: packageId,
+    package: { _id: packageId, title: packageId },
+    settings,
+  };
+}
+
+const miss: StatRoll = {
+  type: ROLL_TYPE.STAT,
+  action: 3,
+  challenge1: 6,
+  challenge2: 8,
+  modifier: 0,
+  result: ROLL_RESULT.MISS,
+  rollLabel: "test",
+  timestamp: new Date(),
+  characterId: null,
+  uid: "uid",
+  gmsOnly: false,
+};
+
+afterEach(() => {
+  registerCurrentRulesetReader(() => undefined);
+});
+
+// Seam under test: `settingFor(loadedRuleset, name)` (#286). A loaded
+// ruleset is what the catalogue's `load` returns: its package content and
+// its raw `settings` values, which for a config-file ruleset are the
+// package's `x-mechanics` object.
+describe("ruleset settings", () => {
+  it("returns every registered setting's default for a ruleset with no values", () => {
+    const ruleset = loaded();
+
+    // Pin the registry's names: a new setting must be added here (and to
+    // the literal-defaults test below) before the loop can pass for it.
+    expect(RULESET_SETTINGS.map((setting) => setting.name)).toEqual([
+      "actionTotalCap",
+      "momentumBurn",
+      "progressTracks",
+      "oracleThresholds",
+    ]);
+    for (const setting of RULESET_SETTINGS) {
+      const expected =
+        typeof setting.default === "function"
+          ? setting.default(ruleset)
+          : setting.default;
+      expect(settingFor(ruleset, setting.name), setting.name).toEqual(
+        expected,
+      );
+    }
+  });
+
+  it("keeps the shipped games' mechanics as the defaults", () => {
+    expect(settingFor(loaded(), "actionTotalCap")).toBe(10);
+    expect(settingFor(loaded(), "momentumBurn")).toEqual({
+      enabled: true,
+      min: -6,
+      max: 10,
+      startingValue: 2,
+      liftOnTie: false,
+      negativeMomentumCancels: true,
+    });
+    expect(settingFor(loaded(), "progressTracks")).toEqual([
+      "Combat",
+      "Vow",
+      "Journey",
+    ]);
+    expect(settingFor(loaded({}, "starforged"), "progressTracks")).toEqual([
+      "Combat",
+      "Vow",
+      "Expedition",
+      "Connection",
+      "Scene Challenge",
+    ]);
+    expect(settingFor(loaded(), "oracleThresholds")).toEqual({});
+  });
+
+  it("computes a default from the loaded ruleset's content", () => {
+    // The catalogue id is a copy's own id; the shipped tracks follow the
+    // package content the copy was made from.
+    const starforgedCopy: RulesetSettingsSource = {
+      id: "a-copy-of-starforged",
+      package: { _id: "starforged", title: "Starforged" },
+      settings: {},
+    };
+
+    expect(settingFor(starforgedCopy, "progressTracks")).toContain(
+      "Scene Challenge",
+    );
+    // An unknown package keeps the Ironsworn fallback, as before.
+    expect(settingFor(loaded({}, "frontier"), "progressTracks")).toEqual([
+      "Combat",
+      "Vow",
+      "Journey",
+    ]);
+  });
+
+  it("lets a ruleset's settings win over the default", () => {
+    const ruleset = loaded({
+      actionTotalCap: 12,
+      momentumBurn: { liftOnTie: true },
+      progressTracks: ["Oath", "Trail"],
+    });
+
+    expect(settingFor(ruleset, "actionTotalCap")).toBe(12);
+    // A partial momentum-burn value keeps the other Ironsworn defaults.
+    expect(settingFor(ruleset, "momentumBurn")).toEqual({
+      enabled: true,
+      min: -6,
+      max: 10,
+      startingValue: 2,
+      liftOnTie: true,
+      negativeMomentumCancels: true,
+    });
+    expect(settingFor(ruleset, "progressTracks")).toEqual(["Oath", "Trail"]);
+  });
+
+  it("falls back to the default for a malformed stored value", () => {
+    const ruleset = loaded({
+      actionTotalCap: 0,
+      progressTracks: [],
+      momentumBurn: { min: "deep" },
+    });
+
+    expect(settingFor(ruleset, "actionTotalCap")).toBe(10);
+    expect(settingFor(ruleset, "progressTracks")).toEqual([
+      "Combat",
+      "Vow",
+      "Journey",
+    ]);
+    expect(settingFor(ruleset, "momentumBurn").min).toBe(-6);
+
+    // A burn whose range would invert, and an oracle threshold naming an
+    // unknown odd or an empty id, each fall back whole.
+    expect(
+      settingFor(loaded({ momentumBurn: { min: 10, max: 10 } }), "momentumBurn"),
+    ).toEqual(settingFor(loaded(), "momentumBurn"));
+    expect(
+      settingFor(
+        loaded({ oracleThresholds: { not_an_odd: "move:frontier/fate" } }),
+        "oracleThresholds",
+      ),
+    ).toEqual({});
+    expect(
+      settingFor(
+        loaded({ oracleThresholds: { [AskTheOracle.Likely]: "" } }),
+        "oracleThresholds",
+      ),
+    ).toEqual({});
+  });
+
+  it("lets a config file's x-mechanics win over the default", () => {
+    const fixture = JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../supabase/site/config-replacement/frontier.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ) as { _id: string; title: string; "x-mechanics": Record<string, unknown> };
+    // The shape the catalogue loader hands on for a mounted ruleset.
+    const ruleset: RulesetSettingsSource = {
+      id: fixture._id,
+      package: fixture,
+      settings: fixture["x-mechanics"],
+    };
+
+    expect(settingFor(ruleset, "progressTracks")).toEqual([
+      "Oath",
+      "Trail",
+      "Peril",
+    ]);
+    expect(settingFor(ruleset, "actionTotalCap")).toBe(12);
+    expect(settingFor(ruleset, "momentumBurn")).toEqual({
+      enabled: true,
+      min: -4,
+      max: 8,
+      startingValue: 1,
+      liftOnTie: true,
+      negativeMomentumCancels: false,
+    });
+    expect(
+      settingFor(ruleset, "oracleThresholds")[AskTheOracle.Likely],
+    ).toBe("move:frontier/fate/ask_the_oracle.likely");
+  });
+
+  it("drives the stat roll and momentum burn from the ruleset's settings", () => {
+    const ruleset = loaded({
+      actionTotalCap: 12,
+      momentumBurn: { negativeMomentumCancels: false, liftOnTie: true },
+    });
+
+    expect(
+      scoreStatRoll(
+        { action: 12, modifier: 1, challenge1: 9, challenge2: 9 },
+        ruleset,
+      ).total,
+    ).toBe(12);
+    expect(
+      scoreStatRoll(
+        { action: 4, momentum: -4, challenge1: 1, challenge2: 1 },
+        ruleset,
+      ).matchedNegativeMomentum,
+    ).toBe(false);
+    // Momentum 6 ties a challenge die and lifts because liftOnTie is on.
+    expect(isMomentumBurnUseful(miss, 6, ruleset)).toBe(true);
+    expect(burnMomentumResult(miss, 8, ruleset)).toBe(ROLL_RESULT.HIT);
+
+    const noBurn = loaded({ momentumBurn: { enabled: false } });
+    expect(isMomentumBurnUseful(miss, 10, noBurn)).toBe(false);
+  });
+
+  it("drives the momentum track and oracle ids from the ruleset's settings", () => {
+    const ruleset = loaded({
+      momentumBurn: { min: -4, max: 8, startingValue: 1 },
+      oracleThresholds: {
+        [AskTheOracle.Likely]: "move:frontier/fate/ask_the_oracle.likely",
+      },
+    });
+
+    expect(getActiveMomentumTrack(ruleset)).toEqual({
+      min: -4,
+      max: 8,
+      startingValue: 1,
+    });
+    expect(askTheOracleIdsFor(ruleset)[AskTheOracle.Likely]).toBe(
+      "move:frontier/fate/ask_the_oracle.likely",
+    );
+  });
+
+  it("reads the current ruleset when a reader has no ruleset passed", () => {
+    const ruleset = loaded({ actionTotalCap: 12 });
+    registerCurrentRulesetReader(() => ruleset);
+
+    expect(
+      scoreStatRoll({ action: 12, modifier: 1, challenge1: 9, challenge2: 9 })
+        .total,
+    ).toBe(12);
+    expect(isMomentumBurnUseful(miss, 7)).toBe(true);
+    expect(getActiveMomentumTrack()).toEqual({
+      min: -6,
+      max: 10,
+      startingValue: 2,
+    });
+  });
+});

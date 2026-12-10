@@ -4,7 +4,6 @@ import {
   loadMountedManifest,
   MOUNTED_MANIFEST_PATH,
   parseRulesetBranding,
-  parseRulesetMechanics,
   type MountedManifest,
 } from "../mountedRulesets";
 
@@ -244,7 +243,7 @@ describe("loadMountedManifest", () => {
     expect(logError).toHaveBeenCalledTimes(2);
   });
 
-  it("loads a replacing ruleset with its branding and mechanics", async () => {
+  it("loads a replacing ruleset with its branding", async () => {
     const fetchMock = stubFetch({
       [MOUNTED_MANIFEST_PATH]: fixture("config-replacement/manifest.json"),
       "/config/rulesets/frontier.json": fixture("config-replacement/frontier.json"),
@@ -259,10 +258,6 @@ describe("loadMountedManifest", () => {
       appName: "Frontier Fellowship",
       theme: "hinterlands",
       faviconPath: "/config/rulesets/frontier-favicon.svg",
-    });
-    expect(parseRulesetMechanics(result.packages[0].data)).toMatchObject({
-      actionTotalCap: 12,
-      progressTracks: ["Oath", "Trail", "Peril"],
     });
     expect(logError).not.toHaveBeenCalled();
   });
@@ -306,10 +301,9 @@ describe("loadMountedManifest", () => {
     expect(logError).not.toHaveBeenCalled();
   });
 
-  it("skips invalid branding and mechanics overrides, keeping the ruleset", async () => {
+  it("skips invalid branding overrides, keeping the ruleset", async () => {
     const data = fixture("config-replacement/frontier.json");
     data["x-branding"] = { theme: "unknown-theme" };
-    data["x-mechanics"] = { actionTotalCap: 0 };
     stubFetch({
       [MOUNTED_MANIFEST_PATH]: fixture("config-replacement/manifest.json"),
       "/config/rulesets/frontier.json": data,
@@ -319,8 +313,7 @@ describe("loadMountedManifest", () => {
 
     expect(result.packages.map(({ ref }) => ref.id)).toEqual(["frontier"]);
     expect(parseRulesetBranding(result.packages[0].data)).toBeUndefined();
-    expect(parseRulesetMechanics(result.packages[0].data)).toBeUndefined();
-    expect(logError).toHaveBeenCalledTimes(2);
+    expect(logError).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a branding asset path that escapes the mount", () => {
