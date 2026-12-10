@@ -68,7 +68,7 @@ changes. Rule: Playwright is for exploring, tests are the proof. -->
 line per harness, what the setup session checked from inside the harness's shell. -->
 
 - OpenCode reviewer verified 2026-12-08: passed harness ran, guard on path, gh read, guarded write refused, signature set, viewer permission, issues enabled, labels creatable, push dry run, git guard on path, git write refused, allowlist allows ticket.py, allowlist refuses outside commands, unlisted tool refused, agent loaded, plugin ran the guard, exit code meaning, log location, extra Playwright project config, extra Playwright tool call; role reviewer, model opencode-go/deepseek-v4.1-flash, effort high
-- OpenCode implementer verified 2026-12-08: passed harness ran, guard on path, gh read, guarded write refused, signature set, viewer permission, issues enabled, labels creatable, push dry run, git guard on path, git write refused, allowlist allows ticket.py, allowlist refuses outside commands, unlisted tool refused, agent loaded, plugin ran the guard, exit code meaning, log location, extra Playwright project config, extra Playwright tool call; role implementer, model opencode/muse-ember-1.1-free, effort max
+- OpenCode implementer verified 2026-12-09: passed harness ran, guard on path, gh read, guarded write refused, signature set, viewer permission, issues enabled, labels creatable, push dry run, git guard on path, git write refused, allowlist allows ticket.py, allowlist refuses outside commands, unlisted tool refused, agent loaded, plugin ran the guard, exit code meaning, log location, extra Playwright project config, extra Playwright tool call; role implementer, model opencode/muse-ember-1.1-free, effort max
 
 ## Project-specific rules
 
