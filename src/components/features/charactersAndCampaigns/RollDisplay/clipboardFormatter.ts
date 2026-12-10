@@ -8,6 +8,7 @@ import {
   TrackProgressRoll,
 } from "types/DieRolls.type";
 import { getRollResultLabel } from "./getRollResultLabel";
+import { formatActionTotal } from "./formatActionTotal";
 import { TrackTypes } from "types/Track.type";
 import { LEGACY_TrackTypes } from "types/LegacyTrack.type";
 import {
@@ -98,8 +99,9 @@ interface StatRollContents {
 /**
  * The copied stat-roll text. The action total is capped at the ruleset's
  * `actionTotalCap` setting -- the current ruleset's by default (10 for the
- * shipped games) -- matching how `scoreStatRoll` scored the roll, so the
- * copied text never disagrees with it.
+ * shipped games) -- so the copied text reads the current ruleset's cap, the
+ * one `scoreStatRoll` scores with. A roll made under an earlier cap re-caps
+ * at the current one when copied.
  */
 export function extractStatRollContents(
   roll: StatRoll,
@@ -115,7 +117,7 @@ export function extractStatRollContents(
     actionContents +=
       (roll.modifier ? ` + ${roll.modifier}` : "") +
       (roll.adds ? ` + ${roll.adds}` : "") +
-      ` = ${rollTotal > actionTotalCap ? `${actionTotalCap} (Max)` : rollTotal}`;
+      ` = ${formatActionTotal(rollTotal, actionTotalCap)}`;
   }
   const challengeContents = `${roll.challenge1}, ${roll.challenge2}`;
 

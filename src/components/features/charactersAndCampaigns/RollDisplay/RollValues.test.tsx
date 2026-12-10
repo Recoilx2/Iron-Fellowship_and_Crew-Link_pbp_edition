@@ -5,10 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
 
 import { RollValues } from "./RollValues";
-import {
-  registerCurrentRulesetReader,
-  type RulesetSettingsSource,
-} from "config/rulesetSettings";
+import type { RulesetSettingsSource } from "config/rulesetSettings";
 
 const theme = createTheme();
 
@@ -17,9 +14,9 @@ const theme = createTheme();
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 // Seam under test: the expanded roll card's action-die values (`RollValues`).
-// The displayed total is capped at the current ruleset's `actionTotalCap`
-// setting -- 12 for a cap-12 ruleset, 10 by default -- matching how
-// `scoreStatRoll` scored the roll, so the card never disagrees with it.
+// The displayed total is capped at the `actionTotalCap` setting of the
+// ruleset `RollDisplay` passes from the store (the current ruleset: 12 for a
+// cap-12 ruleset, 10 by default), the cap `scoreStatRoll` scores with.
 describe("expanded roll values", () => {
   const cap12: RulesetSettingsSource = {
     settings: { actionTotalCap: 12 },
@@ -34,10 +31,14 @@ describe("expanded roll values", () => {
     document.body.innerHTML = "";
     root = undefined;
     container = undefined;
-    registerCurrentRulesetReader(() => undefined);
   });
 
-  function render(action: number, modifier: number, rollTotal: number) {
+  function render(
+    action: number,
+    modifier: number,
+    rollTotal: number,
+    ruleset?: RulesetSettingsSource
+  ) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -46,6 +47,7 @@ describe("expanded roll values", () => {
         <ThemeProvider theme={theme}>
           <RollValues
             d6Result={{ action, modifier, rollTotal }}
+            ruleset={ruleset}
             isExpanded={true}
           />
         </ThemeProvider>,
@@ -55,23 +57,19 @@ describe("expanded roll values", () => {
   }
 
   it("shows a total of 12 under a cap-12 ruleset instead of 10 (Max)", () => {
-    registerCurrentRulesetReader(() => cap12);
-
-    const view = render(8, 4, 12);
+    const view = render(8, 4, 12, cap12);
 
     expect(view.textContent).toContain("8 + 4 = 12");
     expect(view.textContent).not.toContain("10 (Max)");
   });
 
   it("caps at 12 (Max) above a cap-12 ruleset's cap", () => {
-    registerCurrentRulesetReader(() => cap12);
-
-    const view = render(9, 4, 13);
+    const view = render(9, 4, 13, cap12);
 
     expect(view.textContent).toContain("9 + 4 = 12 (Max)");
   });
 
-  it("still caps at the default 10 when no current ruleset is loaded", () => {
+  it("still caps at the default 10 when no ruleset is passed", () => {
     const view = render(8, 4, 12);
 
     expect(view.textContent).toContain("8 + 4 = 10 (Max)");

@@ -10,8 +10,7 @@ import {
 // Seam under test: the copied roll text for a stat roll (`extractStatRollContents`
 // and the clipboard conversion built on it). The copied total is capped at the
 // ruleset's `actionTotalCap` setting -- 12 for a cap-12 ruleset, 10 by default --
-// matching how `scoreStatRoll` scored the roll, so the copied text never
-// disagrees with it.
+// the current ruleset's cap by default, the one `scoreStatRoll` scores with.
 describe("copied stat roll text", () => {
   const cap12: RulesetSettingsSource = {
     settings: { actionTotalCap: 12 },
