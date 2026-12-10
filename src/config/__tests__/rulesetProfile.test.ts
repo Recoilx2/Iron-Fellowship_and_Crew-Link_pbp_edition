@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AskTheOracle } from "config/system.config";
 import { DefaultNPCSpecies } from "types/NPCs.type";
 import { TrackTypes } from "types/Track.type";
-import { profileFor } from "../rulesetProfile";
+import { profileFor, profileForSettingKey } from "../rulesetProfile";
 import type { RulesetProfile } from "../rulesetProfile";
 
 const ASK_THE_ORACLE: Record<AskTheOracle, string> = {
@@ -225,6 +225,14 @@ describe("profileFor", () => {
     ["starforged", "Starforged", STARFORGED_PROFILE],
   ])("profiles %s with today's game-system values", (id, title, expected) => {
     expect(profileFor({ _id: id, title })).toEqual(expected);
+  });
+
+  it.each([
+    ["the_forge", STARFORGED_PROFILE],
+    ["ironlands", CLASSIC_PROFILE],
+    ["some_other_setting", CLASSIC_PROFILE],
+  ])("profiles the setting key %s (world sheet, decision #297)", (key, expected) => {
+    expect(profileForSettingKey(key)).toEqual(expected);
   });
 
   it("gives an unknown Datasworn id the generic profile with its own name", () => {
