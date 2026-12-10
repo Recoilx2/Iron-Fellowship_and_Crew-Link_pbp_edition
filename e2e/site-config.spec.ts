@@ -25,7 +25,13 @@ test.describe("site config", () => {
     const siteName = siteConfig.name as string;
     expect(siteName.trim()).not.toBe("");
 
+    // The shipped name is also the built page's static default, so a
+    // title assertion alone would pass even if start-up never fetched
+    // the config. Require the page itself to request /config/site.json
+    // before believing the title came from the stack's config.
+    const configRequest = page.waitForRequest("**/config/site.json");
     await page.goto("/");
+    await configRequest;
 
     await expect(page).toHaveTitle(siteName);
     await expect(
@@ -45,7 +51,9 @@ test.describe("site config", () => {
       });
     });
 
+    const configRequest = page.waitForRequest("**/config/site.json");
     await page.goto("/");
+    await configRequest;
 
     await expect(page).toHaveTitle("Test Table");
     await expect(

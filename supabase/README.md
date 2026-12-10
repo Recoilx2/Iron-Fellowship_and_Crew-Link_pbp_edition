@@ -20,11 +20,11 @@ dev workflow, see `SETUP.md` at the repo root; this file is for operators.
 | `db-init/` | First-boot database setup (roles, realtime schema, webhooks), vendored from upstream. Runs once per fresh volume. |
 | `migrations/` | Your schema migrations; applied automatically on every start (see below). First schema: `profiles` (display names, owner-only access rules). |
 | `migrate/apply.sh` | Applies `migrations/*.sql` in order, exactly once each. |
-| `site/` | The site container: builds the site for the copy's `GAME_SYSTEM` (branding and theme baked in) and serves it. |
+| `site/` | The site container: builds the site for the copy's `GAME_SYSTEM` (the game system is baked in; the site name and theme come from the served `site/config/site.json` at runtime) and serves it. |
 | `functions/` | Server functions for the Edge Runtime. Placeholder 404 until later tickets add real functions. |
 | `studio.docker-compose.yml` | Optional add-on: the admin dashboard + its metadata service, started temporarily (see Admin). |
 | `mailer/` | Chat-post email worker: outbox to SMTP, with pure preference/rendering tests (see `mailer/README.md`). |
-| `tests/smoke.sh` | Starts both copies side by side and checks every gateway plus both sites (each serving its own system's branding). Also runs in CI on every pull request. |
+| `tests/smoke.sh` | Starts both copies side by side and checks every gateway plus both sites (each serving the generic built-page defaults until the site config loads). Also runs in CI on every pull request. |
 
 ## Operator rulesets
 
@@ -47,8 +47,13 @@ field:
   and `oracleThresholds` (odds to oracle ids).
 
 Anything omitted keeps the ruleset setting's default. `site/config/` holds
-the example config-file ruleset (`frontier`) and the mounted expansion
-fixture. Bad packages are logged and skipped, never fatal.
+the example config-file ruleset (`frontier`), the mounted expansion
+fixture, and `site.json`, which names the site and its default theme
+outside a campaign (`{"name": "Iron Fellowship", "theme": "sunset"}`):
+edit that file to rename the site — the page title, app name and default
+theme follow at start-up with no image rebuild. With no site config (or a
+bad field) the site falls back to `Iron Fellowship` / Sunset. Bad packages
+are logged and skipped, never fatal.
 
 ## Start and stop
 
@@ -72,7 +77,8 @@ Check: `docker compose -p ironsworn ps`, gateway at `http://localhost:8000`
 (Starforged). Stop one copy:
 `ENV_FILE=.env.ironsworn docker compose -p ironsworn down` (volumes stay, so
 data survives restarts and upgrades). The site image bakes in its game system
-and branding, so after pulling site changes rebuild it:
+(but not its name or theme — those come from `site/config/site.json` at
+runtime), so after pulling site changes rebuild it:
 `docker compose -p ironsworn --env-file .env.ironsworn build site`.
 
 Mail server settings (`SMTP_*`), the site URL players return to (`SITE_URL`)
