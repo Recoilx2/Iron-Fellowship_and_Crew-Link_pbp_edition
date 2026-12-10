@@ -165,4 +165,41 @@ describe("ruleset lazy loaders", () => {
     ]);
     expect(settingFor(loaded, "actionTotalCap")).toBe(12);
   });
+
+  it("passes a config file's x-mechanics through raw, per-setting", async () => {
+    const frontier = fixture("config-replacement/frontier.json");
+    frontier["x-mechanics"] = {
+      actionTotalCap: 0,
+      momentumBurn: { min: "deep" },
+      progressTracks: ["Oath", "Trail"],
+      futureSetting: true,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const isManifest = url === "/config/rulesets/manifest.json";
+        const isFrontier = url.endsWith("/frontier.json");
+        return {
+          ok: isManifest || isFrontier,
+          status: isManifest || isFrontier ? 200 : 404,
+          json: async () =>
+            isManifest
+              ? fixture("config-replacement/manifest.json")
+              : isFrontier
+                ? frontier
+                : {},
+        };
+      }),
+    );
+
+    const loaded = await loadRuleset("frontier");
+
+    // Raw values survive untouched, including keys no setting reads yet.
+    expect(loaded.settings).toEqual(frontier["x-mechanics"]);
+    // Each setting falls back on its own: the malformed cap and burn read
+    // their defaults while the good progress tracks still win.
+    expect(settingFor(loaded, "progressTracks")).toEqual(["Oath", "Trail"]);
+    expect(settingFor(loaded, "actionTotalCap")).toBe(10);
+    expect(settingFor(loaded, "momentumBurn").min).toBe(-6);
+  });
 });

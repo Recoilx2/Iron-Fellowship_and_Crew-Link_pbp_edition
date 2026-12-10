@@ -62,13 +62,6 @@ type AnyRulesetSettingDefinition = {
   >;
 }[RulesetSettingName];
 
-/** Partial values as a config file's `x-mechanics` or a stored row carries them. */
-export type RulesetSettingsOverride = Partial<
-  Omit<RulesetSettingsValues, "momentumBurn">
-> & {
-  momentumBurn?: Partial<MomentumBurnSettings>;
-};
-
 const ironswornProgressTracks = ["Combat", "Vow", "Journey"];
 const starforgedProgressTracks = [
   "Combat",
@@ -270,4 +263,22 @@ export function registerCurrentRulesetReader(
 /** The ruleset currently loaded in the store, if it has loaded one. */
 export function getCurrentRuleset(): RulesetSettingsSource | undefined {
   return readCurrentRuleset?.();
+}
+
+/**
+ * The one place the rules slice's fields become a settings source, so a
+ * caller cannot hand-build the trio and forget (or misname) `settings`.
+ * The slice's own field names are the input names; the resolver, which
+ * is handed its inputs rather than the slice, passes the same trio.
+ */
+export function rulesetSourceFromRules(rules: {
+  activeRulesetId?: string;
+  baseRuleset?: RulesetSettingsSource["package"];
+  rulesetSettings?: Record<string, unknown> | null;
+}): RulesetSettingsSource {
+  return {
+    id: rules.activeRulesetId,
+    package: rules.baseRuleset,
+    settings: rules.rulesetSettings,
+  };
 }

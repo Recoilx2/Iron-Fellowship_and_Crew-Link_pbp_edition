@@ -6,11 +6,6 @@ import Ajv from "ajv";
 import dataswornSchema from "@datasworn-community/core/json/datasworn.schema.json";
 import { logError } from "functions/errorReference";
 import { RulesetBranding } from "config/branding.config";
-import { AskTheOracle } from "config/system.config";
-import type {
-  MomentumBurnSettings,
-  RulesetSettingsOverride,
-} from "config/rulesetSettings";
 import { Themes } from "providers/ThemeProvider/themes/theme.types";
 
 /** Where nginx serves a copy's read-only ruleset volume. */
@@ -56,8 +51,6 @@ export interface MountedRulesets {
  */
 export const BRANDING_KEY = "x-branding";
 export const MECHANICS_KEY = "x-mechanics";
-
-export type MountedRulesetMechanics = RulesetSettingsOverride;
 
 const EMPTY_MANIFEST: MountedManifest = { version: 1, expansions: [] };
 
@@ -216,101 +209,11 @@ function parseBranding(value: unknown): RulesetBranding | undefined {
   return branding;
 }
 
-function parseMechanics(value: unknown): MountedRulesetMechanics | undefined {
-  if (value === undefined) return undefined;
-  assert(isRecord(value), `${MECHANICS_KEY} must be an object`);
-  const mechanics: MountedRulesetMechanics = {};
-  if (value.actionTotalCap !== undefined) {
-    assert(
-      typeof value.actionTotalCap === "number" &&
-        Number.isInteger(value.actionTotalCap) &&
-        value.actionTotalCap > 0,
-      `${MECHANICS_KEY}.actionTotalCap must be a positive integer`,
-    );
-    mechanics.actionTotalCap = value.actionTotalCap;
-  }
-  if (value.momentumBurn !== undefined) {
-    assert(
-      isRecord(value.momentumBurn),
-      `${MECHANICS_KEY}.momentumBurn must be an object`,
-    );
-    const burn: Record<string, unknown> = {};
-    for (const key of ["enabled", "liftOnTie", "negativeMomentumCancels"]) {
-      const setting = value.momentumBurn[key];
-      if (setting !== undefined) {
-        assert(
-          typeof setting === "boolean",
-          `${MECHANICS_KEY}.momentumBurn.${key} must be a boolean`,
-        );
-        burn[key] = setting;
-      }
-    }
-    for (const key of ["min", "max", "startingValue"]) {
-      const setting = value.momentumBurn[key];
-      if (setting !== undefined) {
-        assert(
-          typeof setting === "number" && Number.isFinite(setting),
-          `${MECHANICS_KEY}.momentumBurn.${key} must be a number`,
-        );
-        burn[key] = setting;
-      }
-    }
-    assert(
-      (burn.min === undefined || burn.max === undefined) ||
-        (burn.min as number) < (burn.max as number),
-      `${MECHANICS_KEY}.momentumBurn.min must be below max`,
-    );
-    mechanics.momentumBurn = burn as Partial<MomentumBurnSettings>;
-  }
-  if (value.progressTracks !== undefined) {
-    assert(
-      Array.isArray(value.progressTracks) &&
-        value.progressTracks.length > 0 &&
-        value.progressTracks.every(
-          (track) => typeof track === "string" && track.trim().length > 0,
-        ),
-      `${MECHANICS_KEY}.progressTracks must be a non-empty list of labels`,
-    );
-    mechanics.progressTracks = [...(value.progressTracks as string[])];
-  }
-  if (value.oracleThresholds !== undefined) {
-    assert(
-      isRecord(value.oracleThresholds),
-      `${MECHANICS_KEY}.oracleThresholds must be an object`,
-    );
-    const thresholds: Partial<Record<AskTheOracle, string>> = {};
-    for (const [key, oracleId] of Object.entries(value.oracleThresholds)) {
-      assert(
-        Object.values(AskTheOracle).includes(key as AskTheOracle) &&
-          typeof oracleId === "string" &&
-          oracleId.trim().length > 0,
-        `${MECHANICS_KEY}.oracleThresholds has an invalid entry: ${key}`,
-      );
-      thresholds[key as AskTheOracle] = oracleId;
-    }
-    mechanics.oracleThresholds = thresholds;
-  }
-  return mechanics;
-}
-
 /** Validated branding carried by a mounted ruleset package, if any. */
 export function parseRulesetBranding(data: unknown): RulesetBranding | undefined {
   if (!isRecord(data)) return undefined;
   try {
     return parseBranding(data[BRANDING_KEY]);
-  } catch (e) {
-    logSkipped(e);
-    return undefined;
-  }
-}
-
-/** Validated mechanics carried by a mounted ruleset package, if any. */
-export function parseRulesetMechanics(
-  data: unknown,
-): MountedRulesetMechanics | undefined {
-  if (!isRecord(data)) return undefined;
-  try {
-    return parseMechanics(data[MECHANICS_KEY]);
   } catch (e) {
     logSkipped(e);
     return undefined;

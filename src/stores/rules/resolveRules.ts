@@ -6,7 +6,7 @@ import { isFullyReplacingMoveCategory } from "./helpers/isFullyReplacingMoveCate
 import { parseAssetsIntoMaps } from "./helpers/parseAssetsIntoMaps";
 import { parseMovesIntoMaps } from "./helpers/parseMovesIntoMaps";
 import { parseOraclesIntoMaps } from "./helpers/parseOraclesIntoMaps";
-import { settingFor } from "config/rulesetSettings";
+import { rulesetSourceFromRules, settingFor } from "config/rulesetSettings";
 import type { RulesSliceData } from "./rules.slice.type";
 
 type DataswornTree = Parameters<typeof IdParser.getMatches>[1];
@@ -164,7 +164,11 @@ export function resolveRules({
   return {
     tree,
     progressTracks: settingFor(
-      { id: ruleset._id, package: ruleset, settings },
+      rulesetSourceFromRules({
+        activeRulesetId: ruleset._id,
+        baseRuleset: ruleset,
+        rulesetSettings: settings,
+      }),
       "progressTracks",
     ),
     rootOracleCollectionIds,

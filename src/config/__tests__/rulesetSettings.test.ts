@@ -53,6 +53,14 @@ describe("ruleset settings", () => {
   it("returns every registered setting's default for a ruleset with no values", () => {
     const ruleset = loaded();
 
+    // Pin the registry's names: a new setting must be added here (and to
+    // the literal-defaults test below) before the loop can pass for it.
+    expect(RULESET_SETTINGS.map((setting) => setting.name)).toEqual([
+      "actionTotalCap",
+      "momentumBurn",
+      "progressTracks",
+      "oracleThresholds",
+    ]);
     for (const setting of RULESET_SETTINGS) {
       const expected =
         typeof setting.default === "function"
@@ -143,6 +151,24 @@ describe("ruleset settings", () => {
       "Journey",
     ]);
     expect(settingFor(ruleset, "momentumBurn").min).toBe(-6);
+
+    // A burn whose range would invert, and an oracle threshold naming an
+    // unknown odd or an empty id, each fall back whole.
+    expect(
+      settingFor(loaded({ momentumBurn: { min: 10, max: 10 } }), "momentumBurn"),
+    ).toEqual(settingFor(loaded(), "momentumBurn"));
+    expect(
+      settingFor(
+        loaded({ oracleThresholds: { not_an_odd: "move:frontier/fate" } }),
+        "oracleThresholds",
+      ),
+    ).toEqual({});
+    expect(
+      settingFor(
+        loaded({ oracleThresholds: { [AskTheOracle.Likely]: "" } }),
+        "oracleThresholds",
+      ),
+    ).toEqual({});
   });
 
   it("lets a config file's x-mechanics win over the default", () => {

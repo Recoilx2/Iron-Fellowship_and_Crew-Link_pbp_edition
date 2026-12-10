@@ -26,7 +26,7 @@ export function askTheOracleIdsFor(
 
 /**
  * Ask-the-oracle odds for the active ruleset. The shipped ids come from the
- * game-system config; a replacement package can override any threshold.
+ * ruleset's profile; a replacement package can override any threshold.
  */
 export function useSystemOracles() {
   return { askTheOracle: askTheOracleIdsFor() };

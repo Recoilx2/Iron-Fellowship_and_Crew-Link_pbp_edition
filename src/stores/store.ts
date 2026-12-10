@@ -16,7 +16,10 @@ import { createAppStateSlice } from "./appState/appState.slice";
 import { createHomebrewSlice } from "./homebrew/homebrew.slice";
 import { createRulesSlice } from "./rules/rules.slice";
 import { registerActiveRulesetIdReader } from "data/activeRuleset";
-import { registerCurrentRulesetReader } from "config/rulesetSettings";
+import {
+  registerCurrentRulesetReader,
+  rulesetSourceFromRules,
+} from "config/rulesetSettings";
 
 export const useStore = createWithEqualityFn<IStore>()(
   immer((...params) => ({
@@ -46,11 +49,5 @@ registerActiveRulesetIdReader(
 // and burn helper ask for the current ruleset's settings outside React.
 registerCurrentRulesetReader(() => {
   const rules = useStore.getState().rules;
-  return rules.baseRuleset
-    ? {
-        id: rules.activeRulesetId,
-        package: rules.baseRuleset,
-        settings: rules.rulesetSettings,
-      }
-    : undefined;
+  return rules.baseRuleset ? rulesetSourceFromRules(rules) : undefined;
 });
