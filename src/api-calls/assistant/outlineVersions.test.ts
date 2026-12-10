@@ -13,7 +13,8 @@ import { ASSISTANT_OUTLINE_VERSIONS_TABLE } from "./_getRef";
 import { CAMPAIGN_NOTE_CONTENTS_TABLE } from "api-calls/notes/_getRef";
 import { encodeNoteContent } from "api-calls/notes/noteContent";
 import { getSupabaseClient } from "config/supabase.config";
-import { decodeOutlineBytes, replaceOutlineInDoc } from "./outlineText";
+import { decodeNoteBytes } from "api-calls/notes/noteText";
+import { replaceOutlineInDoc } from "./outlineText";
 
 function editorContentsRow(text: string): Record<string, unknown> {
   const doc = TiptapTransformer.toYdoc(
@@ -151,7 +152,7 @@ function seedServer(documentName: string, text: string): void {
 
 function serverText(documentName: string): string {
   const doc = server.docs.get(documentName) as Y.Doc;
-  return decodeOutlineBytes(Y.encodeStateAsUpdate(doc));
+  return decodeNoteBytes(Y.encodeStateAsUpdate(doc));
 }
 
 const mockedGetSupabaseClient = vi.mocked(getSupabaseClient);

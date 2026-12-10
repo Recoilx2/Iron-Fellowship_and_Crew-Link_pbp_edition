@@ -10,16 +10,17 @@ import {
 } from "api-calls/world/_getRef";
 import { encodeNoteContent } from "api-calls/notes/noteContent";
 
-// Seam under test (#469 item 1): the world row mapping's description seed
-// comes from the Note document module, so the module's
-// `worldDescriptionSeedBytes` helper is spied on here (delegating to the
-// real one) while the mapping itself runs for real.
+// Seam under test (#469 item 1, #474): the world row mapping's
+// description seed comes from the notes' seed helper in its leaf home
+// (`noteContent`, so the mapping does not import the Note document
+// module back), so `worldDescriptionSeedBytes` is spied on here
+// (delegating to the real one) while the mapping itself runs for real.
 const seedCalls = vi.hoisted(() => ({
   calls: [] as Array<string | null>,
 }));
-vi.mock("api-calls/notes/noteDocument", async (importOriginal) => {
+vi.mock("api-calls/notes/noteContent", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("api-calls/notes/noteDocument")>();
+    await importOriginal<typeof import("api-calls/notes/noteContent")>();
   return {
     ...actual,
     worldDescriptionSeedBytes: (savedDescription: string | null) => {
@@ -56,7 +57,7 @@ describe("world row mapping", () => {
     });
   });
 
-  it("decodes the description bytes for a fresh editor document through the Note document module", () => {
+  it("decodes the description bytes for a fresh editor document through the seed helper", () => {
     const bytes = new Uint8Array([1, 2, 3, 250]);
     const saved = encodeNoteContent(bytes);
     const doc = worldRowToDocument(makeRow({ description: saved }));
@@ -64,7 +65,7 @@ describe("world row mapping", () => {
     expect(seedCalls.calls).toEqual([saved]);
   });
 
-  it("omits a description the module cannot decode instead of throwing", () => {
+  it("omits a description the seed helper cannot decode instead of throwing", () => {
     const doc = worldRowToDocument(
       makeRow({ description: "not base64!!" })
     );

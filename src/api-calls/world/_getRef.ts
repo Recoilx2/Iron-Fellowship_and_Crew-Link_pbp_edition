@@ -2,7 +2,7 @@ import type {
   PostgresChangePayload,
   RowChange,
 } from "api-calls/realtime/listenToRows";
-import { worldDescriptionSeedBytes } from "api-calls/notes/noteDocument";
+import { worldDescriptionSeedBytes } from "api-calls/notes/noteContent";
 import { World } from "api-calls/world/_world.type";
 
 /**
@@ -46,8 +46,10 @@ export function constructWorldIdFilter(worldId: string): string {
  * description travels as base64 beside the row; the note server owns the
  * live bytes (see the world-descriptions scope), so this is the initial
  * value for a fresh document. The saved copy is decoded through the
- * Note document module (ticket #469), the one place that decodes the
- * description column.
+ * notes' seed helper (tickets #469, #474), the one place that decodes
+ * the description column — imported from its leaf home so this mapping
+ * does not import the Note document module, which imports this
+ * mapping's table name back.
  */
 export function worldRowToDocument(row: WorldRow): World {
   const doc: World = {
