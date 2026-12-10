@@ -10,18 +10,14 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import SaveIcon from "@mui/icons-material/Save";
 import { useNavigate } from "react-router-dom";
 import { CAMPAIGN_ROUTES, constructCampaignSheetPath } from "../../routes";
 import { useStore } from "stores/store";
 import { CampaignType } from "api-calls/campaign/_campaign.type";
 import { CampaignTypeChooser } from "components/features/campaigns/CampaignTypeChooser";
-import {
-  list as listRulesets,
-  RulesetCatalogueEntry,
-} from "data/rulesetCatalogue";
-import { logError } from "functions/errorReference";
+import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
 
 export interface CreateCampaignDialogProps {
   open: boolean;
@@ -37,45 +33,9 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
   const [label, setLabel] = useState<string>("");
   const [type, setType] = useState<CampaignType>(CampaignType.Guided);
   // The picker starts on classic (#305) and lists only catalogue entries
-  // that have a row in the rulesets table.
-  const [rulesetId, setRulesetId] = useState<string>("classic");
-  const [rulesets, setRulesets] = useState<RulesetCatalogueEntry[]>([]);
-  // A failed catalogue read must show as a failure here, not as an empty
-  // picker the user cannot tell apart from having no rulesets (#455).
-  const [loadFailed, setLoadFailed] = useState(false);
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    let cancelled = false;
-    setLoadFailed(false);
-    listRulesets()
-      .then((entries) => {
-        if (cancelled) {
-          return;
-        }
-        const withRows = entries.filter((entry) => entry.hasRow);
-        setRulesets(withRows);
-        setLoadFailed(false);
-        setRulesetId((current) =>
-          withRows.some((entry) => entry.id === current)
-            ? current
-            : withRows.find((entry) => entry.id === "classic")?.id ??
-              withRows[0]?.id ??
-              current,
-        );
-      })
-      .catch((e) => {
-        logError("CreateCampaignDialog", e);
-        if (!cancelled) {
-          setLoadFailed(true);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open]);
+  // that have a row; a failed read shows as a failure here (#455).
+  const { rulesetId, setRulesetId, rulesets, loadFailed } =
+    useRulesetCatalogue(open);
 
   const handleCreate = () => {
     setLoading(true);

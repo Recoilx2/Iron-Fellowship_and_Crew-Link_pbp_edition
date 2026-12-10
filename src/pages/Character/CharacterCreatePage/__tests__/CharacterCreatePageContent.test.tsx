@@ -12,10 +12,17 @@ const setRuleset = vi.hoisted(() => vi.fn(async () => {}));
 const createCharacter = vi.hoisted(() =>
   vi.fn(async () => "character-1")
 );
+const searchParams = vi.hoisted(() => ({
+  current: "campaignId=campaign-1",
+}));
+const listRulesets = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
-  useSearchParams: () => [new URLSearchParams("campaignId=campaign-1")],
+  useSearchParams: () => [new URLSearchParams(searchParams.current)],
+}));
+vi.mock("data/rulesetCatalogue", () => ({
+  list: listRulesets,
 }));
 vi.mock("hooks/useAppName", () => ({ useAppName: () => "Iron Fellowship" }));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
@@ -89,6 +96,7 @@ describe("CharacterCreatePageContent in a campaign", () => {
     container = undefined;
     state.rules.activeRulesetId = "classic";
     state.rules.rulesetLoadError = undefined;
+    searchParams.current = "campaignId=campaign-1";
     vi.clearAllMocks();
   });
 
@@ -175,5 +183,85 @@ describe("CharacterCreatePageContent in a campaign", () => {
 
     expect(view.textContent).toContain("file is missing on the server");
     expect(view.textContent).not.toContain("stats-form");
+  });
+
+  it("offers the catalogue rulesets for a lone character and loads the pick (#302)", async () => {
+    searchParams.current = "";
+    listRulesets.mockResolvedValue([
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+      {
+        id: "starforged",
+        name: "Starforged",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+      {
+        id: "frontier",
+        name: "Frontier",
+        source: "mounted",
+        hasRow: false,
+        creator: null,
+      },
+    ]);
+
+    const view = renderPage();
+    await settle();
+
+    expect(listRulesets).toHaveBeenCalled();
+    expect(view.textContent).toContain("Ironsworn");
+    expect(view.textContent).toContain("stats-form");
+
+    const picker = view.querySelector('[role="combobox"]');
+    expect(picker).not.toBeNull();
+    act(() => {
+      picker?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    await settle();
+
+    expect(document.body.textContent).toContain("Starforged");
+    expect(document.body.textContent).not.toContain("Frontier");
+    const option = Array.from(
+      document.body.querySelectorAll('[role="option"]')
+    ).find((element) => element.textContent?.trim() === "Starforged");
+    expect(option).toBeDefined();
+
+    act(() => {
+      option?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await settle();
+
+    // The picked ruleset loads before the form builds against it again.
+    expect(setRuleset).toHaveBeenCalledWith("starforged");
+    expect(view.textContent).not.toContain("stats-form");
+    expect(view.textContent).toContain("Loading");
+
+    state.rules.activeRulesetId = "starforged";
+    renderPage();
+    await settle();
+
+    expect(view.textContent).toContain("stats-form");
+    expect(view.textContent).toContain("Starforged");
+  });
+
+  it("shows an error and disables Create for a lone character when the catalogue read fails (#302)", async () => {
+    searchParams.current = "";
+    listRulesets.mockRejectedValue(new Error("rulesets request failed: boom"));
+
+    const view = renderPage();
+    await settle();
+
+    expect(listRulesets).toHaveBeenCalled();
+    expect(view.textContent).toContain("Error loading your rulesets.");
+    const createButton = Array.from(view.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Create Character")
+    ) as HTMLButtonElement | undefined;
+    expect(createButton?.disabled).toBe(true);
   });
 });

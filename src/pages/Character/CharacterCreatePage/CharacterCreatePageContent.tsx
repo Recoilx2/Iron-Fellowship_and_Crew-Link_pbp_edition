@@ -7,6 +7,8 @@ import { useSyncHomebrewContent } from "./hooks/useSyncHomebrewContent";
 import { useEffect, useState } from "react";
 import { logError } from "functions/errorReference";
 import { CharacterDetails } from "./components/CharacterDetails";
+import { RulesetPicker } from "./components/RulesetPicker";
+import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
 import { ExpansionsAndHomebrew } from "./components/ExpansionsAndHomebrew";
 import { Stats } from "./components/Stats";
 import { Assets } from "./components/Assets";
@@ -68,22 +70,36 @@ export function CharacterCreatePageContent() {
   const [rulesetLoadFailed, setRulesetLoadFailed] = useState(false);
   const [rulesetLoadAttempt, setRulesetLoadAttempt] = useState(0);
 
-  // Build the character against its campaign's ruleset (#455): on a fresh
-  // page load the store still holds the start-up ruleset, so load the
-  // campaign's first. This also covers arriving in-app from elsewhere.
+  // A lone character picks its own ruleset (#302), the way a campaign
+  // does in the create-campaign dialog.
+  const {
+    rulesetId: loneRulesetId,
+    setRulesetId: setLoneRulesetId,
+    rulesets: loneRulesets,
+    loadFailed: loneCatalogueLoadFailed,
+  } = useRulesetCatalogue(!campaignId);
+
+  // The ruleset this character builds against: its campaign's in a
+  // campaign, the picker's pick on its own. Creation records the same
+  // id, so the sheet and the database agree on the character's ruleset.
+  const effectiveRulesetId = campaignId ? campaignRulesetId : loneRulesetId;
+
+  // Build the character against that ruleset (#455): on a fresh page
+  // load the store still holds the start-up ruleset, so load the
+  // character's first. This also covers arriving in-app from elsewhere.
   useEffect(() => {
     if (
-      campaignRulesetId &&
-      campaignRulesetId !== activeRulesetId &&
+      effectiveRulesetId &&
+      effectiveRulesetId !== activeRulesetId &&
       !rulesetLoadFailed
     ) {
-      setRuleset(campaignRulesetId).catch((e) => {
+      setRuleset(effectiveRulesetId).catch((e) => {
         logError("CharacterCreatePageContent", e);
         setRulesetLoadFailed(true);
       });
     }
   }, [
-    campaignRulesetId,
+    effectiveRulesetId,
     activeRulesetId,
     setRuleset,
     rulesetLoadFailed,
@@ -91,12 +107,12 @@ export function CharacterCreatePageContent() {
   ]);
 
   // Nothing of the form may build against the start-up ruleset while the
-  // campaign's ruleset (or the campaign itself) is still loading: stats,
-  // assets and name oracles would come from the wrong ruleset.
-  const awaitingCampaignRuleset =
-    Boolean(campaignId) &&
+  // character's ruleset (or, in a campaign, the campaign itself) is
+  // still loading: stats, assets and name oracles would come from the
+  // wrong ruleset.
+  const awaitingRuleset =
     !rulesetLoadFailed &&
-    (!campaignRulesetId || activeRulesetId !== campaignRulesetId);
+    (!effectiveRulesetId || activeRulesetId !== effectiveRulesetId);
 
   const { control, watch, handleSubmit } = useForm<Form>({
     disabled: loading,
@@ -121,7 +137,7 @@ export function CharacterCreatePageContent() {
       values.assets,
       values.portrait,
       expansionIds,
-      campaignRulesetId
+      effectiveRulesetId
     )
       .then((characterId) => {
         if (campaignId) {
@@ -158,7 +174,10 @@ export function CharacterCreatePageContent() {
         {rulesetLoadFailed ? (
           <Stack spacing={2}>
             <Alert severity={"error"}>
-              {rulesetLoadError ?? "Could not load this campaign's ruleset."}
+              {rulesetLoadError ??
+                (campaignId
+                  ? "Could not load this campaign's ruleset."
+                  : "Could not load this ruleset.")}
             </Alert>
             <Box>
               <Button
@@ -173,13 +192,28 @@ export function CharacterCreatePageContent() {
               </Button>
             </Box>
           </Stack>
-        ) : awaitingCampaignRuleset ? (
+        ) : awaitingRuleset ? (
           <Stack spacing={2}>
             <LinearProgress />
-            <Typography>Loading this campaign&apos;s ruleset…</Typography>
+            <Typography>
+              {campaignId
+                ? "Loading this campaign's ruleset…"
+                : "Loading this ruleset…"}
+            </Typography>
           </Stack>
         ) : (
           <form onSubmit={handleSubmit(onSubmit)}>
+            {!campaignId && (
+              <RulesetPicker
+                rulesetId={loneRulesetId}
+                rulesets={loneRulesets}
+                onChange={setLoneRulesetId}
+                disabled={loading || loneCatalogueLoadFailed}
+              />
+            )}
+            {!campaignId && loneCatalogueLoadFailed && (
+              <Alert severity={"error"}>Error loading your rulesets.</Alert>
+            )}
             <CharacterDetails control={control} watch={watch} />
             {!campaignId && <ExpansionsAndHomebrew control={control} />}
             <Stats control={control} />
@@ -189,7 +223,7 @@ export function CharacterCreatePageContent() {
                 variant={"contained"}
                 type={"submit"}
                 onClick={() => {}}
-                disabled={loading}
+                disabled={loading || loneCatalogueLoadFailed}
               >
                 Create Character
               </Button>

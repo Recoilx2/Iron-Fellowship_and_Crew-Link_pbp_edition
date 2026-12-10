@@ -94,6 +94,7 @@ export class CharacterExporter implements Exporter {
     };
 
     if (doc.campaignId != null) characterJson.campaignId = doc.campaignId;
+    if (doc.rulesetId != null) characterJson.rulesetId = doc.rulesetId;
     if (doc.worldId != null) characterJson.worldId = doc.worldId;
     if (doc.conditionMeters != null)
       characterJson.conditionMeters = doc.conditionMeters;
