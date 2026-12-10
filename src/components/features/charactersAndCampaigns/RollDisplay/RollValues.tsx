@@ -1,6 +1,7 @@
 import { Box, Divider, Typography } from "@mui/material";
 import { D6Icon } from "assets/D6Icon";
 import { D10Icon } from "assets/D10Icon";
+import { getCurrentRuleset, settingFor } from "config/rulesetSettings";
 
 export interface RollValuesProps {
   d10Results?: number[] | number;
@@ -31,6 +32,11 @@ export function RollValues(props: RollValuesProps) {
   if (!isExpanded) {
     return null;
   }
+
+  // The displayed total is capped at the current ruleset's `actionTotalCap`
+  // setting (10 for the shipped games), matching how `scoreStatRoll` scored
+  // the roll, so the card never disagrees with it.
+  const actionTotalCap = settingFor(getCurrentRuleset(), "actionTotalCap");
 
   return (
     <>
@@ -80,7 +86,9 @@ export function RollValues(props: RollValuesProps) {
               {d6Result.adds ? ` + ${d6Result.adds}` : ""}
               {d6Result.modifier || d6Result.adds
                 ? ` = ${
-                    d6Result.rollTotal > 10 ? "10 (Max)" : d6Result.rollTotal
+                    d6Result.rollTotal > actionTotalCap
+                      ? `${actionTotalCap} (Max)`
+                      : d6Result.rollTotal
                   }`
                 : ""}
             </Typography>
