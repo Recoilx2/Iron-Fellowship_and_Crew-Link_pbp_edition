@@ -139,16 +139,25 @@ describe("loadMountedManifest", () => {
     expect(logError).not.toHaveBeenCalled();
   });
 
-  it("skips a package that fails the Datasworn schema", async () => {
+  it("skips a package that fails the Datasworn schema, logging all its problems", async () => {
     stubFetch({
       [MOUNTED_MANIFEST_PATH]: manifest(),
-      [PACKAGE_PATH]: expansion({ title: 42 }),
+      [PACKAGE_PATH]: expansion({ title: 42, url: 42 }),
     });
 
     const result = await loadMountedManifest();
 
     expect(result.packages).toEqual([]);
     expect(logError).toHaveBeenCalledOnce();
+    const message = String(
+      (
+        logError as unknown as {
+          mock: { calls: [string, { message?: string }][] };
+        }
+      ).mock.calls[0]?.[1]?.message ?? "",
+    );
+    expect(message).toContain("data.title");
+    expect(message).toContain("data.url");
   });
 
   it("skips a package with the wrong Datasworn version", async () => {
