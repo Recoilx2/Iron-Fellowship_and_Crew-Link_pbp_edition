@@ -203,21 +203,36 @@ function parseManifest(value: unknown): MountedManifest {
  * The first problem with a Datasworn package (#289): "" when the package
  * passes the schema at the shipped Datasworn version and matches the
  * expected id and type, when those are given. Import reuses this one
- * validator so a refusal names the same first problem a mounted package
- * would be skipped for. An expansion's own Datasworn `ruleset` field
- * says which ruleset it belongs to; the schema has already required and
- * shaped that field, and registration files the expansion under it
- * (#291, #298).
+ * validator so its refusal names the first problem. The mounted path
+ * below asks for all schema problems instead, as it always has, so a
+ * config-file author debugging a bad package sees every problem in the
+ * skip log. An expansion's own Datasworn `ruleset` field says which
+ * ruleset it belongs to; the schema has already required and shaped
+ * that field, and registration files the expansion under it (#291, #298).
  */
 export function dataswornPackageProblem(
   data: unknown,
   expected: { id?: string; type?: string } = {},
 ): string {
+  return packageProblem(data, expected, false);
+}
+
+function packageProblem(
+  data: unknown,
+  expected: { id?: string; type?: string },
+  allSchemaProblems: boolean,
+): string {
   if (!isRecord(data)) {
     return "package is not an object";
   }
   if (!isValidDataswornPackage(data)) {
-    const [first] = isValidDataswornPackage.errors ?? [];
+    const errors = isValidDataswornPackage.errors ?? [];
+    if (allSchemaProblems) {
+      return errors.length > 0
+        ? ajv.errorsText(errors, { separator: "; " })
+        : "package fails the Datasworn schema";
+    }
+    const [first] = errors;
     return first
       ? ajv.errorsText([first], { separator: "; " })
       : "package fails the Datasworn schema";
@@ -240,10 +255,14 @@ function packageValidationError(
   data: unknown,
   ref: MountedPackageRef,
 ): string {
-  const problem = dataswornPackageProblem(data, {
-    id: ref.id,
-    type: ref.type,
-  });
+  const problem = packageProblem(
+    data,
+    {
+      id: ref.id,
+      type: ref.type,
+    },
+    true,
+  );
   return problem ? `${ref.id}: ${problem}` : "";
 }
 

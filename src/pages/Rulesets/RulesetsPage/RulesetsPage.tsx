@@ -25,20 +25,6 @@ const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
   user: "User ruleset",
 };
 
-/** Reads a picked file as text, with a FileReader fallback for old engines. */
-function readFileText(file: File): Promise<string> {
-  if (typeof file.text === "function") {
-    return file.text();
-  }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () =>
-      reject(reader.error ?? new Error("Could not read the file."));
-    reader.readAsText(file);
-  });
-}
-
 /**
  * Every ruleset this server offers (#288): its name and where it came from.
  * A user ruleset names the user who made it, or marks an orphaned one
@@ -180,7 +166,7 @@ export function RulesetsPage() {
     }
     let contents;
     try {
-      contents = parseRulesetFile(await readFileText(file));
+      contents = parseRulesetFile(await file.text());
     } catch (e) {
       setFileError(
         e instanceof Error ? e.message : "Ruleset file could not be read."

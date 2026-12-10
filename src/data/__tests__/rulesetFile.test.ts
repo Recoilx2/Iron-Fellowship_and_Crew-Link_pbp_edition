@@ -41,6 +41,7 @@ function validPackage(
 describe("ruleset file", () => {
   it("names the download from the ruleset's name", () => {
     expect(rulesetFileName("My Cool Ruleset!")).toBe("my-cool-ruleset.ruleset.json");
+    expect(rulesetFileName("Café")).toBe("cafe.ruleset.json");
     expect(rulesetFileName("!!!")).toBe("ruleset.ruleset.json");
   });
 

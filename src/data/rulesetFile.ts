@@ -1,4 +1,5 @@
 import type { Datasworn } from "@datasworn-community/core";
+import { slugifyExportName } from "services/export/exportFilename";
 import { dataswornPackageProblem, readMechanicsSettings } from "./mountedRulesets";
 
 /**
@@ -34,11 +35,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /** The download name for a ruleset's file, from its name. */
 export function rulesetFileName(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return `${slug || "ruleset"}.ruleset.json`;
+  return `${slugifyExportName(name, "ruleset")}.ruleset.json`;
 }
 
 /** Writes a ruleset as the #275 wrapper file's text. */
