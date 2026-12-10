@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   loadMountedManifest,
+  parseMountedRulesetListRef,
   MOUNTED_MANIFEST_PATH,
   type MountedManifest,
 } from "../mountedRulesets";
@@ -335,5 +336,30 @@ describe("loadMountedManifest", () => {
     expect(result.packages[1].ref.name).toBe("Mounted Test Expansion");
     expect(result.packages[1].data.type).toBe("expansion");
     expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("parses the manifest ruleset ref for listing, ignoring a retired replacement key with a log line", () => {
+    expect(
+      parseMountedRulesetListRef({
+        id: "frontier",
+        name: "Frontier Ruleset",
+        type: "ruleset",
+        replacesBase: true,
+      }),
+    ).toEqual({ id: "frontier", name: "Frontier Ruleset" });
+    expect(logError).toHaveBeenCalledOnce();
+
+    expect(
+      parseMountedRulesetListRef({ id: "Bad Id", name: "Nope", type: "ruleset" }),
+    ).toBeUndefined();
+    expect(
+      parseMountedRulesetListRef({
+        id: "frontier",
+        name: "Frontier Ruleset",
+        type: "expansion",
+      }),
+    ).toBeUndefined();
+    expect(parseMountedRulesetListRef("frontier")).toBeUndefined();
+    expect(logError).toHaveBeenCalledOnce();
   });
 });

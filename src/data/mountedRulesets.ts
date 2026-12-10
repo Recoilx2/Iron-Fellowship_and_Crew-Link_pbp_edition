@@ -95,11 +95,13 @@ function mountedPackageUrl(path: unknown): URL {
   return url;
 }
 
+const PACKAGE_ID = /^[a-z][a-z0-9_]*$/;
+
 function parseRef(value: unknown, label: string): MountedPackageRef {
   assert(isRecord(value), `${label} must be an object`);
   const { id, path, name, type } = value;
   assert(
-    typeof id === "string" && /^[a-z][a-z0-9_]*$/.test(id),
+    typeof id === "string" && PACKAGE_ID.test(id),
     `${label} has an invalid id`,
   );
   assert(typeof path === "string" && path.length > 0, `${label} has no path`);
@@ -146,6 +148,36 @@ function parseRef(value: unknown, label: string): MountedPackageRef {
     };
   }
   return ref;
+}
+
+/**
+ * The manifest's ruleset ref as listing it needs it (id and name only; the
+ * package loads in `loadMountedManifest`). Listing must not load packages,
+ * so this cannot reuse `parseRef`, which also demands a path; it shares
+ * the id rule and the retired-key handling instead. Anything else answers
+ * undefined, as a manifest with no usable ruleset ref.
+ */
+export function parseMountedRulesetListRef(
+  value: unknown,
+): { id: string; name: string } | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const { id, name, type } = value;
+  if (
+    typeof id !== "string" ||
+    !PACKAGE_ID.test(id) ||
+    typeof name !== "string" ||
+    name.length === 0 ||
+    type !== "ruleset"
+  ) {
+    return undefined;
+  }
+  if (value.replacesBase !== undefined) {
+    // Retired in #291, as in `parseRef`: logged, not honoured (#298).
+    logSkipped(new Error(`${id}: replacesBase ignored`));
+  }
+  return { id, name };
 }
 
 function parseManifest(value: unknown): MountedManifest {

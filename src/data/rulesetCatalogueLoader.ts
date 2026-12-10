@@ -8,6 +8,7 @@ import {
   MECHANICS_KEY,
   MOUNTED_MANIFEST_PATH,
   loadMountedManifest,
+  parseMountedRulesetListRef,
 } from "./mountedRulesets";
 import { includedRulesets } from "./rulesets";
 
@@ -36,27 +37,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Listing reads only the manifest's ruleset ref; loading the package
- * happens in `loadMounted`. A leftover replacement key is logged and
- * ignored here as in the manifest loader (#298).
+ * Listing reads only the manifest's ruleset ref, through the one parse the
+ * manifest loader owns; loading the package happens in `loadMounted`.
  */
 function readMountedRuleset(
   manifest: unknown,
 ): RulesetCatalogueEntry | undefined {
-  if (!isRecord(manifest) || !isRecord(manifest.ruleset)) {
+  if (!isRecord(manifest)) {
     return undefined;
   }
-  const { id, name, type } = manifest.ruleset;
-  if (typeof id !== "string" || typeof name !== "string" || type !== "ruleset") {
-    return undefined;
-  }
-  if (manifest.ruleset.replacesBase !== undefined) {
-    logError(
-      "rulesetCatalogue",
-      new Error(`${id}: replacesBase ignored`),
-    );
-  }
-  return { id, name, source: "mounted", hasRow: false, creator: null };
+  const ref = parseMountedRulesetListRef(manifest.ruleset);
+  return ref
+    ? { ...ref, source: "mounted", hasRow: false, creator: null }
+    : undefined;
 }
 
 function readRawSettings(value: unknown): Record<string, unknown> {

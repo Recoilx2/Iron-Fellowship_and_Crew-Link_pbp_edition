@@ -34,7 +34,30 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
 
     setRuleset: async (id) => {
       const request = ++latestSetRulesetRequest;
-      const loaded = await loadRuleset(id);
+      set((store) => {
+        store.rules.rulesetLoadError = undefined;
+      });
+      let loaded;
+      try {
+        loaded = await loadRuleset(id);
+      } catch (e) {
+        if (request === latestSetRulesetRequest) {
+          // No ruleset is loaded any more: keeping the previous one would
+          // let the campaign play by the wrong rules in silence (#298).
+          // The error is recorded for the page to show, and still thrown
+          // for callers that handle failures themselves.
+          const message = e instanceof Error ? e.message : String(e);
+          set((store) => {
+            // Assign the data fields only: the slice's actions live on
+            // this same object and must survive the reset.
+            Object.assign(store.rules, defaultRulesSlice, {
+              expansionIds: store.rules.expansionIds,
+              rulesetLoadError: message,
+            });
+          });
+        }
+        throw e;
+      }
       if (request !== latestSetRulesetRequest) {
         return;
       }
@@ -42,6 +65,7 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
         store.rules.activeRulesetId = id;
         store.rules.baseRuleset = loaded.package;
         store.rules.rulesetSettings = { ...loaded.settings };
+        store.rules.rulesetLoadError = undefined;
       });
       getState().rules.rebuildRules();
     },

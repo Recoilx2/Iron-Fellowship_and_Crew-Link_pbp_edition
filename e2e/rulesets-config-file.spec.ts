@@ -81,8 +81,12 @@ test.describe("config-file ruleset in the catalogue", () => {
     ).toHaveCount(0);
     await filter.fill("Swear a Frontier Oath");
     await move.click();
+    // The filtered sidebar already shows the move's text, so opening the
+    // move renders it a second time in its dialog: assert there.
+    const moveDialog = page.getByRole("dialog");
+    await expect(moveDialog).toBeVisible();
     await expect(
-      page.getByText(
+      moveDialog.getByText(
         "When you swear a frontier oath, write down what you will not yield.",
       ),
     ).toBeVisible();

@@ -74,7 +74,8 @@ echo "migrate: chat-images cap is ${chat_image_bytes} bytes (CHAT_IMAGE_MAX_MB=$
 # removed stays. The manifest is embedded as a SQL string literal with its
 # single quotes doubled, and parsed by Postgres, so its formatting and
 # names need no other tool in this image. A bad manifest logs and skips
-# rather than stopping the stack starting.
+# rather than stopping the stack starting; a failed write is not a bad
+# manifest, so it fails the start instead of leaving the picker empty.
 mounted_manifest="${MOUNTED_RULESETS_MANIFEST:-/config/rulesets/manifest.json}"
 if [ -f "$mounted_manifest" ]; then
   mounted_sql="$(mktemp)"
@@ -89,15 +90,19 @@ if [ -f "$mounted_manifest" ]; then
   rname text;
   existing_source text;
 BEGIN
-  manifest_json := manifest_text::jsonb;
-  ref := manifest_json -> 'ruleset';
+  BEGIN
+    manifest_json := manifest_text::jsonb;
+    ref := manifest_json -> 'ruleset';
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'migrate: mounted ruleset skipped, bad manifest: %', SQLERRM;
+    RETURN;
+  END;
   IF ref IS NULL THEN
     RAISE NOTICE 'migrate: mounted rulesets manifest names no ruleset, nothing to sync';
     RETURN;
   END IF;
   IF to_regclass('public.rulesets') IS NULL THEN
-    RAISE NOTICE 'migrate: mounted ruleset row not synced, rulesets table missing';
-    RETURN;
+    RAISE EXCEPTION 'migrate: mounted ruleset row not synced, rulesets table missing';
   END IF;
   rid := ref ->> 'id';
   rname := ref ->> 'name';
@@ -122,8 +127,6 @@ BEGIN
   ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name
     WHERE public.rulesets.source = 'mounted'
       AND public.rulesets.name IS DISTINCT FROM EXCLUDED.name;
-EXCEPTION WHEN OTHERS THEN
-  RAISE NOTICE 'migrate: mounted ruleset row not synced: %', SQLERRM;
 END $mounted$;
 SQL
   } > "$mounted_sql"

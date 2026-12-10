@@ -12,7 +12,6 @@ function configuredRulesetId(): string {
   return SHIPPED_RULESET_IDS[system] ?? system;
 }
 
-let pinnedRulesetId: string | undefined;
 let readStoreRulesetId: (() => string | undefined) | undefined;
 
 /**
@@ -28,30 +27,21 @@ export function registerActiveRulesetIdReader(
 
 /**
  * The id of the ruleset in use. The store's current id wins once it has one;
- * before then a pinned id wins, and otherwise it follows the configured
- * game. This keeps today's callers working while they migrate.
+ * before then it follows the configured game. Nothing pins this id: a
+ * mounted ruleset joins the catalogue and never becomes the site's (#291).
  */
 export function getActiveRulesetId(): string {
-  return readStoreRulesetId?.() || pinnedRulesetId || configuredRulesetId();
+  return readStoreRulesetId?.() || configuredRulesetId();
 }
 
 /**
- * The server-wide ruleset id: a pinned id wins, otherwise it follows the
- * configured game. Branding reads this, never the store's current id, so
- * opening a campaign cannot rename the whole shell (#297; #294 will source
- * the site name from server config instead).
+ * The server-wide ruleset id: it follows the configured game. Branding
+ * reads this, never the store's current id, so opening a campaign cannot
+ * rename the whole shell (#297; #294 will source the site name from
+ * server config instead).
  */
 export function getServerRulesetId(): string {
-  return pinnedRulesetId || configuredRulesetId();
-}
-
-export function setActiveRulesetId(id: string): void {
-  pinnedRulesetId = id;
-}
-
-/** Restores the configured id; used by tests and local development. */
-export function resetActiveRulesetId(): void {
-  pinnedRulesetId = undefined;
+  return configuredRulesetId();
 }
 
 export function isShippedRuleset(id = getActiveRulesetId()): boolean {

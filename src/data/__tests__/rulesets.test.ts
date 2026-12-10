@@ -10,11 +10,8 @@ import {
   resetMountedPackagesRegistration,
   thirdPartyExpansions,
 } from "../rulesets";
-import {
-  getActiveRulesetId,
-  resetActiveRulesetId,
-} from "data/activeRuleset";
-import { getAppBranding, resetBranding } from "config/branding.config";
+import { getActiveRulesetId } from "data/activeRuleset";
+import { getAppBranding } from "config/branding.config";
 import { settingFor } from "config/rulesetSettings";
 import { load as loadRuleset } from "data/rulesetCatalogue";
 
@@ -33,14 +30,10 @@ vi.mock("hooks/useGameSystem", () => ({
 describe("ruleset lazy loaders", () => {
   beforeEach(() => {
     resetMountedPackagesRegistration();
-    resetActiveRulesetId();
-    resetBranding();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    resetActiveRulesetId();
-    resetBranding();
   });
 
   it("can identify included expansions before their data is cached", () => {

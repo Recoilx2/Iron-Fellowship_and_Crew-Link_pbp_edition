@@ -45,6 +45,26 @@ describe("config-file rulesets join the catalogue (#291)", () => {
     );
   });
 
+  it("logs and skips a bad manifest, but fails the start on a failed write", () => {
+    const apply = read("migrate/apply.sh");
+    assert.ok(
+      apply.includes("bad manifest"),
+      "a bad manifest is not logged and skipped separately from a failed write",
+    );
+    assert.ok(
+      !/EXCEPTION WHEN OTHERS THEN\s+RAISE NOTICE 'migrate: mounted ruleset row not synced/.test(
+        apply,
+      ),
+      "a failed write is swallowed as a notice, so the stack starts with no mounted row",
+    );
+    assert.ok(
+      apply.includes(
+        "RAISE EXCEPTION 'migrate: mounted ruleset row not synced",
+      ),
+      "a failed write does not fail the stack start",
+    );
+  });
+
   it("skips a manifest id that matches a built-in, with a log line", () => {
     const apply = read("migrate/apply.sh");
     assert.ok(

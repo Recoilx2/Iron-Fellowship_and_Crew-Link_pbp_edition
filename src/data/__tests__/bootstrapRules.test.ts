@@ -1,10 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { bootstrapRules } from "../bootstrapRules";
-import {
-  getActiveRulesetId,
-  resetActiveRulesetId,
-  setActiveRulesetId,
-} from "data/activeRuleset";
+import { getActiveRulesetId } from "data/activeRuleset";
 
 const rulesetsMock = vi.hoisted(() => ({
   registerMountedPackages: vi.fn(),
@@ -14,30 +10,17 @@ vi.mock("data/rulesets", () => rulesetsMock);
 
 describe("async ruleset bootstrap", () => {
   beforeEach(() => {
-    resetActiveRulesetId();
     rulesetsMock.registerMountedPackages.mockReset();
     rulesetsMock.registerMountedPackages.mockResolvedValue(undefined);
   });
 
-  afterEach(() => {
-    resetActiveRulesetId();
-  });
-
-  it("registers mounted packages before returning the ruleset id", async () => {
-    rulesetsMock.registerMountedPackages.mockImplementation(async () => {
-      setActiveRulesetId("frontier");
-    });
-
+  it("registers mounted packages before returning the configured ruleset id", async () => {
     const rulesetId = await bootstrapRules();
 
     expect(rulesetsMock.registerMountedPackages).toHaveBeenCalledOnce();
-    expect(rulesetId).toBe("frontier");
-    expect(getActiveRulesetId()).toBe("frontier");
-  });
-
-  it("returns the configured ruleset id when registration changes nothing", async () => {
-    const rulesetId = await bootstrapRules();
-
+    // Registration joins the mounted packages to the registries; it does
+    // not pin the site's ruleset to one of them (#291).
     expect(rulesetId).toBe("classic");
+    expect(getActiveRulesetId()).toBe("classic");
   });
 });
