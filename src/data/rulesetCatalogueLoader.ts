@@ -5,10 +5,10 @@ import type { RulesetTableRow } from "api-calls/rulesets/_getRef";
 import { logError } from "functions/errorReference";
 import type { RulesetCatalogueEntry } from "./rulesetCatalogue";
 import {
-  MECHANICS_KEY,
   MOUNTED_MANIFEST_PATH,
   loadMountedManifest,
   parseMountedRulesetListRef,
+  readMechanicsSettings,
 } from "./mountedRulesets";
 import { includedRulesets } from "./rulesets";
 
@@ -52,14 +52,6 @@ function readMountedRuleset(
     : undefined;
 }
 
-function readRawSettings(value: unknown): Record<string, unknown> {
-  if (!isRecord(value)) {
-    return {};
-  }
-  const settings = value[MECHANICS_KEY];
-  return isRecord(settings) ? { ...settings } : {};
-}
-
 export function createDefaultRulesetLoader(): RulesetLoader {
   return {
     async loadBuiltIn(id) {
@@ -96,7 +88,7 @@ export function createDefaultRulesetLoader(): RulesetLoader {
       return {
         name: mounted.ref.name,
         package: mounted.data as Datasworn.Ruleset,
-        settings: readRawSettings(mounted.data),
+        settings: readMechanicsSettings(mounted.data),
       };
     },
 
