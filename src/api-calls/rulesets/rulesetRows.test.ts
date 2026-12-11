@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listRulesetRows } from "api-calls/rulesets/listRulesetRows";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
+import { getRulesetRowByDataswornId } from "api-calls/rulesets/getRulesetRowByDataswornId";
 import { getSupabaseClient } from "config/supabase.config";
 
 vi.mock("config/supabase.config");
@@ -21,6 +22,7 @@ const state = {
   selectedFrom: [] as string[],
   selectedColumns: [] as string[],
   queriedIds: [] as string[],
+  queriedColumns: [] as string[],
 };
 
 const mockedGetSupabaseClient = vi.mocked(getSupabaseClient);
@@ -31,23 +33,26 @@ beforeEach(() => {
   state.selectedFrom = [];
   state.selectedColumns = [];
   state.queriedIds = [];
+  state.queriedColumns = [];
   mockedGetSupabaseClient.mockReturnValue({
     from: (table: string) => ({
       select: (columns: string) => {
         state.selectedFrom.push(table);
         state.selectedColumns.push(columns);
-        return {
-          eq: (_column: string, id: string) => ({
-            maybeSingle: async () => {
-              state.queriedIds.push(id);
-              return state.rowResponse;
-            },
-          }),
+        const builder = {
+          eq: (column: string, id: string) => {
+            state.queriedColumns.push(column);
+            state.queriedIds.push(id);
+            return builder;
+          },
+          limit: () => builder,
+          maybeSingle: async () => state.rowResponse,
           then: (
             resolve: (value: RowResponse) => void,
             reject?: (reason: unknown) => void
           ) => Promise.resolve(state.listResponse).then(resolve, reject),
         };
+        return builder;
       },
     }),
   } as unknown as ReturnType<typeof getSupabaseClient>);
@@ -125,5 +130,48 @@ describe("getRulesetRow", () => {
     state.rowResponse = { data: null, error: { message: "boom" } };
 
     await expect(getRulesetRow({ rulesetId: "user-1" })).rejects.toThrow("boom");
+  });
+});
+
+describe("getRulesetRowByDataswornId", () => {
+  it("returns the shaped row whose content carries the Datasworn id", async () => {
+    state.rowResponse = {
+      data: {
+        id: "user-1",
+        name: "Mine",
+        creator: "someone",
+        source: "user",
+        content: { _id: "mine", type: "ruleset" },
+        settings: { actionTotalCap: 12 },
+        copied_from: null,
+      },
+      error: null,
+    };
+
+    await expect(
+      getRulesetRowByDataswornId({ dataswornId: "mine" }),
+    ).resolves.toMatchObject({
+      id: "user-1",
+      name: "Mine",
+      source: "user",
+    });
+    expect(state.queriedColumns).toEqual(["content->>'_id'"]);
+    expect(state.queriedIds).toEqual(["mine"]);
+  });
+
+  it("returns undefined for a missing row", async () => {
+    state.rowResponse = { data: null, error: null };
+
+    await expect(
+      getRulesetRowByDataswornId({ dataswornId: "nope" }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("rejects when the read fails", async () => {
+    state.rowResponse = { data: null, error: { message: "boom" } };
+
+    await expect(
+      getRulesetRowByDataswornId({ dataswornId: "mine" }),
+    ).rejects.toThrow("boom");
   });
 });
