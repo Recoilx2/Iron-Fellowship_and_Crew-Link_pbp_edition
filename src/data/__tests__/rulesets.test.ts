@@ -209,7 +209,7 @@ describe("ruleset lazy loaders", () => {
     // A config-file ruleset joins the catalogue; it does not become the
     // site's base, so the configured ruleset and shipped branding stay.
     expect(getActiveRulesetId()).toBe("classic");
-    expect(getAppBranding().title).toBe("Iron Fellowship for Ironsworn");
+    expect(getAppBranding().title).toBe("Iron Fellowship");
 
     // The mounted ruleset's x-mechanics arrive as settings through the
     // catalogue load the store performs, not a global at registration.

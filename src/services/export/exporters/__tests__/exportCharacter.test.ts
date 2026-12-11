@@ -83,6 +83,27 @@ describe("CharacterExporter", () => {
     });
   });
 
+  it("records the character's ruleset id in the exported file (#302)", async () => {
+    mocks.getCharacterForExport.mockResolvedValue({
+      id: "char-1",
+      data: {
+        uid: "user-1",
+        name: "Del Nar",
+        rulesetId: "starforged",
+        stats: { edge: 2 },
+        momentum: 3,
+      },
+    });
+
+    const exporter = new CharacterExporter({ characterId: "char-1" });
+    const files = await collectAsyncIterable(exporter.run());
+
+    expect(JSON.parse(String(files[0].contents))).toMatchObject({
+      id: "char-1",
+      rulesetId: "starforged",
+    });
+  });
+
   it("exports tracks even when legacy docs are missing createdDate", async () => {
     mocks.getCharacterForExport.mockResolvedValue({
       id: "char-1",
