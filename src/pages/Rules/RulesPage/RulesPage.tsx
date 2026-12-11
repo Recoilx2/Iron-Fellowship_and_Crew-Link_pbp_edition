@@ -1,5 +1,5 @@
-import { Box, Typography } from "@mui/material";
-import { useId } from "react";
+import { Alert, Box, TextField, Typography } from "@mui/material";
+import { useCallback, useEffect, useId } from "react";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
 import { PageHeader } from "components/shared/Layout/PageHeader";
@@ -9,6 +9,8 @@ import { MovesSection } from "components/features/charactersAndCampaigns/MovesSe
 import { OracleSection } from "components/features/charactersAndCampaigns/OracleSection";
 import { ReferenceModeContext } from "hooks/useReferenceMode";
 import { useStore } from "stores/store";
+import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
+import { logError } from "functions/errorReference";
 
 interface RuleTerm {
   key: string;
@@ -44,14 +46,43 @@ function RuleTermList(props: { labelledBy: string; terms: RuleTerm[] }) {
 
 /**
  * What players see, to look up: moves, oracles, stats and condition meters of
- * the site's game system and enabled expansions. It needs no character or
- * campaign, and in reference mode nothing on it rolls or saves.
+ * the picked ruleset (decision #277). This page has no play context, so it
+ * defaults to `classic`, lists the catalogue, and shows the pick with no
+ * expansions (decision #305). It needs no character or campaign, and in
+ * reference mode nothing on it rolls or saves.
  */
 export function RulesPage() {
   const statsHeadingId = useId();
   const metersHeadingId = useId();
   const stats = useStore((store) => store.rules.stats);
   const conditionMeters = useStore((store) => store.rules.conditionMeters);
+  const rulesetLoadError = useStore(
+    (store) => store.rules.rulesetLoadError
+  );
+  const setRuleset = useStore((store) => store.rules.setRuleset);
+  const setExpansionIds = useStore((store) => store.rules.setExpansionIds);
+
+  const {
+    entries,
+    loadFailed: catalogueFailed,
+    pickedId,
+    setPickedId,
+  } = useRulesetCatalogue();
+
+  const loadPicked = useCallback(
+    (id: string) => {
+      setExpansionIds([]);
+      setRuleset(id).catch((e) => logError("RulesPage", e));
+    },
+    [setExpansionIds, setRuleset]
+  );
+
+  // Opening the page shows classic with no expansions; this also loads
+  // the catalogue's fallback pick (when classic is not listed) and
+  // every later pick.
+  useEffect(() => {
+    loadPicked(pickedId);
+  }, [pickedId, loadPicked]);
 
   const statTerms = Object.entries(stats).map(([key, stat]) => ({
     key,
@@ -69,6 +100,33 @@ export function RulesPage() {
       <Head title={"Rules"} />
       <PageHeader label={"Rules"} />
       <PageContent isPaper>
+        <Box sx={{ pt: 2, px: { xs: 2, sm: 0 } }}>
+          <TextField
+            select
+            label={"Ruleset"}
+            value={pickedId}
+            onChange={(evt) => setPickedId(evt.target.value)}
+            SelectProps={{ native: true }}
+            disabled={entries === null || catalogueFailed}
+            sx={{ minWidth: 220 }}
+          >
+            {(entries ?? []).map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name}
+              </option>
+            ))}
+          </TextField>
+        </Box>
+        {catalogueFailed && (
+          <Alert severity={"error"} sx={{ mt: 2 }}>
+            Error loading your rulesets.
+          </Alert>
+        )}
+        {rulesetLoadError && (
+          <Alert severity={"error"} sx={{ mt: 2 }}>
+            {rulesetLoadError}
+          </Alert>
+        )}
         <Typography color={"text.secondary"} sx={{ pt: 2, px: { xs: 2, sm: 0 } }}>
           Look up moves, oracles, stats and condition meters.
         </Typography>

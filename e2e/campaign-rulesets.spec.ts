@@ -117,7 +117,8 @@ test.describe("campaign rulesets", () => {
     otherMove: string,
     ownStatDescription: string,
     otherStatDescription: string,
-    trackLabel: string
+    trackLabel: string,
+    rulesetId: string
   ): Promise<void> {
     await expect(page.getByRole("heading", { name: campaignName })).toBeVisible();
 
@@ -147,9 +148,14 @@ test.describe("campaign rulesets", () => {
     await expect(card.getByText(trackLabel, { exact: true })).toBeVisible();
 
     // The rules page spells out which stats those are: edge's description
-    // differs between the shipped rulesets, unlike its label.
+    // differs between the shipped rulesets, unlike its label. The page
+    // shows its picked ruleset (classic by default, #293), so pick this
+    // campaign's first.
     await page.getByRole("link", { name: "Rules", exact: true }).first().click();
     await expect(page).toHaveURL(/\/rules$/);
+    const picker = page.getByLabel("Ruleset", { exact: true });
+    await picker.selectOption(rulesetId);
+    await expect(picker).toHaveValue(rulesetId);
     await expect(page.getByText(ownStatDescription)).toBeVisible();
     await expect(page.getByText(otherStatDescription)).toHaveCount(0);
   }
@@ -163,7 +169,8 @@ test.describe("campaign rulesets", () => {
     otherMove: string,
     ownStatDescription: string,
     otherStatDescription: string,
-    trackLabel: string
+    trackLabel: string,
+    rulesetId: string
   ): Promise<void> {
     await page.goto(campaignUrl(campaignId));
     await expectCampaignRulesOnPage(
@@ -174,7 +181,8 @@ test.describe("campaign rulesets", () => {
       otherMove,
       ownStatDescription,
       otherStatDescription,
-      trackLabel
+      trackLabel,
+      rulesetId
     );
   }
 
@@ -217,7 +225,8 @@ test.describe("campaign rulesets", () => {
       "Undertake a Journey",
       starforgedEdgeDescription,
       classicEdgeDescription,
-      "Legacy Tracks"
+      "Legacy Tracks",
+      "starforged"
     );
 
     await page.goto("/campaigns");
@@ -233,7 +242,8 @@ test.describe("campaign rulesets", () => {
       "Set a Course",
       classicEdgeDescription,
       starforgedEdgeDescription,
-      "XP and Bonds"
+      "XP and Bonds",
+      "classic"
     );
 
     // Opening one campaign after the other in-app, with no page load, shows
@@ -251,7 +261,8 @@ test.describe("campaign rulesets", () => {
       "Undertake a Journey",
       starforgedEdgeDescription,
       classicEdgeDescription,
-      "Legacy Tracks"
+      "Legacy Tracks",
+      "starforged"
     );
 
     await switchCampaignInApp(page, classicName);
@@ -263,7 +274,8 @@ test.describe("campaign rulesets", () => {
       "Set a Course",
       classicEdgeDescription,
       starforgedEdgeDescription,
-      "XP and Bonds"
+      "XP and Bonds",
+      "classic"
     );
   });
 
