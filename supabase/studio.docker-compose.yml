@@ -2,10 +2,10 @@
 # the base stack; start them temporarily when you need a UI for SQL, users or
 # buckets, then stop them again:
 #
-#   ENV_FILE=.env.ironsworn docker compose -p ironsworn --env-file .env.ironsworn \
+#   ENV_FILE=.env docker compose -p ironfellowship --env-file .env \
 #     -f docker-compose.yml -f studio.docker-compose.yml up -d studio
 #   # browse http://localhost:3000 (or your STUDIO_HTTP_PORT), then:
-#   ENV_FILE=.env.ironsworn docker compose -p ironsworn --env-file .env.ironsworn \
+#   ENV_FILE=.env docker compose -p ironfellowship --env-file .env \
 #     -f docker-compose.yml -f studio.docker-compose.yml stop studio meta
 #
 # Day-to-day admin (psql, backups) does not need this file; see README.

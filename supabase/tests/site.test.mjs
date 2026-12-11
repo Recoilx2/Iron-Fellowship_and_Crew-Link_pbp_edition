@@ -9,23 +9,13 @@ const read = (p) => readFileSync(join(dir, p), "utf8");
 const exists = (p) => existsSync(join(dir, p));
 
 describe("site container", () => {
-  it("ships per-system game-system env files without dead branding", () => {
-    for (const copy of ["ironsworn", "starforged"]) {
-      const path = `site/game-${copy}.env`;
-      assert.ok(exists(path), `missing ${path}`);
-      const text = read(path);
-      assert.ok(
-        text.includes(`VITE_GAME_SYSTEM=${copy}`),
-        `${path} does not select ${copy}`
-      );
-      for (const dead of [
-        "VITE_TITLE",
-        "VITE_FAVICON_PATH",
-        "VITE_OPENGRAPH_PATH",
-      ]) {
-        assert.ok(!text.includes(dead), `${path} still sets dead ${dead}`);
-      }
-      assert.ok(!text.includes("Crew Link"), `${path} names the second brand`);
+  it("ships no per-game env files", () => {
+    for (const name of [
+      "game-ironsworn.env",
+      "game-starforged.env",
+      "game-default.env",
+    ]) {
+      assert.ok(!exists(`site/${name}`), `${name} still ships`);
     }
   });
 
@@ -104,34 +94,6 @@ describe("site container", () => {
     );
   });
 
-  it("builds an arbitrary ruleset id with the generic fallback env", () => {
-    const dockerfile = read("site/Dockerfile");
-    assert.ok(
-      dockerfile.includes("game-${GAME_SYSTEM}.env"),
-      "built-in game env is not selected by id"
-    );
-    assert.ok(
-      dockerfile.includes("game-default.env"),
-      "no fallback for an unknown ruleset id"
-    );
-    assert.ok(
-      dockerfile.includes("ENV VITE_GAME_SYSTEM=${GAME_SYSTEM}"),
-      "the configured ruleset id is not passed to the client"
-    );
-    const fallback = read("site/game-default.env");
-    for (const dead of [
-      "VITE_TITLE",
-      "VITE_FAVICON_PATH",
-      "VITE_OPENGRAPH_PATH",
-    ]) {
-      assert.ok(!fallback.includes(dead), `fallback still sets dead ${dead}`);
-    }
-    assert.ok(
-      !fallback.includes("Crew Link"),
-      "fallback names the second brand",
-    );
-  });
-
   it("ships an example config-file ruleset fixture with mechanics", () => {
     const manifest = JSON.parse(read("site/config/rulesets/manifest.json"));
     assert.equal(manifest.version, 1);
@@ -161,14 +123,25 @@ describe("site container", () => {
     );
   });
 
-  it("builds the site for the configured game system", () => {
+  it("builds the site with no game system baked in", () => {
     assert.ok(exists("site/Dockerfile"), "site/Dockerfile missing");
     const text = read("site/Dockerfile");
-    assert.ok(/ARG GAME_SYSTEM/.test(text), "no GAME_SYSTEM build arg");
+    const args = [...text.matchAll(/^ARG (\S+)/gm)].map((m) =>
+      m[1].split("=")[0],
+    );
+    assert.deepEqual(
+      args,
+      ["VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY", "VITE_CHAT_IMAGE_MAX_MB"],
+      "the site image takes a build arg other than the Supabase connection and image cap",
+    );
     assert.ok(
-      text.includes("game-${GAME_SYSTEM}.env") ||
-        text.includes("game-$GAME_SYSTEM.env"),
-      "the per-system env file is not selected from GAME_SYSTEM"
+      !text.includes("VITE_GAME"),
+      "a game system is baked into the client",
+    );
+    assert.ok(!text.includes("game-"), "a per-game env file is selected");
+    assert.ok(
+      text.includes("rm -f ./.env ./.env.production"),
+      "a local env file from the build context could bake config in",
     );
     assert.ok(/npm run build/.test(text), "does not build the site");
     assert.ok(
@@ -190,7 +163,7 @@ describe("site container", () => {
     );
   });
 
-  it("serves the per-copy ruleset volume read-only", () => {
+  it("serves the ruleset volume read-only", () => {
     const nginx = read("site/nginx.conf");
     assert.ok(
       /location \/config\/ \{/.test(nginx),
@@ -213,7 +186,7 @@ describe("site container", () => {
     );
     assert.ok(
       block.includes("${RULESETS_CONFIG_DIR"),
-      "the ruleset volume is not per-copy"
+      "the ruleset volume is not the configured directory"
     );
     assert.ok(
       /^RULESETS_CONFIG_DIR=\S+$/m.test(read(".env.example")),
@@ -241,32 +214,36 @@ describe("site container", () => {
     );
   });
 
-  it("compose runs one site per copy for its game system", () => {
+  it("compose runs one site and tells it no game system", () => {
     const text = read("docker-compose.yml");
     assert.ok(/^  site:\s*$/m.test(text), "site service missing");
     const block = text.slice(text.search(/^  site:\s*$/m));
-    assert.ok(/GAME_SYSTEM/.test(block), "site is not told its game system");
+    assert.ok(!block.includes("GAME"), "site is told its game system");
     assert.ok(
       block.includes("${SITE_HTTP_PORT"),
-      "site port is not per-copy"
+      "site port is not configured"
     );
   });
 
-  it("env example configures the site per copy", () => {
+  it("env example configures the site port, with no game system", () => {
     const text = read(".env.example");
-    assert.ok(/^GAME_SYSTEM=$/m.test(text), "GAME_SYSTEM blank missing");
+    assert.ok(!/^GAME/m.test(text), "env example still sets a game system");
+    assert.ok(
+      /^ENV_FILE=\.env$/m.test(text),
+      "env example does not name the one env file"
+    );
     assert.ok(
       /^SITE_HTTP_PORT=\d+$/m.test(text),
       "SITE_HTTP_PORT default missing"
     );
   });
 
-  it("smoke test serves both sites with the generic default branding", () => {
+  it("smoke test serves the site with the generic default branding", () => {
     const text = read("tests/smoke.sh");
-    assert.ok(text.includes("SITE_HTTP_PORT"), "sites are not checked");
+    assert.ok(text.includes("SITE_HTTP_PORT"), "site is not checked");
     assert.ok(
       text.includes("Iron Fellowship") && !text.includes("Crew Link"),
-      "site branding is not verified per copy"
+      "site branding is not verified"
     );
   });
 
@@ -275,7 +252,7 @@ describe("site container", () => {
     const text = readFileSync(join(dir, "..", ".dockerignore"), "utf8");
     assert.ok(
       text.includes("supabase/.env"),
-      "per-copy env files not excluded"
+      "the env file is not excluded"
     );
     assert.ok(
       text.includes("!supabase/.env.example"),

@@ -1,5 +1,6 @@
-# Starts both Supabase copies from the template and runs the smoke test, and
-# runs every stack behavior test (*.live.test.ts) against one copy.
+# Starts the one Supabase stack copy from the template and runs the smoke
+# test against it, and runs every stack behavior test (*.live.test.ts)
+# against one copy.
 # The sandbox has no Docker, so this runs in GitHub Actions on every pull request.
 name: supabase-smoke
 
@@ -27,32 +28,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Generate per-copy env files
-        run: |
-          python3 bin/gen-env.py --copy ironsworn --port 8000 --out .env.ironsworn
-          python3 bin/gen-env.py --copy starforged --port 8001 --out .env.starforged
+      - name: Generate the env file
+        run: python3 bin/gen-env.py --out .env
 
       - name: Validate the template renders
-        run: |
-          ENV_FILE=.env.ironsworn docker compose -p ironsworn --env-file .env.ironsworn -f docker-compose.yml config --quiet
-          ENV_FILE=.env.starforged docker compose -p starforged --env-file .env.starforged -f docker-compose.yml config --quiet
+        run: ENV_FILE=.env docker compose -p ironfellowship --env-file .env -f docker-compose.yml config --quiet
 
-      - name: Run the smoke test (both copies side by side)
+      - name: Run the smoke test
         run: CLEANUP=0 tests/smoke.sh
 
       - name: Dump service logs on failure
         if: failure()
-        run: |
-          for copy in ironsworn starforged; do
-            echo "===== $copy ====="
-            ENV_FILE=.env.$copy docker compose -p $copy --env-file .env.$copy -f docker-compose.yml logs --tail 200
-          done
+        run: ENV_FILE=.env docker compose -p ironfellowship --env-file .env -f docker-compose.yml logs --tail 200
 
-      - name: Bring both copies down
+      - name: Bring the copy down
         if: always()
-        run: |
-          ENV_FILE=.env.ironsworn docker compose -p ironsworn --env-file .env.ironsworn -f docker-compose.yml down -v
-          ENV_FILE=.env.starforged docker compose -p starforged --env-file .env.starforged -f docker-compose.yml down -v
+        run: ENV_FILE=.env docker compose -p ironfellowship --env-file .env -f docker-compose.yml down -v
 
   live:
     # Runs every src/**/*.live.test.ts against one real stack copy.
@@ -72,7 +63,7 @@ jobs:
 
       - name: Generate the copy env file
         working-directory: supabase
-        run: python3 bin/gen-env.py --copy ironsworn --port 8000 --out .env.live
+        run: python3 bin/gen-env.py --out .env.live
 
       # The email delivery test runs a fake SMTP server on the host, so the
       # mailer container must target it through the Docker host gateway and
@@ -245,7 +236,7 @@ jobs:
 
       - name: Generate the copy env file
         working-directory: supabase
-        run: python3 bin/gen-env.py --copy ironsworn --port 8000 --out .env.live
+        run: python3 bin/gen-env.py --out .env.live
 
       - name: Mask generated keys in logs
         working-directory: supabase
