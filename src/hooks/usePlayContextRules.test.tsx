@@ -10,7 +10,7 @@ import { createRoot, type Root } from "react-dom/client";
 const setRuleset = vi.hoisted(() => vi.fn(async () => {}));
 const unsubscribeHomebrew = vi.hoisted(() => vi.fn(() => {}));
 const subscribeToHomebrewContent = vi.hoisted(() =>
-  vi.fn((_homebrewIds: string[]) => unsubscribeHomebrew)
+  vi.fn(() => unsubscribeHomebrew)
 );
 
 type TestState = {
