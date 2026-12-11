@@ -20,6 +20,7 @@ missed; new rules go in the section below.
 - No bare `console.*` in `supabase/functions/**`; use `logServerError` from `supabase/functions/gm-assistant/log.ts`, which sanitizes and mints a reference (ESLint `no-restricted-syntax`; incident: ticket #183).
 - TypeScript `strict` mode, for app code (`tsconfig.json`) and browser tests (`tsconfig.e2e.json`).
 - ESLint `eslint:recommended`, `@typescript-eslint/recommended`, `react/recommended` and `react-hooks/recommended`, with zero warnings allowed (`--max-warnings 0`).
+- No runtime import cycle including a file under `src/api-calls/**` or `src/stores/**` (node test `supabase/tests/import-cycles.test.mjs` parses non-test `src` with the `typescript` package, skips type-only imports and fails on strongly connected groups touching the data layer or stores; incident: PR #471, ticket #469 shipped a world-mapping/Note-document cycle to prod, removed by #474).
 
 ## Project rules
 
