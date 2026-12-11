@@ -19,13 +19,26 @@ export interface ExpansionSelectorProps {
    * Undefined while that ruleset has not loaded, so nothing is offered.
    */
   dataswornRulesetId?: string;
+  /**
+   * The catalogue id of the same ruleset. Homebrew collections are
+   * filed by catalogue id today (the create-expansion dialog stores the
+   * loaded ruleset's catalogue id; #304 will file by Datasworn id), so a
+   * homebrew expansion matches either id: one made under the built-in
+   * `classic` is offered on a user copy of it, and one made under the
+   * copy is offered there too.
+   */
+  catalogueRulesetId?: string;
   enabledExpansionMap: Record<string, boolean>;
   toggleEnableExpansion: (changes: Record<string, boolean>) => void;
 }
 
 export function ExpansionSelector(props: ExpansionSelectorProps) {
-  const { dataswornRulesetId, enabledExpansionMap, toggleEnableExpansion } =
-    props;
+  const {
+    catalogueRulesetId,
+    dataswornRulesetId,
+    enabledExpansionMap,
+    toggleEnableExpansion,
+  } = props;
 
   const homebrewExpansionMap = useStore((store) => store.homebrew.collections);
   const sortedExpansionIds = useStore(
@@ -39,11 +52,15 @@ export function ExpansionSelector(props: ExpansionSelectorProps) {
   const officialExpansions = rulesetExpansions.filter((c) => !c.isHomebrew);
   const thirdPartyExpansions = rulesetExpansions.filter((c) => c.isHomebrew);
 
-  const homebrewExpansionIds = sortedExpansionIds.filter(
-    (expansionId) =>
-      homebrewExpansionMap[expansionId]?.base?.rulesetId ===
-      dataswornRulesetId,
-  );
+  const homebrewExpansionIds = sortedExpansionIds.filter((expansionId) => {
+    const filedRulesetId =
+      homebrewExpansionMap[expansionId]?.base?.rulesetId;
+    return (
+      filedRulesetId !== undefined &&
+      (filedRulesetId === dataswornRulesetId ||
+        filedRulesetId === catalogueRulesetId)
+    );
+  });
 
   const notFoundExpansionIds = Object.keys(enabledExpansionMap).filter(
     (key) =>

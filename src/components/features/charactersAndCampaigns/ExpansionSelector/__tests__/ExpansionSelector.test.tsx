@@ -49,7 +49,10 @@ describe("ExpansionSelector", () => {
     });
   });
 
-  function renderSelector(dataswornRulesetId: string): string {
+  function renderSelector(
+    dataswornRulesetId?: string,
+    catalogueRulesetId?: string,
+  ): string {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -57,6 +60,7 @@ describe("ExpansionSelector", () => {
       root?.render(
         <ThemeProvider theme={theme}>
           <ExpansionSelector
+            catalogueRulesetId={catalogueRulesetId}
             dataswornRulesetId={dataswornRulesetId}
             enabledExpansionMap={{}}
             toggleEnableExpansion={vi.fn()}
@@ -121,5 +125,63 @@ describe("ExpansionSelector", () => {
     expect(text).toContain("Ironsmith");
     expect(text).not.toContain("Sundered Isles");
     expect(text).not.toContain("Starsmith Expanded Oracles");
+  });
+
+  it("given a user copy of classic, offers classic's expansions and homebrew filed under either id", () => {
+    // The copy's catalogue id is its own, but its Datasworn id stays
+    // `classic` (#272). Homebrew made under the built-in is filed by
+    // that Datasworn id; homebrew made under the copy is filed by the
+    // copy's catalogue id today. Both are this ruleset's expansions.
+    useStore.setState((store) => {
+      store.homebrew.collections = {
+        "builtin-homebrew": homebrewEntry(
+          "builtin-homebrew",
+          "Classic Filed Homebrew",
+          "classic",
+        ),
+        "copy-homebrew": homebrewEntry(
+          "copy-homebrew",
+          "Copy Filed Homebrew",
+          "user-copy-1",
+        ),
+        "sf-homebrew": homebrewEntry(
+          "sf-homebrew",
+          "Starforged Homebrew",
+          "starforged",
+        ),
+      };
+      store.homebrew.sortedHomebrewCollectionIds = [
+        "builtin-homebrew",
+        "copy-homebrew",
+        "sf-homebrew",
+      ];
+    });
+
+    const text = renderSelector("classic", "user-copy-1");
+
+    expect(text).toContain("Ironsworn: Delve");
+    expect(text).toContain("Classic Filed Homebrew");
+    expect(text).toContain("Copy Filed Homebrew");
+    expect(text).not.toContain("Starforged Homebrew");
+    expect(text).not.toContain("Sundered Isles");
+  });
+
+  it("given no ruleset yet, offers nothing", () => {
+    useStore.setState((store) => {
+      store.homebrew.collections = {
+        "classic-homebrew": homebrewEntry(
+          "classic-homebrew",
+          "Classic Homebrew",
+          "classic",
+        ),
+      };
+      store.homebrew.sortedHomebrewCollectionIds = ["classic-homebrew"];
+    });
+
+    const text = renderSelector(undefined, undefined);
+
+    expect(text).not.toContain("Ironsworn: Delve");
+    expect(text).not.toContain("Sundered Isles");
+    expect(text).not.toContain("Classic Homebrew");
   });
 });

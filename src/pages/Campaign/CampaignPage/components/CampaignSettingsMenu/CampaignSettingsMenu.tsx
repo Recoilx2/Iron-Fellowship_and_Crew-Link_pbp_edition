@@ -402,6 +402,7 @@ export function CampaignSettingsMenu() {
         onClose={() => setIsEditCampaignOpen(false)}
       />
       <ExpansionSelectorDialog
+        catalogueRulesetId={campaignRulesetId}
         dataswornRulesetId={dataswornRulesetId}
         open={expansionSelectorDialogOpen}
         onClose={() => setExpansionSelectorDialogOpen(false)}

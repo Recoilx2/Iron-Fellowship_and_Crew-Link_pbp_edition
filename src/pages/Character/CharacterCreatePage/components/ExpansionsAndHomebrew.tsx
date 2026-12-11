@@ -25,6 +25,7 @@ export function ExpansionsAndHomebrew(props: CharacterDetailsProps) {
         defaultValue={{}}
         render={({ field }) => (
           <ExpansionSelector
+            catalogueRulesetId={catalogueRulesetId}
             dataswornRulesetId={dataswornRulesetId}
             enabledExpansionMap={field.value}
             toggleEnableExpansion={(changes) =>

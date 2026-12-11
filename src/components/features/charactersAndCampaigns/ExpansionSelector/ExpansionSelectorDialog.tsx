@@ -7,12 +7,14 @@ import { useStore } from "stores/store";
 export interface ExpansionSelectorDialogProps {
   /** The Datasworn id of the play context's ruleset; see ExpansionSelector. */
   dataswornRulesetId?: string;
+  /** The catalogue id of the same ruleset; see ExpansionSelector. */
+  catalogueRulesetId?: string;
   open: boolean;
   onClose: () => void;
 }
 
 export function ExpansionSelectorDialog(props: ExpansionSelectorDialogProps) {
-  const { dataswornRulesetId, open, onClose } = props;
+  const { catalogueRulesetId, dataswornRulesetId, open, onClose } = props;
 
   const characterId = useStore(
     (store) => store.characters.currentCharacter.currentCharacterId
@@ -97,6 +99,7 @@ export function ExpansionSelectorDialog(props: ExpansionSelectorDialogProps) {
       </DialogTitleWithCloseButton>
       <DialogContent>
         <ExpansionSelector
+          catalogueRulesetId={catalogueRulesetId}
           dataswornRulesetId={dataswornRulesetId}
           enabledExpansionMap={enabledExpansions}
           toggleEnableExpansion={toggleEnableExpansion}

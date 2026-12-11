@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
   campaignUrl,
+  createCampaignAs,
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
@@ -48,15 +49,7 @@ test.describe("expansion selector ruleset", () => {
   ): Promise<string> {
     // Co-op makes the founder a GM, so the campaign settings menu shows
     // the expansions entry.
-    const { data, error } = await gm.client.rpc("create_campaign", {
-      cname: name,
-      ctype: "co-op",
-      cruleset: rulesetId,
-    });
-    if (error || !data) {
-      throw new Error(`e2e: could not create campaign: ${error?.message}`);
-    }
-    const campaignId = Array.isArray(data) ? data[0] : data;
+    const campaignId = await createCampaignAs(gm, name, "co-op", rulesetId);
     campaignIds.push(campaignId);
     return campaignId;
   }

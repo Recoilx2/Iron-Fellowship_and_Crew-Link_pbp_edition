@@ -268,6 +268,7 @@ export function CharacterSettingsMenu(props: CharacterSettingsMenuProps) {
         </MenuItem>
       </Menu>
       <ExpansionSelectorDialog
+        catalogueRulesetId={characterRulesetId}
         dataswornRulesetId={dataswornRulesetId}
         open={expansionSelectorDialogOpen}
         onClose={() => setExpansionSelectorDialogOpen(false)}
