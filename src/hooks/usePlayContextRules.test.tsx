@@ -8,6 +8,53 @@ import { createRoot, type Root } from "react-dom/client";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const setRuleset = vi.hoisted(() => vi.fn(async () => {}));
+
+// The live-ruleset listener (#290) crosses the Supabase client boundary:
+// a fake client stands in for realtime-js, and tests deliver the
+// trigger's id-only messages through its channels.
+const fakeRealtime = vi.hoisted(() => {
+  type MessageCallback = (message: unknown) => void;
+  interface FakeChannel {
+    topic: string;
+    messages: MessageCallback[];
+    on(type: string, filter: unknown, cb: MessageCallback): FakeChannel;
+    subscribe(cb: () => void): FakeChannel;
+  }
+  const open = new Map<string, FakeChannel>();
+  const client = {
+    channel(topic: string): FakeChannel {
+      const existing = open.get(topic);
+      if (existing) return existing;
+      const channel: FakeChannel = {
+        topic,
+        messages: [],
+        on(_type, _filter, cb) {
+          this.messages.push(cb);
+          return this;
+        },
+        subscribe() {
+          return this;
+        },
+      };
+      open.set(topic, channel);
+      return channel;
+    },
+    removeChannel: vi.fn(async (channel: FakeChannel) => {
+      if (open.get(channel.topic) === channel) open.delete(channel.topic);
+      return "ok";
+    }),
+  };
+  const deliver = (topic: string, payload: unknown) => {
+    for (const cb of open.get(topic)?.messages ?? []) {
+      cb({ event: "refresh", payload });
+    }
+  };
+  return { client, open, deliver };
+});
+vi.mock("config/supabase.config", () => ({
+  getSupabaseClient: () => fakeRealtime.client,
+}));
+
 const unsubscribeHomebrew = vi.hoisted(() => vi.fn(() => {}));
 const subscribeToHomebrewContent = vi.hoisted(() =>
   vi.fn(() => unsubscribeHomebrew)
@@ -122,6 +169,39 @@ describe("usePlayContextRules (#287)", () => {
 
     expect(setRuleset).not.toHaveBeenCalled();
     expect(subscribeToHomebrewContent).toHaveBeenCalledWith(["delve"]);
+  });
+
+  it("rebuilds when its own ruleset updates live, and not for another ruleset (#290)", () => {
+    renderProbe({ rulesetId: "starforged", expansionIds: [] });
+
+    expect(setRuleset).toHaveBeenCalledTimes(1);
+    expect([...fakeRealtime.open.keys()]).toContain("ruleset:starforged");
+
+    // The trigger's id-only message for this ruleset rebuilds it through
+    // the catalogue load (setRuleset), with no context change.
+    act(() =>
+      fakeRealtime.deliver("ruleset:starforged", {
+        kind: "refresh",
+        id: "starforged",
+      })
+    );
+
+    expect(setRuleset).toHaveBeenCalledTimes(2);
+    expect(setRuleset).toHaveBeenLastCalledWith("starforged");
+
+    // A message naming another ruleset rebuilds nothing, and neither
+    // does a broadcast on a topic this context never joined.
+    act(() =>
+      fakeRealtime.deliver("ruleset:starforged", {
+        kind: "refresh",
+        id: "classic",
+      })
+    );
+    act(() =>
+      fakeRealtime.deliver("ruleset:classic", { kind: "refresh", id: "classic" })
+    );
+
+    expect(setRuleset).toHaveBeenCalledTimes(2);
   });
 
   it("unsubscribes from the expansions on unmount", () => {

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useStore } from "stores/store";
 import { useListenToHomebrewContent } from "stores/homebrew/useListenToHomebrewContent";
+import { useListenToRulesetUpdates } from "hooks/useListenToRulesetUpdates";
 import { logError } from "functions/errorReference";
 
 /**
@@ -11,6 +12,13 @@ import { logError } from "functions/errorReference";
  * campaign's expansions). Changing the ruleset loads it, changing the
  * expansions resubscribes to their homebrew content; either rebuilds the
  * rules. With no ruleset recorded nothing loads, as before.
+ *
+ * The context also listens for its ruleset changing live (#290): the
+ * ruleset's broadcast topic carries an id-only message on any update
+ * (importing over it, later builder edits), and hearing it reloads the
+ * ruleset through the catalogue and rebuilds — an open campaign picks up
+ * the new rules with no reload, while a context on another ruleset hears
+ * nothing.
  */
 export function usePlayContextRules(
   rulesetId: string | undefined,
@@ -25,6 +33,14 @@ export function usePlayContextRules(
       );
     }
   }, [rulesetId, setRuleset]);
+
+  useListenToRulesetUpdates(rulesetId, () => {
+    if (rulesetId) {
+      setRuleset(rulesetId).catch((e) =>
+        logError("usePlayContextRules", e)
+      );
+    }
+  });
 
   useListenToHomebrewContent(expansionIds ?? []);
 }

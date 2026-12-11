@@ -53,6 +53,9 @@ vi.mock(
 vi.mock("stores/homebrew/useListenToHomebrewContent", () => ({
   useListenToHomebrewContent: () => {},
 }));
+vi.mock("hooks/useListenToRulesetUpdates", () => ({
+  useListenToRulesetUpdates: () => {},
+}));
 vi.mock("providers/ThemeProvider/useSyncTheme", () => ({
   useSyncTheme: () => {},
 }));

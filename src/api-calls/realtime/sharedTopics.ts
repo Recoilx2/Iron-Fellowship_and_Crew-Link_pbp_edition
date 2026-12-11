@@ -37,6 +37,17 @@ export function channelSharedTopic(channelId: string): string {
 }
 
 /**
+ * The private topic a ruleset's own update trigger broadcasts on (#290,
+ * decision #276): an id-only message whenever the ruleset row changes.
+ * Unlike the campaign families above it is not membership-checked: any
+ * signed-in user may listen, and listeners reload the ruleset through the
+ * catalogue (whose read rule admits every signed-in user).
+ */
+export function rulesetTopic(rulesetId: string): string {
+  return `ruleset:${rulesetId}`;
+}
+
+/**
  * The campaign's shared topic, plus its GM topic only for GMs. A player
  * joining campaign-gm:* is denied by RLS; doing so on every listener burns
  * authorize probes and adds a REST fetch/reconcile for a join that can
