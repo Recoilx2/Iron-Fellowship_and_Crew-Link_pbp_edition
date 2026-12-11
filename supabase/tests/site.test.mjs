@@ -60,6 +60,41 @@ describe("site container", () => {
     assert.equal(siteConfig.name, defaultName);
     const indexHtml = readFileSync(join(dir, "..", "index.html"), "utf8");
     assert.equal(indexHtml.match(/<title>([^<]+)<\/title>/)?.[1], defaultName);
+    // No static og:site_name in the built page: HeadProvider writes the
+    // sole tag at runtime from the site config, and a second static tag
+    // made the browser test's locator match two elements in CI (#294).
+    assert.ok(
+      !indexHtml.includes('property="og:site_name"'),
+      "built page carries a duplicate static og:site_name tag",
+    );
+  });
+
+  it("ships one neutral link-preview picture instead of the branded ones", () => {
+    // Every theme previews with the same neutral picture (#294): the old
+    // per-family opengraph images baked a site name and hostname into
+    // the preview, so they no longer ship.
+    assert.ok(
+      exists("../public/assets/opengraph-default.png"),
+      "neutral opengraph image is not shipped",
+    );
+    for (const branded of [
+      "../public/assets/ironsworn/opengraph-default.png",
+      "../public/assets/starforged/opengraph-default.png",
+      // The branded preview's source template ships from public/ too.
+      "../public/assets/ironsworn/ironsworn-opengraph-template.svg",
+    ]) {
+      assert.ok(!exists(branded), `${branded} still ships`);
+    }
+    const indexHtml = readFileSync(join(dir, "..", "index.html"), "utf8");
+    assert.ok(
+      indexHtml.includes("/assets/opengraph-default.png"),
+      "built page does not reference the neutral preview picture",
+    );
+    assert.ok(
+      !indexHtml.includes("/assets/ironsworn/opengraph") &&
+        !indexHtml.includes("/assets/starforged/opengraph"),
+      "built page still references a branded preview picture",
+    );
   });
 
   it("builds an arbitrary ruleset id with the generic fallback env", () => {

@@ -6,7 +6,7 @@ import { Themes } from "providers/ThemeProvider/themes/theme.types";
  * rulesets (`/config/rulesets/`). Renaming the site is a file edit here,
  * never a rebuild (#294, decision #277).
  */
-export const SITE_CONFIG_PATH = "/config/site.json";
+const SITE_CONFIG_PATH = "/config/site.json";
 
 export interface SiteConfig {
   name: string;
@@ -14,7 +14,7 @@ export interface SiteConfig {
 }
 
 /** The site name and the theme outside any campaign when no config names them. */
-export const DEFAULT_SITE_CONFIG: SiteConfig = {
+const DEFAULT_SITE_CONFIG: SiteConfig = {
   name: "Iron Fellowship",
   theme: Themes.Sunset,
 };
@@ -35,7 +35,7 @@ const THEME_VALUES: string[] = Object.values(Themes);
  * A config names the site and may name its theme; each field falls back to
  * the default on its own, so one malformed field never loses the other.
  */
-export function parseSiteConfig(value: unknown): SiteConfig {
+function parseSiteConfig(value: unknown): SiteConfig {
   if (!isRecord(value)) {
     return { ...DEFAULT_SITE_CONFIG };
   }

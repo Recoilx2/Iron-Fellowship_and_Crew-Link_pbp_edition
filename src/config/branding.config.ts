@@ -19,13 +19,12 @@ const shippedFavicons: Record<Themes, string> = {
   [Themes.Myriad]: "/theme/myriad.svg",
 };
 
-/** The shipped opengraph image for each theme family. */
-const openGraphFolders: Record<Themes, string> = {
-  [Themes.Sunset]: "ironsworn",
-  [Themes.Hinterlands]: "ironsworn",
-  [Themes.Eidolon]: "starforged",
-  [Themes.Myriad]: "starforged",
-};
+/**
+ * The one shipped link-preview picture, for every theme: it carries no
+ * baked-in site name or hostname, so a renamed site never previews
+ * under another brand (#294).
+ */
+const openGraphPath = "/assets/opengraph-default.png";
 
 /**
  * Branding for the whole site, read from the server config loaded at
@@ -42,7 +41,7 @@ export function getAppBranding(): AppBranding {
     title: site.name,
     description: appDetails.description,
     faviconPath: shippedFavicons[theme],
-    openGraphPath: `/assets/${openGraphFolders[theme]}/opengraph-default.png`,
+    openGraphPath,
     theme,
   };
 }
