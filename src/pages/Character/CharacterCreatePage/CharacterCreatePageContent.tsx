@@ -115,7 +115,7 @@ export function CharacterCreatePageContent() {
     !rulesetLoadFailed &&
     (!effectiveRulesetId || activeRulesetId !== effectiveRulesetId);
 
-  const { control, watch, handleSubmit } = useForm<Form>({
+  const { control, watch, handleSubmit, setValue } = useForm<Form>({
     disabled: loading,
   });
 
@@ -161,8 +161,13 @@ export function CharacterCreatePageContent() {
   // Picking another ruleset after a failed load clears the failure, so
   // the effect loads the new pick: a lone user is never stuck on Retry
   // for a ruleset that will never load (PR #503 review, round 1).
+  // Assets chosen under the previous ruleset belong to its catalogue,
+  // so the pick drops them: otherwise they would stay in the form
+  // invisibly (the new ruleset has no card for them) and be stored on
+  // the character (PR #503 review, round 2).
   const handleLoneRulesetChange = (rulesetId: string) => {
     setLoneRulesetId(rulesetId);
+    setValue("assets", []);
     setRulesetLoadFailed(false);
   };
 

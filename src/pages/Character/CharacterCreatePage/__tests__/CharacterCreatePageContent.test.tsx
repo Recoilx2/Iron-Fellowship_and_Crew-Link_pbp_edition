@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
+import type { Control } from "react-hook-form";
+import type { Form } from "../CharacterCreatePageContent";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -41,12 +43,59 @@ vi.mock("../components/CharacterDetails", () => ({
 vi.mock("../components/ExpansionsAndHomebrew", () => ({
   ExpansionsAndHomebrew: () => null,
 }));
-vi.mock("../components/Stats", () => ({
-  Stats: () => <div>stats-form</div>,
-}));
-vi.mock("../components/Assets", () => ({
-  Assets: () => <div>assets-form</div>,
-}));
+vi.mock("../components/Stats", async () => {
+  // Register one stat the way the real section does, so submitting the
+  // form can read the stats map as it does for a real character.
+  const { Controller } = await import("react-hook-form");
+  type StatsMockProps = {
+    control: Control<Form>;
+  };
+  return {
+    Stats: (props: StatsMockProps) => (
+      <div>
+        stats-form
+        <Controller
+          name={"stats.edge"}
+          control={props.control}
+          defaultValue={2}
+          render={({ field }) => <input {...field} />}
+        />
+      </div>
+    ),
+  };
+});
+vi.mock("../components/Assets", async () => {
+  // Mirror the real Assets section's form behaviour (a field array the
+  // user appends to) so a test can put an asset into the form; the real
+  // section's catalogue and dialogs are the boundary this page test
+  // does not exercise.
+  const { useFieldArray } = await import("react-hook-form");
+  type AssetsMockProps = {
+    control: Control<Form>;
+  };
+  return {
+    Assets: (props: AssetsMockProps) => {
+      const { fields, append } = useFieldArray({
+        control: props.control,
+        name: "assets",
+        keyName: "hook-form-id",
+      });
+      return (
+        <div>
+          assets-form {fields.map((field) => field.id).join(",")}
+          <button
+            type={"button"}
+            onClick={() =>
+              append({ id: "starship-asset", enabledAbilities: {}, order: 0 })
+            }
+          >
+            Add Test Asset
+          </button>
+        </div>
+      );
+    },
+  };
+});
 vi.mock("api-calls/campaign/addCharacterToCampaign", () => ({
   addCharacterToCampaign: vi.fn(async () => {}),
 }));
@@ -85,7 +134,7 @@ import { CharacterCreatePageContent } from "../CharacterCreatePageContent";
 
 const theme = createTheme();
 
-describe("CharacterCreatePageContent in a campaign", () => {
+describe("CharacterCreatePageContent", () => {
   let root: Root | undefined;
   let container: HTMLDivElement | undefined;
 
@@ -122,6 +171,7 @@ describe("CharacterCreatePageContent in a campaign", () => {
     });
   }
 
+  describe("in a campaign", () => {
   it("does not build the form from the start-up ruleset until the campaign's ruleset load settles", async () => {
     const view = renderPage();
     await settle();
@@ -185,6 +235,9 @@ describe("CharacterCreatePageContent in a campaign", () => {
     expect(view.textContent).not.toContain("stats-form");
   });
 
+  });
+
+  describe("on its own (a lone character)", () => {
   it("offers the catalogue rulesets for a lone character and loads the pick (#302)", async () => {
     searchParams.current = "";
     listRulesets.mockResolvedValue([
@@ -338,5 +391,88 @@ describe("CharacterCreatePageContent in a campaign", () => {
     await settle();
 
     expect(view.textContent).toContain("stats-form");
+  });
+
+  it("drops assets chosen under the previous ruleset when a lone character switches ruleset (#302)", async () => {
+    searchParams.current = "";
+    listRulesets.mockResolvedValue([
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+      {
+        id: "starforged",
+        name: "Starforged",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+    ]);
+
+    const view = renderPage();
+    await settle();
+    expect(view.textContent).toContain("assets-form");
+
+    async function pickRuleset(name: string) {
+      const picker = view.querySelector('[role="combobox"]');
+      expect(picker).not.toBeNull();
+      act(() => {
+        picker?.dispatchEvent(
+          new MouseEvent("mousedown", { bubbles: true })
+        );
+      });
+      await settle();
+      const option = Array.from(
+        document.body.querySelectorAll('[role="option"]')
+      ).find((element) => element.textContent?.trim() === name);
+      expect(option).toBeDefined();
+      act(() => {
+        option?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await settle();
+    }
+
+    // Pick Starforged and choose one of its assets.
+    await pickRuleset("Starforged");
+    state.rules.activeRulesetId = "starforged";
+    renderPage();
+    await settle();
+
+    const addAsset = Array.from(view.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Add Test Asset")
+    );
+    expect(addAsset).toBeDefined();
+    act(() => {
+      addAsset?.click();
+    });
+    await settle();
+    expect(view.textContent).toContain("starship-asset");
+
+    // Switch back to Ironsworn: the Starship asset belongs to the
+    // previous ruleset, so it must neither show nor be submitted.
+    await pickRuleset("Ironsworn");
+    state.rules.activeRulesetId = "classic";
+    renderPage();
+    await settle();
+
+    expect(view.textContent).not.toContain("starship-asset");
+
+    const createButton = Array.from(view.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Create Character")
+    );
+    expect(createButton).toBeDefined();
+    act(() => {
+      createButton?.click();
+    });
+    await settle();
+
+    expect(createCharacter).toHaveBeenCalledTimes(1);
+    const submittedArgs = createCharacter.mock.calls as unknown[][];
+    expect(submittedArgs[0]?.[2]).toEqual([]);
+    expect(submittedArgs[0]?.[5]).toBe("classic");
+  });
   });
 });

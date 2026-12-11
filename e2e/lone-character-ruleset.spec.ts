@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import {
   campaignUrl,
+  createCampaignAs,
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
@@ -149,15 +150,9 @@ test.describe("lone character ruleset", () => {
     // An Ironsworn campaign on the same stack: its add-character dialog
     // offers a lone Ironsworn character created for the occasion, and
     // does not offer the Starforged one.
-    const { data, error } = await gm.client.rpc("create_campaign", {
-      cname: campaignName,
-      ctype: "co-op",
-      cruleset: "classic",
-    });
-    if (error || !data) {
-      throw new Error(`e2e: could not create campaign: ${error?.message}`);
-    }
-    const campaignId = Array.isArray(data) ? data[0] : data;
+    // create_campaign defaults to the classic ruleset, so the shared
+    // fixture (which omits the ruleset) makes the Ironsworn campaign.
+    const campaignId = await createCampaignAs(gm, campaignName, "co-op");
     campaignIds.push(campaignId);
 
     // Generate the id locally: INSERT ... RETURNING re-checks the row
