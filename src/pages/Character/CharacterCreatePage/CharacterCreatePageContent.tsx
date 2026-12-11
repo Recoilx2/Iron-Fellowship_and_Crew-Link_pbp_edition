@@ -234,7 +234,12 @@ export function CharacterCreatePageContent() {
               <Alert severity={"error"}>Error loading your rulesets.</Alert>
             )}
             <CharacterDetails control={control} watch={watch} />
-            {!campaignId && <ExpansionsAndHomebrew control={control} />}
+            {!campaignId && (
+              <ExpansionsAndHomebrew
+                control={control}
+                catalogueRulesetId={effectiveRulesetId}
+              />
+            )}
             <Stats control={control} />
             <Assets control={control} campaignId={campaignId || undefined} />
             <Box display={"flex"} justifyContent={"flex-end"}>

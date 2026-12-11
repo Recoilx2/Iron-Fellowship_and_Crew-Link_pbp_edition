@@ -1,5 +1,3 @@
-import { useMemo } from "react";
-import { getActiveRulesetId } from "data/activeRuleset";
 import { useStore } from "stores/store";
 import {
   Box,
@@ -14,38 +12,37 @@ import { ExpansionRow } from "./ExpansionRow";
 import { buildExpansionChanges } from "./expansionCascade";
 
 export interface ExpansionSelectorProps {
+  /**
+   * The Datasworn id of the ruleset to offer expansions for, not its
+   * catalogue id: a user copy of `classic` keeps the Datasworn id
+   * `classic`, so it is offered classic's expansions (decision #272).
+   * Undefined while that ruleset has not loaded, so nothing is offered.
+   */
+  dataswornRulesetId?: string;
   enabledExpansionMap: Record<string, boolean>;
   toggleEnableExpansion: (changes: Record<string, boolean>) => void;
 }
 
 export function ExpansionSelector(props: ExpansionSelectorProps) {
-  const { enabledExpansionMap, toggleEnableExpansion } = props;
-  const activeRulesetId = getActiveRulesetId();
+  const { dataswornRulesetId, enabledExpansionMap, toggleEnableExpansion } =
+    props;
 
   const homebrewExpansionMap = useStore((store) => store.homebrew.collections);
   const sortedExpansionIds = useStore(
     (store) => store.homebrew.sortedHomebrewCollectionIds,
   );
-  // Mounted expansions are registered while the base ruleset loads. Reading
-  // it here makes this list refresh once that registration has finished.
-  const baseRuleset = useStore((store) => store.rules.baseRuleset);
 
-  const rulesetExpansions = useMemo(
-    () =>
-      Object.values(
-        includedExpansions[baseRuleset?._id ?? activeRulesetId] ??
-          includedExpansions[activeRulesetId] ??
-          {},
-      ),
-    [activeRulesetId, baseRuleset],
-  );
+  const rulesetExpansions = dataswornRulesetId
+    ? Object.values(includedExpansions[dataswornRulesetId] ?? {})
+    : [];
 
   const officialExpansions = rulesetExpansions.filter((c) => !c.isHomebrew);
   const thirdPartyExpansions = rulesetExpansions.filter((c) => c.isHomebrew);
 
   const homebrewExpansionIds = sortedExpansionIds.filter(
     (expansionId) =>
-      homebrewExpansionMap[expansionId]?.base?.rulesetId === activeRulesetId,
+      homebrewExpansionMap[expansionId]?.base?.rulesetId ===
+      dataswornRulesetId,
   );
 
   const notFoundExpansionIds = Object.keys(enabledExpansionMap).filter(
