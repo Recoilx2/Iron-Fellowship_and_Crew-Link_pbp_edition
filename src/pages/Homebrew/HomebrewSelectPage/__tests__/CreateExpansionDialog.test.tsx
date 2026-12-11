@@ -188,6 +188,55 @@ describe("CreateExpansionDialog (#304)", () => {
     );
   });
 
+  it("stores a picked user ruleset's Datasworn id, which its editor resolves back to the row", async () => {
+    // A user ruleset's catalogue id is its row's generated id (#272),
+    // while the collection files the package's Datasworn id (#299):
+    // the editor resolves that filed id back to this row in the
+    // catalogue load (#304 review round 1), so the pick made here is
+    // the start of that chain.
+    listRulesets.mockResolvedValue([
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+      {
+        id: "user-row-id",
+        name: "My Ruleset",
+        source: "user",
+        hasRow: true,
+        creator: "user-1",
+      },
+    ]);
+    loadRuleset.mockImplementation(async (id: string) => ({
+      id,
+      name: id === "user-row-id" ? "My Ruleset" : "Ironsworn",
+      package: {
+        _id: id === "user-row-id" ? "mine" : "classic",
+        title: id === "user-row-id" ? "My Ruleset" : "Ironsworn",
+      },
+      settings: {},
+    }));
+
+    await renderDialog();
+    await pickRuleset("My Ruleset");
+    typeCollectionName("Mine Homebrew");
+
+    await act(async () => {
+      createButton()?.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(loadRuleset).toHaveBeenCalledWith("user-row-id");
+    expect(createExpansion).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Mine Homebrew", rulesetId: "mine" }),
+    );
+  });
+
   it("disables Create Expansion until the ruleset catalogue settles", async () => {
     listRulesets.mockReturnValue(new Promise(() => {}));
 

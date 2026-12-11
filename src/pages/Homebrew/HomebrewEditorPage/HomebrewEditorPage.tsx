@@ -3,6 +3,7 @@ import {
   Box,
   Button,
   LinearProgress,
+  Stack,
   Typography,
 } from "@mui/material";
 import {
@@ -63,7 +64,8 @@ export function HomebrewEditorPage() {
     (store) =>
       store.homebrew.collections[homebrewId ?? ""]?.base?.rulesetId
   );
-  useHomebrewCollectionRuleset(collectionRulesetId);
+  const { awaitingRulesetLoad, loadFailed, retryLoad } =
+    useHomebrewCollectionRuleset(collectionRulesetId);
 
   const [searchParams] = useSearchParams();
   const [selectedTab, setSelectedTab] = useState(
@@ -189,53 +191,67 @@ export function HomebrewEditorPage() {
       <Head title={homebrewName} />
       <PageHeader label={homebrewName} {...getPageHeaderProps()} />
       <PageContent isPaper>
-        {rulesetLoadError && (
-          <Alert severity={"error"} sx={{ mb: 2 }}>
-            {rulesetLoadError}
-          </Alert>
-        )}
-        <Box
-          sx={{
-            mx: { xs: -2, sm: -3 },
-          }}
-        >
-          <StyledTabs
-            value={selectedTab}
-            onChange={(evt, value) => handleTabChange(value)}
-            sx={(theme) => ({
-              borderTopRightRadius: theme.shape.borderRadius,
-              borderTopLeftRadius: theme.shape.borderRadius,
-            })}
+        {loadFailed ? (
+          <Stack spacing={2}>
+            <Alert severity={"error"}>
+              {rulesetLoadError ??
+                "Could not load this collection's ruleset."}
+            </Alert>
+            <Box>
+              <Button variant={"outlined"} type={"button"} onClick={retryLoad}>
+                Retry
+              </Button>
+            </Box>
+          </Stack>
+        ) : awaitingRulesetLoad ? (
+          <Stack spacing={2}>
+            <LinearProgress />
+            <Typography>Loading this collection’s ruleset…</Typography>
+          </Stack>
+        ) : (
+          <Box
+            sx={{
+              mx: { xs: -2, sm: -3 },
+            }}
           >
-            <StyledTab label={"About"} value={TABS.ABOUT} />
-            <StyledTab label={"Rules"} value={TABS.RULES} />
-            <StyledTab label={"Moves"} value={TABS.MOVES} />
-            <StyledTab label={"Oracles"} value={TABS.ORACLES} />
-            <StyledTab label={"Assets"} value={TABS.ASSETS} />
-          </StyledTabs>
-          <Box role={"tabpanel"} sx={{ px: { xs: 2, sm: 3 } }}>
-            {selectedTab === TABS.ABOUT && (
-              <AboutSection
-                id={homebrewId}
-                isEditor={isEditor}
-                isViewer={isViewer}
-                isOwner={isOwner}
-              />
-            )}
-            {selectedTab === TABS.RULES && (
-              <RulesSection id={homebrewId} isEditor={isEditor} />
-            )}
-            {selectedTab === TABS.MOVES && (
-              <MovesSection homebrewId={homebrewId} isEditor={isEditor} />
-            )}
-            {selectedTab === TABS.ORACLES && (
-              <OracleSection id={homebrewId} isEditor={isEditor} />
-            )}
-            {selectedTab === TABS.ASSETS && (
-              <AssetsSection homebrewId={homebrewId} isEditor={isEditor} />
-            )}
+            <StyledTabs
+              value={selectedTab}
+              onChange={(evt, value) => handleTabChange(value)}
+              sx={(theme) => ({
+                borderTopRightRadius: theme.shape.borderRadius,
+                borderTopLeftRadius: theme.shape.borderRadius,
+              })}
+            >
+              <StyledTab label={"About"} value={TABS.ABOUT} />
+              <StyledTab label={"Rules"} value={TABS.RULES} />
+              <StyledTab label={"Moves"} value={TABS.MOVES} />
+              <StyledTab label={"Oracles"} value={TABS.ORACLES} />
+              <StyledTab label={"Assets"} value={TABS.ASSETS} />
+            </StyledTabs>
+            <Box role={"tabpanel"} sx={{ px: { xs: 2, sm: 3 } }}>
+              {selectedTab === TABS.ABOUT && (
+                <AboutSection
+                  id={homebrewId}
+                  isEditor={isEditor}
+                  isViewer={isViewer}
+                  isOwner={isOwner}
+                />
+              )}
+              {selectedTab === TABS.RULES && (
+                <RulesSection id={homebrewId} isEditor={isEditor} />
+              )}
+              {selectedTab === TABS.MOVES && (
+                <MovesSection homebrewId={homebrewId} isEditor={isEditor} />
+              )}
+              {selectedTab === TABS.ORACLES && (
+                <OracleSection id={homebrewId} isEditor={isEditor} />
+              )}
+              {selectedTab === TABS.ASSETS && (
+                <AssetsSection homebrewId={homebrewId} isEditor={isEditor} />
+              )}
+            </Box>
           </Box>
-        </Box>
+        )}
       </PageContent>
     </>
   );

@@ -134,6 +134,33 @@ export function createRulesetCatalogue(
             `Ruleset ${id} (${row.name}) cannot be loaded: this ruleset's file is missing on the server`,
           );
         }
+        // Homebrew collections file their ruleset by its Datasworn id
+        // (#299), which for a user ruleset is not its catalogue row id
+        // (#272): resolve that id to the row whose content carries it,
+        // the dual-match the expansion selector already offers (#303),
+        // so a collection made for a user ruleset opens in the editor
+        // (#304). A failed resolve keeps the failure below (#455).
+        let byDataswornId: RulesetTableRow | undefined;
+        try {
+          byDataswornId = await loader.loadRulesetRowByDataswornId(id);
+        } catch {
+          byDataswornId = undefined;
+        }
+        if (byDataswornId?.source === "user") {
+          if (!isRecord(byDataswornId.content)) {
+            throw new Error(
+              `Ruleset ${byDataswornId.id} is missing its content`,
+            );
+          }
+          return {
+            id: byDataswornId.id,
+            name: byDataswornId.name,
+            package: byDataswornId.content as unknown as Datasworn.Ruleset,
+            settings: isRecord(byDataswornId.settings)
+              ? { ...byDataswornId.settings }
+              : {},
+          };
+        }
         if (rowError) {
           throw rowError;
         }
@@ -151,7 +178,11 @@ export function list(): Promise<RulesetCatalogueEntry[]> {
   return defaultCatalogue.list();
 }
 
-/** Loads one ruleset's package and raw settings. Rejects for an unknown id. */
+/**
+ * Loads one ruleset's package and raw settings by catalogue id, or by a
+ * user ruleset's Datasworn id (the id homebrew collections file, #299).
+ * Rejects for an unknown id.
+ */
 export function load(id: string): Promise<LoadedRuleset> {
   return defaultCatalogue.load(id);
 }

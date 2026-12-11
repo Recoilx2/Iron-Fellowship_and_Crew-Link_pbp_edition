@@ -14,6 +14,7 @@ const defaultLoader = vi.hoisted(() => ({
   loadMounted: vi.fn(),
   listRulesetRows: vi.fn(),
   loadRulesetRow: vi.fn(),
+  loadRulesetRowByDataswornId: vi.fn(),
 }));
 
 vi.mock("../rulesetCatalogueLoader", () => ({
@@ -49,6 +50,15 @@ function fakeLoader(rows: RulesetTableRow[] = []) {
     loadRulesetRow: vi.fn(
       async (id: string): Promise<RulesetTableRow | undefined> =>
         rows.find((row) => row.id === id),
+    ),
+    loadRulesetRowByDataswornId: vi.fn(
+      async (dataswornId: string): Promise<RulesetTableRow | undefined> =>
+        rows.find(
+          (row) =>
+            typeof row.content === "object" &&
+            row.content !== null &&
+            (row.content as { _id?: unknown })._id === dataswornId,
+        ),
     ),
   };
 }
@@ -153,6 +163,39 @@ describe("ruleset catalogue", () => {
     });
     expect(loader.loadBuiltIn).not.toHaveBeenCalled();
     expect(loader.loadMounted).not.toHaveBeenCalled();
+    expect(loader.loadRulesetRowByDataswornId).not.toHaveBeenCalled();
+  });
+
+  it("loads a user ruleset by its Datasworn id, as a homebrew collection files it (#304)", async () => {
+    // A homebrew collection stores its ruleset's Datasworn id (#299),
+    // which for a user ruleset is not its catalogue row id (#272). The
+    // editor loads by that stored id, so the catalogue resolves it to
+    // the row whose content carries it.
+    const content = {
+      _id: "mine",
+      type: "ruleset",
+    } as unknown as Datasworn.Ruleset;
+    const loader = fakeLoader([
+      tableRow({
+        id: "user-ruleset-1",
+        name: "My Ruleset",
+        source: "user",
+        creator: "someone",
+        content,
+        settings: { actionTotalCap: 12 },
+      }),
+    ]);
+    const catalogue = createRulesetCatalogue(loader);
+
+    const loaded = await catalogue.load("mine");
+
+    expect(loader.loadRulesetRowByDataswornId).toHaveBeenCalledWith("mine");
+    expect(loaded).toEqual({
+      id: "user-ruleset-1",
+      name: "My Ruleset",
+      package: content,
+      settings: { actionTotalCap: 12 },
+    });
   });
 
   it("rejects a list when the catalogue read fails, instead of reading as empty", async () => {
@@ -295,6 +338,7 @@ describe("ruleset catalogue", () => {
     expect(defaultLoader.loadMounted).not.toHaveBeenCalled();
     expect(defaultLoader.listRulesetRows).not.toHaveBeenCalled();
     expect(defaultLoader.loadRulesetRow).not.toHaveBeenCalled();
+    expect(defaultLoader.loadRulesetRowByDataswornId).not.toHaveBeenCalled();
   });
 
   it("does not call the loader when the catalogue is created", () => {
@@ -307,5 +351,6 @@ describe("ruleset catalogue", () => {
     expect(loader.loadMounted).not.toHaveBeenCalled();
     expect(loader.listRulesetRows).not.toHaveBeenCalled();
     expect(loader.loadRulesetRow).not.toHaveBeenCalled();
+    expect(loader.loadRulesetRowByDataswornId).not.toHaveBeenCalled();
   });
 });

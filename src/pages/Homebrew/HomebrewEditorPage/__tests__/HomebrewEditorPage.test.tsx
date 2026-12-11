@@ -141,6 +141,22 @@ describe("HomebrewEditorPage (#304)", () => {
     return container;
   }
 
+  function rerenderPage() {
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <HomebrewEditorPage />
+        </ThemeProvider>,
+      );
+    });
+  }
+
+  function retryButton(): HTMLButtonElement | undefined {
+    return Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Retry",
+    ) as HTMLButtonElement | undefined;
+  }
+
   it("loads its collection's ruleset when it differs from the last one loaded", () => {
     const view = renderPage();
 
@@ -162,21 +178,78 @@ describe("HomebrewEditorPage (#304)", () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    // Force the re-render the real store's cleared id would produce on
+    // the next snapshot: without the guard the differs check retries
+    // here, with it the failed id stops the retry.
+    rerenderPage();
 
     expect(setRuleset).toHaveBeenCalledTimes(1);
     expect(setRuleset).toHaveBeenCalledWith("starforged");
   });
 
-  it("shows its collection's ruleset load error instead of failing silently", () => {
-    state.rules.rulesetLoadError =
-      "Ruleset starforged cannot be loaded: this ruleset's file is missing on the server";
+  it("does not render its sections while its collection's ruleset is still loading", () => {
+    // The store still holds classic and the mock load does not update
+    // it, so the collection's ruleset is still awaiting its load: no
+    // section may build against the wrong ruleset's maps.
+    const view = renderPage();
+
+    expect(setRuleset).toHaveBeenCalledWith("starforged");
+    expect(view.textContent).toContain("Loading this collection’s ruleset");
+    expect(view.textContent).not.toContain("about-marker");
+    expect(view.textContent).toContain("Frontier Homebrew");
+  });
+
+  it("shows its collection's ruleset load error instead of its sections when the load fails", async () => {
+    setRuleset.mockImplementation(async () => {
+      state.rules.activeRulesetId = "";
+      state.rules.rulesetLoadError =
+        "Ruleset starforged cannot be loaded: this ruleset's file is missing on the server";
+      throw new Error("Unknown ruleset: starforged");
+    });
 
     const view = renderPage();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
 
     expect(view.textContent).toContain(
       "Ruleset starforged cannot be loaded",
     );
+    expect(view.textContent).not.toContain("about-marker");
     expect(view.textContent).toContain("Frontier Homebrew");
+    expect(retryButton()).toBeDefined();
+  });
+
+  it("loads its collection's ruleset again from the load error's retry button", async () => {
+    let calls = 0;
+    setRuleset.mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) {
+        state.rules.activeRulesetId = "";
+        state.rules.rulesetLoadError = "Unknown ruleset: starforged";
+        throw new Error("Unknown ruleset: starforged");
+      }
+      state.rules.activeRulesetId = "starforged";
+      state.rules.rulesetLoadError = undefined;
+    });
+
+    const view = renderPage();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(retryButton()).toBeDefined();
+
+    await act(async () => {
+      retryButton()?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // The mock store does not notify on its own: re-render as its
+    // snapshot would reach the page.
+    rerenderPage();
+
+    expect(setRuleset).toHaveBeenCalledTimes(2);
+    expect(setRuleset).toHaveBeenLastCalledWith("starforged");
+    expect(view.textContent).toContain("about-marker");
   });
 
   it("does not reload when its collection's ruleset is already loaded", () => {

@@ -1,5 +1,6 @@
 import { Datasworn } from "@datasworn-community/core";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
+import { getRulesetRowByDataswornId } from "api-calls/rulesets/getRulesetRowByDataswornId";
 import { listRulesetRows } from "api-calls/rulesets/listRulesetRows";
 import type { RulesetTableRow } from "api-calls/rulesets/_getRef";
 import { logError } from "functions/errorReference";
@@ -30,6 +31,9 @@ export interface RulesetLoader {
   loadMounted(id: string): Promise<MountedRulesetPackage | undefined>;
   listRulesetRows(): Promise<RulesetTableRow[]>;
   loadRulesetRow(id: string): Promise<RulesetTableRow | undefined>;
+  loadRulesetRowByDataswornId(
+    dataswornId: string,
+  ): Promise<RulesetTableRow | undefined>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -99,6 +103,10 @@ export function createDefaultRulesetLoader(): RulesetLoader {
 
     async loadRulesetRow(id) {
       return getRulesetRow({ rulesetId: id });
+    },
+
+    async loadRulesetRowByDataswornId(dataswornId) {
+      return getRulesetRowByDataswornId({ dataswornId });
     },
   };
 }

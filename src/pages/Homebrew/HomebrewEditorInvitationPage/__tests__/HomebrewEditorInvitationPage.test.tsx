@@ -88,6 +88,8 @@ describe("HomebrewEditorInvitationPage (#304)", () => {
   let container: HTMLDivElement | undefined;
 
   beforeEach(() => {
+    setRuleset.mockResolvedValue(undefined);
+    state.rules.rulesetLoadError = undefined;
     state.rules.activeRulesetId = "classic";
     state.homebrew.collections["collection-1"]!.base!.rulesetId = "starforged";
   });
@@ -124,6 +126,35 @@ describe("HomebrewEditorInvitationPage (#304)", () => {
     expect(view.textContent).toContain("Frontier Homebrew");
     expect(setRuleset).toHaveBeenCalledTimes(1);
     expect(setRuleset).toHaveBeenCalledWith("starforged");
+  });
+
+  it("offers a retry when its collection's ruleset load fails, without blocking the invitation", async () => {
+    setRuleset.mockImplementation(async () => {
+      state.rules.activeRulesetId = "";
+      state.rules.rulesetLoadError = "Unknown ruleset: starforged";
+      throw new Error("Unknown ruleset: starforged");
+    });
+
+    const view = await renderPage();
+
+    // The invitation itself needs no rules, so accepting it is not
+    // gated on the load; the error offers a retry instead of the
+    // page-reload-only banner.
+    expect(view.textContent).toContain("Invitation to Edit");
+    expect(view.textContent).toContain("Unknown ruleset: starforged");
+    const retry = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Retry",
+    ) as HTMLButtonElement | undefined;
+    expect(retry).toBeDefined();
+    expect(setRuleset).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      retry?.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(setRuleset).toHaveBeenCalledTimes(2);
+    expect(setRuleset).toHaveBeenLastCalledWith("starforged");
   });
 
   it("does not reload when its collection's ruleset is already loaded", async () => {
