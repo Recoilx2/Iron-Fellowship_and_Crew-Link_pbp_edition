@@ -29,8 +29,6 @@ describe("supabase compose template", () => {
       "migrations/README.md",
       "site/Dockerfile",
       "site/nginx.conf",
-      "site/game-ironsworn.env",
-      "site/game-starforged.env",
       "mailer/Dockerfile",
       "mailer/package.json",
       "mailer/package-lock.json",
@@ -126,10 +124,11 @@ describe("supabase compose template", () => {
     assert.ok(!/^name\s*:/m.test(text), "fixed project name found");
   });
 
-  it("is per-copy: gateway port is interpolated and no db ports are published", () => {
+  it("is single-copy: gateway port is interpolated and no db ports are published", () => {
     const text = compose();
     assert.ok(text.includes("${API_GW_HTTP_PORT"), "API_GW_HTTP_PORT not interpolated");
     assert.ok(!text.includes("6543"), "pooler port still referenced");
+    assert.ok(!text.includes("GAME"), "compose still sets a game system");
   });
 
   it("state lives in named volumes, not shared bind mounts", () => {

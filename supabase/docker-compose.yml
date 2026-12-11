@@ -1,22 +1,16 @@
-# Supabase stack template: start one copy per game system (Ironsworn, Starforged).
+# Supabase stack template: one copy of the stack serves every ruleset.
 #
-# Start a copy (run from this directory):
-#   cp .env.example .env.ironsworn   # then fill in every blank value (or run bin/gen-env.py)
-#   ENV_FILE=.env.ironsworn docker compose -p ironsworn --env-file .env.ironsworn up -d
+# Start the stack (run from this directory):
+#   cp .env.example .env   # then fill in every blank value (or run bin/gen-env.py)
+#   ENV_FILE=.env docker compose -p ironfellowship --env-file .env up -d
 #
-# Run both copies side by side on one machine:
-#   ENV_FILE=.env.starforged docker compose -p starforged --env-file .env.starforged up -d
-# Each copy needs its own project name (-p), its own env file with its own
-# secrets, and its own API_GW_HTTP_PORT. Named volumes are prefixed with the
-# project name automatically, so data, accounts and ports never clash.
-#
-# Stop a copy:  ENV_FILE=.env.ironsworn docker compose -p ironsworn down
+# Stop it:  ENV_FILE=.env docker compose -p ironfellowship down
 #
 # Trimmed from upstream supabase/supabase docker-compose.yml @ 189adda9
 # (Apache-2.0). Dropped: studio, meta, imgproxy, supavisor. The logs/analytics
 # overlay was never added. Removed: fixed container_name values (they must be
-# unique per host, so two copies cannot share them), the fixed project name,
-# and dependencies on the dropped services. Storage image transformation is off.
+# unique per host), the fixed project name, and dependencies on the dropped
+# services. Storage image transformation is off.
 
 services:
   # Applies supabase/migrations/*.sql in filename order, tracking what ran in
@@ -35,8 +29,8 @@ services:
     volumes:
       - ./migrate/apply.sh:/migrate/apply.sh:ro
       - ./migrations:/migrations:ro
-      # The per-copy rulesets config, so apply.sh can sync the mounted
-      # ruleset's catalogue row from its manifest on every start (#291).
+      # The operator-supplied rulesets config, so apply.sh can sync the
+      # mounted ruleset's catalogue row from its manifest on every start (#291).
       - ${RULESETS_CONFIG_DIR:-./site/config}:/config:ro
     env_file:
       - ${ENV_FILE:-.env}
@@ -409,10 +403,10 @@ services:
       GM_ASSISTANT_API_KEY: ${GM_ASSISTANT_API_KEY:-}
       GM_ASSISTANT_ALLOWED_MODELS: ${GM_ASSISTANT_ALLOWED_MODELS:-}
       GM_ASSISTANT_CONTEXT_TOKENS: ${GM_ASSISTANT_CONTEXT_TOKENS:-}
-      # The function echoes only this origin for CORS, and names this game
-      # system in its system prompt. Both come from the shared env file.
+      # The function echoes only this origin for CORS; it comes from the
+      # shared env file. The system prompt names each campaign's ruleset
+      # from the catalogue, so no game system is configured here.
       SITE_URL: ${SITE_URL:-}
-      GAME_SYSTEM: ${GAME_SYSTEM:-}
     # Lets the function reach host-bound test doubles (the fake model server
     # the live tests run on the host) via host.docker.internal on Linux.
     extra_hosts:
@@ -426,7 +420,7 @@ services:
         "/home/deno/functions/main"
       ]
 
-  # Note server: one Hocuspocus v4 process per copy holding the live Yjs
+  # Note server: one Hocuspocus v4 process holding the live Yjs
   # documents for shared note editing. Each document is one content row
   # (see migration 20261112135000_campaign_notes.sql). Browsers reach it
   # only through the gateway at /hocuspocus/; the port stays internal.
@@ -484,15 +478,15 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
-  # Site: serves the built site for this copy's game system. Built from the
-  # repo with the copy's GAME_SYSTEM (branding and theme baked in) and the
-  # gateway URL and anon key the browser uses. One copy serves one system.
+  # Site: serves the built site. Built from the repo with the gateway URL
+  # and anon key the browser uses; no game system is baked in, so the one
+  # image serves every ruleset. The site name and theme come from the
+  # served site config at runtime.
   site:
     build:
       context: ..
       dockerfile: supabase/site/Dockerfile
       args:
-        GAME_SYSTEM: ${GAME_SYSTEM}
         VITE_SUPABASE_URL: ${SUPABASE_PUBLIC_URL}
         VITE_SUPABASE_ANON_KEY: ${ANON_KEY}
         VITE_CHAT_IMAGE_MAX_MB: ${CHAT_IMAGE_MAX_MB:-10}
@@ -508,10 +502,10 @@ services:
     environment:
       CHAT_IMAGE_MAX_MB: ${CHAT_IMAGE_MAX_MB:-10}
     volumes:
-      # Per-copy ruleset volume: manifest.json and Datasworn packages under
-      # rulesets/ are served read-only at /config/. The path is relative to
-      # this file; point RULESETS_CONFIG_DIR at a different directory for
-      # another copy.
+      # Operator-supplied ruleset volume: manifest.json and Datasworn
+      # packages under rulesets/ are served read-only at /config/. The path
+      # is relative to this file; point RULESETS_CONFIG_DIR at a different
+      # directory to mount other content.
       - ${RULESETS_CONFIG_DIR:-./site/config}:/usr/share/nginx/config:ro
 
   # Comment out everything below this point if you are using an external Postgres database

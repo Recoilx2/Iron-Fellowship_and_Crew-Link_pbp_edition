@@ -15,9 +15,9 @@ Work is tracked in this fork's issues (Recoilx2/Iron-Fellowship_and_Crew-Link_pb
 Never file issues or PRs upstream (scottbenton/Iron-Fellowship_and_Crew-Link) and never sync from upstream: this fork stays off upstream by design (see ADR 0001). Port upstream changes by hand, if at all.
 If you would like to work on something without a ticket, open an issue in this fork first so it can be triaged before you start.
 
-## Game system in development vs deployed copies
+## Rulesets in development vs the deployed stack
 
-Each deployed copy serves one game system, baked in at build time via the `GAME_SYSTEM` build arg (see `supabase/site/Dockerfile` and `supabase/.env.example`); there is no switching on a deployed site.
+One deployed stack serves every ruleset: campaigns and lone characters pick their ruleset in the app, and the site image bakes in no game system (see `supabase/site/Dockerfile` and `supabase/.env.example`).
 The settings "Switch System" control only works in local development (`npm run dev` on localhost with no `VITE_GAME_SYSTEM` configured) via a `game-system` local-storage override (see `src/hooks/useGameSystem.ts`, `src/functions/getGameSystem.ts`).
 
 ![Settings Icon Menu / Switch System](readme_assets/LocalDevSwitchSystems.png)

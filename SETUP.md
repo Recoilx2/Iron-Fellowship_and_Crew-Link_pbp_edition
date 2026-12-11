@@ -13,40 +13,31 @@ the local dev server (fast UI iteration against a stack copy).
 
 ## Run the stack
 
-Everything below runs from `supabase/`. Start one copy per game system
-(Ironsworn, Starforged); each copy is fully separate, with its own data,
-accounts, ports and volumes.
+Everything below runs from `supabase/`. One stack copy serves every
+ruleset: campaigns and lone characters pick their ruleset in the app, so
+there is one set of data, accounts, ports and volumes to run.
 
 ```sh
 cd supabase
-cp .env.example .env.ironsworn   # then fill in every blank value,
-                                 # or generate a filled file:
-python3 bin/gen-env.py --copy ironsworn --port 8000
-ENV_FILE=.env.ironsworn docker compose -p ironsworn --env-file .env.ironsworn up -d
+cp .env.example .env   # then fill in every blank value,
+                       # or generate a filled file:
+python3 bin/gen-env.py
+ENV_FILE=.env docker compose -p ironfellowship --env-file .env up -d
 ```
 
-A second copy on the same machine needs its own project name, env file and
-ports:
+Check: `docker compose -p ironfellowship ps`; gateway at
+`http://localhost:8000`, site at `http://localhost:8080`.
+Stop the stack (`down` keeps the named volumes, so data survives restarts
+and upgrades):
 
 ```sh
-python3 bin/gen-env.py --copy starforged --port 8001 --out .env.starforged
-ENV_FILE=.env.starforged docker compose -p starforged --env-file .env.starforged up -d
-```
-
-Check: `docker compose -p ironsworn ps`; gateway at `http://localhost:8000`
-(Ironsworn) and `http://localhost:8001` (Starforged), site at
-`http://localhost:8080` (Ironsworn) and `http://localhost:8081` (Starforged).
-Stop one copy (`down` keeps the named volumes, so data survives restarts and
-upgrades):
-
-```sh
-ENV_FILE=.env.ironsworn docker compose -p ironsworn down
+ENV_FILE=.env docker compose -p ironfellowship down
 ```
 
 ### Mail, sign-in and upgrades
 
 - Sign-in is email magic links through your own mail server: set the `SMTP_*`
-  values, `SITE_URL` and `API_EXTERNAL_URL` in the per-copy env file. To sign
+  values, `SITE_URL` and `API_EXTERNAL_URL` in the env file. To sign
   in from a local dev server (`npm run dev`), add its origin (for example
   `http://localhost:5173`) to `ADDITIONAL_REDIRECT_URLS` and restart.
 - Database migrations in `supabase/migrations/` apply automatically on every
@@ -61,17 +52,17 @@ npm ci
 npm run dev
 ```
 
-The dev server needs the stack's URL and anon key, one copy at a time:
+The dev server needs the stack's URL and anon key:
 
 ```sh
 # .env.local (git-ignored, never commit)
 VITE_SUPABASE_URL=http://localhost:8000
-VITE_SUPABASE_ANON_KEY=<that copy's ANON_KEY from supabase/.env.ironsworn>
+VITE_SUPABASE_ANON_KEY=<the stack's ANON_KEY from supabase/.env>
 ```
 
-The deployed site container bakes in its game system at build time; in local
-development no system is configured, so switch systems from the settings menu
-("Switch System").
+The deployed site container bakes in no game system — the one stack
+serves every ruleset. In local development no system is configured
+either, so switch systems from the settings menu ("Switch System").
 
 ## Verify
 
@@ -79,7 +70,7 @@ development no system is configured, so switch systems from the settings menu
 - `npm run lint` — no backend imports outside the data layer
 - `npx tsc --noEmit` — type check
 - `npm run build` — production build of the site
-- `supabase/tests/smoke.sh` — both stack copies side by side (needs Docker;
-  also runs in CI on every pull request)
+- `supabase/tests/smoke.sh` — the one stack copy (needs Docker; also runs
+  in CI on every pull request)
 
 With that, you should be all set up and ready to develop locally!

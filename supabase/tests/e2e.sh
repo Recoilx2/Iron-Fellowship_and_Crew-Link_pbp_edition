@@ -3,11 +3,11 @@
 # already-running stack copy started from the Compose template, plus the
 # site container that copy serves.
 #
-# In CI the e2e job starts one copy first (gen-env.py, compose build site +
-# up, wait for health); for local runs, start one copy the same way, e.g.:
+# In CI the e2e job starts the stack first (gen-env.py, compose build
+# site + up, wait for health); for local runs, start it the same way, e.g.:
 #
-#   ENV_FILE=.env.ironsworn docker compose -p ironsworn --env-file .env.ironsworn up -d --build
-#   ENV_FILE=.env.ironsworn supabase/tests/e2e.sh
+#   ENV_FILE=.env docker compose -p ironfellowship --env-file .env up -d --build
+#   ENV_FILE=.env tests/e2e.sh
 #
 # The first run on a machine needs the browser once:
 #   npx playwright install chromium
@@ -22,7 +22,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENV_FILE="${ENV_FILE:-$ROOT/.env.live}"
+ENV_FILE="${ENV_FILE:-$ROOT/.env}"
 
 [ -f "$ENV_FILE" ] || { echo "e2e: missing env file $ENV_FILE (run: python3 bin/gen-env.py)" >&2; exit 1; }
 [ "$(cd "$(dirname "$ENV_FILE")" && pwd)" = "$ROOT" ] || { echo "e2e: env file must live in $ROOT" >&2; exit 1; }
