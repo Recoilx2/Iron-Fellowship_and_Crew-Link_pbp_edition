@@ -77,6 +77,13 @@ describe("site container", () => {
       exists("../public/assets/opengraph-default.png"),
       "neutral opengraph image is not shipped",
     );
+    // The og:image:width/height tags (1200x630) must match the picture.
+    const png = readFileSync(
+      join(dir, "..", "public/assets/opengraph-default.png"),
+    );
+    assert.equal(png.subarray(1, 4).toString(), "PNG");
+    assert.equal(png.readUInt32BE(16), 1200, "preview width is not 1200");
+    assert.equal(png.readUInt32BE(20), 630, "preview height is not 630");
     for (const branded of [
       "../public/assets/ironsworn/opengraph-default.png",
       "../public/assets/starforged/opengraph-default.png",
