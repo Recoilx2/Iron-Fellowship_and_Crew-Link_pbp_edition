@@ -21,7 +21,7 @@ describe("config-file rulesets join the catalogue (#291)", () => {
     const migrate = serviceBlock(read("docker-compose.yml"), "migrate");
     assert.ok(
       migrate.includes("${RULESETS_CONFIG_DIR:-./site/config}"),
-      "migrate does not mount the per-copy rulesets config directory",
+      "migrate does not mount the rulesets config directory",
     );
     assert.ok(
       migrate.includes(":/config:ro"),

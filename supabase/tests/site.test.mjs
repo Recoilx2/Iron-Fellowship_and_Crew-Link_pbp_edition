@@ -9,53 +9,88 @@ const read = (p) => readFileSync(join(dir, p), "utf8");
 const exists = (p) => existsSync(join(dir, p));
 
 describe("site container", () => {
-  it("ships per-system branding env files", () => {
-    for (const [copy, title, favicon, opengraph] of [
-      [
-        "ironsworn",
-        "Iron Fellowship for Ironsworn",
-        "/theme/sunset.svg",
-        "/assets/ironsworn/opengraph-default.png",
-      ],
-      [
-        "starforged",
-        "Crew Link for Starforged",
-        "/theme/eidolon.svg",
-        "/assets/starforged/opengraph-default.png",
-      ],
+  it("ships no per-game env files", () => {
+    for (const name of [
+      "game-ironsworn.env",
+      "game-starforged.env",
+      "game-default.env",
     ]) {
-      const path = `site/game-${copy}.env`;
-      assert.ok(exists(path), `missing ${path}`);
-      const text = read(path);
-      assert.ok(
-        text.includes(`VITE_GAME_SYSTEM=${copy}`),
-        `${path} does not select ${copy}`
-      );
-      assert.ok(text.includes(title), `${path} misses the site title`);
-      assert.ok(text.includes(favicon), `${path} misses the favicon`);
-      assert.ok(text.includes(opengraph), `${path} misses the opengraph image`);
+      assert.ok(!exists(`site/${name}`), `${name} still ships`);
     }
   });
 
-  it("builds an arbitrary ruleset id with generic branding", () => {
-    const dockerfile = read("site/Dockerfile");
-    assert.ok(
-      dockerfile.includes("game-${GAME_SYSTEM}.env"),
-      "built-in game env is not selected by id"
+  it("ships a site config naming the site, agreeing with the built-in defaults", () => {
+    const siteConfig = JSON.parse(read("site/config/site.json"));
+    assert.equal(siteConfig.name, "Iron Fellowship");
+
+    const themesSource = readFileSync(
+      join(dir, "..", "src/providers/ThemeProvider/themes/theme.types.ts"),
+      "utf8",
+    );
+    const themesBlock = themesSource.match(/enum Themes \{([^}]*)\}/);
+    assert.ok(themesBlock, "Themes enum not found");
+    const themeValues = [...themesBlock[1].matchAll(/=\s*"([^"]+)"/g)].map(
+      (m) => m[1],
     );
     assert.ok(
-      dockerfile.includes("game-default.env"),
-      "no fallback for an unknown ruleset id"
+      themeValues.includes(siteConfig.theme),
+      `site config theme ${siteConfig.theme} is not a known theme`,
+    );
+
+    // The default name appears in the built page, the loader default and
+    // the shipped site config; the three must agree or a rename is silent.
+    const loader = readFileSync(
+      join(dir, "..", "src/config/siteConfig.ts"),
+      "utf8",
+    );
+    const defaultName = loader.match(
+      /DEFAULT_SITE_CONFIG[^}]*name:\s*"([^"]+)"/s,
+    )?.[1];
+    assert.ok(defaultName, "loader default site name not found");
+    assert.equal(siteConfig.name, defaultName);
+    const indexHtml = readFileSync(join(dir, "..", "index.html"), "utf8");
+    assert.equal(indexHtml.match(/<title>([^<]+)<\/title>/)?.[1], defaultName);
+    // No static og:site_name in the built page: HeadProvider writes the
+    // sole tag at runtime from the site config, and a second static tag
+    // made the browser test's locator match two elements in CI (#294).
+    assert.ok(
+      !indexHtml.includes('property="og:site_name"'),
+      "built page carries a duplicate static og:site_name tag",
+    );
+  });
+
+  it("ships one neutral link-preview picture instead of the branded ones", () => {
+    // Every theme previews with the same neutral picture (#294): the old
+    // per-family opengraph images baked a site name and hostname into
+    // the preview, so they no longer ship.
+    assert.ok(
+      exists("../public/assets/opengraph-default.png"),
+      "neutral opengraph image is not shipped",
+    );
+    // The og:image:width/height tags (1200x630) must match the picture.
+    const png = readFileSync(
+      join(dir, "..", "public/assets/opengraph-default.png"),
+    );
+    assert.equal(png.subarray(1, 4).toString(), "PNG");
+    assert.equal(png.readUInt32BE(16), 1200, "preview width is not 1200");
+    assert.equal(png.readUInt32BE(20), 630, "preview height is not 630");
+    for (const branded of [
+      "../public/assets/ironsworn/opengraph-default.png",
+      "../public/assets/starforged/opengraph-default.png",
+      // The branded preview's source template ships from public/ too.
+      "../public/assets/ironsworn/ironsworn-opengraph-template.svg",
+    ]) {
+      assert.ok(!exists(branded), `${branded} still ships`);
+    }
+    const indexHtml = readFileSync(join(dir, "..", "index.html"), "utf8");
+    assert.ok(
+      indexHtml.includes("/assets/opengraph-default.png"),
+      "built page does not reference the neutral preview picture",
     );
     assert.ok(
-      dockerfile.includes("ENV VITE_GAME_SYSTEM=${GAME_SYSTEM}"),
-      "the configured ruleset id is not passed to the client"
-    );
-    const fallback = read("site/game-default.env");
-    assert.ok(/^VITE_TITLE=\S+/m.test(fallback), "no generic title");
-    assert.ok(
-      /^VITE_FAVICON_PATH=\/theme\//m.test(fallback),
-      "no generic favicon"
+      !indexHtml.includes("/assets/ironsworn/opengraph") &&
+        !indexHtml.includes("/assets/starforged/opengraph"),
+      "built page still references a branded preview picture",
     );
   });
 
@@ -88,14 +123,25 @@ describe("site container", () => {
     );
   });
 
-  it("builds the site for the configured game system", () => {
+  it("builds the site with no game system baked in", () => {
     assert.ok(exists("site/Dockerfile"), "site/Dockerfile missing");
     const text = read("site/Dockerfile");
-    assert.ok(/ARG GAME_SYSTEM/.test(text), "no GAME_SYSTEM build arg");
+    const args = [...text.matchAll(/^ARG (\S+)/gm)].map((m) =>
+      m[1].split("=")[0],
+    );
+    assert.deepEqual(
+      args,
+      ["VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY", "VITE_CHAT_IMAGE_MAX_MB"],
+      "the site image takes a build arg other than the Supabase connection and image cap",
+    );
     assert.ok(
-      text.includes("game-${GAME_SYSTEM}.env") ||
-        text.includes("game-$GAME_SYSTEM.env"),
-      "branding is not selected from GAME_SYSTEM"
+      !text.includes("VITE_GAME"),
+      "a game system is baked into the client",
+    );
+    assert.ok(!text.includes("game-"), "a per-game env file is selected");
+    assert.ok(
+      text.includes("rm -f ./.env ./.env.production"),
+      "a local env file from the build context could bake config in",
     );
     assert.ok(/npm run build/.test(text), "does not build the site");
     assert.ok(
@@ -117,7 +163,7 @@ describe("site container", () => {
     );
   });
 
-  it("serves the per-copy ruleset volume read-only", () => {
+  it("serves the ruleset volume read-only", () => {
     const nginx = read("site/nginx.conf");
     assert.ok(
       /location \/config\/ \{/.test(nginx),
@@ -140,7 +186,7 @@ describe("site container", () => {
     );
     assert.ok(
       block.includes("${RULESETS_CONFIG_DIR"),
-      "the ruleset volume is not per-copy"
+      "the ruleset volume is not the configured directory"
     );
     assert.ok(
       /^RULESETS_CONFIG_DIR=\S+$/m.test(read(".env.example")),
@@ -168,32 +214,36 @@ describe("site container", () => {
     );
   });
 
-  it("compose runs one site per copy for its game system", () => {
+  it("compose runs one site and tells it no game system", () => {
     const text = read("docker-compose.yml");
     assert.ok(/^  site:\s*$/m.test(text), "site service missing");
     const block = text.slice(text.search(/^  site:\s*$/m));
-    assert.ok(/GAME_SYSTEM/.test(block), "site is not told its game system");
+    assert.ok(!block.includes("GAME"), "site is told its game system");
     assert.ok(
       block.includes("${SITE_HTTP_PORT"),
-      "site port is not per-copy"
+      "site port is not configured"
     );
   });
 
-  it("env example configures the site per copy", () => {
+  it("env example configures the site port, with no game system", () => {
     const text = read(".env.example");
-    assert.ok(/^GAME_SYSTEM=$/m.test(text), "GAME_SYSTEM blank missing");
+    assert.ok(!/^GAME/m.test(text), "env example still sets a game system");
+    assert.ok(
+      /^ENV_FILE=\.env$/m.test(text),
+      "env example does not name the one env file"
+    );
     assert.ok(
       /^SITE_HTTP_PORT=\d+$/m.test(text),
       "SITE_HTTP_PORT default missing"
     );
   });
 
-  it("smoke test serves both sites with their own branding", () => {
+  it("smoke test serves the site with the generic default branding", () => {
     const text = read("tests/smoke.sh");
-    assert.ok(text.includes("SITE_HTTP_PORT"), "sites are not checked");
+    assert.ok(text.includes("SITE_HTTP_PORT"), "site is not checked");
     assert.ok(
-      text.includes("Iron Fellowship") && text.includes("Crew Link"),
-      "site branding is not verified per copy"
+      text.includes("Iron Fellowship") && !text.includes("Crew Link"),
+      "site branding is not verified"
     );
   });
 
@@ -202,7 +252,7 @@ describe("site container", () => {
     const text = readFileSync(join(dir, "..", ".dockerignore"), "utf8");
     assert.ok(
       text.includes("supabase/.env"),
-      "per-copy env files not excluded"
+      "the env file is not excluded"
     );
     assert.ok(
       text.includes("!supabase/.env.example"),

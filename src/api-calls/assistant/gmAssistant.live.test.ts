@@ -111,9 +111,8 @@ describe.skipIf(!config)("gm assistant server function", () => {
       GM_ASSISTANT_API_KEY: TEST_API_KEY,
       GM_ASSISTANT_ALLOWED_MODELS: ALLOW_LIST,
       // The prompt names the campaign's ruleset from the catalogue
-      // (ticket #292), so the functions server runs with no game-system
-      // setting at all.
-      GAME_SYSTEM: "",
+      // (ticket #292), and the stack configures the functions server
+      // with no game-system setting at all (ticket #295).
     });
     await waitForFunctionsReady(functionsBase);
     configured = true;
@@ -129,7 +128,7 @@ describe.skipIf(!config)("gm assistant server function", () => {
     const vars = readEnvFile(envFile);
     if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
       throw new Error(
-        "live: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the not-set-up test runs against a pristine stack",
+        "live: GM_ASSISTANT_ENDPOINT must be blank in the env file so the not-set-up test runs against a pristine stack",
       );
     }
     siteUrl = process.env.LIVE_SITE_URL || vars.SITE_URL || "";
@@ -243,9 +242,9 @@ describe.skipIf(!config)("gm assistant server function", () => {
   });
 
   it("names the campaign's ruleset with no game-system setting", { timeout: 180000 }, async () => {
-    // ensureConfigured recreates the functions container with GAME_SYSTEM
-    // blank, so the name in the prompt can only come from the campaign's
-    // ruleset in the catalogue.
+    // The stack configures the functions server with no game-system
+    // setting, so the name in the prompt can only come from the
+    // campaign's ruleset in the catalogue.
     await ensureConfigured();
     const { gm, campaignId } = await setUpCampaign("starforged");
     await signInAs(gm);
