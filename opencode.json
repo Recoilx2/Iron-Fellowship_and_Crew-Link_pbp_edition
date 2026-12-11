@@ -181,7 +181,7 @@
           "-y",
           "@playwright/mcp@0.0.86",
           "--executable-path",
-          "/usr/bin/chromium",
+          "/config/.local/bin/chromium",
           "--headless",
           "--no-sandbox",
           "--allowed-origins",
