@@ -14,6 +14,7 @@ import { useListenToNPCs } from "stores/world/currentWorld/npcs/useListenToNPCs"
 import { useListenToSharedAssets } from "stores/campaign/currentCampaign/sharedAssets/useListenToSharedAssets";
 import { useListenToHomebrewContent } from "stores/homebrew/useListenToHomebrewContent";
 import { useSyncTheme } from "providers/ThemeProvider/useSyncTheme";
+import { logError } from "functions/errorReference";
 
 export function useSyncStore() {
   const { characterId } = useParams();
@@ -45,6 +46,11 @@ export function useSyncStore() {
   const setCurrentWorldId = useStore(
     (store) => store.worlds.currentWorld.setCurrentWorldId
   );
+  const characterRulesetId = useStore(
+    (store) =>
+      store.characters.currentCharacter.currentCharacter?.rulesetId
+  );
+  const setRuleset = useStore((store) => store.rules.setRuleset);
 
   useEffect(() => {
     setCurrentCharacterId(characterId);
@@ -52,6 +58,17 @@ export function useSyncStore() {
       setCurrentCharacterId(undefined);
     };
   }, [setCurrentCharacterId, characterId]);
+
+  // The character plays by its own ruleset (#302): opening its sheet
+  // loads its rules through the catalogue, including a lone character
+  // opened fresh, whose ruleset no campaign page would load for it.
+  useEffect(() => {
+    if (characterRulesetId) {
+      setRuleset(characterRulesetId).catch((e) =>
+        logError("useSyncStore", e)
+      );
+    }
+  }, [characterRulesetId, setRuleset]);
 
   useEffect(() => {
     setCurrentCampaignId(campaignId ?? undefined);

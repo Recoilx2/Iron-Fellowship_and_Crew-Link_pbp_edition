@@ -1,4 +1,4 @@
-import { Button, LinearProgress } from "@mui/material";
+import { Alert, Box, Button, LinearProgress, Stack } from "@mui/material";
 import { EmptyState } from "components/shared/EmptyState/EmptyState";
 import { TabsSection } from "./components/TabsSection";
 import { TracksSection } from "./components/TracksSection";
@@ -24,6 +24,12 @@ export function CharacterSheetPage() {
   const characterName = useStore(
     (store) => store.characters.currentCharacter.currentCharacter?.name
   );
+  const rulesetLoadError = useStore((store) => store.rules.rulesetLoadError);
+  const characterRulesetId = useStore(
+    (store) =>
+      store.characters.currentCharacter.currentCharacter?.rulesetId
+  );
+  const setRuleset = useStore((store) => store.rules.setRuleset);
 
   const isMobile = useIsMobile();
 
@@ -65,6 +71,38 @@ export function CharacterSheetPage() {
               </Button>
             }
           />
+        </PageContent>
+      </>
+    );
+  }
+
+  // A character whose ruleset file is gone must not play by another
+  // ruleset's rules in silence (#298, as on the campaign page): the
+  // store records the catalogue's message, and this page shows it
+  // instead of the sheet (PR #503 review, round 2).
+  if (rulesetLoadError) {
+    return (
+      <>
+        <Head title={"Ruleset could not be loaded"} />
+        <PageHeader label={characterName ?? ""} />
+        <PageContent isPaper>
+          <Stack spacing={2}>
+            <Alert severity={"error"}>{rulesetLoadError}</Alert>
+            <Box>
+              <Button
+                variant={"outlined"}
+                type={"button"}
+                disabled={!characterRulesetId}
+                onClick={() => {
+                  if (characterRulesetId) {
+                    setRuleset(characterRulesetId).catch(() => {});
+                  }
+                }}
+              >
+                Retry
+              </Button>
+            </Box>
+          </Stack>
         </PageContent>
       </>
     );
