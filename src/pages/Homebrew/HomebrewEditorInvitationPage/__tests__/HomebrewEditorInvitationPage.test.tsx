@@ -57,6 +57,7 @@ type TestState = {
   };
   rules: {
     activeRulesetId: string;
+    rulesetLoadError?: string;
     setRuleset: typeof setRuleset;
   };
 };

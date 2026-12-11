@@ -1,4 +1,10 @@
-import { Box, Button, LinearProgress, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  LinearProgress,
+  Typography,
+} from "@mui/material";
 import {
   PageContent,
   PageHeader,
@@ -47,6 +53,10 @@ export function HomebrewEditorPage() {
     (a, b) => JSON.stringify(a) === JSON.stringify(b)
   );
   const homebrewName = homebrewDetails?.title || "Unnamed Collection";
+
+  const rulesetLoadError = useStore(
+    (store) => store.rules.rulesetLoadError
+  );
 
   // The editor follows its collection's ruleset, not the last one loaded.
   const collectionRulesetId = useStore(
@@ -179,6 +189,11 @@ export function HomebrewEditorPage() {
       <Head title={homebrewName} />
       <PageHeader label={homebrewName} {...getPageHeaderProps()} />
       <PageContent isPaper>
+        {rulesetLoadError && (
+          <Alert severity={"error"} sx={{ mb: 2 }}>
+            {rulesetLoadError}
+          </Alert>
+        )}
         <Box
           sx={{
             mx: { xs: -2, sm: -3 },

@@ -1,5 +1,5 @@
 import { LoadingButton } from "@mui/lab";
-import { Box, LinearProgress } from "@mui/material";
+import { Alert, Box, LinearProgress } from "@mui/material";
 import { acceptEditorInvite } from "api-calls/homebrew/editorFunction/acceptEditorInvite";
 import { getHomebrewCollectionFromInviteUrl } from "api-calls/homebrew/editorFunction/getHomebrewCollectionFromInviteUrl";
 import { EmptyState } from "components/shared/EmptyState";
@@ -45,6 +45,10 @@ export function HomebrewEditorInvitationPage() {
     (a, b) => JSON.stringify(a) === JSON.stringify(b)
   );
 
+  const rulesetLoadError = useStore(
+    (store) => store.rules.rulesetLoadError
+  );
+
   // The invitation follows its collection's ruleset too, as the editor
   // it leads to does.
   const collectionRulesetId = useStore(
@@ -88,6 +92,11 @@ export function HomebrewEditorInvitationPage() {
       <Head title={`Join ${homebrewDetails.title}`} />
       <PageHeader label={`Join ${homebrewDetails.title}`} />
       <PageContent isPaper>
+        {rulesetLoadError && (
+          <Alert severity={"error"} sx={{ mt: 2 }}>
+            {rulesetLoadError}
+          </Alert>
+        )}
         <Box display={"flex"} mt={4} justifyContent={"center"}>
           <EmptyState
             title={"Invitation to Edit"}

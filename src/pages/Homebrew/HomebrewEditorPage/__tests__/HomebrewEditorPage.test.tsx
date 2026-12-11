@@ -73,6 +73,7 @@ type TestState = {
   auth: { user?: { uid: string } };
   rules: {
     activeRulesetId: string;
+    rulesetLoadError?: string;
     setRuleset: typeof setRuleset;
   };
 };
@@ -113,6 +114,7 @@ describe("HomebrewEditorPage (#304)", () => {
 
   beforeEach(() => {
     setRuleset.mockResolvedValue(undefined);
+    state.rules.rulesetLoadError = undefined;
     state.rules.activeRulesetId = "classic";
     state.homebrew.collections["collection-1"]!.base!.rulesetId = "starforged";
   });
@@ -148,7 +150,12 @@ describe("HomebrewEditorPage (#304)", () => {
   });
 
   it("does not retry its collection's ruleset on every render when the load fails", async () => {
-    setRuleset.mockRejectedValue(new Error("Unknown ruleset: starforged"));
+    // Like the real store, a failed load clears the loaded id, so the
+    // differs check alone would retry each render without the guard.
+    setRuleset.mockImplementation(async () => {
+      state.rules.activeRulesetId = "";
+      throw new Error("Unknown ruleset: starforged");
+    });
 
     renderPage();
     // Let the failed load settle and the failure guard re-render.
@@ -158,6 +165,18 @@ describe("HomebrewEditorPage (#304)", () => {
 
     expect(setRuleset).toHaveBeenCalledTimes(1);
     expect(setRuleset).toHaveBeenCalledWith("starforged");
+  });
+
+  it("shows its collection's ruleset load error instead of failing silently", () => {
+    state.rules.rulesetLoadError =
+      "Ruleset starforged cannot be loaded: this ruleset's file is missing on the server";
+
+    const view = renderPage();
+
+    expect(view.textContent).toContain(
+      "Ruleset starforged cannot be loaded",
+    );
+    expect(view.textContent).toContain("Frontier Homebrew");
   });
 
   it("does not reload when its collection's ruleset is already loaded", () => {

@@ -101,11 +101,40 @@ describe("CreateExpansionDialog (#304)", () => {
     });
   }
 
+  async function pickRuleset(name: string) {
+    const select = document.querySelector("[aria-haspopup='listbox']");
+    act(() => {
+      select?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const option = Array.from(
+      document.querySelectorAll("[role='option'], [role='menuitem']"),
+    ).find((entry) => entry.textContent?.trim() === name);
+    expect(option).toBeDefined();
+    act(() => {
+      option?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
   it("stores the picked ruleset's Datasworn id in the new collection", async () => {
     // The catalogue id is not the package's Datasworn id (#272): a
-    // mounted or copied ruleset's entry carries an id of its own, while
-    // the collection files the Datasworn id its expansion declares.
+    // copied ruleset's entry carries an id of its own, while the
+    // collection files the Datasworn id its expansion declares. The
+    // picker starts on classic, so picking Starforged through the
+    // picker itself (not the fallback) is what stores starforged.
     listRulesets.mockResolvedValue([
+      {
+        id: "classic-catalogue-id",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
       {
         id: "starforged-catalogue-id",
         name: "Starforged",
@@ -114,14 +143,27 @@ describe("CreateExpansionDialog (#304)", () => {
         creator: null,
       },
     ]);
-    loadRuleset.mockResolvedValue({
-      id: "starforged-catalogue-id",
-      name: "Starforged",
-      package: { _id: "starforged", title: "Starforged" },
-      settings: {},
-    });
+    loadRuleset.mockImplementation(async (id: string) =>
+      id === "starforged-catalogue-id"
+        ? {
+            id,
+            name: "Starforged",
+            package: { _id: "starforged", title: "Starforged" },
+            settings: {},
+          }
+        : {
+            id,
+            name: "Ironsworn",
+            package: {
+              _id: "classic-catalogue-id",
+              title: "Ironsworn",
+            },
+            settings: {},
+          },
+    );
 
     await renderDialog();
+    await pickRuleset("Starforged");
     typeCollectionName("Frontier Homebrew");
 
     await act(async () => {
@@ -144,6 +186,14 @@ describe("CreateExpansionDialog (#304)", () => {
     expect(navigate).toHaveBeenCalledWith(
       expect.stringContaining("new-collection"),
     );
+  });
+
+  it("disables Create Expansion until the ruleset catalogue settles", async () => {
+    listRulesets.mockReturnValue(new Promise(() => {}));
+
+    await renderDialog();
+
+    expect(createButton()?.disabled).toBe(true);
   });
 
   it("shows an error and disables Create Expansion when the ruleset catalogue read fails", async () => {
