@@ -40,9 +40,43 @@ vi.mock("../hooks/useSyncHomebrewContent", () => ({
 vi.mock("../components/CharacterDetails", () => ({
   CharacterDetails: () => <div>details-form</div>,
 }));
-vi.mock("../components/ExpansionsAndHomebrew", () => ({
-  ExpansionsAndHomebrew: () => null,
-}));
+vi.mock("../components/ExpansionsAndHomebrew", async () => {
+  // Register the expansion map the way the real section does, so a test
+  // can tick an expansion into the form and see what a later ruleset
+  // switch does to it.
+  const { Controller } = await import("react-hook-form");
+  type ExpansionsMockProps = {
+    control: Control<Form>;
+  };
+  return {
+    ExpansionsAndHomebrew: (props: ExpansionsMockProps) => (
+      <Controller
+        name={"enabledExpansionMap"}
+        control={props.control}
+        defaultValue={{}}
+        render={({ field }) => (
+          <div>
+            expansions-form{" "}
+            {Object.keys(field.value ?? {})
+              .filter((key) => field.value[key])
+              .join(",")}
+            <button
+              type={"button"}
+              onClick={() =>
+                field.onChange({
+                  ...(field.value ?? {}),
+                  "starforged-expansion": true,
+                })
+              }
+            >
+              Enable Test Expansion
+            </button>
+          </div>
+        )}
+      />
+    ),
+  };
+});
 vi.mock("../components/Stats", async () => {
   // Register one stat the way the real section does, so submitting the
   // form can read the stats map as it does for a real character.
@@ -393,7 +427,7 @@ describe("CharacterCreatePageContent", () => {
     expect(view.textContent).toContain("stats-form");
   });
 
-  it("drops assets chosen under the previous ruleset when a lone character switches ruleset (#302)", async () => {
+  it("drops assets and expansions chosen under the previous ruleset when a lone character switches ruleset (#302)", async () => {
     searchParams.current = "";
     listRulesets.mockResolvedValue([
       {
@@ -451,14 +485,26 @@ describe("CharacterCreatePageContent", () => {
     await settle();
     expect(view.textContent).toContain("starship-asset");
 
-    // Switch back to Ironsworn: the Starship asset belongs to the
-    // previous ruleset, so it must neither show nor be submitted.
+    const enableExpansion = Array.from(view.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Enable Test Expansion")
+    );
+    expect(enableExpansion).toBeDefined();
+    act(() => {
+      enableExpansion?.click();
+    });
+    await settle();
+    expect(view.textContent).toContain("starforged-expansion");
+
+    // Switch back to Ironsworn: the Starship asset and the Starforged
+    // expansion belong to the previous ruleset, so neither may show
+    // nor be submitted with the character.
     await pickRuleset("Ironsworn");
     state.rules.activeRulesetId = "classic";
     renderPage();
     await settle();
 
     expect(view.textContent).not.toContain("starship-asset");
+    expect(view.textContent).not.toContain("starforged-expansion");
 
     const createButton = Array.from(view.querySelectorAll("button")).find(
       (button) => button.textContent?.includes("Create Character")
@@ -472,6 +518,7 @@ describe("CharacterCreatePageContent", () => {
     expect(createCharacter).toHaveBeenCalledTimes(1);
     const submittedArgs = createCharacter.mock.calls as unknown[][];
     expect(submittedArgs[0]?.[2]).toEqual([]);
+    expect(submittedArgs[0]?.[4]).toEqual([]);
     expect(submittedArgs[0]?.[5]).toBe("classic");
   });
   });

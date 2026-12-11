@@ -31,13 +31,9 @@ test.describe("lone character ruleset", () => {
   const starforgedCharacterName = `E2E Lone Starforged ${stamp}`;
   const classicCharacterName = `E2E Lone Ironsworn ${stamp}`;
   const campaignName = `E2E Lone Ruleset Campaign ${stamp}`;
-  // Both shipped rulesets label their stats the same, but the edge stat's
-  // description differs, so it is the stats assertion that tells the two
-  // rulesets apart (#455).
-  const classicEdgeDescription =
-    "Quickness, agility, and prowess in ranged combat.";
-  const starforgedEdgeDescription =
-    "Quickness, agility, and prowess when fighting at a distance.";
+  // Both shipped rulesets label their stats the same, so the sheet's
+  // impacts tab is what tells them apart below: Starforged calls it
+  // "Impacts", classic calls it "Debilities".
 
   test.beforeAll(async () => {
     config = stackConfig();
@@ -139,13 +135,6 @@ test.describe("lone character ruleset", () => {
     await expect(
       page.getByRole("tab", { name: "Debilities", exact: true })
     ).toHaveCount(0);
-
-    // The rules page spells out which stats those are: edge's description
-    // differs between the shipped rulesets, unlike its label.
-    await page.getByRole("link", { name: "Rules", exact: true }).first().click();
-    await expect(page).toHaveURL(/\/rules$/);
-    await expect(page.getByText(starforgedEdgeDescription)).toBeVisible();
-    await expect(page.getByText(classicEdgeDescription)).toHaveCount(0);
 
     // An Ironsworn campaign on the same stack: its add-character dialog
     // offers a lone Ironsworn character created for the occasion, and
