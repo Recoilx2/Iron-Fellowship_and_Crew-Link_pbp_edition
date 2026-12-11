@@ -10,14 +10,11 @@ import {
 } from "@mui/material";
 import AppsIcon from "@mui/icons-material/Apps";
 import { useId, useRef, useState } from "react";
-import { useGameSystem } from "hooks/useGameSystem";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
 import { useAppName } from "hooks/useAppName";
 import { Link } from "react-router-dom";
 import { useIsMobile } from "hooks/useIsMobile";
 
 export function AppsMenu() {
-  const { gameSystem } = useGameSystem();
   const appName = useAppName();
   const isDarkMode = useTheme().palette.mode === "dark";
 
@@ -26,22 +23,7 @@ export function AppsMenu() {
     label: string;
     description: string;
     link: string;
-    shouldHide?: boolean;
   }[] = [
-    {
-      iconLink: "/theme/sunset.svg",
-      label: "Iron Fellowship",
-      description: `The Ironsworn version of ${appName}`,
-      link: "https://iron-fellowship.scottbenton.dev",
-      shouldHide: gameSystem === GAME_SYSTEMS.IRONSWORN,
-    },
-    {
-      iconLink: "/theme/eidolon.svg",
-      label: "Crew Link",
-      description: `The Starforged version of ${appName}`,
-      link: "https://starforged-crew-link.scottbenton.dev",
-      shouldHide: gameSystem === GAME_SYSTEMS.STARFORGED,
-    },
     {
       iconLink: isDarkMode ? "/github-logo-dark.svg" : "/github-logo-light.svg",
       label: `${appName} GitHub`,
@@ -109,24 +91,22 @@ export function AppsMenu() {
           ),
         }}
       >
-        {listItems.map((item) =>
-          !item.shouldHide ? (
-            <MenuItem
-              component={Link}
-              to={item.link}
-              key={item.label}
-              sx={{
-                whiteSpace: "pre-wrap",
-                alignItems: "flex-start!important",
-              }}
-            >
-              <ListItemIcon sx={{ pt: 1 }}>
-                <img width={24} height={24} src={item.iconLink} alt={""} />
-              </ListItemIcon>
-              <ListItemText primary={item.label} secondary={item.description} />
-            </MenuItem>
-          ) : null
-        )}
+        {listItems.map((item) => (
+          <MenuItem
+            component={Link}
+            to={item.link}
+            key={item.label}
+            sx={{
+              whiteSpace: "pre-wrap",
+              alignItems: "flex-start!important",
+            }}
+          >
+            <ListItemIcon sx={{ pt: 1 }}>
+              <img width={24} height={24} src={item.iconLink} alt={""} />
+            </ListItemIcon>
+            <ListItemText primary={item.label} secondary={item.description} />
+          </MenuItem>
+        ))}
       </Menu>
     </>
   );

@@ -16,8 +16,8 @@ let readStoreRulesetId: (() => string | undefined) | undefined;
 
 /**
  * The rules store registers this after creation. The shim cannot import the
- * store directly (the store, branding and this module would form a cycle), so
- * it reads the store lazily through the reader instead.
+ * store directly (the store and this module would form a cycle), so it
+ * reads the store lazily through the reader instead.
  */
 export function registerActiveRulesetIdReader(
   reader: () => string | undefined,
@@ -32,16 +32,6 @@ export function registerActiveRulesetIdReader(
  */
 export function getActiveRulesetId(): string {
   return readStoreRulesetId?.() || configuredRulesetId();
-}
-
-/**
- * The server-wide ruleset id: it follows the configured game. Branding
- * reads this, never the store's current id, so opening a campaign cannot
- * rename the whole shell (#297; #294 will source the site name from
- * server config instead).
- */
-export function getServerRulesetId(): string {
-  return configuredRulesetId();
 }
 
 export function isShippedRuleset(id = getActiveRulesetId()): boolean {
