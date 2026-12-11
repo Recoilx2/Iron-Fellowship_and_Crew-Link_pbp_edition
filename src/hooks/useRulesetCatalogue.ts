@@ -1,30 +1,32 @@
 import { useEffect, useState } from "react";
 import {
   list as listRulesets,
-  RulesetCatalogueEntry,
+  type RulesetCatalogueEntry,
 } from "data/rulesetCatalogue";
 import { logError } from "functions/errorReference";
 
-export interface RulesetCatalogueSelection {
-  rulesetId: string;
-  setRulesetId: (rulesetId: string) => void;
-  rulesets: RulesetCatalogueEntry[];
-  loadFailed: boolean;
+export interface UseRulesetCatalogueOptions {
+  /** Load only while true (a dialog loads on open). Defaults to true. */
+  enabled?: boolean;
+  /** List only entries with a rulesets-table row (decision #305). */
+  hasRowOnly?: boolean;
 }
 
 /**
- * The catalogue's rulesets for a picker, and the pick itself: starts on
- * classic and lists only entries that have a row (the create-campaign
- * picker's rule, #305), shared by every picker so they cannot drift
- * apart. A failed read reports `loadFailed` instead of reading as an
- * empty picker (#455). While `enabled` is false nothing is read.
+ * The catalogue behind a ruleset picker: its entries, whether the read
+ * failed, and the pick, which starts on `classic` and falls back to it
+ * (else the first entry) when the listed entries do not include it.
+ * `entries` is null until the first read settles.
  */
 export function useRulesetCatalogue(
-  enabled: boolean
-): RulesetCatalogueSelection {
-  const [rulesetId, setRulesetId] = useState<string>("classic");
-  const [rulesets, setRulesets] = useState<RulesetCatalogueEntry[]>([]);
+  options: UseRulesetCatalogueOptions = {}
+) {
+  const { enabled = true, hasRowOnly = false } = options;
+  const [entries, setEntries] = useState<RulesetCatalogueEntry[] | null>(
+    null
+  );
   const [loadFailed, setLoadFailed] = useState(false);
+  const [pickedId, setPickedId] = useState<string>("classic");
 
   useEffect(() => {
     if (!enabled) {
@@ -33,18 +35,20 @@ export function useRulesetCatalogue(
     let cancelled = false;
     setLoadFailed(false);
     listRulesets()
-      .then((entries) => {
+      .then((loaded) => {
         if (cancelled) {
           return;
         }
-        const withRows = entries.filter((entry) => entry.hasRow);
-        setRulesets(withRows);
+        const visible = hasRowOnly
+          ? loaded.filter((entry) => entry.hasRow)
+          : loaded;
+        setEntries(visible);
         setLoadFailed(false);
-        setRulesetId((current) =>
-          withRows.some((entry) => entry.id === current)
+        setPickedId((current) =>
+          visible.some((entry) => entry.id === current)
             ? current
-            : withRows.find((entry) => entry.id === "classic")?.id ??
-              withRows[0]?.id ??
+            : visible.find((entry) => entry.id === "classic")?.id ??
+              visible[0]?.id ??
               current
         );
       })
@@ -57,7 +61,7 @@ export function useRulesetCatalogue(
     return () => {
       cancelled = true;
     };
-  }, [enabled]);
+  }, [enabled, hasRowOnly]);
 
-  return { rulesetId, setRulesetId, rulesets, loadFailed };
+  return { entries, loadFailed, pickedId, setPickedId };
 }

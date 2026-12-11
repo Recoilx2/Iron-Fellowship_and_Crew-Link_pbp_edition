@@ -33,9 +33,15 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
   const [label, setLabel] = useState<string>("");
   const [type, setType] = useState<CampaignType>(CampaignType.Guided);
   // The picker starts on classic (#305) and lists only catalogue entries
-  // that have a row; a failed read shows as a failure here (#455).
-  const { rulesetId, setRulesetId, rulesets, loadFailed } =
-    useRulesetCatalogue(open);
+  // that have a row in the rulesets table. A failed catalogue read must
+  // show as a failure here, not as an empty picker the user cannot tell
+  // apart from having no rulesets (#455).
+  const {
+    entries: rulesets,
+    loadFailed,
+    pickedId: rulesetId,
+    setPickedId: setRulesetId,
+  } = useRulesetCatalogue({ enabled: open, hasRowOnly: true });
 
   const handleCreate = () => {
     setLoading(true);
@@ -72,7 +78,7 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
         <CampaignTypeChooser type={type} onChange={setType} />
         <RulesetPicker
           rulesetId={rulesetId}
-          rulesets={rulesets}
+          rulesets={rulesets ?? []}
           onChange={setRulesetId}
           sx={{ mt: 1 }}
           heading={

@@ -74,11 +74,11 @@ export function CharacterCreatePageContent() {
   // A lone character picks its own ruleset (#302), the way a campaign
   // does in the create-campaign dialog.
   const {
-    rulesetId: loneRulesetId,
-    setRulesetId: setLoneRulesetId,
-    rulesets: loneRulesets,
+    pickedId: loneRulesetId,
+    setPickedId: setLoneRulesetId,
+    entries: loneRulesets,
     loadFailed: loneCatalogueLoadFailed,
-  } = useRulesetCatalogue(!campaignId);
+  } = useRulesetCatalogue({ enabled: !campaignId, hasRowOnly: true });
 
   // The ruleset this character builds against: its campaign's in a
   // campaign, the picker's pick on its own. Creation records the same
@@ -174,7 +174,7 @@ export function CharacterCreatePageContent() {
   const loneRulesetPicker = (
     <RulesetPicker
       rulesetId={loneRulesetId}
-      rulesets={loneRulesets}
+      rulesets={loneRulesets ?? []}
       onChange={handleLoneRulesetChange}
       disabled={loading || loneCatalogueLoadFailed}
       heading={<SectionHeading breakContainer label={"Ruleset"} />}
