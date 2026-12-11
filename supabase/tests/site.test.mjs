@@ -9,21 +9,8 @@ const read = (p) => readFileSync(join(dir, p), "utf8");
 const exists = (p) => existsSync(join(dir, p));
 
 describe("site container", () => {
-  it("ships per-system branding env files", () => {
-    for (const [copy, title, favicon, opengraph] of [
-      [
-        "ironsworn",
-        "Iron Fellowship for Ironsworn",
-        "/theme/sunset.svg",
-        "/assets/ironsworn/opengraph-default.png",
-      ],
-      [
-        "starforged",
-        "Crew Link for Starforged",
-        "/theme/eidolon.svg",
-        "/assets/starforged/opengraph-default.png",
-      ],
-    ]) {
+  it("ships per-system game-system env files without dead branding", () => {
+    for (const copy of ["ironsworn", "starforged"]) {
       const path = `site/game-${copy}.env`;
       assert.ok(exists(path), `missing ${path}`);
       const text = read(path);
@@ -31,13 +18,93 @@ describe("site container", () => {
         text.includes(`VITE_GAME_SYSTEM=${copy}`),
         `${path} does not select ${copy}`
       );
-      assert.ok(text.includes(title), `${path} misses the site title`);
-      assert.ok(text.includes(favicon), `${path} misses the favicon`);
-      assert.ok(text.includes(opengraph), `${path} misses the opengraph image`);
+      for (const dead of [
+        "VITE_TITLE",
+        "VITE_FAVICON_PATH",
+        "VITE_OPENGRAPH_PATH",
+      ]) {
+        assert.ok(!text.includes(dead), `${path} still sets dead ${dead}`);
+      }
+      assert.ok(!text.includes("Crew Link"), `${path} names the second brand`);
     }
   });
 
-  it("builds an arbitrary ruleset id with generic branding", () => {
+  it("ships a site config naming the site, agreeing with the built-in defaults", () => {
+    const siteConfig = JSON.parse(read("site/config/site.json"));
+    assert.equal(siteConfig.name, "Iron Fellowship");
+
+    const themesSource = readFileSync(
+      join(dir, "..", "src/providers/ThemeProvider/themes/theme.types.ts"),
+      "utf8",
+    );
+    const themesBlock = themesSource.match(/enum Themes \{([^}]*)\}/);
+    assert.ok(themesBlock, "Themes enum not found");
+    const themeValues = [...themesBlock[1].matchAll(/=\s*"([^"]+)"/g)].map(
+      (m) => m[1],
+    );
+    assert.ok(
+      themeValues.includes(siteConfig.theme),
+      `site config theme ${siteConfig.theme} is not a known theme`,
+    );
+
+    // The default name appears in the built page, the loader default and
+    // the shipped site config; the three must agree or a rename is silent.
+    const loader = readFileSync(
+      join(dir, "..", "src/config/siteConfig.ts"),
+      "utf8",
+    );
+    const defaultName = loader.match(
+      /DEFAULT_SITE_CONFIG[^}]*name:\s*"([^"]+)"/s,
+    )?.[1];
+    assert.ok(defaultName, "loader default site name not found");
+    assert.equal(siteConfig.name, defaultName);
+    const indexHtml = readFileSync(join(dir, "..", "index.html"), "utf8");
+    assert.equal(indexHtml.match(/<title>([^<]+)<\/title>/)?.[1], defaultName);
+    // No static og:site_name in the built page: HeadProvider writes the
+    // sole tag at runtime from the site config, and a second static tag
+    // made the browser test's locator match two elements in CI (#294).
+    assert.ok(
+      !indexHtml.includes('property="og:site_name"'),
+      "built page carries a duplicate static og:site_name tag",
+    );
+  });
+
+  it("ships one neutral link-preview picture instead of the branded ones", () => {
+    // Every theme previews with the same neutral picture (#294): the old
+    // per-family opengraph images baked a site name and hostname into
+    // the preview, so they no longer ship.
+    assert.ok(
+      exists("../public/assets/opengraph-default.png"),
+      "neutral opengraph image is not shipped",
+    );
+    // The og:image:width/height tags (1200x630) must match the picture.
+    const png = readFileSync(
+      join(dir, "..", "public/assets/opengraph-default.png"),
+    );
+    assert.equal(png.subarray(1, 4).toString(), "PNG");
+    assert.equal(png.readUInt32BE(16), 1200, "preview width is not 1200");
+    assert.equal(png.readUInt32BE(20), 630, "preview height is not 630");
+    for (const branded of [
+      "../public/assets/ironsworn/opengraph-default.png",
+      "../public/assets/starforged/opengraph-default.png",
+      // The branded preview's source template ships from public/ too.
+      "../public/assets/ironsworn/ironsworn-opengraph-template.svg",
+    ]) {
+      assert.ok(!exists(branded), `${branded} still ships`);
+    }
+    const indexHtml = readFileSync(join(dir, "..", "index.html"), "utf8");
+    assert.ok(
+      indexHtml.includes("/assets/opengraph-default.png"),
+      "built page does not reference the neutral preview picture",
+    );
+    assert.ok(
+      !indexHtml.includes("/assets/ironsworn/opengraph") &&
+        !indexHtml.includes("/assets/starforged/opengraph"),
+      "built page still references a branded preview picture",
+    );
+  });
+
+  it("builds an arbitrary ruleset id with the generic fallback env", () => {
     const dockerfile = read("site/Dockerfile");
     assert.ok(
       dockerfile.includes("game-${GAME_SYSTEM}.env"),
@@ -52,10 +119,16 @@ describe("site container", () => {
       "the configured ruleset id is not passed to the client"
     );
     const fallback = read("site/game-default.env");
-    assert.ok(/^VITE_TITLE=\S+/m.test(fallback), "no generic title");
+    for (const dead of [
+      "VITE_TITLE",
+      "VITE_FAVICON_PATH",
+      "VITE_OPENGRAPH_PATH",
+    ]) {
+      assert.ok(!fallback.includes(dead), `fallback still sets dead ${dead}`);
+    }
     assert.ok(
-      /^VITE_FAVICON_PATH=\/theme\//m.test(fallback),
-      "no generic favicon"
+      !fallback.includes("Crew Link"),
+      "fallback names the second brand",
     );
   });
 
@@ -95,7 +168,7 @@ describe("site container", () => {
     assert.ok(
       text.includes("game-${GAME_SYSTEM}.env") ||
         text.includes("game-$GAME_SYSTEM.env"),
-      "branding is not selected from GAME_SYSTEM"
+      "the per-system env file is not selected from GAME_SYSTEM"
     );
     assert.ok(/npm run build/.test(text), "does not build the site");
     assert.ok(
@@ -188,11 +261,11 @@ describe("site container", () => {
     );
   });
 
-  it("smoke test serves both sites with their own branding", () => {
+  it("smoke test serves both sites with the generic default branding", () => {
     const text = read("tests/smoke.sh");
     assert.ok(text.includes("SITE_HTTP_PORT"), "sites are not checked");
     assert.ok(
-      text.includes("Iron Fellowship") && text.includes("Crew Link"),
+      text.includes("Iron Fellowship") && !text.includes("Crew Link"),
       "site branding is not verified per copy"
     );
   });

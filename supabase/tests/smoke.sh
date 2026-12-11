@@ -169,7 +169,8 @@ check_copy starforged "$STAR_ENV" "$STAR_PORT" "$STAR_ANON" "$STAR_SERVICE_ROLE"
 
 check_site() {
   # check_site <project> <site-port> <expected-brand>: the copy's site
-  # serves the built site carrying its own game system's branding.
+  # serves the built site carrying the generic default branding. The
+  # server's site config renames it at runtime once the app loads (#294).
   local project="$1" port="$2" title="$3"
 
   wait_for "$project site" "http://localhost:$port/"
@@ -179,7 +180,7 @@ check_site() {
 }
 
 check_site ironsworn "$IRON_SITE_PORT" "Iron Fellowship"
-check_site starforged "$STAR_SITE_PORT" "Crew Link"
+check_site starforged "$STAR_SITE_PORT" "Iron Fellowship"
 
 # The two copies must live on separate Docker networks (per-project networks).
 for project in ironsworn starforged; do
