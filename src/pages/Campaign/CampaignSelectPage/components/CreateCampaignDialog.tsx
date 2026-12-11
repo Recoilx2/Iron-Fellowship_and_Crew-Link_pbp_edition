@@ -6,7 +6,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  MenuItem,
   TextField,
   Typography,
 } from "@mui/material";
@@ -18,6 +17,7 @@ import { useStore } from "stores/store";
 import { CampaignType } from "api-calls/campaign/_campaign.type";
 import { CampaignTypeChooser } from "components/features/campaigns/CampaignTypeChooser";
 import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
+import { RulesetPicker } from "components/features/rulesets/RulesetPicker";
 
 export interface CreateCampaignDialogProps {
   open: boolean;
@@ -76,28 +76,22 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
           Campaign Type
         </Typography>
         <CampaignTypeChooser type={type} onChange={setType} />
-        <Typography
-          variant={"subtitle1"}
-          component={"p"}
-          display={"block"}
-          sx={{ mt: 2, mb: 1 }}
-        >
-          Ruleset
-        </Typography>
-        <TextField
-          select
-          label={"Ruleset"}
-          value={rulesetId}
-          onChange={(evt) => setRulesetId(evt.target.value)}
+        <RulesetPicker
+          rulesetId={rulesetId}
+          rulesets={rulesets ?? []}
+          onChange={setRulesetId}
           sx={{ mt: 1 }}
-          fullWidth
-        >
-          {(rulesets ?? []).map((ruleset) => (
-            <MenuItem key={ruleset.id} value={ruleset.id}>
-              {ruleset.name}
-            </MenuItem>
-          ))}
-        </TextField>
+          heading={
+            <Typography
+              variant={"subtitle1"}
+              component={"p"}
+              display={"block"}
+              sx={{ mt: 2, mb: 1 }}
+            >
+              Ruleset
+            </Typography>
+          }
+        />
         {loadFailed && (
           <Alert severity={"error"} sx={{ mt: 2 }}>
             Error loading your rulesets.

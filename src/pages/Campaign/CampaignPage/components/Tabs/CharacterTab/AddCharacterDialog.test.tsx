@@ -19,6 +19,9 @@ function makeCharacter(
     stats: {},
     momentum: 2,
     campaignId: null,
+    // Real character rows always carry a ruleset id (#285 defaults it
+    // to classic), so the fixtures do too.
+    rulesetId: "classic",
     isActive: true,
     ...overrides,
   };
@@ -38,6 +41,7 @@ describe("AddCharacterDialog one active character per player", () => {
     useStore.setState((store) => {
       store.characters.characterMap = {};
       store.characters.loading = false;
+      store.campaigns.campaignMap = {};
       store.campaigns.currentCampaign.addCharacter = originalAddCharacter;
     });
   });
@@ -50,6 +54,14 @@ describe("AddCharacterDialog one active character per player", () => {
     const handleClose = vi.fn();
     useStore.setState((store) => {
       store.auth.uid = "user-A";
+      store.campaigns.campaignMap = {
+        [campaignId]: {
+          name: "Ironsworn Campaign",
+          users: ["user-A"],
+          characters: [],
+          rulesetId: "classic",
+        },
+      };
       store.campaigns.currentCampaign.addCharacter =
         addCharacter as unknown as typeof originalAddCharacter;
     });
@@ -181,5 +193,40 @@ describe("AddCharacterDialog one active character per player", () => {
     expect(buttonFor("Birch")?.textContent).toBe("In campaign");
     expect(buttonFor("Birch")?.disabled).toBe(true);
     expect(buttonFor("Cinder")?.textContent).toBe("Swap");
+  });
+
+  it("lists only characters with the campaign's ruleset (#302)", () => {
+    useStore.setState((store) => {
+      store.characters.loading = false;
+      store.campaigns.campaignMap = {
+        "camp-1": {
+          name: "Ironsworn Campaign",
+          users: ["user-A"],
+          characters: [],
+          rulesetId: "classic",
+        },
+      };
+      store.characters.characterMap = {
+        "lone-classic": makeCharacter({
+          uid: "user-A",
+          name: "Birch",
+          rulesetId: "classic",
+        }),
+        "lone-starforged": makeCharacter({
+          uid: "user-A",
+          name: "Nova",
+          rulesetId: "starforged",
+        }),
+      };
+    });
+
+    renderDialog("camp-1");
+
+    // The Starforged character is not offered at all, while the Ironsworn
+    // one is a plain select.
+    expect(document.body.textContent).not.toContain("Nova");
+    expect(buttonFor("Nova")).toBeUndefined();
+    expect(buttonFor("Birch")?.textContent).toBe("Select");
+    expect(buttonFor("Birch")?.disabled).toBe(false);
   });
 });
