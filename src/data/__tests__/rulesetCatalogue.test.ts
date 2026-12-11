@@ -198,6 +198,16 @@ describe("ruleset catalogue", () => {
     });
   });
 
+  it("rejects with the resolve failure when a Datasworn id's row read fails, instead of reading as missing (#455)", async () => {
+    const loader = fakeLoader(builtInRows);
+    loader.loadRulesetRowByDataswornId.mockRejectedValue(
+      new Error("rulesets request failed: boom"),
+    );
+    const catalogue = createRulesetCatalogue(loader);
+
+    await expect(catalogue.load("mine")).rejects.toThrow("boom");
+  });
+
   it("rejects a list when the catalogue read fails, instead of reading as empty", async () => {
     const loader = fakeLoader(builtInRows);
     loader.listRulesetRows.mockRejectedValue(new Error("rulesets request failed: boom"));

@@ -70,6 +70,19 @@ function entryFromRow(row: RulesetTableRow): RulesetCatalogueEntry {
   };
 }
 
+/** The loaded ruleset a user row carries, or a throw naming the row when its content is missing. */
+function loadedFromUserRow(row: RulesetTableRow): LoadedRuleset {
+  if (!isRecord(row.content)) {
+    throw new Error(`Ruleset ${row.id} is missing its content`);
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    package: row.content as unknown as Datasworn.Ruleset,
+    settings: isRecord(row.settings) ? { ...row.settings } : {},
+  };
+}
+
 export function createRulesetCatalogue(
   loader: RulesetLoader,
 ): RulesetCatalogue {
@@ -113,15 +126,7 @@ export function createRulesetCatalogue(
         rowError = e;
       }
       if (row?.source === "user") {
-        if (!isRecord(row.content)) {
-          throw new Error(`Ruleset ${id} is missing its content`);
-        }
-        return {
-          id,
-          name: row.name,
-          package: row.content as unknown as Datasworn.Ruleset,
-          settings: isRecord(row.settings) ? { ...row.settings } : {},
-        };
+        return loadedFromUserRow(row);
       }
 
       const mounted = await loader.loadMounted(id);
@@ -139,30 +144,23 @@ export function createRulesetCatalogue(
         // (#272): resolve that id to the row whose content carries it,
         // the dual-match the expansion selector already offers (#303),
         // so a collection made for a user ruleset opens in the editor
-        // (#304). A failed resolve keeps the failure below (#455).
+        // (#304). A failed resolve is surfaced below (#455) when the
+        // first read itself was clean, never read as a missing ruleset.
         let byDataswornId: RulesetTableRow | undefined;
+        let byDataswornError: unknown;
         try {
           byDataswornId = await loader.loadRulesetRowByDataswornId(id);
-        } catch {
-          byDataswornId = undefined;
+        } catch (e) {
+          byDataswornError = e;
         }
         if (byDataswornId?.source === "user") {
-          if (!isRecord(byDataswornId.content)) {
-            throw new Error(
-              `Ruleset ${byDataswornId.id} is missing its content`,
-            );
-          }
-          return {
-            id: byDataswornId.id,
-            name: byDataswornId.name,
-            package: byDataswornId.content as unknown as Datasworn.Ruleset,
-            settings: isRecord(byDataswornId.settings)
-              ? { ...byDataswornId.settings }
-              : {},
-          };
+          return loadedFromUserRow(byDataswornId);
         }
         if (rowError) {
           throw rowError;
+        }
+        if (byDataswornError) {
+          throw byDataswornError;
         }
         throw new Error(`Unknown ruleset: ${id}`);
       }
