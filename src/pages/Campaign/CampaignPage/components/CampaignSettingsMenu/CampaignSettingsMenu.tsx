@@ -19,6 +19,7 @@ import { CampaignType } from "api-calls/campaign/_campaign.type";
 import HomebrewIcon from "@mui/icons-material/PlaylistAdd";
 import AssetCardsIcon from "@mui/icons-material/AutoAwesomeMotion";
 import { ExpansionSelectorDialog } from "components/features/charactersAndCampaigns/ExpansionSelector/ExpansionSelectorDialog";
+import { useDataswornRulesetId } from "hooks/useDataswornRulesetId";
 import StepDownIcon from "@mui/icons-material/PersonRemove";
 import LeaveIcon from "@mui/icons-material/Logout";
 import EditIcon from "@mui/icons-material/Edit";
@@ -66,6 +67,12 @@ export function CampaignSettingsMenu() {
   const campaignId = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaignId
   );
+  // Expansions are offered for the campaign's ruleset (#303), matched by
+  // its Datasworn id rather than the catalogue id the campaign carries.
+  const campaignRulesetId = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
+  );
+  const dataswornRulesetId = useDataswornRulesetId(campaignRulesetId);
   const campaignName = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign?.name ?? ""
   );
@@ -395,6 +402,8 @@ export function CampaignSettingsMenu() {
         onClose={() => setIsEditCampaignOpen(false)}
       />
       <ExpansionSelectorDialog
+        catalogueRulesetId={campaignRulesetId}
+        dataswornRulesetId={dataswornRulesetId}
         open={expansionSelectorDialogOpen}
         onClose={() => setExpansionSelectorDialogOpen(false)}
       />

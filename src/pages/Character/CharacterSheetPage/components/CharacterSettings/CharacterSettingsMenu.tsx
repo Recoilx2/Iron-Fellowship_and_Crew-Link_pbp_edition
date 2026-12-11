@@ -8,6 +8,7 @@ import {
 import HomebrewIcon from "@mui/icons-material/PlaylistAdd";
 import { useMemo, useState } from "react";
 import { ExpansionSelectorDialog } from "components/features/charactersAndCampaigns/ExpansionSelector/ExpansionSelectorDialog";
+import { useDataswornRulesetId } from "hooks/useDataswornRulesetId";
 import { useStore } from "stores/store";
 import { useConfirm } from "material-ui-confirm";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -65,6 +66,12 @@ export function CharacterSettingsMenu(props: CharacterSettingsMenuProps) {
   const characterId = useStore(
     (store) => store.characters.currentCharacter.currentCharacterId
   );
+  // Expansions are offered for the character's ruleset (#303), matched by
+  // its Datasworn id rather than the catalogue id the character carries.
+  const characterRulesetId = useStore(
+    (store) => store.characters.currentCharacter.currentCharacter?.rulesetId
+  );
+  const dataswornRulesetId = useDataswornRulesetId(characterRulesetId);
   const characterName = useStore(
     (store) => store.characters.currentCharacter.currentCharacter?.name ?? ""
   );
@@ -261,6 +268,8 @@ export function CharacterSettingsMenu(props: CharacterSettingsMenuProps) {
         </MenuItem>
       </Menu>
       <ExpansionSelectorDialog
+        catalogueRulesetId={characterRulesetId}
+        dataswornRulesetId={dataswornRulesetId}
         open={expansionSelectorDialogOpen}
         onClose={() => setExpansionSelectorDialogOpen(false)}
       />
