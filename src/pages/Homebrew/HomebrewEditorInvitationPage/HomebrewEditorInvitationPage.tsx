@@ -11,6 +11,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useListenToHomebrewContent } from "stores/homebrew/useListenToHomebrewContent";
 import { useStore } from "stores/store";
 import { constructHomebrewEditorPath } from "../routes";
+import { useHomebrewCollectionRuleset } from "../hooks/useHomebrewCollectionRuleset";
 import { logError } from "functions/errorReference";
 
 export function HomebrewEditorInvitationPage() {
@@ -43,6 +44,16 @@ export function HomebrewEditorInvitationPage() {
       homebrewId ? store.homebrew.collections[homebrewId]?.base : undefined,
     (a, b) => JSON.stringify(a) === JSON.stringify(b)
   );
+
+  // The invitation follows its collection's ruleset too, as the editor
+  // it leads to does.
+  const collectionRulesetId = useStore(
+    (store) =>
+      homebrewId
+        ? store.homebrew.collections[homebrewId]?.base?.rulesetId
+        : undefined
+  );
+  useHomebrewCollectionRuleset(collectionRulesetId);
 
   const navigate = useNavigate();
   const { success, error } = useSnackbar();

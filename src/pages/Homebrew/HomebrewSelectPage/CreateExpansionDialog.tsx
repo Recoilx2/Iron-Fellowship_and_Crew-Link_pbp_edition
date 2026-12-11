@@ -5,10 +5,13 @@ import {
   DialogActions,
   DialogContent,
   TextField,
+  Typography,
 } from "@mui/material";
 import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithCloseButton";
+import { RulesetPicker } from "components/features/rulesets/RulesetPicker";
 import { convertIdPart } from "functions/dataswornIdEncoder";
-import { getActiveRulesetId } from "data/activeRuleset";
+import { load as loadRuleset } from "data/rulesetCatalogue";
+import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useStore } from "stores/store";
@@ -31,7 +34,17 @@ export function CreateExpansionDialog(props: CreateExpansionDialogProps) {
   const [error, setError] = useState<string>();
 
   const uid = useStore((store) => store.auth.uid);
-  const baseRuleset = getActiveRulesetId();
+
+  // The collection is made for a picked ruleset, not the site's (#304):
+  // the picker lists the catalogue's rulesets with a row, as the
+  // create-campaign picker does (#305). A failed catalogue read shows
+  // as a failure here, not as a picker silently stuck on classic (#455).
+  const {
+    entries: rulesets,
+    loadFailed,
+    pickedId,
+    setPickedId,
+  } = useRulesetCatalogue({ enabled: open, hasRowOnly: true });
 
   const createExpansion = useStore((store) => store.homebrew.createExpansion);
 
@@ -50,19 +63,29 @@ export function CreateExpansionDialog(props: CreateExpansionDialogProps) {
       setError(`ID ${idSlug} is already taken. Please change the package name`);
       return;
     }
-    createExpansion({
-      id: idSlug,
-      type: PackageTypes.Expansion,
-      title: collectionName,
-      creator: uid,
-      editors: [uid],
-      rulesetId: baseRuleset,
-    })
+    // The collection files the picked ruleset's Datasworn id, not its
+    // catalogue id (#299, #272): the expansion it builds declares that
+    // Datasworn id as its ruleset, while a copied ruleset's catalogue
+    // id names no Datasworn package.
+    loadRuleset(pickedId)
+      .then((loaded) =>
+        createExpansion({
+          id: idSlug,
+          type: PackageTypes.Expansion,
+          title: collectionName,
+          creator: uid,
+          editors: [uid],
+          rulesetId: loaded.package._id,
+        }),
+      )
       .then((id) => {
         onClose();
         navigate(constructHomebrewEditorPath(id));
       })
-      .catch(() => {});
+      .catch((e) => {
+        logError("CreateExpansionDialog", e);
+        setError("Failed to create the expansion. Please try again.");
+      });
   };
 
   return (
@@ -78,12 +101,37 @@ export function CreateExpansionDialog(props: CreateExpansionDialogProps) {
           value={collectionName}
           onChange={(evt) => setCollectionName(evt.currentTarget.value)}
         />
+        <RulesetPicker
+          rulesetId={pickedId}
+          rulesets={rulesets ?? []}
+          onChange={setPickedId}
+          sx={{ mt: 1 }}
+          heading={
+            <Typography
+              variant={"subtitle1"}
+              component={"p"}
+              display={"block"}
+              sx={{ mt: 2, mb: 1 }}
+            >
+              Ruleset
+            </Typography>
+          }
+        />
+        {loadFailed && (
+          <Alert severity="error" sx={{ mt: 1 }}>
+            Error loading your rulesets.
+          </Alert>
+        )}
       </DialogContent>
       <DialogActions>
         <Button color={"inherit"} onClick={onClose}>
           Cancel
         </Button>
-        <Button variant={"contained"} onClick={handleCreate}>
+        <Button
+          variant={"contained"}
+          onClick={handleCreate}
+          disabled={loadFailed}
+        >
           Create Expansion
         </Button>
       </DialogActions>

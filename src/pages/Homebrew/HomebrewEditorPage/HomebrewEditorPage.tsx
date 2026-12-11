@@ -20,6 +20,7 @@ import { AssetsSection } from "./AssetsSection";
 import { addHomebrewViewer } from "api-calls/homebrew/addHomebrewViewer";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { Head } from "providers/HeadProvider/Head";
+import { useHomebrewCollectionRuleset } from "../hooks/useHomebrewCollectionRuleset";
 
 enum TABS {
   ABOUT = "about",
@@ -46,6 +47,13 @@ export function HomebrewEditorPage() {
     (a, b) => JSON.stringify(a) === JSON.stringify(b)
   );
   const homebrewName = homebrewDetails?.title || "Unnamed Collection";
+
+  // The editor follows its collection's ruleset, not the last one loaded.
+  const collectionRulesetId = useStore(
+    (store) =>
+      store.homebrew.collections[homebrewId ?? ""]?.base?.rulesetId
+  );
+  useHomebrewCollectionRuleset(collectionRulesetId);
 
   const [searchParams] = useSearchParams();
   const [selectedTab, setSelectedTab] = useState(
