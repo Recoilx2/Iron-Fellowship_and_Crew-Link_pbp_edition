@@ -12,9 +12,8 @@ import { useListenToLocations } from "stores/world/currentWorld/locations/useLis
 import { useListenToLoreDocuments } from "stores/world/currentWorld/lore/useListenToLoreDocuments";
 import { useListenToNPCs } from "stores/world/currentWorld/npcs/useListenToNPCs";
 import { useListenToSharedAssets } from "stores/campaign/currentCampaign/sharedAssets/useListenToSharedAssets";
-import { useListenToHomebrewContent } from "stores/homebrew/useListenToHomebrewContent";
+import { usePlayContextRules } from "hooks/usePlayContextRules";
 import { useSyncTheme } from "providers/ThemeProvider/useSyncTheme";
-import { logError } from "functions/errorReference";
 
 export function useSyncStore() {
   const { characterId } = useParams();
@@ -50,7 +49,6 @@ export function useSyncStore() {
     (store) =>
       store.characters.currentCharacter.currentCharacter?.rulesetId
   );
-  const setRuleset = useStore((store) => store.rules.setRuleset);
 
   useEffect(() => {
     setCurrentCharacterId(characterId);
@@ -60,15 +58,14 @@ export function useSyncStore() {
   }, [setCurrentCharacterId, characterId]);
 
   // The character plays by its own ruleset (#302): opening its sheet
-  // loads its rules through the catalogue, including a lone character
-  // opened fresh, whose ruleset no campaign page would load for it.
-  useEffect(() => {
-    if (characterRulesetId) {
-      setRuleset(characterRulesetId).catch((e) =>
-        logError("useSyncStore", e)
-      );
-    }
-  }, [characterRulesetId, setRuleset]);
+  // builds its rules through the catalogue, including a lone character
+  // opened fresh, whose ruleset no campaign page would load for it. In a
+  // campaign the expansions are the campaign's, on its own the
+  // character's (#287).
+  usePlayContextRules(
+    characterRulesetId,
+    campaignId ? campaignExpansionIds : characterExpansionIds
+  );
 
   useEffect(() => {
     setCurrentCampaignId(campaignId ?? undefined);
@@ -107,10 +104,6 @@ export function useSyncStore() {
 
   useListenToLogs();
   useListenToCurrentCampaignCharacters();
-
-  useListenToHomebrewContent(
-    (campaignId ? campaignExpansionIds : characterExpansionIds) ?? []
-  );
 
   useSyncTheme();
 }
