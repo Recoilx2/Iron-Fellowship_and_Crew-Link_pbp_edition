@@ -8,8 +8,14 @@ import {
   TrackProgressRoll,
 } from "types/DieRolls.type";
 import { getRollResultLabel } from "./getRollResultLabel";
+import { formatActionTotal } from "./formatActionTotal";
 import { TrackTypes } from "types/Track.type";
 import { LEGACY_TrackTypes } from "types/LegacyTrack.type";
+import {
+  getCurrentRuleset,
+  settingFor,
+  type RulesetSettingsSource,
+} from "config/rulesetSettings";
 
 export function formatQuote(contents: string) {
   return `<blockquote>${contents}</blockquote>`;
@@ -27,7 +33,10 @@ export function formatParagraph(contents: string) {
   return `<p>${contents}</p>`;
 }
 
-export function convertRollToClipboard(roll: Roll):
+export function convertRollToClipboard(
+  roll: Roll,
+  ruleset: RulesetSettingsSource | undefined = getCurrentRuleset(),
+):
   | {
       rich: string;
       plain: string;
@@ -35,7 +44,7 @@ export function convertRollToClipboard(roll: Roll):
   | undefined {
   switch (roll.type) {
     case ROLL_TYPE.STAT: {
-      const statContents = extractStatRollContents(roll);
+      const statContents = extractStatRollContents(roll, ruleset);
       return {
         rich: convertStatRollToClipboardRich(statContents),
         plain: convertStatRollToClipboardPlain(statContents),
@@ -87,17 +96,28 @@ interface StatRollContents {
   result: string;
 }
 
-export function extractStatRollContents(roll: StatRoll): StatRollContents {
+/**
+ * The copied stat-roll text. The action total is capped at the ruleset's
+ * `actionTotalCap` setting -- the current ruleset's by default (10 for the
+ * shipped games) -- so the copied text reads the current ruleset's cap, the
+ * one `scoreStatRoll` scores with. A roll made under an earlier cap re-caps
+ * at the current one when copied.
+ */
+export function extractStatRollContents(
+  roll: StatRoll,
+  ruleset: RulesetSettingsSource | undefined = getCurrentRuleset(),
+): StatRollContents {
   const title = roll.moveName
     ? `${roll.moveName} (${roll.rollLabel})`
     : roll.rollLabel;
   let actionContents = roll.action + "";
   if (roll.modifier || roll.adds) {
     const rollTotal = roll.action + (roll.modifier ?? 0) + (roll.adds ?? 0);
+    const actionTotalCap = settingFor(ruleset, "actionTotalCap");
     actionContents +=
       (roll.modifier ? ` + ${roll.modifier}` : "") +
       (roll.adds ? ` + ${roll.adds}` : "") +
-      ` = ${rollTotal > 10 ? "10 (Max)" : rollTotal}`;
+      ` = ${formatActionTotal(rollTotal, actionTotalCap)}`;
   }
   const challengeContents = `${roll.challenge1}, ${roll.challenge2}`;
 
