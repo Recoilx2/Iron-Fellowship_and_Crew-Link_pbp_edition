@@ -59,6 +59,10 @@ function resolveSpecifier(fromFile, spec, srcDir, fileSet) {
   return null;
 }
 
+function onlyTypeSpecifiers(elements) {
+  return elements.length > 0 && elements.every((e) => e.isTypeOnly);
+}
+
 function runtimeSpecifiers(text, file) {
   const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
@@ -69,14 +73,12 @@ function runtimeSpecifiers(text, file) {
       const allTypeOnly =
         !clause?.name &&
         clause?.namedBindings && ts.isNamedImports(clause.namedBindings) &&
-        clause.namedBindings.elements.length > 0 &&
-        clause.namedBindings.elements.every((e) => e.isTypeOnly);
+        onlyTypeSpecifiers(clause.namedBindings.elements);
       if (!clause?.isTypeOnly && !allTypeOnly) specs.push(node.moduleSpecifier.text);
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
       const allTypeOnly =
         node.exportClause && ts.isNamedExports(node.exportClause) &&
-        node.exportClause.elements.length > 0 &&
-        node.exportClause.elements.every((e) => e.isTypeOnly);
+        onlyTypeSpecifiers(node.exportClause.elements);
       if (!node.isTypeOnly && !allTypeOnly) specs.push(node.moduleSpecifier.text);
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
       if (!node.isTypeOnly) specs.push(node.moduleReference.expression.text);
@@ -250,8 +252,57 @@ describe("runtime import cycles in the data layer and stores", () => {
     }
   });
 
+  it("fails on the incident's three-file cycle replayed in a temporary tree", () => {
+    const { root, src } = plant({
+      "api-calls/world/_getRef.ts":
+        'import { worldDescriptionSeedBytes } from "api-calls/notes/noteDocument";\nexport const WORLDS_TABLE = "worlds";\nexport const seed = (d: string) => worldDescriptionSeedBytes(d);\n',
+      "api-calls/notes/noteDocument.ts":
+        'import { listenToWorld } from "api-calls/world/listenToWorld";\nexport const worldDescriptionSeedBytes = (d: string) => d;\nexport const follow = () => listenToWorld;\n',
+      "api-calls/world/listenToWorld.ts":
+        'import { WORLDS_TABLE } from "./_getRef";\nexport const listenToWorld = () => WORLDS_TABLE;\n',
+    });
+    try {
+      assert.deepEqual(findDataLayerCycles(src), [
+        ["api-calls/notes/noteDocument.ts", "api-calls/world/_getRef.ts", "api-calls/world/listenToWorld.ts"],
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("fails on a cycle through a folder's index barrel", () => {
+    const { root, src } = plant({
+      "api-calls/a.ts": 'import { b } from "./dir";\nexport const a = () => b;\n',
+      "api-calls/dir/index.ts": 'import { a } from "../a";\nexport const b = () => a;\n',
+    });
+    try {
+      assert.deepEqual(findDataLayerCycles(src), [["api-calls/a.ts", "api-calls/dir/index.ts"]]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("fails on a file that imports itself", () => {
+    const { root, src } = plant({
+      "stores/a.ts": 'import { a } from "./a";\nexport const a = () => a;\n',
+    });
+    try {
+      assert.deepEqual(findDataLayerCycles(src), [["stores/a.ts"]]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("passes on this repo's src", () => {
-    const cycles = findDataLayerCycles(join(repo, "src"));
+    const srcDir = join(repo, "src");
+    const scanned = listSourceFiles(srcDir);
+    assert.ok(scanned.length > 0, "no source files found to scan");
+    assert.ok(
+      scanned.some((p) => relative(srcDir, p).startsWith(`api-calls${sep}`)) &&
+        scanned.some((p) => relative(srcDir, p).startsWith(`stores${sep}`)),
+      "scan found no data-layer or store files",
+    );
+    const cycles = findDataLayerCycles(srcDir);
     assert.deepEqual(
       cycles,
       [],
