@@ -31,7 +31,7 @@ export function stackConfig(): StackConfig {
   if (!url || !anonKey || !serviceRoleKey) {
     throw new Error(
       "e2e: SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY " +
-        "must be set (supabase/tests/e2e.sh exports them from the per-copy env file)."
+        "must be set (supabase/tests/e2e.sh exports them from the env file)."
     );
   }
   return { url, anonKey, serviceRoleKey };

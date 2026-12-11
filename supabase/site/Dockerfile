@@ -1,17 +1,15 @@
-# Site container: serves the built site for one configured game system.
+# Site container: serves the built site.
 #
-# Built per stack copy with:
-#   docker compose -p <copy> --env-file <copy env> build site
-# where the copy's env file sets GAME_SYSTEM (ironsworn|starforged) and the
-# gateway URL/anon key the browser uses. The game system is baked in here
-# (see game-ironsworn.env / game-starforged.env); the site name and theme
-# come from the served site config at runtime, so renaming needs no rebuild.
-ARG GAME_SYSTEM=ironsworn
+# Built with:
+#   docker compose -p ironfellowship --env-file .env build site
+# where the env file supplies the gateway URL/anon key the browser uses.
+# No game system is baked in: one image serves every ruleset. The site
+# name and theme come from the served site config at runtime, so
+# renaming needs no rebuild.
 
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 
-ARG GAME_SYSTEM
 ARG VITE_SUPABASE_URL
 ARG VITE_SUPABASE_ANON_KEY
 ARG VITE_CHAT_IMAGE_MAX_MB=10
@@ -24,18 +22,10 @@ COPY scripts/ ./scripts/
 RUN npm ci --no-audit --no-fund
 
 COPY . ./
-# The per-system env file carrying VITE_GAME_SYSTEM (branding is not baked
-# in; it comes from the site config at runtime). Any ruleset id is valid:
-# built-ins get their shipped env file, and an operator-supplied id gets a
-# generic fallback.
-COPY supabase/site/game-*.env ./site-config/
-RUN if [ -f "./site-config/game-${GAME_SYSTEM}.env" ]; then \
-      cp "./site-config/game-${GAME_SYSTEM}.env" ./.env.production; \
-    else \
-      cp ./site-config/game-default.env ./.env.production; \
-    fi
-
-ENV VITE_GAME_SYSTEM=${GAME_SYSTEM}
+# No env file from the build context may bake a game system (or any
+# other local setting) into the client: the image's config comes only
+# from the build args above.
+RUN rm -f ./.env ./.env.production
 ENV VITE_SUPABASE_URL=${VITE_SUPABASE_URL}
 ENV VITE_SUPABASE_ANON_KEY=${VITE_SUPABASE_ANON_KEY}
 ENV VITE_CHAT_IMAGE_MAX_MB=${VITE_CHAT_IMAGE_MAX_MB}
