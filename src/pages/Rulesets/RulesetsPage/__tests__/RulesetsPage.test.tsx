@@ -10,6 +10,9 @@ import { ThemeProvider, createTheme } from "@mui/material";
 
 const listRulesetRows = vi.hoisted(() => vi.fn());
 const getRulesetRow = vi.hoisted(() => vi.fn());
+const importRuleset = vi.hoisted(() => vi.fn());
+const updateRuleset = vi.hoisted(() => vi.fn());
+const saveAs = vi.hoisted(() => vi.fn());
 
 vi.mock("api-calls/rulesets/listRulesetRows", () => ({
   listRulesetRows,
@@ -19,6 +22,15 @@ vi.mock("api-calls/rulesets/getRulesetRow", () => ({
 }));
 vi.mock("api-calls/rulesets/deleteRuleset", () => ({
   deleteRuleset: vi.fn(async () => "deleted"),
+}));
+vi.mock("api-calls/rulesets/importRuleset", () => ({
+  importRuleset,
+}));
+vi.mock("api-calls/rulesets/updateRuleset", () => ({
+  updateRuleset,
+}));
+vi.mock("file-saver", () => ({
+  saveAs,
 }));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
@@ -146,5 +158,258 @@ describe("RulesetsPage", () => {
     expect(labels).not.toContain("Delete Other Ruleset");
     expect(labels).not.toContain("Delete Orphan Ruleset");
     vi.unstubAllGlobals();
+  });
+
+  // The export/import seam (#289): the page's buttons and file picker
+  // act through the catalogue load, the ruleset file module and the
+  // import/update API calls, all at the page's boundaries here.
+  function validPackage(overrides: Record<string, unknown> = {}) {
+    return {
+      _id: "own_ruleset",
+      type: "ruleset",
+      datasworn_version: "0.3.0",
+      title: "Own Ruleset",
+      url: "https://example.com/own-ruleset",
+      license: "https://creativecommons.org/licenses/by/4.0",
+      date: "2026-11-27",
+      authors: [{ name: "Stack Template" }],
+      rules: {
+        stats: {},
+        condition_meters: {},
+        special_tracks: {},
+        impacts: {},
+        tags: {},
+      },
+      oracles: {},
+      moves: {},
+      assets: {},
+      ...overrides,
+    };
+  }
+
+  function ownRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "own-1",
+      name: "Own Ruleset",
+      creator: "me",
+      source: "user",
+      content: validPackage(),
+      settings: { actionTotalCap: 12 },
+      copied_from: null,
+      ...overrides,
+    };
+  }
+
+  function otherRow() {
+    return {
+      id: "other-1",
+      name: "Other Ruleset",
+      creator: "other-id",
+      source: "user",
+      content: validPackage({ _id: "other_ruleset", title: "Other Ruleset" }),
+      settings: {},
+      copied_from: null,
+    };
+  }
+
+  async function setupPage(rows: unknown[]) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ status: 404, ok: false, json: async () => ({}) }))
+    );
+    state.users.loadUserDocuments = () => {};
+    state.users.userMap = {};
+    listRulesetRows.mockResolvedValue(rows);
+    getRulesetRow.mockImplementation(async ({ rulesetId }: { rulesetId: string }) =>
+      rulesetId === "other-1" ? otherRow() : ownRow()
+    );
+    importRuleset.mockResolvedValue("new-row-1");
+    updateRuleset.mockResolvedValue("own-1");
+    const view = await renderPage();
+    vi.unstubAllGlobals();
+    return view;
+  }
+
+  function button(view: HTMLElement, ariaLabel: string): HTMLButtonElement {
+    const found = Array.from(view.querySelectorAll("button")).find(
+      (candidate) => candidate.getAttribute("aria-label") === ariaLabel
+    );
+    if (!found) {
+      throw new Error(`no button labelled ${ariaLabel}`);
+    }
+    return found;
+  }
+
+  async function flush() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  async function pickFile(view: HTMLElement, file: File) {
+    const input = view.querySelector(
+      'input[aria-label="Import ruleset file"]'
+    ) as HTMLInputElement | null;
+    if (!input) {
+      throw new Error("no import file picker");
+    }
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    act(() => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flush();
+  }
+
+  function fileWith(text: string, name = "ruleset.json"): File {
+    return new File([text], name, { type: "application/json" });
+  }
+
+  function wrapperFile(overrides: Record<string, unknown> = {}): string {
+    return JSON.stringify({
+      format: "iron-fellowship-ruleset",
+      version: 1,
+      name: "Replacement Ruleset",
+      settings: { actionTotalCap: 11 },
+      datasworn: validPackage({
+        _id: "own_ruleset",
+        title: "Replacement Ruleset",
+      }),
+      ...overrides,
+    });
+  }
+
+  function blobText(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ""));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+  }
+
+  it("exports any ruleset as its wrapper file", async () => {
+    const view = await setupPage([ownRow(), otherRow()]);
+
+    act(() => {
+      button(view, "Export Other Ruleset").click();
+    });
+    await flush();
+
+    expect(saveAs).toHaveBeenCalledTimes(1);
+    expect(saveAs.mock.calls[0][1]).toBe("other-ruleset.ruleset.json");
+    const text = await blobText(saveAs.mock.calls[0][0] as Blob);
+    expect(JSON.parse(text)).toEqual({
+      format: "iron-fellowship-ruleset",
+      version: 1,
+      name: "Other Ruleset",
+      settings: {},
+      datasworn: validPackage({ _id: "other_ruleset", title: "Other Ruleset" }),
+    });
+  });
+
+  it("offers importing over a ruleset only on the caller's own rulesets", async () => {
+    const view = await setupPage([
+      ownRow(),
+      otherRow(),
+      ownRow({ id: "orphan-1", name: "Orphan Ruleset", creator: null }),
+    ]);
+
+    const labels = Array.from(view.querySelectorAll("button")).map((b) =>
+      b.getAttribute("aria-label")
+    );
+    expect(labels).toContain("Import over Own Ruleset");
+    expect(labels).not.toContain("Import over Other Ruleset");
+    expect(labels).not.toContain("Import over Orphan Ruleset");
+    expect(labels).toContain("Export Other Ruleset");
+    expect(labels).toContain("Import as new ruleset");
+  });
+
+  it("imports a file as a new ruleset created by the caller", async () => {
+    const view = await setupPage([ownRow()]);
+
+    act(() => {
+      button(view, "Import as new ruleset").click();
+    });
+    await pickFile(view, fileWith(wrapperFile()));
+
+    expect(importRuleset).toHaveBeenCalledWith({
+      creator: "me",
+      name: "Replacement Ruleset",
+      package: validPackage({ _id: "own_ruleset", title: "Replacement Ruleset" }),
+      settings: { actionTotalCap: 11 },
+    });
+    expect(updateRuleset).not.toHaveBeenCalled();
+  });
+
+  it("imports a file over the caller's own ruleset when the Datasworn id matches", async () => {
+    const view = await setupPage([ownRow()]);
+
+    act(() => {
+      button(view, "Import over Own Ruleset").click();
+    });
+    await pickFile(view, fileWith(wrapperFile()));
+
+    expect(updateRuleset).toHaveBeenCalledWith({
+      rulesetId: "own-1",
+      name: "Replacement Ruleset",
+      package: validPackage({ _id: "own_ruleset", title: "Replacement Ruleset" }),
+      settings: { actionTotalCap: 11 },
+    });
+    expect(importRuleset).not.toHaveBeenCalled();
+  });
+
+  it("refuses to import over a ruleset when the file's Datasworn id differs", async () => {
+    const view = await setupPage([ownRow()]);
+
+    act(() => {
+      button(view, "Import over Own Ruleset").click();
+    });
+    await pickFile(
+      view,
+      fileWith(
+        wrapperFile({
+          datasworn: validPackage({ _id: "someone_elses", title: "Other Game" }),
+        })
+      )
+    );
+
+    expect(view.textContent).toContain(
+      "import it as a new ruleset instead"
+    );
+    expect(updateRuleset).not.toHaveBeenCalled();
+    expect(importRuleset).not.toHaveBeenCalled();
+  });
+
+  it("refuses an invalid Datasworn file with the first problem and saves nothing", async () => {
+    const view = await setupPage([ownRow()]);
+
+    act(() => {
+      button(view, "Import as new ruleset").click();
+    });
+    await pickFile(
+      view,
+      fileWith(wrapperFile({ datasworn: validPackage({ title: 42 }) }))
+    );
+
+    expect(view.textContent).toContain("Invalid Datasworn ruleset");
+    expect(view.textContent).toContain("title");
+    expect(importRuleset).not.toHaveBeenCalled();
+    expect(updateRuleset).not.toHaveBeenCalled();
+  });
+
+  it("refuses a file that is not JSON and saves nothing", async () => {
+    const view = await setupPage([ownRow()]);
+
+    act(() => {
+      button(view, "Import as new ruleset").click();
+    });
+    await pickFile(view, fileWith("{not json"));
+
+    expect(view.textContent).toContain("not valid JSON");
+    expect(importRuleset).not.toHaveBeenCalled();
+    expect(updateRuleset).not.toHaveBeenCalled();
   });
 });

@@ -4,9 +4,9 @@ export enum GAME_SYSTEMS {
 }
 
 /**
- * A lookup keyed by the two shipped games. Calls for an unknown id (an
- * operator-supplied base ruleset) fall back to the Ironsworn entry: a
- * replacement ruleset reuses Ironsworn mechanics unless it overrides them.
+ * A lookup keyed by the two shipped games. Calls for an unknown id fall
+ * back to the Ironsworn entry, so an id outside the shipped games still
+ * reads its branding and themes from there until #294/#296 retire this.
  */
 export type GameSystemChooser<T> = { [key in GAME_SYSTEMS]: T } & {
   [key: string]: T | undefined;

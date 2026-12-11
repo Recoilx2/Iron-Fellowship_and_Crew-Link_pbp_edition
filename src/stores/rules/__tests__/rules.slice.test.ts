@@ -29,7 +29,7 @@ const delveExpansion = {
   },
 };
 
-const replacementRuleset = {
+const frontierRuleset = {
   _id: "frontier",
   oracles: {},
   moves: {},
@@ -98,7 +98,7 @@ describe("createRulesSlice lazy loading", () => {
     catalogueMock.load.mockImplementation(async (id: string) => ({
       id,
       name: id,
-      package: id === "frontier" ? replacementRuleset : baseRuleset,
+      package: id === "frontier" ? frontierRuleset : baseRuleset,
       settings:
         id === "frontier"
           ? { progressTracks: ["Oath", "Trail", "Peril"] }
@@ -137,7 +137,7 @@ describe("createRulesSlice lazy loading", () => {
     expect(state.rules.stats).toHaveProperty("shadow");
   });
 
-  it("applies a replacing ruleset and rebuilds its progress tracks", async () => {
+  it("applies a config-file ruleset and rebuilds its progress tracks", async () => {
     const state = createTestState();
 
     await state.rules.setRuleset("frontier");
@@ -149,6 +149,32 @@ describe("createRulesSlice lazy loading", () => {
     });
     expect(state.rules.stats).toHaveProperty("grit");
     expect(state.rules.progressTracks).toEqual(["Oath", "Trail", "Peril"]);
+  });
+
+  it("records a failed load instead of keeping the previous ruleset (#298)", async () => {
+    const state = createTestState();
+
+    await state.rules.setRuleset("classic");
+    catalogueMock.load.mockRejectedValueOnce(
+      new Error(
+        "Ruleset frontier (Frontier Ruleset) cannot be loaded: this ruleset's file is missing on the server",
+      ),
+    );
+
+    await expect(state.rules.setRuleset("frontier")).rejects.toThrow(
+      "file is missing on the server",
+    );
+    expect(state.rules.rulesetLoadError).toContain(
+      "file is missing on the server",
+    );
+    expect(state.rules.activeRulesetId).toBe("");
+    expect(state.rules.baseRuleset).toBeUndefined();
+    expect(state.rules.stats).toEqual({});
+
+    await state.rules.setRuleset("classic");
+
+    expect(state.rules.rulesetLoadError).toBeUndefined();
+    expect(state.rules.activeRulesetId).toBe("classic");
   });
 
   it("triggers included expansion loading when expansion IDs change", async () => {

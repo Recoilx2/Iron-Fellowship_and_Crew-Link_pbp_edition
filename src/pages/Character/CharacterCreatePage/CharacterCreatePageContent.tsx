@@ -63,6 +63,7 @@ export function CharacterCreatePageContent() {
   );
   const setRuleset = useStore((store) => store.rules.setRuleset);
   const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const rulesetLoadError = useStore((store) => store.rules.rulesetLoadError);
 
   const [rulesetLoadFailed, setRulesetLoadFailed] = useState(false);
   const [rulesetLoadAttempt, setRulesetLoadAttempt] = useState(0);
@@ -157,7 +158,7 @@ export function CharacterCreatePageContent() {
         {rulesetLoadFailed ? (
           <Stack spacing={2}>
             <Alert severity={"error"}>
-              Could not load this campaign&apos;s ruleset.
+              {rulesetLoadError ?? "Could not load this campaign's ruleset."}
             </Alert>
             <Box>
               <Button

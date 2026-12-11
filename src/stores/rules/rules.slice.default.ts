@@ -9,6 +9,7 @@ export const defaultRulesSlice: RulesSliceData = {
   activeRulesetId: "",
   baseRuleset: undefined,
   rulesetSettings: {},
+  rulesetLoadError: undefined,
   progressTracks: [],
   stats: {},
   conditionMeters: {},

@@ -10,9 +10,11 @@ import {
 
 /**
  * A mounted Datasworn expansion is part of the normal rules pipeline: it can
- * be selected for a character and its moves render on the Rules page (ticket
- * #217). The stack template mounts manifest.json + mounted_e2e.json at
- * /config/rulesets/, so no test-specific configuration is needed.
+ * be selected for a character and its moves render among the character's
+ * moves (ticket #217; the Rules page shows its picked ruleset with no
+ * expansions since ticket #293, so it no longer proves this). The stack
+ * template mounts manifest.json + mounted_e2e.json at /config/rulesets/,
+ * so no test-specific configuration is needed.
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
@@ -45,7 +47,7 @@ test.describe("mounted rulesets", () => {
     }
   });
 
-  test("a mounted expansion is selectable and its move renders in Rules", async ({
+  test("a mounted expansion is selectable and its move renders on the character", async ({
     page,
   }) => {
     await signInAs(page, config, person, `/characters/${characterId}`);
@@ -63,9 +65,8 @@ test.describe("mounted rulesets", () => {
     await expect(toggle).toBeChecked();
     await dialog.getByRole("button", { name: "Cancel" }).click();
 
-    // The same expansion's content is merged into the rules the page reads.
-    await page.getByRole("link", { name: "Rules", exact: true }).first().click();
-    await expect(page).toHaveURL(/\/rules$/);
+    // The same expansion's content is merged into the character's moves:
+    // stay on the character page and find the move in its sidebar.
     await page
       .getByRole("textbox", { name: "Filter Moves" })
       .fill("Check the Mount");
@@ -74,8 +75,10 @@ test.describe("mounted rulesets", () => {
     const move = page.getByRole("button", { name: "Check the Mount" });
     await expect(move).toBeVisible();
     await move.click();
+    const moveDialog = page.getByRole("dialog");
+    await expect(moveDialog).toBeVisible();
     await expect(
-      page.getByText("When you check the operator-supplied ruleset"),
+      moveDialog.getByText("When you check the operator-supplied ruleset"),
     ).toBeVisible();
   });
 });

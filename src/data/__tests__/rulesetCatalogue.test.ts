@@ -272,6 +272,21 @@ describe("ruleset catalogue", () => {
     expect(loaded.settings).toEqual({ actionTotalCap: 12 });
   });
 
+  it("names the missing file when a mounted row's config file is gone", async () => {
+    const loader = fakeLoader([
+      ...builtInRows,
+      tableRow({ id: "frontier", name: "Frontier Ruleset", source: "mounted" }),
+    ]);
+    // loadMounted answers undefined by default: the file is gone, but the
+    // row from stack start stays (#298).
+    const catalogue = createRulesetCatalogue(loader);
+
+    await expect(catalogue.load("frontier")).rejects.toThrow(
+      "file is missing on the server",
+    );
+    await expect(catalogue.load("frontier")).rejects.toThrow("frontier");
+  });
+
   it("does not call the default loader when the catalogue is imported", async () => {
     await import("../rulesetCatalogue");
 

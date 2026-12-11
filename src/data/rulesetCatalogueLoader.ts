@@ -5,9 +5,10 @@ import type { RulesetTableRow } from "api-calls/rulesets/_getRef";
 import { logError } from "functions/errorReference";
 import type { RulesetCatalogueEntry } from "./rulesetCatalogue";
 import {
-  MECHANICS_KEY,
   MOUNTED_MANIFEST_PATH,
   loadMountedManifest,
+  parseMountedRulesetListRef,
+  readMechanicsSettings,
 } from "./mountedRulesets";
 import { includedRulesets } from "./rulesets";
 
@@ -36,30 +37,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The catalogue has no active ruleset, so it reads only the manifest's
- * ruleset ref; loading the package happens in `loadMounted`. The legacy
- * manifest loader validates a whole stack against an active id, which this
- * module deliberately does not have.
+ * Listing reads only the manifest's ruleset ref, through the one parse the
+ * manifest loader owns; loading the package happens in `loadMounted`.
  */
 function readMountedRuleset(
   manifest: unknown,
 ): RulesetCatalogueEntry | undefined {
-  if (!isRecord(manifest) || !isRecord(manifest.ruleset)) {
+  if (!isRecord(manifest)) {
     return undefined;
   }
-  const { id, name, type } = manifest.ruleset;
-  if (typeof id !== "string" || typeof name !== "string" || type !== "ruleset") {
-    return undefined;
-  }
-  return { id, name, source: "mounted", hasRow: false, creator: null };
-}
-
-function readRawSettings(value: unknown): Record<string, unknown> {
-  if (!isRecord(value)) {
-    return {};
-  }
-  const settings = value[MECHANICS_KEY];
-  return isRecord(settings) ? { ...settings } : {};
+  const ref = parseMountedRulesetListRef(manifest.ruleset);
+  return ref
+    ? { ...ref, source: "mounted", hasRow: false, creator: null }
+    : undefined;
 }
 
 export function createDefaultRulesetLoader(): RulesetLoader {
@@ -88,7 +78,7 @@ export function createDefaultRulesetLoader(): RulesetLoader {
     },
 
     async loadMounted(id) {
-      const { packages } = await loadMountedManifest(id);
+      const { packages } = await loadMountedManifest();
       const mounted = packages.find(
         ({ ref }) => ref.type === "ruleset" && ref.id === id,
       );
@@ -98,7 +88,7 @@ export function createDefaultRulesetLoader(): RulesetLoader {
       return {
         name: mounted.ref.name,
         package: mounted.data as Datasworn.Ruleset,
-        settings: readRawSettings(mounted.data),
+        settings: readMechanicsSettings(mounted.data),
       };
     },
 

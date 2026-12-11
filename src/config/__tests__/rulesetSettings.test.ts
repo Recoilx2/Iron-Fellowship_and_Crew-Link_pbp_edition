@@ -175,7 +175,7 @@ describe("ruleset settings", () => {
     const fixture = JSON.parse(
       readFileSync(
         new URL(
-          "../../../supabase/site/config-replacement/frontier.json",
+          "../../../supabase/site/config/rulesets/frontier.json",
           import.meta.url,
         ),
         "utf8",
