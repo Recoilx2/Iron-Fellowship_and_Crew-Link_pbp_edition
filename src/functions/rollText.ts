@@ -80,12 +80,11 @@ function getStatTotals(
   // The total is capped at the given ruleset's `actionTotalCap` setting
   // (10 for the shipped games), the cap `scoreStatRoll` scores with.
   const actionTotalCap = settingFor(ruleset, "actionTotalCap");
-  const total = Math.min(actionTotalCap, rawTotal);
   const totalText = formatActionTotal(rawTotal, actionTotalCap, ", the maximum");
   const modifiersText =
     formatSigned(roll.modifier) +
     (roll.adds ? ` plus ${roll.adds} ${roll.adds === 1 ? "add" : "adds"}` : "");
-  return { total, totalText, modifiersText };
+  return { totalText, modifiersText };
 }
 
 function getTrackRollTitle(roll: TrackProgressRoll): string {
