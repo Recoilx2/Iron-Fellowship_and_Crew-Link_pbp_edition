@@ -46,6 +46,19 @@ access rules instead of inventing a second set:
 prefixes (`character%`, `campaign:%`, `world%`, ...) remain for owner-only
 listeners; none of them matches the three membership-checked families.
 
+A fourth family carries ruleset changes (#290, decision #276):
+`ruleset:<rulesetId>`, joined by any signed-in user. A trigger on ruleset
+updates publishes a refresh signal carrying only the ruleset id there
+(the shipped `private.broadcast_realtime_refresh` helper); open campaigns
+using that ruleset listen and reload it through the catalogue. It is not
+membership-checked because a fan-out to campaign topics could not reach
+campaigns the importer is not in, and it needs no check of its own: the
+message exposes no content, and the rulesets table's read rule already
+admits every signed-in user. Its policy is receive-only — `SELECT` for
+`authenticated`, no client `INSERT` — so no client can forge another
+campaign's reload. The three coordinated pieces still hold: that policy,
+the trigger, and the client binding in the play-context rules hook.
+
 `SECURITY DEFINER` triggers publish row changes with
 `realtime.broadcast_changes()`. Large content tables publish a refresh-only
 signal (`private.broadcast_realtime_refresh`) so row contents never go on the
