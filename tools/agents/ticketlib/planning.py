@@ -8,10 +8,11 @@ import re
 
 from .model import (
     ContractError, KW_BATCH, KW_BREAKDOWN, KW_CLEANUP, KW_SHIPPED, KW_SPEC_APPROVED, UNCLAIMABLE,
-    active_batch, integration_branch, is_wayfinder, keyword_comments, label_names, lint_ticket, parent_of,
+    active_batch, blocked_by_line, integration_branch, is_wayfinder, keyword_comments, label_names, lint_ticket, parent_of,
     status_of, strip_comments, ticket_type, touch_clashes,
 )
-from .approval import valid_approval
+from .approval import valid_approval, wants_second
+from .claims import batch_frontier
 
 BREAKDOWN_ROUNDS = 2                    # reviewer rounds on one breakdown; then the owner decides, never a third
 OWNER_WORDS = re.compile(r'^Owner: "(.*\S.*)"[ \t]*$', re.M)
@@ -239,6 +240,9 @@ def spec_stage(ctx, spec: dict, issues: list[dict], prs: list[dict]) -> dict:
             return {**done, "stage": "review", "job":
                     f"Review the breakdown of spec #{n} ({title}): a fresh sub-agent checks {listing} with the breakdown "
                     f"reviewer brief in bt-to-tickets, then `ticket.py breakdown {n} approve|changes --file <verdict>`."}
+        if not batch_frontier(ctx, kids):                   # `batch start` would refuse: wait for a blocker to close
+            waits = sorted({b for i in kids for b in blocked_by_line(i["body"]) if b not in nums and ctx.issue(b)["state"] == "OPEN"})
+            return {**done, "stage": "batch", "waits": f"spec #{n} {title[:60]} (waits on {', '.join(f'#{b}' for b in waits)})"}
         return {**done, "stage": "batch", "job":
                 f"Start the batch on spec #{n} ({title}): `ticket.py batch start --tickets {','.join(map(str, nums))} --spec {n}`. "
                 "It makes the integration branch, makes the tickets ready and notifies the owner, then prints what to tell them."}
@@ -254,11 +258,13 @@ def spec_stage(ctx, spec: dict, issues: list[dict], prs: list[dict]) -> dict:
         return {**done, "stage": "ship", "job":
                 f"Ship spec #{n} ({title}): every ticket has landed on {integ}. Run bt-ship: bring {ctx.main} in, a fresh "
                 f"final review of the whole branch, the demo and its PR to {ctx.main} (`Part of #{n}`)."}
-    if not valid_approval(ship, author_may_approve=True):
+    second = wants_second(ctx, ship)
+    if not valid_approval(ship, author_may_approve=True, second=second):
         return {**done, "stage": "ship-review", "job":
                 f"Review ship PR #{ship['number']} of spec #{n}: bt-ship's final review (bt-code-review in a fresh sub-agent "
                 f"over the whole branch) as reviewer#<n>, which records its verdict: `ticket.py review {ship['number']} start`, then "
-                f"`approved --head <sha> --file <review>`."}
+                f"`approved --head <sha> --file <review>`."
+                + (" roles.reviewer2 is set: a second reviewer also records `approved --second`." if second else "")}
     if not keyword_comments(comments, KW_CLEANUP):
         return {**done, "stage": "cleanup", "job":
                 f"Close out the final review of spec #{n}: file its findings as cleanup tickets (bt-ship), then "
@@ -267,12 +273,21 @@ def spec_stage(ctx, spec: dict, issues: list[dict], prs: list[dict]) -> dict:
             "ship": {"spec": n, "pr": ship["number"], "title": title}}
 
 
+def source_pr(ticket: dict, prs: list[dict]) -> int | None:
+    """The open PR this ticket was filed from (`new --from`; the PR holds a Filed note naming it). Its base
+    branch lacks that PR's code until it merges, so the ticket can't be built before."""
+    return next((p["number"] for p in prs if any(re.match(rf"Filed\s+#{ticket['number']}:", c.get("body") or "")
+                                                 for c in p.get("comments") or [])), None)
+
+
 def planning_pending(ctx, ticket: dict, issues: list[dict], prs: list[dict]) -> bool:
     """Is this ticket one of a spec still being planned? Its tickets become ready when `batch start` starts them
     (after the owner approved the spec and a fresh reviewer approved the breakdown), never one by one."""
     parent = parent_of(ticket["body"])
     if ticket_type(ticket["body"]) in UNCLAIMABLE:          # a decision waits on the owner whatever stage the spec is at
         return False
+    if source_pr(ticket, prs) and not active_batch(ticket["comments"], ctx.orch):   # filed from an open PR, built after it
+        return True
     spec = next((i for i in issues if i["number"] == parent and "spec" in label_names(i["labels"])), None)
     if not spec:
         return False

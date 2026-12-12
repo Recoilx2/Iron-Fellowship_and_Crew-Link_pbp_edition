@@ -10,13 +10,13 @@ import mirror
 
 from .model import (
     parent_of,
-    CLOSE_ON_MAIN, ContractError, KW_LADDER, NOTE_KEYWORDS, RESERVED, add_blocker_line, is_held,
+    CLOSE_ON_MAIN, ContractError, KW_BATCH, KW_LADDER, NOTE_KEYWORDS, RESERVED, active_batch, add_blocker_line, is_held,
     blocked_by_line, first_line, format_comment, is_wayfinder, keyword_comments, label_names,
-    label_problems, lint_handoff, lint_pr, lint_ticket, status_of, ticket_type, worktree_path,
+    label_problems, lint_handoff, lint_pr, lint_ticket, role_of, status_of, ticket_type, worktree_path,
 )
 from .github import Runner, file_ticket, read_config, read_file, report
 from .claims import cmd_claim
-from .planning import require_spec_approved
+from .planning import require_spec_approved, source_pr
 
 
 def current_branch() -> str | None:
@@ -43,7 +43,7 @@ def cmd_lint(ctx, a):
     if a.kind == "pr":
         problems = lint_pr(text, a.head if a.head is not None else current_branch(), base=a.base, main=project_main())
     elif a.kind == "ticket":
-        problems = lint_ticket(text, ctx.project.get("ticket_limits") if ctx else None)
+        problems = lint_ticket(text, ctx.project.get("ticket_limits") if ctx else None, draft=True)
     else:
         problems = lint_handoff(text)
     report(problems, f"{a.kind} {a.file}")
@@ -52,17 +52,18 @@ def cmd_lint(ctx, a):
 
 def cmd_new(ctx, a):
     body = read_file(a.file)
-    if a.label and not a.label.startswith("wayfinder:"):
-        raise ContractError("--label is only for wayfinder:* labels; statuses come from check --promote")
-    problems = [] if a.label else lint_ticket(body, ctx.project.get("ticket_limits"))
+    if a.label and a.label != "baton" and not a.label.startswith("wayfinder:"):
+        raise ContractError("--label is only for wayfinder:* labels and baton; statuses come from check --promote")
+    mapped = bool(a.label) and a.label != "baton"           # a baton ticket still follows its template
+    problems = [] if mapped else lint_ticket(body, ctx.project.get("ticket_limits"))
     if problems:
         report(problems, a.file)
         raise ContractError("Ticket body doesn't match its template; not filed")
-    if a.parent is not None and not a.label and parent_of(body) != a.parent:
+    if a.parent is not None and not mapped and parent_of(body) != a.parent:
         raise ContractError(f"--parent {a.parent} but the body's `Part of:` says "
                             f"{('#%d' % parent_of(body)) if parent_of(body) else 'none'}; make them agree")
     parent = a.parent if a.parent is not None else parent_of(body)
-    if parent is not None and not a.label and (ctx.issue(parent).get("state") or "").upper() == "CLOSED":
+    if parent is not None and not mapped and (ctx.issue(parent).get("state") or "").upper() == "CLOSED":
         small = ctx.project.get("small_fixes_spec")
         has_small = isinstance(small, int) and not isinstance(small, bool)
         raise ContractError(f"#{parent} is closed; a new ticket can't be Part of it. " + (
@@ -71,9 +72,24 @@ def cmd_new(ctx, a):
             f"File it under the Small fixes spec: --parent {small} and `Part of: #{small}`." if has_small
             else "Reopen #%d or pick an open parent." % parent))
     url = file_ticket(ctx, a.title, body, a.parent, a.blocked_by, a.label, a.from_issue)
-    if url and not a.label and ticket_type(body) != "spec":
+    if url and a.from_issue and not mapped:
+        join_batch_pr(ctx, a.from_issue, int(url.rstrip("/").split("/")[-1]))
+    if url and not mapped and ticket_type(body) != "spec":
         print(f"Next: `ticket.py check {url.rstrip('/').split('/')[-1]} --promote` to make it ready")
     return 0
+
+
+def join_batch_pr(ctx, pr: int, n: int):
+    """A fix for an open batch PR is built on that PR's branch, like the batch's own tickets: the orchestrator's
+    `Batch` note puts it in that batch, so it can be promoted now and the batch PR is reviewed again once it lands.
+    Waiting for the batch PR to merge first would never end: its reviewers asked for this fix."""
+    code, out, _ = ctx.r.run_result(["gh", "pr", "view", str(pr), "--json", "headRefName,state"])
+    try:
+        head, state = (json.loads(out).get(k) for k in ("headRefName", "state")) if not code else ("", "")
+    except (ValueError, AttributeError):
+        return
+    if state == "OPEN" and (head or "").startswith("batch/") and role_of(ctx.sig) == "orchestrator":
+        ctx.comment("issue", n, KW_BATCH, f"Target: {head}\nTickets: #{n}")
 
 
 def cmd_quick(ctx, a):
@@ -157,6 +173,13 @@ def promote_issue(ctx, issue: dict):
         raise ContractError("A spec is never promoted; it carries 'spec' only")
     if ctx.status(issue):
         raise ContractError(f"#{issue['number']} already has status '{ctx.status(issue)}'")
+    if ticket_type(issue["body"]) != "decision":
+        waits = source_pr(issue, ctx.mirror_or_gh(lambda m: m.prs("open", limit=300),
+                                                  ["gh", "pr", "list", "--state", "open", "--limit", "300",
+                                                   "--json", "number,comments"]))
+        if waits and not active_batch(issue["comments"], ctx.orch):     # a batch PR's fix builds on its batch
+            raise ContractError(f"#{issue['number']} was filed from #{waits}, which is still open; its code isn't "
+                                f"on the branch this ticket builds on. Promote it after #{waits} merges")
     parent = parent_of(issue["body"])
     if parent and ticket_type(issue["body"]) != "decision":
         under = ctx.issue(parent)
@@ -185,13 +208,16 @@ def cmd_block(ctx, a):
     try:
         ctx.r.run(["gh", "issue", "edit", str(a.number), "--add-blocked-by", str(a.by)], write=True)
     except ContractError:
-        # GitHub's own error is bare; only now spend a call to see whether --by is a PR.
-        is_pr = ctx.r.run(["gh", "api", f"repos/{ctx.repo()}/issues/{a.by}", "--jq", ".pull_request != null"],
-                          check=False).strip()
-        if is_pr != "true":
-            raise
-        raise ContractError(f"#{a.by} is a PR, and a PR can't block an issue on GitHub; name an issue, or hold "
-                            f"the ticket with `ticket.py set {a.number} needs-triage --note <why>`")
+        # GitHub's own error is bare: it also means the link exists already, which is fine (the body line
+        # below may be what's missing). Only if it doesn't, spend a call to see whether --by is a PR.
+        have = ctx.r.json(["gh", "api", f"repos/{ctx.repo()}/issues/{a.number}/dependencies/blocked_by"]) or []
+        if a.by not in {int(d["number"]) for d in have}:
+            is_pr = ctx.r.run(["gh", "api", f"repos/{ctx.repo()}/issues/{a.by}", "--jq", ".pull_request != null"],
+                              check=False).strip()
+            if is_pr != "true":
+                raise
+            raise ContractError(f"#{a.by} is a PR, and a PR can't block an issue on GitHub; name an issue, or hold "
+                                f"the ticket with `ticket.py set {a.number} needs-triage --note <why>`")
     # The Blocked by line is what the Touches clash check reads, so keep it in step.
     body = ctx.issue(a.number)["body"]
     new = add_blocker_line(body, a.by)

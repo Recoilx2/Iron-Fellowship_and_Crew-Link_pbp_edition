@@ -21,6 +21,12 @@ def batch_active(ctx, target: str, issues: list[dict]) -> int:
                 and ctx.status(i) == "in-progress" and active_claim(i["comments"])])
 
 
+def batch_frontier(ctx, issues: list[dict]) -> list[dict]:
+    """Tickets a builder could claim now: new or ready, no open blocker, no live claim."""
+    return [i for i in issues if ctx.status(i) in ("", "ready-for-agent")
+            and not ctx.open_blockers(i) and not active_claim(i["comments"])]
+
+
 def cmd_claim(ctx, a):
     ctx.need_sig()
     issue = ctx.issue(a.number)
@@ -115,7 +121,7 @@ def cmd_handoff(ctx, a):
         if not pr or pr["state"] != "OPEN" or a.number not in closing_refs(pr["body"]):
             raise ContractError(f"A done handoff names its open PR in **Did:** ('PR #<n>'), and that PR says "
                                 f"'Closes #{a.number}'")
-        problems = lint_pr(pr["body"], pr["headRefName"], pr_files(ctx, pr), pr["baseRefName"], ctx.main)
+        problems = lint_pr(pr["body"], pr["headRefName"], pr_files(ctx, pr), pr["baseRefName"], ctx.main, ctx.project)
         if problems:
             raise ContractError(f"PR #{pr['number']}'s body fails the contract lint, and CI would fail it: "
                                 + "; ".join(problems) + f". Fix it with `gh pr edit {pr['number']} --body-file <file>`, "

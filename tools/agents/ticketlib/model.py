@@ -314,7 +314,7 @@ def touch_clashes(tickets: dict[int, str]) -> list[tuple[int, int, set[str]]]:
             if touches[a] & touches[b] and not gated(a, b) and not gated(b, a)]
 
 
-def lint_ticket(text: str, limits: dict | None = None) -> list[str]:
+def lint_ticket(text: str, limits: dict | None = None, draft: bool = False) -> list[str]:
     """Problems with a ticket body; empty list means it matches its template.
 
     `limits` is project.json's ticket_limits; offline callers get the defaults.
@@ -330,9 +330,10 @@ def lint_ticket(text: str, limits: dict | None = None) -> list[str]:
     elif not re.fullmatch(r"(#\d+|none)", part_of.strip(), re.I):
         problems.append(f"Part of must be '#<n>' or 'none', got '{part_of}'")
     blocked = header.get("blocked by")
+    ref = r"#(NN)?\d+" if draft else r"#\d+"              # a draft may name tickets not filed yet as #NN01
     if blocked is None:
         problems.append("Blocked by line missing (use 'none' or '#<n>, #<n>')")
-    elif not re.match(r"^(none|#\d+(\s*,\s*#\d+)*)\b", blocked.strip(), re.I):
+    elif not re.match(rf"^(none|{ref}(\s*,\s*{ref})*)\b", blocked.strip(), re.I):
         problems.append(f"Blocked by must start with 'none' or '#<n>', got '{blocked}'")
     if ttype == "decision":
         door = door_field(text)
@@ -406,6 +407,15 @@ def is_test_path(path: str) -> bool:
     return any(fnmatch.fnmatchcase(name, pat) for pat in TEST_NAME_PATTERNS)
 
 
+def is_test_file(path: str, project: dict) -> bool:
+    """`test_paths` globs from project.json when it lists any (a leading `**/` also matches the repo root),
+    else the contract's own test-path rule, which knows nested test folders."""
+    own = [p for p in (project.get("test_paths") or []) if isinstance(p, str)]
+    if not own:
+        return is_test_path(path)
+    return any(path_matches(path, g) or (g.startswith("**/") and path_matches(path, g[3:])) for g in own)
+
+
 def review_file_groups(ctx, files: list[str]) -> tuple[list[str], list[str]]:
     """(owner-path matches, dependency manifests) among a PR's changed files.
     Manifests are returned apart, but merge treats both groups as owner-review."""
@@ -416,12 +426,14 @@ def review_file_groups(ctx, files: list[str]) -> tuple[list[str], list[str]]:
 
 
 def lint_pr(text: str, head: str | None = None, files: list[str] | None = None,
-            base: str | None = None, main: str = "main") -> list[str]:
+            base: str | None = None, main: str = "main", project: dict | None = None) -> list[str]:
     """PR body problems. A PR of one ticket must close it; an aggregate
     (spec/* or batch/* head) names its spec with 'Part of'. A manifest change
     lists its new dependencies, with registry URLs, under '## Dependencies'.
     A spec or batch PR into main (`base`, default `main`) also carries no closing keyword: its tickets
-    already landed. Into an integration branch it may close them."""
+    already landed. Into an integration branch it may close them. A ticket PR that changes test files (`project`'s
+    `test_paths`, see is_test_file) carries a `Red run:` line: the failing output from before the fix, or n/a (why).
+    An aggregate doesn't: each of its tickets' PRs carried its own."""
     text = strip_comments(text or "")
     if (head or "").startswith(SETUP_PREFIX):       # setup and sync PRs carry no ticket, but still need a role signature last
         lines = [l for l in text.splitlines() if l.strip()]
@@ -454,6 +466,11 @@ def lint_pr(text: str, head: str | None = None, files: list[str] | None = None,
             problems.append(f"PR body section missing: ## {h}")
         elif not SIG_LINE.sub("", body).strip():
             problems.append(f"PR body section empty: ## {h}")
+    if not is_aggregate(head) and any(is_test_file(f, project or {}) for f in files or []):
+        red = re.search(r"^\W*Red run:[ \t]*(.*)$", text, re.M | re.I)
+        if not red or INLINE_PLACEHOLDER.sub("", red.group(1)).strip(" ()").lower() in ("", "n/a"):
+            problems.append("PR changes test files, so the body needs a filled-in 'Red run: <the failing output from "
+                            "before the fix>' line, or 'Red run: n/a (<why>)'")
     if any(path_matches(f, p) for f in files or [] for p in DEPENDENCY_MANIFESTS):
         deps = sections.get("dependencies", "")
         entries = [l.strip() for l in deps.splitlines()
