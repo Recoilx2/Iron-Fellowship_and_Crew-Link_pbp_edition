@@ -37,6 +37,11 @@
       "effect": "allow"
     },
     {
+      "action": "subagent",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
       "action": "shell",
       "resource": "python3 tools/agents/setup *",
       "effect": "ask"
