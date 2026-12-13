@@ -233,12 +233,20 @@ export async function waitForSavedNoteText(
       content = (data?.[0] as { description?: unknown } | undefined)
         ?.description;
     } else {
-      const table =
-        ref.kind === "character"
-          ? "character_note_contents"
-          : ref.kind === "campaign"
-            ? "campaign_note_contents"
-            : "world_note_contents";
+      let table: string;
+      switch (ref.kind) {
+        case "character":
+          table = "character_note_contents";
+          break;
+        case "campaign":
+          table = "campaign_note_contents";
+          break;
+        case "world":
+          table = "world_note_contents";
+          break;
+        default:
+          throw new Error(`e2e: unknown note kind ${(ref as SavedNoteRef).kind}`);
+      }
       const { data, error } = await client
         .from(table)
         .select("content")
