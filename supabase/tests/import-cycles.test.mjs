@@ -311,4 +311,21 @@ describe("runtime import cycles in the data layer and stores", () => {
       `runtime import cycle(s) touching src/api-calls or src/stores:\n${cycles.map((c) => c.join(" -> ")).join("\n")}`,
     );
   });
+
+  it("runs in the supabase-smoke static job, after dependencies are installed", () => {
+    // That job also runs this suite without a stack; it must install deps
+    // first or this file's `typescript` import fails there (PR #515 review).
+    const workflow = readFileSync(
+      join(repoDir, ".github", "workflows", "supabase-smoke.yml"),
+      "utf8",
+    );
+    const start = workflow.indexOf("\n  static:");
+    const end = workflow.indexOf("\n  smoke:");
+    assert.ok(start >= 0 && end > start, "no static job in supabase-smoke.yml");
+    const staticJob = workflow.slice(start, end);
+    const install = staticJob.indexOf("npm ci");
+    const run = staticJob.indexOf('node --test "supabase/tests/*.test.mjs"');
+    assert.ok(install >= 0, "static job does not install dependencies");
+    assert.ok(run > install, "static job runs the node tests before installing dependencies");
+  });
 });
