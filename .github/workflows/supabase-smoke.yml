@@ -54,8 +54,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      # The mailer's preference/rendering tests are pure Node (no deps), so
-      # they run here beside the template tests without a stack.
+      # Dependencies are installed because the import-cycle test
+      # (supabase/tests/import-cycles.test.mjs) parses `src` with the
+      # `typescript` package; the mailer's preference/rendering tests and
+      # the template tests are pure Node (no deps), so they run here beside
+      # them without a stack.
+      - name: Install dependencies
+        run: npm ci
       - run: node --test "supabase/tests/*.test.mjs" "supabase/mailer/render.test.mjs"
 
   smoke:
