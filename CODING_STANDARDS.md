@@ -25,3 +25,4 @@ missed; new rules go in the section below.
 ## Project rules
 
 <!-- - <rule> (incident: <ticket or PR>, <date>) -->
+- A browser spec that reloads or opens a second page after editing a note first waits for the saved copy with `waitForSavedNoteText` in `e2e/fixtures.ts` (incident: PR #467 review, 2026-12-12).

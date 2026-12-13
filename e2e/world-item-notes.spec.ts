@@ -1,5 +1,4 @@
 import { test, expect, type Page } from "@playwright/test";
-import { decodeNoteText } from "../src/api-calls/notes/noteText";
 import {
   campaignUrl,
   createCampaignAs,
@@ -9,6 +8,7 @@ import {
   joinCampaignAs,
   signInAs,
   stackConfig,
+  waitForSavedNoteText,
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
@@ -109,34 +109,16 @@ test.describe("world item notes", () => {
     return editor;
   }
 
-  // The note server persists its copy with a delay of up to 10
-  // seconds, so a reload right after typing can re-seed the old text.
-  // Poll the saved copy first, as the outline second-page spec does,
-  // so the reload below is deterministic (ticket #469).
-  async function savedNotesText(): Promise<string> {
-    const { data: noteRows, error: noteError } = await gm.client
+  async function publicNpcNoteId(): Promise<string> {
+    const { data, error } = await gm.client
       .from("world_notes")
       .select("id")
       .eq("npc_id", npcId)
       .eq("gm_only", false);
-    expect(noteError).toBeNull();
-    const noteId = (noteRows?.[0] as { id?: unknown } | undefined)?.id;
-    if (typeof noteId !== "string") {
-      return "";
-    }
-    const { data, error } = await gm.client
-      .from("world_note_contents")
-      .select("content")
-      .eq("note_id", noteId);
     expect(error).toBeNull();
-    const content = (data?.[0] as { content?: unknown } | undefined)?.content;
-    if (typeof content !== "string") {
-      return "";
-    }
-    return decodeNoteText(content)
-      .split("\n")
-      .filter((line) => line.trim().length > 0)
-      .join("\n");
+    const id = (data?.[0] as { id?: unknown } | undefined)?.id;
+    expect(typeof id).toBe("string");
+    return id as string;
   }
 
   test("the GM writes an NPC's notes and reloads to see them; a player reads the public notes", async ({
@@ -150,9 +132,11 @@ test.describe("world item notes", () => {
     await editor.click();
     await page.keyboard.type(notesText);
     await expect(editor).toContainText(notesText);
-    await expect
-      .poll(() => savedNotesText(), { timeout: 30000 })
-      .toBe(notesText);
+    await waitForSavedNoteText(
+      gm.client,
+      { kind: "world", id: await publicNpcNoteId() },
+      notesText
+    );
 
     await page.reload();
     const reloadedEditor = await openNPCNotes(page);
