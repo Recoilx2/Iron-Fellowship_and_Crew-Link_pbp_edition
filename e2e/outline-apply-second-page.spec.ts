@@ -1,6 +1,5 @@
 import { test, expect } from "@playwright/test";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
-import { decodeNoteText } from "../src/api-calls/notes/noteText";
 import {
   campaignUrl,
   createCampaignAs,
@@ -9,6 +8,7 @@ import {
   deletePerson,
   signInAs,
   stackConfig,
+  waitForSavedNoteText,
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
@@ -115,23 +115,6 @@ test.describe("outline apply with a second page open", () => {
     return id as string;
   }
 
-  async function outlineContents(): Promise<string | null> {
-    const id = await outlineId();
-    const { data, error } = await gm.client
-      .from("campaign_note_contents")
-      .select("content")
-      .eq("note_id", id);
-    expect(error).toBeNull();
-    const content = (data?.[0] as { content?: unknown } | undefined)?.content;
-    if (typeof content !== "string") {
-      return null;
-    }
-    return decodeNoteText(content)
-      .split("\n")
-      .filter((line) => line.trim().length > 0)
-      .join("\n");
-  }
-
   async function openOutlineTab(page: Parameters<typeof signInAs>[0]) {
     await expect(
       page.getByRole("button", { name: "Assistant", exact: true })
@@ -165,9 +148,8 @@ test.describe("outline apply with a second page open", () => {
       await firstEditor.click();
       await firstPage.keyboard.type(ORIGINAL);
       await expect(firstEditor).toContainText(ORIGINAL);
-      await expect
-        .poll(() => outlineContents(), { timeout: 30000 })
-        .toBe(ORIGINAL);
+      const outlineRef = { kind: "campaign" as const, id: await outlineId() };
+      await waitForSavedNoteText(gm.client, outlineRef, ORIGINAL);
 
       // The same outline, open in a second page, shows the seeded text.
       const secondPage = await secondContext.newPage();
@@ -202,9 +184,7 @@ test.describe("outline apply with a second page open", () => {
       // Both open editors show the applied text live.
       await expect(firstEditor).toContainText(PROPOSED);
       await expect(secondEditor).toContainText(PROPOSED);
-      await expect
-        .poll(() => outlineContents(), { timeout: 30000 })
-        .toBe(PROPOSED);
+      await waitForSavedNoteText(gm.client, outlineRef, PROPOSED);
 
       // After a reload, the second page still shows it.
       await secondPage.reload();

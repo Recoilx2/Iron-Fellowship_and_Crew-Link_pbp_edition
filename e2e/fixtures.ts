@@ -1,9 +1,10 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import {
   createClient,
   type Session,
   type SupabaseClient,
 } from "@supabase/supabase-js";
+import { decodeNoteText } from "../src/api-calls/notes/noteText";
 
 /**
  * Browser-test setup for the campaign screen (spec #9).
@@ -196,4 +197,62 @@ export async function signInAs(
     [storageKeyFor(config.url), JSON.stringify(person.session)]
   );
   await page.goto(target);
+}
+
+/**
+ * A named saved copy: its note kind and id (the world id for a world
+ * description). Mirrors the Note document module's `NoteRef` kinds
+ * without importing that module into the browser-test program.
+ */
+export interface SavedNoteRef {
+  kind: "character" | "campaign" | "world" | "worldDescription";
+  id: string;
+}
+
+/**
+ * Waits until a note's saved copy reads as `expectedText`, for any note
+ * kind: character, campaign and world notes from their contents rows,
+ * a world description from the world row. The note server persists its
+ * copy up to 10 seconds after an edit, so a reload or a second page
+ * opened right after typing can re-seed the old text; browser specs
+ * poll the saved copy here first (incident: PR #467 review).
+ */
+export async function waitForSavedNoteText(
+  client: SupabaseClient,
+  ref: SavedNoteRef,
+  expectedText: string
+): Promise<void> {
+  const savedText = async (): Promise<string> => {
+    let content: unknown;
+    if (ref.kind === "worldDescription") {
+      const { data, error } = await client
+        .from("worlds")
+        .select("description")
+        .eq("id", ref.id);
+      expect(error).toBeNull();
+      content = (data?.[0] as { description?: unknown } | undefined)
+        ?.description;
+    } else {
+      const table =
+        ref.kind === "character"
+          ? "character_note_contents"
+          : ref.kind === "campaign"
+            ? "campaign_note_contents"
+            : "world_note_contents";
+      const { data, error } = await client
+        .from(table)
+        .select("content")
+        .eq("note_id", ref.id);
+      expect(error).toBeNull();
+      content = (data?.[0] as { content?: unknown } | undefined)?.content;
+    }
+    if (typeof content !== "string") {
+      return "";
+    }
+    return decodeNoteText(content)
+      .split("\n")
+      .filter((line) => line.trim().length > 0)
+      .join("\n");
+  };
+  await expect.poll(savedText, { timeout: 30000 }).toBe(expectedText);
 }
