@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const repoDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // A runtime import cycle in the data layer (`src/api-calls`) or the stores
 // (`src/stores`) is a latent start-up crash: the first top-level use of an
@@ -19,7 +19,9 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // under `src` with the installed `typescript` package (no new dependency),
 // skips type-only imports, resolves relative and `baseUrl` (`src`) paths,
 // and fails when a strongly connected group (a cycle) includes a file under
-// `api-calls` or `stores`. Component cycles stay out of scope.
+// `api-calls` or `stores`. Component cycles stay out of scope, and edges
+// leaving `src` are dropped, so a cycle routed through a file outside
+// `src` (e.g. `supabase/functions/...`) would not be seen.
 
 function listSourceFiles(srcDir) {
   const out = [];
@@ -294,7 +296,7 @@ describe("runtime import cycles in the data layer and stores", () => {
   });
 
   it("passes on this repo's src", () => {
-    const srcDir = join(repo, "src");
+    const srcDir = join(repoDir, "src");
     const scanned = listSourceFiles(srcDir);
     assert.ok(scanned.length > 0, "no source files found to scan");
     assert.ok(
