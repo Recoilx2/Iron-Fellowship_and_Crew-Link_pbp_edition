@@ -18,8 +18,8 @@ from .model import (
 )
 from .approval import owner_gate
 from .claims import batch_active, cmd_release
-from .nextjob import comments_truncated, idle_note, inflight_line, latest_update, next_job, numbered
-from .session import session_identity, session_start, stamp_session
+from .nextjob import comments_truncated, idle_note, inflight_line, latest_update, next_job, numbered, wait_message
+from .session import fresh_session_offer, loop_does, running_loop, session_identity, session_start, stamp_session
 
 
 HEARTBEAT_EVERY = 300       # the longest the orchestrator's heartbeat goes unrefreshed while `next --wait` runs (seconds)
@@ -60,11 +60,32 @@ def nap(root: Path, role: str, seconds: float):
             beat(root)
 
 
+def orchestrator_note(root: Path, info: dict) -> str:
+    """`idle_note`, with the owner's waiting message asked for only when it differs from the last one printed here."""
+    path = Path(root) / ".work" / "watch" / "last-wait"
+    try:
+        last = path.read_text()
+    except OSError:
+        last = ""
+    note = idle_note(info, last)
+    if info["flight"] and wait_message(len(info["owner"])) != last:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(wait_message(len(info["owner"])))
+        except OSError:
+            pass
+    return note
+
+
 def cmd_inflight(ctx, a):
     """Print what is in flight in one line. Exit 0 when something is, 1 when nothing is, 2 on error. Read-only."""
     line, anything = inflight_line(ctx)
     print(line)
     return 0 if anything else 1
+
+
+LOOP_LINE = ("A routine job: don't do it by hand, start `python3 tools/agents/relay.py loop` in the background. "
+             "It does this job and each routine one after it, and stops on the first that needs you.")
 
 
 def cmd_next(ctx, a):
@@ -75,8 +96,11 @@ def cmd_next(ctx, a):
     deadline = now() + dt.timedelta(seconds=parse_duration(a.wait, "--wait")) if a.wait else None
     seen, checked, info = None, False, {}
     if a.role != "owner":                   # the first call of a session: check setup, start the watcher, brief the agent
-        for line in session_start(ctx, a.role):
+        for line in session_start(ctx, a.role, a.fresh):
             print(line, file=sys.stderr)
+    if a.role == "orchestrator" and (loop := running_loop(ctx)):
+        print(f"The routine loop ({loop}) is running: wait for it to stop, then do the job it printed.", file=sys.stderr)
+        return 0
     while True:
         if a.role == "orchestrator":
             beat(ctx.root)                  # every run and every --wait poll: watch.py reads it
@@ -87,16 +111,20 @@ def cmd_next(ctx, a):
             seen, checked = stamp, True
             if job:
                 print(job)
+                if a.role == "orchestrator" and loop_does(ctx, job):
+                    print(LOOP_LINE)
+                if a.role == "orchestrator" and (offer := fresh_session_offer(ctx)):
+                    print(offer)
                 return 0
-        note = idle_note(info) if a.role == "orchestrator" else ""
+        note = lambda: orchestrator_note(ctx.root, info) if a.role == "orchestrator" else ""
         if deadline is None:
-            print(f"Nothing for the {a.role} right now.{note}", file=sys.stderr)
+            print(f"Nothing for the {a.role} right now.{note()}", file=sys.stderr)
             return 0
         if now() >= deadline:
-            print(f"Nothing for the {a.role} after {a.wait}.{note}", file=sys.stderr)
+            print(f"Nothing for the {a.role} after {a.wait}.{note()}", file=sys.stderr)
             return 0
         if a.role == "orchestrator" and not info["flight"]:
-            print(f"Nothing for the orchestrator.{note}", file=sys.stderr)
+            print(f"Nothing for the orchestrator.{note()}", file=sys.stderr)
             return 0
         nap(ctx.root, a.role, max(1.0, a.every))
         if a.role != "owner":

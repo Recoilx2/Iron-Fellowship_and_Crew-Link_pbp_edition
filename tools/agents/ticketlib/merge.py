@@ -5,13 +5,14 @@ import datetime as dt
 import json
 import re
 import shlex
+import time
 from pathlib import Path
 
 from .model import (
     ContractError, KW_BASE_MERGED, KW_CLEANUP, KW_LANDED, KW_SHIPPED, SETUP_PREFIX, active_batch, closing_refs,
-    is_aggregate, keyword_comments, label_names, lint_pr, orchestrator_may_post_own_verdict, strip_comments,
+    is_aggregate, keyword_comments, label_names, lint_pr, orchestrator_may_post_own_verdict, parse_duration, strip_comments,
 )
-from .approval import owner_gate, owner_gate_refusal, pr_author_role, pr_files, valid_approval
+from .approval import owner_gate, owner_gate_refusal, pr_author_role, pr_files, valid_approval, wants_second
 from .github import report
 from .verify import passing_receipt, scratch_worktree, verify_for_merge, verify_hint, write_receipt
 from .batch import standing_branch
@@ -21,6 +22,8 @@ from .tidy import cmd_tidy
 from .decisions import (
     close_landed, close_landed_on_main, close_spec_if_done, open_tickets_under, unblock_dependants,
 )
+
+CHECKS_POLL = 30        # seconds between looks at CI checks that are still pending
 
 
 def landing_recorded(issue: dict, n: int) -> bool:
@@ -256,7 +259,7 @@ def cmd_merge(ctx, a):
     base, head = pr["baseRefName"], pr["headRefName"]
     files = pr_files(ctx, pr)
     if not done:
-        problems = lint_pr(pr["body"], head, files, base, ctx.main)
+        problems = lint_pr(pr["body"], head, files, base, ctx.main, ctx.project)
         if problems:
             report(problems, f"PR #{a.number}")
             raise ContractError("PR body doesn't match the contract")
@@ -293,10 +296,12 @@ def cmd_merge(ctx, a):
     else:
         ctx.need_role("orchestrator", "merge outside a batch run")
         author_may = orchestrator_may_post_own_verdict(head, pr_author_role(pr, issues))
-        if not valid_approval(pr, author_may_approve=author_may, issues=issues):
+        second = wants_second(ctx, pr)
+        if not valid_approval(pr, author_may_approve=author_may, issues=issues, second=second):
             raise ContractError("No valid Approved: it must be the latest review, after any Changes requested, "
                                 "for the PR's current head commit"
-                                + ("" if author_may else ", from a different role than the author"))
+                                + ("" if author_may else ", from a different role than the author")
+                                + (", from each of two reviewers (roles.reviewer2 is set; the second records `--second`)" if second else ""))
     if head.startswith(SETUP_PREFIX) and base != ctx.main:
         raise ContractError(f"A setup/* PR merges into {ctx.main} only, not '{base}'")
     if not is_aggregate(head) and not head.startswith(SETUP_PREFIX) and not refs:
@@ -328,6 +333,11 @@ def cmd_merge(ctx, a):
         print(f"finishing bookkeeping for already-merged PR #{a.number}")
     else:
         failing = failing_checks(ctx, a.number)
+        give_up = time.monotonic() + parse_duration(ctx.project.get("job_limit") or "2h")   # job.py's own limit
+        while failing and all(f.endswith("(pending)") for f in failing) and time.monotonic() < give_up:
+            print(f"waiting for CI: {', '.join(failing)}")
+            time.sleep(CHECKS_POLL)
+            failing = failing_checks(ctx, a.number)
         if failing:
             raise ContractError(f"PR #{a.number} has checks that aren't green: {', '.join(failing)}")
         code, _, err = ctx.r.run_result(["git", "fetch", "--quiet", "origin", base, head])
@@ -484,5 +494,38 @@ def failing_checks(ctx, n: int) -> list[str]:
                 if c.get("bucket") in ("fail", "pending", "cancel")]
     if "no checks reported" in f"{err} {out}".lower():
         return []
+    if "not accessible by personal access token" in f"{err} {out}".lower():
+        return failing_runs(ctx, n)
     reason = err.strip() or out.strip() or f"gh exited {code}"
     raise ContractError(f"couldn't read CI checks for PR #{n}: {reason}. Fix gh auth or the network, then rerun.")
+
+
+def failing_runs(ctx, n: int) -> list[str]:
+    """`failing_checks` for a fine-grained token, which can't be given the Checks API: the PR head's GitHub Actions
+    runs and commit statuses, read the same way (failed, cancelled or still running). Check runs from other apps
+    aren't seen."""
+    def read(args):
+        code, out, err = ctx.r.run_result(args)
+        try:
+            return json.loads(out) if not code else None
+        except ValueError:
+            return None
+    pr = read(["gh", "pr", "view", str(n), "--json", "headRefOid"]) or {}
+    sha = pr.get("headRefOid") if isinstance(pr, dict) else None
+    runs = sha and read(["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={sha}&per_page=100"])
+    status = sha and read(["gh", "api", f"repos/{{owner}}/{{repo}}/commits/{sha}/status"])
+    if not isinstance(runs, dict) or not isinstance(status, dict):
+        raise ContractError(f"couldn't read CI checks for PR #{n}: the token can't read the Checks API, and reading "
+                            "Actions runs and commit statuses failed too. Give the token Actions: Read-only and "
+                            "Commit statuses: Read-only, then rerun.")
+    out = []
+    for r in runs.get("workflow_runs") or []:
+        bucket = ("pending" if r.get("status") != "completed" else "cancel" if r.get("conclusion") == "cancelled"
+                  else None if r.get("conclusion") in ("success", "skipped", "neutral") else "fail")
+        if bucket:
+            out.append(f"{r.get('name')} ({bucket})")
+    for s in status.get("statuses") or []:
+        bucket = {"pending": "pending", "failure": "fail", "error": "fail"}.get(s.get("state"))
+        if bucket:
+            out.append(f"{s.get('context')} ({bucket})")
+    return out
