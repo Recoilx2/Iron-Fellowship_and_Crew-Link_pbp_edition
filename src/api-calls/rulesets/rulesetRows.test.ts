@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listRulesetRows } from "api-calls/rulesets/listRulesetRows";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
+import { getRulesetRowByDataswornId } from "api-calls/rulesets/getRulesetRowByDataswornId";
 import { getSupabaseClient } from "config/supabase.config";
 
 vi.mock("config/supabase.config");
@@ -21,6 +22,9 @@ const state = {
   selectedFrom: [] as string[],
   selectedColumns: [] as string[],
   queriedIds: [] as string[],
+  queriedColumns: [] as string[],
+  orderedColumns: [] as string[],
+  orderedAscending: [] as boolean[],
 };
 
 const mockedGetSupabaseClient = vi.mocked(getSupabaseClient);
@@ -31,23 +35,33 @@ beforeEach(() => {
   state.selectedFrom = [];
   state.selectedColumns = [];
   state.queriedIds = [];
+  state.queriedColumns = [];
+  state.orderedColumns = [];
+  state.orderedAscending = [];
   mockedGetSupabaseClient.mockReturnValue({
     from: (table: string) => ({
       select: (columns: string) => {
         state.selectedFrom.push(table);
         state.selectedColumns.push(columns);
-        return {
-          eq: (_column: string, id: string) => ({
-            maybeSingle: async () => {
-              state.queriedIds.push(id);
-              return state.rowResponse;
-            },
-          }),
+        const builder = {
+          eq: (column: string, id: string) => {
+            state.queriedColumns.push(column);
+            state.queriedIds.push(id);
+            return builder;
+          },
+          order: (column: string, options?: { ascending?: boolean }) => {
+            state.orderedColumns.push(column);
+            state.orderedAscending.push(options?.ascending ?? true);
+            return builder;
+          },
+          limit: () => builder,
+          maybeSingle: async () => state.rowResponse,
           then: (
             resolve: (value: RowResponse) => void,
             reject?: (reason: unknown) => void
           ) => Promise.resolve(state.listResponse).then(resolve, reject),
         };
+        return builder;
       },
     }),
   } as unknown as ReturnType<typeof getSupabaseClient>);
@@ -125,5 +139,55 @@ describe("getRulesetRow", () => {
     state.rowResponse = { data: null, error: { message: "boom" } };
 
     await expect(getRulesetRow({ rulesetId: "user-1" })).rejects.toThrow("boom");
+  });
+});
+
+describe("getRulesetRowByDataswornId", () => {
+  it("returns the shaped row whose content carries the Datasworn id", async () => {
+    state.rowResponse = {
+      data: {
+        id: "user-1",
+        name: "Mine",
+        creator: "someone",
+        source: "user",
+        content: { _id: "mine", type: "ruleset" },
+        settings: { actionTotalCap: 12 },
+        copied_from: null,
+      },
+      error: null,
+    };
+
+    await expect(
+      getRulesetRowByDataswornId({ dataswornId: "mine" }),
+    ).resolves.toMatchObject({
+      id: "user-1",
+      name: "Mine",
+      source: "user",
+    });
+    // The json-path key is the plain identifier `_id`: PostgREST quotes
+    // the key itself, so a single-quoted key would never match a row
+    // (round-2 review). The live catalogue test proves a row comes back.
+    expect(state.queriedColumns).toEqual(["content->>_id"]);
+    expect(state.queriedIds).toEqual(["mine"]);
+    // Two imports of one file carry one Datasworn id, so the limit-1
+    // pick is ordered, earliest row first with the id as tie-break.
+    expect(state.orderedColumns).toEqual(["created_at", "id"]);
+    expect(state.orderedAscending).toEqual([true, true]);
+  });
+
+  it("returns undefined for a missing row", async () => {
+    state.rowResponse = { data: null, error: null };
+
+    await expect(
+      getRulesetRowByDataswornId({ dataswornId: "nope" }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("rejects when the read fails", async () => {
+    state.rowResponse = { data: null, error: { message: "boom" } };
+
+    await expect(
+      getRulesetRowByDataswornId({ dataswornId: "mine" }),
+    ).rejects.toThrow("boom");
   });
 });

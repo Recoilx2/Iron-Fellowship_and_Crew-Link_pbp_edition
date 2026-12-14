@@ -21,11 +21,12 @@ export interface ExpansionSelectorProps {
   dataswornRulesetId?: string;
   /**
    * The catalogue id of the same ruleset. Homebrew collections are
-   * filed by catalogue id today (the create-expansion dialog stores the
-   * loaded ruleset's catalogue id; #304 will file by Datasworn id), so a
-   * homebrew expansion matches either id: one made under the built-in
-   * `classic` is offered on a user copy of it, and one made under the
-   * copy is offered there too.
+   * filed by Datasworn id (the create-expansion dialog stores the
+   * loaded ruleset's Datasworn id; #304), so a homebrew expansion
+   * matches either id: the Datasworn match offers one made under the
+   * built-in `classic` on a user copy of it, and the catalogue match
+   * keeps offering collections filed by catalogue id before #304, one
+   * of them made under that copy.
    */
   catalogueRulesetId?: string;
   enabledExpansionMap: Record<string, boolean>;

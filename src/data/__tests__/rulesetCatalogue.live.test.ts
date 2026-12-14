@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
+import { getSupabaseClient } from "config/supabase.config";
+import { load as loadCatalogueRuleset } from "data/rulesetCatalogue";
 import {
   adminClient,
   createPerson,
@@ -10,6 +12,21 @@ import {
 } from "api-calls/testing/liveHarness";
 
 const config = liveStackConfig();
+
+// The default catalogue reads through the data-layer singleton, so the
+// live resolve below signs that client in as the row's creator, as the
+// app's signed-in client would.
+async function signSingletonInAs(person: LivePerson): Promise<void> {
+  const { error } = await getSupabaseClient().auth.signInWithPassword({
+    email: person.email,
+    password: person.password,
+  });
+  if (error) throw error;
+}
+
+async function signSingletonOut(): Promise<void> {
+  await getSupabaseClient().auth.signOut();
+}
 
 describe.skipIf(!config)("rulesets table", () => {
   const cfg = config as LiveStackConfig;
@@ -24,6 +41,7 @@ describe.skipIf(!config)("rulesets table", () => {
   };
 
   afterEach(async () => {
+    await signSingletonOut().catch(() => {});
     // Campaigns and characters using a ruleset refuse its deletion, so
     // they go first; the ruleset rows follow.
     if (campaignIds.length > 0) {
@@ -312,5 +330,24 @@ describe.skipIf(!config)("rulesets table", () => {
       .eq("id", row.id);
     expect(attempt.error).toBeTruthy();
     expect(await readRowAsAdmin(row.id)).not.toBeNull();
+  });
+
+  it("resolves a user ruleset by its Datasworn id through the default catalogue (#304)", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    // The row id is generated (#299) while its content carries
+    // `_id: "mine"`: a homebrew collection files that Datasworn id, so
+    // the catalogue must resolve it back to this row against the real
+    // table. The mocked query-shape test cannot prove the row comes
+    // back, and a quoted json-path key would match nothing here.
+    const row = await createUserRuleset(creator);
+    expect(row.id).not.toBe("mine");
+
+    await signSingletonInAs(creator);
+    const loaded = await loadCatalogueRuleset("mine");
+
+    expect(loaded.id).toBe(row.id);
+    expect(loaded.name).toBe("My Ruleset");
+    expect(loaded.package._id).toBe("mine");
+    expect(loaded.settings).toEqual({ actionTotalCap: 12 });
   });
 });
