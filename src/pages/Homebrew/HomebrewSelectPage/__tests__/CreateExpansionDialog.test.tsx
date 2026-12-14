@@ -245,6 +245,39 @@ describe("CreateExpansionDialog (#304)", () => {
     expect(createButton()?.disabled).toBe(true);
   });
 
+  it("shows an error and creates nothing when loading the picked ruleset fails", async () => {
+    listRulesets.mockResolvedValue([
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+    ]);
+    loadRuleset.mockRejectedValue(
+      new Error("rulesets request failed: boom"),
+    );
+
+    await renderDialog();
+    typeCollectionName("Frontier Homebrew");
+
+    await act(async () => {
+      createButton()?.click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(loadRuleset).toHaveBeenCalledWith("classic");
+    expect(createExpansion).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      "Failed to create the expansion. Please try again.",
+    );
+    expect(createButton()?.disabled).toBe(false);
+  });
+
   it("shows an error and disables Create Expansion when the ruleset catalogue read fails", async () => {
     listRulesets.mockRejectedValue(new Error("rulesets request failed: boom"));
 

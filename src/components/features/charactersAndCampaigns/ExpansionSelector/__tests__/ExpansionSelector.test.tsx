@@ -130,8 +130,8 @@ describe("ExpansionSelector", () => {
   it("given a user copy of classic, offers classic's expansions and homebrew filed under either id", () => {
     // The copy's catalogue id is its own, but its Datasworn id stays
     // `classic` (#272). Homebrew made under the built-in is filed by
-    // that Datasworn id; homebrew made under the copy is filed by the
-    // copy's catalogue id today. Both are this ruleset's expansions.
+    // that Datasworn id; homebrew made under the copy before #304 was
+    // filed by the copy's catalogue id. Both are this ruleset's expansions.
     useStore.setState((store) => {
       store.homebrew.collections = {
         "builtin-homebrew": homebrewEntry(
