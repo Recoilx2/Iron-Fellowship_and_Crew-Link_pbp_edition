@@ -62,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--title", required=True); s.add_argument("--file", required=True)
     s.add_argument("--parent", type=int); s.add_argument("--blocked-by")
     s.add_argument("--from", dest="from_issue", type=int, help="ticket or PR where it was found")
-    s.add_argument("--label", help="wayfinder:* only (maps and their tickets skip the template check)")
+    s.add_argument("--label", help="wayfinder:* (maps and their tickets skip the template check) or baton (a fault in Baton itself)")
     s.set_defaults(fn=cmd_new)
 
     s = sub.add_parser("quick", help="file a small fix and make it ready (claimed too, if you are the implementer)")
@@ -100,6 +100,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--file")
     s.add_argument("--head", help="for approved: the commit SHA you read (7+ characters)")
     s.add_argument("--owner", help="for approved on an owner-review PR: the owner's words")
+    s.add_argument("--second", action="store_true", help="for approved: the verdict of roles.reviewer2 (a batch or ship PR)")
     s.set_defaults(fn=cmd_review)
 
     s = sub.add_parser("merge", help="merge a PR under the contract's rules")
@@ -174,6 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--role", required=True, choices=["implementer", "orchestrator", "owner"])
     s.add_argument("--wait", help="keep checking for this long (90s, 30m, 4h or seconds)")
     s.add_argument("--every", type=float, default=120, help="seconds between checks with --wait (default 120)")
+    s.add_argument("--fresh", action="store_true", help="this call starts a new session, however soon after the last (bt-resume)")
     s.set_defaults(fn=cmd_next)
 
     s = sub.add_parser("inflight", help="what work is in flight, in one line (exit 0 something, 1 nothing, 2 error); read-only")
