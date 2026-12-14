@@ -23,6 +23,7 @@ const state = {
   selectedColumns: [] as string[],
   queriedIds: [] as string[],
   queriedColumns: [] as string[],
+  orderedColumns: [] as string[],
 };
 
 const mockedGetSupabaseClient = vi.mocked(getSupabaseClient);
@@ -34,6 +35,7 @@ beforeEach(() => {
   state.selectedColumns = [];
   state.queriedIds = [];
   state.queriedColumns = [];
+  state.orderedColumns = [];
   mockedGetSupabaseClient.mockReturnValue({
     from: (table: string) => ({
       select: (columns: string) => {
@@ -43,6 +45,10 @@ beforeEach(() => {
           eq: (column: string, id: string) => {
             state.queriedColumns.push(column);
             state.queriedIds.push(id);
+            return builder;
+          },
+          order: (column: string) => {
+            state.orderedColumns.push(column);
             return builder;
           },
           limit: () => builder,
@@ -155,8 +161,14 @@ describe("getRulesetRowByDataswornId", () => {
       name: "Mine",
       source: "user",
     });
-    expect(state.queriedColumns).toEqual(["content->>'_id'"]);
+    // The json-path key is the plain identifier `_id`: PostgREST quotes
+    // the key itself, so a single-quoted key would never match a row
+    // (round-2 review). The live catalogue test proves a row comes back.
+    expect(state.queriedColumns).toEqual(["content->>_id"]);
     expect(state.queriedIds).toEqual(["mine"]);
+    // Two imports of one file carry one Datasworn id, so the limit-1
+    // pick is ordered, earliest row first with the id as tie-break.
+    expect(state.orderedColumns).toEqual(["created_at", "id"]);
   });
 
   it("returns undefined for a missing row", async () => {
