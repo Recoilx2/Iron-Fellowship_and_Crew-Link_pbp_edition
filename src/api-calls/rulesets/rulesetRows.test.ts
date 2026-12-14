@@ -24,6 +24,7 @@ const state = {
   queriedIds: [] as string[],
   queriedColumns: [] as string[],
   orderedColumns: [] as string[],
+  orderedAscending: [] as boolean[],
 };
 
 const mockedGetSupabaseClient = vi.mocked(getSupabaseClient);
@@ -36,6 +37,7 @@ beforeEach(() => {
   state.queriedIds = [];
   state.queriedColumns = [];
   state.orderedColumns = [];
+  state.orderedAscending = [];
   mockedGetSupabaseClient.mockReturnValue({
     from: (table: string) => ({
       select: (columns: string) => {
@@ -47,8 +49,9 @@ beforeEach(() => {
             state.queriedIds.push(id);
             return builder;
           },
-          order: (column: string) => {
+          order: (column: string, options?: { ascending?: boolean }) => {
             state.orderedColumns.push(column);
+            state.orderedAscending.push(options?.ascending ?? true);
             return builder;
           },
           limit: () => builder,
@@ -169,6 +172,7 @@ describe("getRulesetRowByDataswornId", () => {
     // Two imports of one file carry one Datasworn id, so the limit-1
     // pick is ordered, earliest row first with the id as tie-break.
     expect(state.orderedColumns).toEqual(["created_at", "id"]);
+    expect(state.orderedAscending).toEqual([true, true]);
   });
 
   it("returns undefined for a missing row", async () => {
