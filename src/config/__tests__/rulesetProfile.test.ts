@@ -223,7 +223,7 @@ describe("profileFor", () => {
   it.each([
     ["classic", "Ironsworn", CLASSIC_PROFILE],
     ["starforged", "Starforged", STARFORGED_PROFILE],
-  ])("profiles %s with today's game-system values", (id, title, expected) => {
+  ])("profiles %s with the shipped games' values", (id, title, expected) => {
     expect(profileFor({ _id: id, title })).toEqual(expected);
   });
 

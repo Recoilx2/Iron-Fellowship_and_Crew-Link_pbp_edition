@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getAppBranding } from "../branding.config";
 import { loadSiteConfig } from "../siteConfig";
-import { registerActiveRulesetIdReader } from "data/activeRuleset";
 import { Themes } from "providers/ThemeProvider/themes/theme.types";
+import { useStore } from "stores/store";
 
 afterEach(async () => {
-  registerActiveRulesetIdReader(() => undefined);
+  useStore.setState((store) => {
+    store.rules.activeRulesetId = "";
+  });
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })),
@@ -47,9 +49,11 @@ describe("branding selection", () => {
   });
 
   it("keeps the site branding after the store loads another campaign's ruleset", () => {
-    // The store reader is what the rules store registers: its current id is
-    // the last campaign opened, which branding must ignore (#297).
-    registerActiveRulesetIdReader(() => "starforged");
+    // The store's current id is the last campaign opened, which branding
+    // must ignore (#297).
+    useStore.setState((store) => {
+      store.rules.activeRulesetId = "starforged";
+    });
 
     expect(getAppBranding()).toMatchObject({
       appName: "Iron Fellowship",

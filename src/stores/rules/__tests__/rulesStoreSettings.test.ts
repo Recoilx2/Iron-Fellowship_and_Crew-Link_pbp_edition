@@ -13,7 +13,6 @@ import { ROLL_RESULT, ROLL_TYPE, type StatRoll } from "types/DieRolls.type";
 const catalogueMock = vi.hoisted(() => ({ load: vi.fn() }));
 
 vi.mock("data/rulesetCatalogue", () => catalogueMock);
-vi.mock("hooks/useGameSystem", () => ({ getSystem: () => "ironsworn" }));
 
 const frontier = {
   _id: "frontier",

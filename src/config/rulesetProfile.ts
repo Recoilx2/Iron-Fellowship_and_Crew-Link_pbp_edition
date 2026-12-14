@@ -35,7 +35,7 @@ export const shippedAskTheOracleIds: Record<
 
 type TrackMoveKey = ProgressTracks | TrackTypes.SceneChallenge;
 
-/** Every value the in-scope features read per game system today. */
+/** Every value the in-scope features read per shipped game today. */
 export interface RulesetProfile {
   /** The package's Datasworn id, which is the profile key. */
   id: string;

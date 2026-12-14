@@ -10,7 +10,6 @@ import {
   resetMountedPackagesRegistration,
   thirdPartyExpansions,
 } from "../rulesets";
-import { getActiveRulesetId } from "data/activeRuleset";
 import { getAppBranding } from "config/branding.config";
 import { settingFor } from "config/rulesetSettings";
 import { load as loadRuleset } from "data/rulesetCatalogue";
@@ -22,10 +21,6 @@ const fixture = (name: string) =>
       "utf8",
     ),
   );
-
-vi.mock("hooks/useGameSystem", () => ({
-  getSystem: () => "ironsworn",
-}));
 
 describe("ruleset lazy loaders", () => {
   beforeEach(() => {
@@ -127,7 +122,7 @@ describe("ruleset lazy loaders", () => {
     }
   });
 
-  it("files a mounted expansion under its own Datasworn ruleset, not the active one", async () => {
+  it("files a mounted expansion under its own Datasworn ruleset", async () => {
     const pkg = {
       ...JSON.parse(
         readFileSync(
@@ -165,8 +160,6 @@ describe("ruleset lazy loaders", () => {
     );
 
     try {
-      // The mock above builds the site for Ironsworn, so classic is active.
-      expect(getActiveRulesetId()).toBe("classic");
       await registerMountedPackages();
 
       expect(
@@ -180,7 +173,7 @@ describe("ruleset lazy loaders", () => {
     }
   });
 
-  it("registers a mounted ruleset without replacing the active one or its branding", async () => {
+  it("registers a mounted ruleset without replacing the site's branding", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
@@ -207,8 +200,7 @@ describe("ruleset lazy loaders", () => {
 
     expect(includedRulesets.frontier?.name).toBe("Frontier Ruleset");
     // A config-file ruleset joins the catalogue; it does not become the
-    // site's base, so the configured ruleset and shipped branding stay.
-    expect(getActiveRulesetId()).toBe("classic");
+    // site's base, so the shipped branding stays.
     expect(getAppBranding().title).toBe("Iron Fellowship");
 
     // The mounted ruleset's x-mechanics arrive as settings through the

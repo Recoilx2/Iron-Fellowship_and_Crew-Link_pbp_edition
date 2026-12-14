@@ -13,8 +13,6 @@ vi.mock("data/rulesetCatalogueLoader", () => ({
   createDefaultRulesetLoader: () => loader,
 }));
 
-vi.mock("hooks/useGameSystem", () => ({ getSystem: () => "ironsworn" }));
-
 import { createRulesSlice } from "../rules.slice";
 
 describe("rules store import", () => {

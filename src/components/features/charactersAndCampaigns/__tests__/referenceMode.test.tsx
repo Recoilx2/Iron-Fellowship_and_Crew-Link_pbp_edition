@@ -18,7 +18,6 @@ const rulesetsMock = vi.hoisted(() => ({
   thirdPartyExpansions: {},
   loadIncludedExpansion: vi.fn(),
 }));
-vi.mock("hooks/useGameSystem", () => ({ getSystem: () => "ironsworn" }));
 vi.mock("data/rulesets", () => rulesetsMock);
 const rolls = vi.hoisted(() => ({
   rollStat: vi.fn(),

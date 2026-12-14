@@ -16,14 +16,6 @@ import LightThemeIcon from "@mui/icons-material/LightMode";
 import DarkThemeIcon from "@mui/icons-material/DarkMode";
 import DieIcon from "@mui/icons-material/Casino";
 import { ThemeType } from "providers/ThemeProvider/themes/theme.types";
-import { useGameSystem } from "hooks/useGameSystem";
-import { getIsLocalEnvironment } from "functions/getGameSystem";
-import SystemIcon from "@mui/icons-material/Casino";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
-import {
-  CHARACTER_ROUTES,
-  constructCharacterPath,
-} from "pages/Character/routes";
 import AccessibilityIcon from "@mui/icons-material/AccessibilityNew";
 import { AccessibilitySettingsDialog } from "./AccessibilitySettingsDialog";
 import SettingsIcon from "@mui/icons-material/Settings";
@@ -43,9 +35,6 @@ export function SettingsMenu() {
   const menuId = useId();
 
   const { themeType, toggleTheme } = useToggleTheme();
-
-  const { gameSystem, chooseGameSystem } = useGameSystem();
-  const isLocal = getIsLocalEnvironment();
 
   const [accessibilitySettingsOpen, setAccessibilitySettingsOpen] =
     useState(false);
@@ -196,26 +185,6 @@ export function SettingsMenu() {
               <LogoutIcon />
             </ListItemIcon>
             <ListItemText>Logout</ListItemText>
-          </MenuItem>
-        )}
-        {isLocal && (
-          <MenuItem
-            onClick={() => {
-              chooseGameSystem(
-                gameSystem === GAME_SYSTEMS.IRONSWORN
-                  ? GAME_SYSTEMS.STARFORGED
-                  : GAME_SYSTEMS.IRONSWORN
-              );
-              setMenuOpen(false);
-              location.pathname = constructCharacterPath(
-                CHARACTER_ROUTES.SELECT
-              );
-            }}
-          >
-            <ListItemIcon>
-              <SystemIcon />
-            </ListItemIcon>
-            <ListItemText>Switch System</ListItemText>
           </MenuItem>
         )}
       </Menu>

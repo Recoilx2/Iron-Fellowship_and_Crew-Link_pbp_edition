@@ -3,7 +3,7 @@ import { PropsWithChildren, ReactNode } from "react";
 import BackIcon from "@mui/icons-material/ChevronLeft";
 import CopyIcon from "@mui/icons-material/CopyAll";
 import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithCloseButton";
-import { getIsLocalEnvironment } from "functions/getGameSystem";
+import { getIsLocalEnvironment } from "functions/getIsLocalEnvironment";
 import { useSnackbar } from "providers/SnackbarProvider";
 
 export interface LinkedDialogContentTitleProps extends PropsWithChildren {

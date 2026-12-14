@@ -37,10 +37,6 @@ const rulesetsMock = vi.hoisted(() => ({
   loadIncludedExpansion: vi.fn(),
 }));
 
-vi.mock("hooks/useGameSystem", () => ({
-  getSystem: () => "ironsworn",
-}));
-
 vi.mock("data/rulesets", () => rulesetsMock);
 
 type TestState = {
