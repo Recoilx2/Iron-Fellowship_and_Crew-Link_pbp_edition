@@ -1,5 +1,5 @@
 import { Unsubscribe } from "api-calls/helpers.type";
-import { listenToWorldItemNotes } from "api-calls/world/worldNotes";
+import { listenToWorldItemNotes } from "api-calls/world/listenToWorldItemNotes";
 
 /**
  * Follows one NPC's GM-only notes bytes. Only world GMs receive them;
@@ -8,7 +8,7 @@ import { listenToWorldItemNotes } from "api-calls/world/worldNotes";
 export function listenToNPCGMNotes(
   worldId: string,
   npcId: string,
-  updateNPCGMNotes: (notes: Uint8Array | undefined) => void,
+  onNotes: (notes: Uint8Array | undefined) => void,
   onError: (error: string) => void,
   isGM = false
 ): Unsubscribe {
@@ -16,7 +16,7 @@ export function listenToNPCGMNotes(
     "npc",
     npcId,
     true,
-    updateNPCGMNotes,
+    onNotes,
     onError,
     isGM
   );

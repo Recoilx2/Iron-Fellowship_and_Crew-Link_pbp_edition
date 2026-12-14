@@ -6,9 +6,6 @@ import { dropObjectUrl, replaceObjectUrl } from "api-calls/storage/objectUrls";
 import { createLore } from "api-calls/world/lore/createLore";
 import { deleteLore } from "api-calls/world/lore/deleteLore";
 import { updateLore } from "api-calls/world/lore/updateLore";
-import { updateLoreGMNotes } from "api-calls/world/lore/updateLoreGMNotes";
-import { updateLoreGMProperties } from "api-calls/world/lore/updateLoreGMProperties";
-import { updateLoreNotes } from "api-calls/world/lore/updateLoreNotes";
 import { uploadLoreImage } from "api-calls/world/lore/uploadLoreImage";
 import { listenToLoreNotes } from "api-calls/world/lore/listenToLoreNotes";
 import { listenToLoreGMProperties } from "api-calls/world/lore/listenToLoreGMProperties";
@@ -116,31 +113,6 @@ export const createLoreSlice: CreateSliceType<LoreSlice> = (set, getState) => ({
       return new Promise((res, reject) => reject("No world found"));
     }
     return updateLore({ worldId, loreId, lore: partialLore });
-  },
-  updateLoreGMNotes: (loreId, notes, isBeacon) => {
-    const worldId = getState().worlds.currentWorld.currentWorldId;
-    if (!worldId) {
-      return new Promise((res, reject) => reject("No world found"));
-    }
-    return updateLoreGMNotes({ worldId, loreId, notes, isBeacon });
-  },
-  updateLoreGMProperties: (loreId, loreGMProperties) => {
-    const worldId = getState().worlds.currentWorld.currentWorldId;
-    if (!worldId) {
-      return new Promise((res, reject) => reject("No world found"));
-    }
-    return updateLoreGMProperties({
-      worldId,
-      loreId,
-      loreGMProperties,
-    });
-  },
-  updateLoreNotes: (loreId, notes, isBeacon) => {
-    const worldId = getState().worlds.currentWorld.currentWorldId;
-    if (!worldId) {
-      return new Promise((res, reject) => reject("No world found"));
-    }
-    return updateLoreNotes({ worldId, loreId, notes, isBeacon });
   },
   uploadLoreImage: (loreId, image) => {
     const world = getState().worlds.currentWorld;

@@ -2,7 +2,6 @@ import { getSupabaseClient } from "config/supabase.config";
 import { Unsubscribe as PlainUnsubscribe } from "api-calls/helpers.type";
 import {
   broadcastRefreshBinding,
-  broadcastRowsBinding,
   listenToRowsDeferred,
 } from "api-calls/realtime/listenToRows";
 import {
@@ -13,7 +12,7 @@ import type {
   PostgresChangePayload,
   RowChange,
 } from "api-calls/realtime/listenToRows";
-import { decodeNoteContent, encodeNoteContent } from "api-calls/notes/noteContent";
+import { decodeNoteContent } from "api-calls/notes/noteContent";
 
 /**
  * World item notes (public and GM-only notes for locations, lore and
@@ -27,14 +26,14 @@ export const WORLD_NOTE_CONTENTS_TABLE = "world_note_contents";
 
 export type WorldNoteItemKind = "location" | "lore" | "npc";
 
-const kindToColumn: Record<WorldNoteItemKind, string> = {
+export const kindToColumn: Record<WorldNoteItemKind, string> = {
   location: "location_id",
   lore: "lore_id",
   npc: "npc_id",
 };
 
 /** Campaigns whose broadcast topics carry this world item's note rows. */
-async function campaignIdsForItem(
+export async function campaignIdsForItem(
   client: ReturnType<typeof getSupabaseClient>,
   kind: WorldNoteItemKind,
   itemId: string
@@ -218,33 +217,6 @@ export async function ensureWorldItemNotes(
 }
 
 /**
- * Writes note bytes to a contents row, creating the note row first when
- * the item predates notes. The live Yjs bytes already sit on the note
- * server; this is the fallback path and what unsharing revocation reads.
- */
-export async function writeWorldNoteContent(
-  worldId: string,
-  kind: WorldNoteItemKind,
-  itemId: string,
-  gmOnly: boolean,
-  notes: Uint8Array
-): Promise<void> {
-  const ids = await ensureWorldItemNotes(worldId, kind, itemId);
-  const noteId = gmOnly ? ids.gmNoteId : ids.publicNoteId;
-  // The RETURNING check reads the row back through the SELECT policy, so
-  // an RLS-filtered write returns no rows: rejecting on empty tells a
-  // stranger their write matched nothing instead of resolving silently
-  // (the #69 pattern).
-  const { data: upserted, error } = await getSupabaseClient()
-    .from(WORLD_NOTE_CONTENTS_TABLE)
-    .upsert({ note_id: noteId, content: encodeNoteContent(notes) })
-    .select("note_id");
-  if (error || !upserted || upserted.length === 0) {
-    throw error ?? new Error("Failed to save note content.");
-  }
-}
-
-/**
  * Follows one note's contents row, emitting bytes or undefined when the
  * note has no saved content yet. Readers without access receive nothing:
  * the database filters the row.
@@ -304,79 +276,6 @@ export function listenToWorldNoteContent(
   );
 }
 
-/**
- * Follows one side (public or GM-only) of one item's notes, tracking the
- * note row itself so notes created after subscribing still arrive. Emits
- * bytes, or undefined when the note has no saved content yet.
- */
-export function listenToWorldItemNotes(
-  kind: WorldNoteItemKind,
-  itemId: string,
-  gmOnly: boolean,
-  onNotes: (notes: Uint8Array | undefined) => void,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  onError: (error: any) => void,
-  isGM = false
-): PlainUnsubscribe {
-  const client = getSupabaseClient();
-  let contentUnsubscribe: PlainUnsubscribe | undefined;
-  let currentNoteId: string | undefined;
-
-  const rowsUnsubscribe = listenToRowsDeferred<WorldNoteRow>(
-    async () => ({
-      client,
-      channelName: constructWorldNoteRowChannelName(kind, itemId, gmOnly),
-      bindings: [
-        ...(
-          await campaignIdsForItem(client, kind, itemId)
-        ).flatMap((campaignId) =>
-          campaignBroadcastBindings<WorldNoteRow>(campaignId, "world", () =>
-            broadcastRowsBinding<WorldNoteRow>({
-              table: WORLD_NOTES_TABLE,
-              getKey: (row) => row.id,
-            }),
-            isGM
-          )
-        ),
-      ],
-      fetchRows: async () => {
-        const { data, error } = await client
-          .from(WORLD_NOTES_TABLE)
-          .select("*")
-          .eq(kindToColumn[kind], itemId);
-        if (error) {
-          throw error;
-        }
-        return (data ?? []) as unknown as WorldNoteRow[];
-      },
-      getKey: (row: WorldNoteRow) => row.id,
-      getUpdatedAt: (row: WorldNoteRow) => row.updated_at,
-      onRows: (rows: WorldNoteRow[]) => {
-        const note = rows.find((row) => row.gm_only === gmOnly);
-        if (note?.id === currentNoteId) {
-          return;
-        }
-        contentUnsubscribe?.();
-        contentUnsubscribe = undefined;
-        currentNoteId = note?.id;
-        if (!currentNoteId) {
-          onNotes(undefined);
-          return;
-        }
-        contentUnsubscribe = listenToWorldNoteContent(
-          currentNoteId,
-          onNotes,
-          onError,
-          isGM
-        );
-      },
-      onError,
-    }),
-    onError
-  );
-
-  return () => {
-    rowsUnsubscribe();
-    contentUnsubscribe?.();
-  };
-}
+// Following one item's notes through the Note document module lives in
+// listenToWorldItemNotes.ts (ticket #427); listenToWorldNoteContent above
+// stays as the module's saved-copy follower for world notes.

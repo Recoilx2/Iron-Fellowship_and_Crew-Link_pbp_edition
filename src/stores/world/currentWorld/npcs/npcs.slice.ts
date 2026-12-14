@@ -6,9 +6,7 @@ import { dropObjectUrl, replaceObjectUrl } from "api-calls/storage/objectUrls";
 import { createNPC } from "api-calls/world/npcs/createNPC";
 import { deleteNPC } from "api-calls/world/npcs/deleteNPC";
 import { updateNPC } from "api-calls/world/npcs/updateNPC";
-import { updateNPCGMNotes } from "api-calls/world/npcs/updateNPCGMNotes";
 import { updateNPCGMProperties } from "api-calls/world/npcs/updateNPCGMProperties";
-import { updateNPCNotes } from "api-calls/world/npcs/updateNPCNotes";
 import { uploadNPCImage } from "api-calls/world/npcs/uploadNPCImage";
 import { listenToNPCNotes } from "api-calls/world/npcs/listenToNPCNotes";
 import { listenToNPCGMNotes } from "api-calls/world/npcs/listenToNPCGMNotes";
@@ -138,13 +136,6 @@ export const createNPCsSlice: CreateSliceType<NPCsSlice> = (set, getState) => ({
     }
     return updateNPC({ worldId, npcId, npc: partialNPC });
   },
-  updateNPCGMNotes: (npcId, notes, isBeacon) => {
-    const worldId = getState().worlds.currentWorld.currentWorldId;
-    if (!worldId) {
-      return new Promise((res, reject) => reject("No world found"));
-    }
-    return updateNPCGMNotes({ worldId, npcId, notes, isBeacon });
-  },
   updateNPCGMProperties: (npcId, npcGMProperties) => {
     const worldId = getState().worlds.currentWorld.currentWorldId;
     if (!worldId) {
@@ -155,13 +146,6 @@ export const createNPCsSlice: CreateSliceType<NPCsSlice> = (set, getState) => ({
       npcId,
       npcGMProperties,
     });
-  },
-  updateNPCNotes: (npcId, notes, isBeacon) => {
-    const worldId = getState().worlds.currentWorld.currentWorldId;
-    if (!worldId) {
-      return new Promise((res, reject) => reject("No world found"));
-    }
-    return updateNPCNotes({ worldId, npcId, notes, isBeacon });
   },
   updateNPCCharacterBond: (npcId, characterId, bonded) => {
     const worldId = getState().worlds.currentWorld.currentWorldId;

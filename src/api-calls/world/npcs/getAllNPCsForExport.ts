@@ -1,10 +1,7 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { GMNPC, NPC } from "types/NPCs.type";
-import { decodeNoteContent } from "api-calls/notes/noteContent";
-import {
-  getWorldItemNoteIds,
-  WORLD_NOTE_CONTENTS_TABLE,
-} from "api-calls/world/worldNotes";
+import type { NoteDocumentStore } from "api-calls/notes/noteDocument";
+import { getWorldItemNotesForExport } from "api-calls/world/getWorldItemNotesForExport";
 import {
   WORLD_NPCS_TABLE,
   WORLD_NPC_GM_DETAILS_TABLE,
@@ -22,26 +19,10 @@ export interface NPCExportRecord {
   gmProperties: Omit<GMNPC, "gmNotes"> | null;
 }
 
-async function readNoteBytes(noteId: string | undefined): Promise<Uint8Array | null> {
-  if (!noteId) return null;
-  const { data, error } = await getSupabaseClient()
-    .from(WORLD_NOTE_CONTENTS_TABLE)
-    .select("content")
-    .eq("note_id", noteId)
-    .maybeSingle();
-  if (error || !data) return null;
-  const content = (data as { content: string | null }).content;
-  if (!content) return null;
-  try {
-    return decodeNoteContent(content);
-  } catch {
-    return null;
-  }
-}
-
 /**
  * One-shot bulk read of all NPC documents (and their sub-documents) for
- * export.
+ * export. Note bytes come through the shared world item notes export
+ * read (the Note document module's bulk read).
  *
  * - isOwner=true  → reads all NPCs plus public notes, GM notes, and GM
  *                   properties.
@@ -50,7 +31,8 @@ async function readNoteBytes(noteId: string | undefined): Promise<Uint8Array | n
  */
 export async function getAllNPCsForExport(
   worldId: string,
-  isOwner: boolean
+  isOwner: boolean,
+  store?: NoteDocumentStore
 ): Promise<NPCExportRecord[]> {
   const client = getSupabaseClient();
   let query = client.from(WORLD_NPCS_TABLE).select("*").eq("world_id", worldId);
@@ -64,12 +46,17 @@ export async function getAllNPCsForExport(
   }
   const rows = data as unknown as NPCRow[];
 
+  const notesByItem = await getWorldItemNotesForExport(
+    "npc",
+    rows.map((row) => row.id),
+    isOwner,
+    store
+  );
+
   return Promise.all(
     rows.map(async (row): Promise<NPCExportRecord> => {
-      const ids = await getWorldItemNoteIds("npc", row.id).catch(
-        (): { publicNoteId?: string; gmNoteId?: string } => ({})
-      );
-      const notes = await readNoteBytes(ids.publicNoteId);
+      const itemNotes = notesByItem.get(row.id);
+      const notes = itemNotes?.notes ?? null;
       if (!isOwner) {
         return {
           id: row.id,
@@ -84,7 +71,7 @@ export async function getAllNPCsForExport(
         .select("*")
         .eq("npc_id", row.id)
         .maybeSingle();
-      const gmNotes = await readNoteBytes(ids.gmNoteId);
+      const gmNotes = itemNotes?.gmNotes ?? null;
       const gmRow = gmData as unknown as NPCGMDetailsRow | null;
       return {
         id: row.id,

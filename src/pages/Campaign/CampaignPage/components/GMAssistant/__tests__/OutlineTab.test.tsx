@@ -132,7 +132,7 @@ describe("OutlineTab", () => {
   beforeEach(() => {
     vi.mocked(getOrCreateCampaignOutline).mockResolvedValue("outline-1");
     vi.mocked(listenToNoteContent).mockImplementation(
-      (_campaignId, _characterId, _noteId, onContent) => {
+      (_campaignId, _isCharacterNote, _noteId, onContent) => {
         onContent(new Uint8Array([9]));
         return () => {};
       }
@@ -469,7 +469,7 @@ describe("OutlineTab", () => {
   it("logs one reference, and shows it, when the outline listener fails", async () => {
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(listenToNoteContent).mockImplementationOnce(
-      (_campaignId, _characterId, _noteId, _onContent, onError) => {
+      (_campaignId, _isCharacterNote, _noteId, _onContent, onError) => {
         onError(new Error("subscription dropped"));
         return () => {};
       }

@@ -94,7 +94,7 @@ export function OutlineTab(props: { campaignId: string }) {
     (
       _id: string,
       _notes: Uint8Array,
-      isBeaconRequest: boolean | undefined,
+      _isBeaconRequest: boolean | undefined,
       title: string | undefined
     ) => {
       if (!outlineId) {
@@ -107,7 +107,6 @@ export function OutlineTab(props: { campaignId: string }) {
         characterId: undefined,
         noteId: outlineId,
         title: title ?? "Campaign outline",
-        isBeaconRequest,
       });
     },
     [campaignId, outlineId]

@@ -1,5 +1,5 @@
 import { Unsubscribe } from "api-calls/helpers.type";
-import { listenToWorldItemNotes } from "api-calls/world/worldNotes";
+import { listenToWorldItemNotes } from "api-calls/world/listenToWorldItemNotes";
 
 /**
  * Follows one location's GM-only notes bytes. Only world GMs receive
@@ -9,7 +9,7 @@ import { listenToWorldItemNotes } from "api-calls/world/worldNotes";
 export function listenToLocationGMNotes(
   worldId: string,
   locationId: string,
-  updateLocationGMNotes: (notes: Uint8Array | undefined) => void,
+  onNotes: (notes: Uint8Array | undefined) => void,
   onError: (error: string) => void,
   isGM = false
 ): Unsubscribe {
@@ -17,7 +17,7 @@ export function listenToLocationGMNotes(
     "location",
     locationId,
     true,
-    updateLocationGMNotes,
+    onNotes,
     onError,
     isGM
   );

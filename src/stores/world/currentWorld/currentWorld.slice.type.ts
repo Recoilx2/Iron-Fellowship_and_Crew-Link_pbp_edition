@@ -16,11 +16,6 @@ export interface CurrentWorldSliceData {
 export interface CurrentWorldSliceActions {
   setCurrentWorldId: (worldId?: string) => void;
   updateCurrentWorld: (partialWorld: Partial<World>) => Promise<void>;
-  updateCurrentWorldDescription: (
-    worldId: string,
-    description: Uint8Array,
-    isBeaconRequest?: boolean
-  ) => Promise<void>;
   updateCurrentWorldTruth: (truthKey: string, truth: Truth) => Promise<void>;
 
   resetStore: () => void;

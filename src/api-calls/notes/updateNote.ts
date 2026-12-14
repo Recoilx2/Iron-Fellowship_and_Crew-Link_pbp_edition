@@ -32,10 +32,6 @@ export const updateNote = createApiFunction<
     characterId: string | undefined;
     noteId: string;
     title: string;
-    // Accepted for the editor's save flow but ignored: the note server owns
-    // the bytes, so content snapshots and beacon retries would only race it.
-    content?: Uint8Array;
-    isBeaconRequest?: boolean;
   },
   void
 >(async (params) => {

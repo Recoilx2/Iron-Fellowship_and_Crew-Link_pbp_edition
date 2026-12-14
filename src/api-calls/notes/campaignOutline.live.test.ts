@@ -220,7 +220,7 @@ describe.skipIf(!config)("campaign outline end to end (#131)", () => {
     unsubscribes.push(
       listenToNoteContent(
         campaignId,
-        undefined,
+        false,
         outlineId,
         (content) => contents.push(content),
         (error) => {

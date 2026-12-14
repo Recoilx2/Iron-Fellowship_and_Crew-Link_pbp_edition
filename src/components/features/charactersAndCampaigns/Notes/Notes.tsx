@@ -68,8 +68,10 @@ export function Notes(props: NotesProps) {
   const saveCallback = useCallback(
     (
       unparsedId: string,
-      notes: Uint8Array,
-      isBeaconRequest?: boolean,
+      // The editor's bytes stay on the note server; only the title is saved
+      // here, so the content and beacon arguments are not forwarded.
+      _notes: Uint8Array,
+      _isBeaconRequest: boolean | undefined,
       title?: string
     ) => {
       const note = parseNoteId(unparsedId);
@@ -79,9 +81,7 @@ export function Notes(props: NotesProps) {
         campaignId,
         characterId,
         note.id,
-        title ?? "Note",
-        notes,
-        isBeaconRequest
+        title ?? "Note"
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

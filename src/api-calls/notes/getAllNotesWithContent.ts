@@ -1,15 +1,18 @@
 import { getSupabaseClient } from "config/supabase.config";
 import {
   CHARACTER_NOTES_TABLE,
-  CHARACTER_NOTE_CONTENTS_TABLE,
   CAMPAIGN_NOTES_TABLE,
-  CAMPAIGN_NOTE_CONTENTS_TABLE,
   type CharacterNoteRow,
-  type CharacterNoteContentRow,
   type CampaignNoteRow,
-  type CampaignNoteContentRow,
 } from "./_getRef";
-import { decodeNoteContent } from "./noteContent";
+import {
+  campaignNoteRef,
+  characterNoteRef,
+  noteDocumentName,
+  noteDocumentStore,
+  type NoteDocumentStore,
+  type NoteRef,
+} from "./noteDocument";
 import { NoteDocument } from "./_notes.type";
 
 export interface NoteWithContent {
@@ -20,26 +23,27 @@ export interface NoteWithContent {
 
 interface NotesTables {
   notesTable: string;
-  contentsTable: string;
   parentColumn: string;
+  refFor: (noteId: string) => NoteRef;
 }
 
 const CHARACTER_TABLES: NotesTables = {
   notesTable: CHARACTER_NOTES_TABLE,
-  contentsTable: CHARACTER_NOTE_CONTENTS_TABLE,
   parentColumn: "character_id",
+  refFor: characterNoteRef,
 };
 
 const CAMPAIGN_TABLES: NotesTables = {
   notesTable: CAMPAIGN_NOTES_TABLE,
-  contentsTable: CAMPAIGN_NOTE_CONTENTS_TABLE,
   parentColumn: "campaign_id",
+  refFor: campaignNoteRef,
 };
 
 async function getSupabaseNotesWithContent(
   tables: NotesTables,
   parentId: string,
-  onlyShared?: boolean
+  onlyShared: boolean | undefined,
+  store: NoteDocumentStore
 ): Promise<NoteWithContent[]> {
   const client = getSupabaseClient();
   let notesQuery = client
@@ -59,43 +63,31 @@ async function getSupabaseNotesWithContent(
   if (rows.length === 0) {
     return [];
   }
-  const { data: contents, error: contentsError } = await client
-    .from(tables.contentsTable)
-    .select("*")
-    .in(
-      "note_id",
-      rows.map((row) => row.id)
-    );
-  if (contentsError) {
-    throw contentsError;
-  }
-  const contentByNoteId = new Map(
-    (
-      (contents ?? []) as unknown as Array<
-        CharacterNoteContentRow | CampaignNoteContentRow
-      >
-    ).map((row) => [row.note_id, row.content])
-  );
-  return rows.map((row) => {
-    const content = contentByNoteId.get(row.id);
-    return {
-      noteId: row.id,
-      meta: { title: row.title, order: row.sort_order, shared: row.shared },
-      content: content ? decodeNoteContent(content) : null,
-    };
-  });
+  // Note text comes from the Note document module's bulk saved-copy read
+  // (ticket #426), never from the contents tables here, so exports stay
+  // one bulk read per source instead of a session per note.
+  const refs = rows.map((row) => tables.refFor(row.id));
+  const saved = await store.readSavedBytes(refs);
+  return rows.map((row) => ({
+    noteId: row.id,
+    meta: { title: row.title, order: row.sort_order, shared: row.shared },
+    content: saved.get(noteDocumentName(tables.refFor(row.id))) ?? null,
+  }));
 }
 
 export async function getAllNotesWithContent(params: {
   source: "campaign" | "character";
   ownerId: string;
   onlyShared?: boolean;
+  /** The Note document store; defaults to the app's module store. */
+  store?: NoteDocumentStore;
 }): Promise<NoteWithContent[]> {
-  const { source, ownerId, onlyShared } = params;
+  const { source, ownerId, onlyShared, store } = params;
 
   return getSupabaseNotesWithContent(
     source === "campaign" ? CAMPAIGN_TABLES : CHARACTER_TABLES,
     ownerId,
-    onlyShared
+    onlyShared,
+    store ?? noteDocumentStore
   );
 }

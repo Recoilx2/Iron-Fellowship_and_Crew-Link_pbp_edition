@@ -19,6 +19,14 @@ export interface RtcRichTextEditorProps {
     isBeaconRequest?: boolean,
     title?: string
   ) => Promise<boolean | void>;
+  /**
+   * Whether the editor is editable, decided here instead of from having
+   * a save callback (ticket #428): server-persisted editors whose saves
+   * never ran (world item notes) pass this with no save callback, and
+   * the note server still decides who may write. When omitted, having a
+   * save callback keeps its old meaning.
+   */
+  editable?: boolean;
   onDelete?: (id: string) => void;
   initialValue?: Uint8Array;
   showTitle?: boolean;
@@ -36,6 +44,7 @@ export function RtcRichTextEditor(props: RtcRichTextEditorProps) {
     id,
     documentName,
     onSave,
+    editable,
     onDelete,
     initialValue,
     showTitle,
@@ -183,7 +192,7 @@ export function RtcRichTextEditor(props: RtcRichTextEditorProps) {
 
   return (
     <RtcEditorComponent
-      readOnly={!onSave}
+      readOnly={editable === undefined ? !onSave : !editable}
       provider={provider}
       doc={yDoc}
       saving={saving || !synced}

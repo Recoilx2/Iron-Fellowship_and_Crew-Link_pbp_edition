@@ -44,11 +44,11 @@
     },
     "implementer": {
       "harness": "OpenCode",
-      "model": "opencode/muse-ember-1.1-free",
+      "model": "opencode-go/muse-ember-1.1-free",
       "effort": "max",
       "model_args": [
         "--model",
-        "opencode/muse-ember-1.1-free#max"
+        "opencode-go/muse-ember-1.1-free#max"
       ],
       "agent_file": ".opencode/agents/implementer.md"
     },

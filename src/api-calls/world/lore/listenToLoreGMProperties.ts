@@ -1,6 +1,6 @@
 import { Unsubscribe } from "api-calls/helpers.type";
 import { GMLore } from "types/Lore.type";
-import { listenToWorldItemNotes } from "api-calls/world/worldNotes";
+import { listenToWorldItemNotes } from "api-calls/world/listenToWorldItemNotes";
 
 /**
  * Follows one lore document's GM-only properties, which are its GM notes.

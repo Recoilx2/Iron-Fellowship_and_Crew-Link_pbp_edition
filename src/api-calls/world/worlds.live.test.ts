@@ -29,9 +29,7 @@ import { listenToLocationNotes } from "api-calls/world/locations/listenToLocatio
 import { listenToLocations } from "api-calls/world/locations/listenToLocations";
 import { updateLocation } from "api-calls/world/locations/updateLocation";
 import { updateLocationCharacterBond } from "api-calls/world/locations/updateLocationCharacterBond";
-import { updateLocationGMNotes } from "api-calls/world/locations/updateLocationGMNotes";
 import { updateLocationGMProperties } from "api-calls/world/locations/updateLocationGMProperties";
-import { updateLocationNotes } from "api-calls/world/locations/updateLocationNotes";
 import { createLore } from "api-calls/world/lore/createLore";
 import { listenToLoreDocuments } from "api-calls/world/lore/listenToLoreDocuments";
 import { updateLore } from "api-calls/world/lore/updateLore";
@@ -39,6 +37,11 @@ import { createNPC } from "api-calls/world/npcs/createNPC";
 import { listenToNPCs } from "api-calls/world/npcs/listenToNPCs";
 import { updateNPC } from "api-calls/world/npcs/updateNPC";
 import { encodeNoteContent } from "api-calls/notes/noteContent";
+import {
+  noteDocumentStore,
+  worldNoteRef,
+} from "api-calls/notes/noteDocument";
+import { decodeNoteBytes } from "api-calls/notes/noteText";
 import {
   getWorldItemNoteIds,
   listenToWorldNoteContent,
@@ -218,11 +221,13 @@ describe.skipIf(!config)("worlds end to end", () => {
       locationId: sharedId,
       locationGMProperties: { descriptor: "GM-only descriptor" },
     });
-    await updateLocationGMNotes({
-      worldId,
-      locationId: sharedId,
-      notes: new Uint8Array([7, 7]),
-    });
+    // The GM-only notes go through the Note document module's short
+    // session (ticket #428 removed the direct contents-row write).
+    const sharedNoteIds = await getWorldItemNoteIds("location", sharedId);
+    await noteDocumentStore.replaceText(
+      worldNoteRef(sharedNoteIds.gmNoteId as string),
+      "GM-only location notes."
+    );
     await updateLore({
       worldId,
       loreId,
@@ -524,8 +529,9 @@ describe.skipIf(!config)("worlds end to end", () => {
     // The GM writes every GM-only field through their own client while
     // the player still listens — the GM-details upsert is exactly what
     // updateLocationGMProperties would send for a fresh row, and the
-    // contents upserts match writeWorldNoteContent — so public notes
-    // stream while GM fields stay undefined.
+    // contents upserts seed the saved copies directly (the module's
+    // writes would ride the singleton's player session) — so public
+    // notes stream while GM fields stay undefined.
     const gmDetails = await owner.client
       .from("world_location_gm_details")
       .upsert({
@@ -820,25 +826,26 @@ describe.skipIf(!config)("worlds end to end", () => {
     expect(npcNames.at(-1)).toContain("Innkeep");
   });
 
-  it("reads world note bytes through the contents rows with the same rules", { timeout: 90000 }, async () => {
+  it("reads world note bytes through the contents rows with the same rules", { timeout: 180000 }, async () => {
     const { owner, campaignGM, player, outsider } = await setUpQuartet();
     const { worldId } = await setUpLinkedWorld({ owner, campaignGM, player });
 
     await signInAs(owner);
     const locationId = await createLocation({ worldId });
-    await updateLocationNotes({
-      worldId,
-      locationId,
-      notes: new Uint8Array([9, 9]),
-    });
-    await updateLocationGMNotes({
-      worldId,
-      locationId,
-      notes: new Uint8Array([8, 8]),
-    });
     const ids = await getWorldItemNoteIds("location", locationId);
     expect(ids.publicNoteId).toBeTruthy();
     expect(ids.gmNoteId).toBeTruthy();
+    // Both writes go through the Note document module (ticket #428
+    // removed the direct contents-row writes); the note server persists
+    // the saved copies the player streams below.
+    await noteDocumentStore.replaceText(
+      worldNoteRef(ids.publicNoteId as string),
+      "Public location notes."
+    );
+    await noteDocumentStore.replaceText(
+      worldNoteRef(ids.gmNoteId as string),
+      "GM location notes."
+    );
 
     // The player streams the public bytes live; GM bytes never arrive.
     await signOut();
@@ -853,10 +860,23 @@ describe.skipIf(!config)("worlds end to end", () => {
         }
       )
     );
-    await waitFor(() =>
-      contents.some((content) => content?.length === 2) ? contents : null
+    const publicText = () =>
+      contents.some((content) => {
+        if (!content) return false;
+        try {
+          return decodeNoteBytes(content).includes("Public location notes.");
+        } catch {
+          return false;
+        }
+      })
+        ? contents
+        : null;
+    await waitFor(publicText, 90000);
+    const lastPublic = contents.at(-1);
+    expect(lastPublic).toBeTruthy();
+    expect(decodeNoteBytes(lastPublic as Uint8Array)).toBe(
+      "Public location notes."
     );
-    expect(contents.at(-1)).toEqual(new Uint8Array([9, 9]));
     const gmContents: Array<Uint8Array | undefined> = [];
     unsubscribes.push(
       listenToWorldNoteContent(

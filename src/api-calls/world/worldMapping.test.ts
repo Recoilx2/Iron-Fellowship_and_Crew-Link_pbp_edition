@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   constructUserWorldsChannelName,
@@ -9,6 +9,29 @@ import {
   type WorldRow,
 } from "api-calls/world/_getRef";
 import { encodeNoteContent } from "api-calls/notes/noteContent";
+
+// Seam under test (#469 item 1): the world row mapping's description seed
+// comes from the Note document module, so the module's
+// `worldDescriptionSeedBytes` helper is spied on here (delegating to the
+// real one) while the mapping itself runs for real.
+const seedCalls = vi.hoisted(() => ({
+  calls: [] as Array<string | null>,
+}));
+vi.mock("api-calls/notes/noteDocument", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("api-calls/notes/noteDocument")>();
+  return {
+    ...actual,
+    worldDescriptionSeedBytes: (savedDescription: string | null) => {
+      seedCalls.calls.push(savedDescription);
+      return actual.worldDescriptionSeedBytes(savedDescription);
+    },
+  };
+});
+
+beforeEach(() => {
+  seedCalls.calls.length = 0;
+});
 
 function makeRow(overrides: Partial<WorldRow> = {}): WorldRow {
   return {
@@ -33,12 +56,20 @@ describe("world row mapping", () => {
     });
   });
 
-  it("decodes the description bytes for a fresh editor document", () => {
+  it("decodes the description bytes for a fresh editor document through the Note document module", () => {
     const bytes = new Uint8Array([1, 2, 3, 250]);
-    const doc = worldRowToDocument(
-      makeRow({ description: encodeNoteContent(bytes) })
-    );
+    const saved = encodeNoteContent(bytes);
+    const doc = worldRowToDocument(makeRow({ description: saved }));
     expect(doc.worldDescription).toEqual(bytes);
+    expect(seedCalls.calls).toEqual([saved]);
+  });
+
+  it("omits a description the module cannot decode instead of throwing", () => {
+    const doc = worldRowToDocument(
+      makeRow({ description: "not base64!!" })
+    );
+    expect(doc.worldDescription).toBeUndefined();
+    expect(seedCalls.calls).toEqual(["not base64!!"]);
   });
 
   it("omits empty truths and a missing description", () => {

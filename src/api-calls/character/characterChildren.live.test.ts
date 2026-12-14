@@ -235,7 +235,7 @@ describe.skipIf(!config)("character children end to end", () => {
     unsubscribes.push(
       listenToNoteContent(
         undefined,
-        characterId,
+        true,
         noteId,
         (content) => contents.push(content),
         (error) => {

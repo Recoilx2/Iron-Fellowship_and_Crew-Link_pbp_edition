@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { useCurrentUserIsGm } from "hooks/useCurrentUserIsGm";
 
 import { getOrCreateCampaignOutline } from "api-calls/notes/campaignOutline";
-import { listenToNoteContent } from "api-calls/notes/listenToNoteContent";
+import {
+  campaignNoteRef,
+  noteDocumentStore,
+} from "api-calls/notes/noteDocument";
 import { decodeOutlineBytes } from "api-calls/assistant/outlineText";
 
 /**
@@ -56,17 +59,15 @@ export function useOutlineDocument(campaignId: string) {
     if (!outlineId) {
       return;
     }
-    return listenToNoteContent(
-      campaignId,
-      undefined,
-      outlineId,
+    return noteDocumentStore.followSavedBytes(
+      campaignNoteRef(outlineId),
       (content) => setBytes(content ?? null),
       (caught: unknown) => {
         setError(asObject(caught));
         setFailed(true);
       },
       // The outline lives in the GM-only campaign notes family.
-      isGM
+      { campaignId, isGM }
     );
   }, [campaignId, outlineId, isGM, reloads]);
 

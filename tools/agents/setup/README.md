@@ -38,7 +38,8 @@ paths, never secret values.
   Small fixes spec and the contract workflow.
 - Skills resolved by path, and `AGENTS.md` (a project's own file is noted, not changed).
 - Harnesses: each headless command's binary resolves, the role table is usable, OpenCode's
-  permission rules (including that `job.py run` isn't allowed), the OpenCode plugin file
+  permission rules (including that `job.py run` isn't allowed, and that sub-agents on OpenCode may sign
+  their own `ticket.py` calls), the OpenCode plugin file
   `.opencode/plugins/baton.js` for a project that uses OpenCode, extras and the Context7 key variable (never its value).
 - The gh and git guards: first on PATH, or proved by the session hook.
 - Secrets: `.env` files inside the repo.
@@ -57,7 +58,9 @@ a rule outside Baton's own markers.
 `sync` copies new and changed template files, removes files the master no longer ships (a file
 you edited is kept and reported as a conflict), migrates `project.json` keys, and never touches
 the project-owned files: `project.json`, `project.md` and `CODING_STANDARDS.md`. When setup's own
-folder changed, it re-runs itself so the new steps apply.
+folder changed, it re-runs itself so the new steps apply. If `verify.yml` is still the copy
+`ci --write` made, sync re-renders it from `verify.yml.example` with the steps and verify command
+recorded in `project.json`; one you edited by hand is left alone and reported.
 
 A project installed before 8.0 has the old single-file setup program. The manifest lists it, the new
 master doesn't ship it, so the first sync removes it and adds this folder. OpenCode allowlists that name

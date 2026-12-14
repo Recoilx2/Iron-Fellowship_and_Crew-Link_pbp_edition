@@ -14,9 +14,10 @@ from .model import (
     lint_ticket, live_claims, parent_of, parse_signature, role_of, status_of, strip_comments,
     ticket_type,
 )
-from .approval import owner_gate, valid_approval
+from .approval import owner_gate, valid_approval, wants_second
+from .claims import batch_frontier
 from .planning import planning_pending, spec_stage
-from .session import halted_relays, live_relays, two_harness
+from .session import halted_relays, live_relays, resumed_at, two_harness
 
 
 def owner_answered(comments: list[dict]) -> bool:
@@ -178,10 +179,16 @@ def next_job(ctx, role: str, info: dict | None = None, relay: bool = False) -> s
             if info is not None:
                 info["owner"] = sorted(set(info["owner"] + [numbered(p, "PR ")]))
             continue                                 # only the owner can approve it; do the next job
-        if valid_approval(p, is_aggregate(p["headRefName"]), [by_n[r] for r in closing_refs(p["body"]) if r in by_n]):
+        second = wants_second(ctx, p)
+        if valid_approval(p, is_aggregate(p["headRefName"]), [by_n[r] for r in closing_refs(p["body"]) if r in by_n], second):
+            if red := red_checks(ctx, p["number"]):         # merge would refuse it: don't offer it again and again
+                if info is not None:
+                    info.setdefault("red", []).append(f"PR #{p['number']} ({', '.join(red)})")
+                continue
             return f"Merge PR #{p['number']}: `job.py merge {p['number']}` (bt-code-review approved it)."
         return (f"Review PR #{p['number']} ({p['title']}): run bt-code-review in a fresh reviewer#<n> (sub-agent or "
-                f"`relay.py review`); it records its verdict: `ticket.py review {p['number']} start`, then `approved --head <sha> --file <review>` or `changes --file <findings>`.")
+                f"`relay.py review`); it records its verdict: `ticket.py review {p['number']} start`, then `approved --head <sha> --file <review>` or `changes --file <findings>`."
+                + (" roles.reviewer2 is set: a second reviewer also records `approved --second`." if second else ""))
     for i in issues:
         if ticket_type(i["body"]) == "decision" and door_field(i["body"]) == "two-way":
             return (f"Decide #{i['number']} ({i['title']}): it is a two-way door, so choose the recommended option and "
@@ -201,10 +208,8 @@ def next_job(ctx, role: str, info: dict | None = None, relay: bool = False) -> s
                 and not lint_ticket(i["body"], ctx.project.get("ticket_limits")) \
                 and not planning_pending(ctx, i, issues, prs):
             return f"Promote #{i['number']}: `ticket.py check {i['number']} --promote`."
-    survey = survey_due(ctx)
-    if survey:
-        return survey
-    chore = retro_due(ctx, issues_and_shipped) or checkpoint_due(ctx, issues_and_shipped, closed_specs, info)
+    chore = retro_due(ctx, issues_and_shipped) or checkpoint_due(ctx, issues_and_shipped, closed_specs, info) \
+        or survey_due(ctx)                   # the survey is a proposal: it never hides a retro or checkpoint
     return chore or planning_job(ctx, issues, prs, info) or relay_job(ctx) \
         or batch_dispatch_job(ctx, issues, by_n)
 
@@ -220,6 +225,8 @@ def planning_job(ctx, issues: list[dict], prs: list[dict], info: dict | None) ->
             info["owner"] = sorted(set(info["owner"] + [s["owner"]]))
         if s["ship"] and info is not None:
             info.setdefault("ship", []).append(s["ship"])
+        if s.get("waits") and info is not None:
+            info.setdefault("waits", []).append(s["waits"])
     return None
 
 
@@ -240,7 +247,7 @@ def planning_owner_lines(ctx, issues: list[dict], prs: list[dict]) -> list[str]:
 
 def relay_job(ctx) -> str | None:
     """Two harnesses: the implementer's session starts only when the orchestrator starts a relay for it."""
-    if not two_harness(ctx) or live_relays(ctx):
+    if not two_harness(ctx) or any(role_of(i) != "orchestrator" for i in live_relays(ctx)):   # the routine loop isn't a relay for it
         return None
     if not next_job(ctx, "implementer", relay=True):
         return None
@@ -256,13 +263,21 @@ def relay_job(ctx) -> str | None:
 
 def batch_dispatch_job(ctx, issues: list[dict], by_n: dict) -> str | None:
     """One harness: no relay will run an active batch, so the orchestrator gives it to an `implementer#1` sub-agent.
-    Offered while the batch has work and nobody holds a claim in it, which also re-dispatches after a restart."""
+    Offered while the batch has work and nobody holds a claim in it, which also re-dispatches after a restart. A
+    claim from before the orchestrator's last `/bt-resume` (`next --fresh`) is a sub-agent that ended with the last
+    session: released first."""
     if two_harness(ctx):
         return None
+    since = resumed_at(ctx.root)
     for r in batch_runs(ctx, issues, by_n):
-        held = any((status_of(i["labels"], ctx.labels) or [""])[0] == "in-progress" and active_claim(i["comments"])
-                   for i in r["members"])
-        if r["open"] and not held:
+        claims = [(i["number"], c) for i in r["members"] if (status_of(i["labels"], ctx.labels) or [""])[0] == "in-progress"
+                  and (c := active_claim(i["comments"]))]
+        dead = [n for n, c in claims if since and c["createdAt"] < since]
+        if claims and len(dead) == len(claims):
+            return (f"Release #{dead[0]}: its claim is from before this session's `/bt-resume`, so the sub-agent holding it "
+                    f"ended with the last session. `ticket.py release {dead[0]} --reason \"its implementer ended with the last "
+                    f"session\"`, then `next` again.")
+        if r["open"] and not claims:
             return (f"Dispatch the batch on spec #{r['spec']} (target {r['target']}): a fresh sub-agent as `implementer#1` "
                     f"runs bt-implement-spec (`ticket.py batch next {r['spec']}` lists the frontier). It claims within minutes: "
                     f"dispatch once, then wait on `next`.")
@@ -377,7 +392,7 @@ def batch_runs(ctx, issues: list[dict], by_n: dict) -> list[dict]:
     """Active batches (an orchestrator `Batch` start with no `Batch ended` after it), by target:
     {target, spec, members (open tickets), reported (an implementer `Batch report` on the spec
     after the start), open (not reported, and some member is neither landed nor waiting on
-    the owner: there is still work for a batch session)}."""
+    the owner, and something can be claimed or is already under way: there is work for a batch session)}."""
     batches: dict[str, list[dict]] = {}
     for i in issues:
         target = active_batch(i["comments"], ctx.orch)
@@ -392,8 +407,10 @@ def batch_runs(ctx, issues: list[dict], by_n: dict) -> list[dict]:
         reported = any(c["createdAt"] > started for c in reports)
         todo = [i for i in members if (status_of(i["labels"], ctx.labels) or [""])[0]
                 not in ({"landed-on-integration"} | OWNER_STATES)]
+        stuck = all(status_of(i["labels"], ctx.labels) == ["ready-for-agent"] for i in todo) \
+            and not batch_frontier(ctx, todo)           # everything left is blocked: no session can claim anything
         out.append({"target": target, "spec": spec, "members": members, "reported": reported,
-                    "open": spec is not None and not reported and bool(todo)})
+                    "open": spec is not None and not reported and bool(todo) and not stuck})
     return out
 
 
@@ -408,9 +425,10 @@ def batch_end_job(ctx, issues: list[dict], by_n: dict) -> str | None:
                   if field(c["body"], "Target") == target]
         m = re.search(r"^Tickets:\s*(.+)$", listed[-1]["body"], re.M)
         nums = ",".join(re.findall(r"\d+", m.group(1))) if m else ",".join(str(i["number"]) for i in members)
-        return (f"End batch on spec #{spec}: `ticket.py batch end --tickets {nums} --spec {spec} "
-                f"--probes \"<command> green N/N\"`, then review the batch PR it opens (bt-code-review in a fresh "
-                f"sub-agent) and `job.py merge` it.")
+        landed = any(status_of(i["labels"], ctx.labels) == ["landed-on-integration"] for i in members)
+        probes = ' --probes "<command> green N/N"' if landed else ""      # an empty batch needs no checks
+        return (f"End batch on spec #{spec}: `ticket.py batch end --tickets {nums} --spec {spec}{probes}`, then review the batch PR "
+                f"it opens (bt-code-review in a fresh sub-agent) and `job.py merge` it.")
     return None
 
 
@@ -491,23 +509,41 @@ def listed(items: list[str]) -> str:
     return "; ".join(items[:FLIGHT_SHOWN] + more)
 
 
-def idle_note(info: dict) -> str:
-    """The sentence after "Nothing for the orchestrator": keep going, or stop."""
+def red_checks(ctx, n: int) -> list[str]:
+    """An approved PR's checks that failed or were cancelled; a pending one isn't red (merge waits for it), and
+    an unreadable read leaves the merge job for `merge` to explain."""
+    from .merge import failing_checks
+    try:
+        return [c for c in failing_checks(ctx, n) if not c.endswith("(pending)")]
+    except ContractError:
+        return []
+
+
+def idle_note(info: dict, last_wait: str = "") -> str:
+    """The sentence after "Nothing for the orchestrator": keep going, or stop. `last_wait` is the owner
+    message already printed: when it is this one, the owner has it, so it isn't asked for again."""
     ship = "".join(f' Spec #{s["spec"]} is ready to ship (PR #{s["pr"]}): tell the owner "{s["title"]} is ready. Here is what '
                    f'it does and how it was proved. Ship it?" Before the question, say how they can try it themselves: what to '
                    f'run or open, in plain words (the project records no run command). Merge with `job.py merge {s["pr"]} --owner-go-ahead '
                    f'"<their words>"` once they say yes.' for s in info.get("ship", []))
     due = (f" Report due: {info['unreported']} merges and verdicts are unreported; post one (`ticket.py report`) before you stop."
            if info.get("unreported") else "")
+    red = (f" CI is red on approved {listed(info['red'])}: `gh run view <run> --log-failed` says why. If the code broke it, fix "
+             "it on the branch; if CI itself failed (an outage), it merges once CI is re-run: say so in the Report."
+             if info.get("red") else "")
+    ship += red
     if info["flight"]:
         return (f"{ship} Work is still in flight: {listed(info['flight'])}. Don't end your turn: "
                 f"`ticket.py next --role orchestrator --wait 4h`, in the background if you can. "
-                f'If you must end your turn to wait, your whole message to the owner is exactly "{wait_message(len(info['owner']))}"'
+                + (f'If you must end your turn to wait, say nothing to the owner: they already have the waiting message.'
+                 if wait_message(len(info["owner"])) == last_wait else
+                 f'If you must end your turn to wait, your whole message to the owner is exactly "{wait_message(len(info['owner']))}"')
                 + (f" The owner is also holding up {listed(info['owner'])}: keep that for the Report, don't ask now."
                    if info["owner"] else ""))
     if info["owner"]:
         return f"{ship} Only the owner can unblock what is left: {listed(info['owner'])}.{due} Report and stop."
-    return f" Nothing is left.{due}"
+    waits = f" Still waiting on blockers outside their spec: {listed(info['waits'])}." if info.get("waits") else ""
+    return f"{red} Nothing is left.{waits}{due}"
 
 
 def survey_due(ctx) -> str | None:

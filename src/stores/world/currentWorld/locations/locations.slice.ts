@@ -6,9 +6,7 @@ import { dropObjectUrl, replaceObjectUrl } from "api-calls/storage/objectUrls";
 import { createLocation } from "api-calls/world/locations/createLocation";
 import { deleteLocation } from "api-calls/world/locations/deleteLocation";
 import { updateLocation } from "api-calls/world/locations/updateLocation";
-import { updateLocationGMNotes } from "api-calls/world/locations/updateLocationGMNotes";
 import { updateLocationGMProperties } from "api-calls/world/locations/updateLocationGMProperties";
-import { updateLocationNotes } from "api-calls/world/locations/updateLocationNotes";
 import { uploadLocationImage } from "api-calls/world/locations/uploadLocationImage";
 import { listenToLocationNotes } from "api-calls/world/locations/listenToLocationNotes";
 import { addLocationToMapCell } from "api-calls/world/locations/addLocationToMapCell";
@@ -265,13 +263,6 @@ export const createLocationsSlice: CreateSliceType<LocationsSlice> = (
       locationId,
     });
   },
-  updateLocationGMNotes: (locationId, notes, isBeacon) => {
-    const worldId = getState().worlds.currentWorld.currentWorldId;
-    if (!worldId) {
-      return new Promise((res, reject) => reject("No world found"));
-    }
-    return updateLocationGMNotes({ worldId, locationId, notes, isBeacon });
-  },
   updateLocationGMProperties: (locationId, locationGMProperties) => {
     const worldId = getState().worlds.currentWorld.currentWorldId;
     if (!worldId) {
@@ -282,13 +273,6 @@ export const createLocationsSlice: CreateSliceType<LocationsSlice> = (
       locationId,
       locationGMProperties,
     });
-  },
-  updateLocationNotes: (locationId, notes, isBeacon) => {
-    const worldId = getState().worlds.currentWorld.currentWorldId;
-    if (!worldId) {
-      return new Promise((res, reject) => reject("No world found"));
-    }
-    return updateLocationNotes({ worldId, locationId, notes, isBeacon });
   },
   updateLocationCharacterBond: (locationId, characterId, bonded) => {
     const worldId = getState().worlds.currentWorld.currentWorldId;
