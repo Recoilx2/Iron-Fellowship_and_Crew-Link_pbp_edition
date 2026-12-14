@@ -17,10 +17,7 @@ If you would like to work on something without a ticket, open an issue in this f
 
 ## Rulesets in development vs the deployed stack
 
-One deployed stack serves every ruleset: campaigns and lone characters pick their ruleset in the app, and the site image bakes in no game system (see `supabase/site/Dockerfile` and `supabase/.env.example`).
-The settings "Switch System" control only works in local development (`npm run dev` on localhost with no `VITE_GAME_SYSTEM` configured) via a `game-system` local-storage override (see `src/hooks/useGameSystem.ts`, `src/functions/getGameSystem.ts`).
-
-![Settings Icon Menu / Switch System](readme_assets/LocalDevSwitchSystems.png)
+One deployed stack serves every ruleset: campaigns and lone characters pick their ruleset in the app, and the site image bakes in no game system (see `supabase/site/Dockerfile` and `supabase/.env.example`). There is no site-wide game system to switch: each play context loads its own ruleset, so local development needs no system override.
 
 ## Important Libraries
 

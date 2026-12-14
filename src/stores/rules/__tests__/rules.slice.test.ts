@@ -53,10 +53,6 @@ const catalogueMock = vi.hoisted(() => ({
   load: vi.fn(),
 }));
 
-vi.mock("hooks/useGameSystem", () => ({
-  getSystem: () => "ironsworn",
-}));
-
 vi.mock("data/rulesets", () => rulesetsMock);
 vi.mock("data/rulesetCatalogue", () => catalogueMock);
 

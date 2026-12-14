@@ -7,7 +7,6 @@ import { createRoot } from "react-dom/client";
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-vi.mock("hooks/useGameSystem", () => ({ getSystem: () => "ironsworn" }));
 vi.mock("react-router-dom", () => ({ useLocation: () => ({ pathname: "/" }) }));
 vi.mock("providers/ThemeProvider/useThemeValue", () => ({
   useThemeValue: () => "/theme/eidolon.svg",

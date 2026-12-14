@@ -61,8 +61,9 @@ VITE_SUPABASE_ANON_KEY=<the stack's ANON_KEY from supabase/.env>
 ```
 
 The deployed site container bakes in no game system — the one stack
-serves every ruleset. In local development no system is configured
-either, so switch systems from the settings menu ("Switch System").
+serves every ruleset. Each campaign and lone character picks its
+ruleset in the app, in local development as in production; there is no
+site-wide system to switch.
 
 ## Verify
 

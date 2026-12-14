@@ -11,7 +11,6 @@ import { Dice } from "components/shared/Dice";
 import { markDiceUnavailable } from "stores/appState/rollers/rollDice";
 import { bootstrapRules } from "data/bootstrapRules";
 import { loadSiteConfig } from "config/siteConfig";
-import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
 
 // Without WebGL the 3D dice cannot start. Rolls then skip them at once
@@ -34,13 +33,12 @@ function render() {
 // so the page title, app name and default theme read the server's name
 // from the start (#294). Mounted rules packages are registered before the
 // first render; they join the catalogue and do not replace the site's
-// ruleset or its branding (#291). Then the store loads the configured
-// ruleset explicitly, settings included; nothing is preloaded at import.
-// A bad mount or load is logged and the site still renders rather than
-// blocking; the site config loader falls back to the defaults itself.
+// branding (#291). No ruleset is loaded at start-up (#296): each play
+// context (a campaign, a lone character, the rules page) loads its own
+// ruleset into the store explicitly, settings included. A bad mount or
+// load is logged and the site still renders rather than blocking; the
+// site config loader falls back to the defaults itself.
 Promise.allSettled([
-  bootstrapRules()
-    .then((rulesetId) => useStore.getState().rules.setRuleset(rulesetId))
-    .catch((e) => logError("bootstrapRules", e)),
+  bootstrapRules().catch((e) => logError("bootstrapRules", e)),
   loadSiteConfig(),
 ]).then(render);

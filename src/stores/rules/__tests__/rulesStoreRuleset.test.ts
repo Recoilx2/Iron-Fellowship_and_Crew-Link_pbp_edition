@@ -15,8 +15,6 @@ vi.mock("data/rulesetCatalogueLoader", () => ({
   createDefaultRulesetLoader: () => loader,
 }));
 
-vi.mock("hooks/useGameSystem", () => ({ getSystem: () => "ironsworn" }));
-
 function ruleset(
   id: string,
   stat: string,

@@ -228,12 +228,12 @@ let mountedPackagesRegistration: Promise<void> | undefined;
 /**
  * Adds operator-supplied packages to the same registries the built-ins use,
  * so rebuildRules(), useDataswornTree(), homebrew loading and the expansion
- * selector all see them. Called from bootstrapRules(), before the store loads
- * its ruleset. A mounted ruleset joins the catalogue registries only: it
- * does not become the active base or supply site branding, and its
- * `x-mechanics` settings arrive with the catalogue load that follows,
- * through the rules store. A mounted expansion is filed under the ruleset
- * named by its own Datasworn `ruleset` field, not the active ruleset.
+ * selector all see them. Called from bootstrapRules(), before a page loads
+ * its play context's ruleset. A mounted ruleset joins the catalogue
+ * registries only: it does not become a site base or supply site branding,
+ * and its `x-mechanics` settings arrive with the catalogue load that
+ * follows, through the rules store. A mounted expansion is filed under
+ * the ruleset named by its own Datasworn `ruleset` field.
  */
 export function registerMountedPackages(): Promise<void> {
   mountedPackagesRegistration ??= loadMountedManifest()
