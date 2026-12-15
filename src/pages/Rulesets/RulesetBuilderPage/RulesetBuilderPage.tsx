@@ -7,7 +7,14 @@ import { PageHeader } from "components/shared/Layout/PageHeader";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
-import { BuilderConversationArea } from "./BuilderConversationArea";
+import type {
+  RulesetContent,
+  RulesetSettings,
+} from "../../../../supabase/functions/shared/rulesetChanges";
+import {
+  BuilderConversationArea,
+  type AppliedRulesetSnapshot,
+} from "./BuilderConversationArea";
 import { BuilderDocumentsArea } from "./BuilderDocumentsArea";
 import { BuilderRulesetViewArea } from "./BuilderRulesetViewArea";
 
@@ -15,7 +22,27 @@ type BuilderPageState =
   | { status: "loading" }
   | { status: "refused" }
   | { status: "failed" }
-  | { status: "ready"; rulesetName: string; rulesetId: string };
+  | {
+      status: "ready";
+      rulesetName: string;
+      rulesetId: string;
+      /**
+       * The ruleset snapshot the page read on open: the content and
+       * settings the conversation area hosts proposal cards against,
+       * and the `updated_at` they were read at. An applied proposal
+       * replaces it (ticket #321), so the next card computes against
+       * the ruleset as it then stands.
+       */
+      rulesetContent: RulesetContent;
+      rulesetSettings: RulesetSettings;
+      rulesetUpdatedAt: string;
+    };
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
 
 /**
  * The builder page for one ruleset (#314), laid out in three areas --
@@ -49,6 +76,9 @@ export function RulesetBuilderPage() {
           status: "ready",
           rulesetName: row.name,
           rulesetId,
+          rulesetContent: asRecord(row.content),
+          rulesetSettings: asRecord(row.settings),
+          rulesetUpdatedAt: row.updated_at ?? "",
         });
       })
       .catch((e) => {
@@ -106,6 +136,21 @@ export function RulesetBuilderPage() {
             <BuilderConversationArea
               uid={uid}
               rulesetId={pageState.rulesetId}
+              rulesetContent={pageState.rulesetContent}
+              rulesetSettings={pageState.rulesetSettings}
+              rulesetUpdatedAt={pageState.rulesetUpdatedAt}
+              onRulesetApplied={(applied: AppliedRulesetSnapshot) =>
+                setPageState((previous) =>
+                  previous.status === "ready"
+                    ? {
+                        ...previous,
+                        rulesetContent: applied.content,
+                        rulesetSettings: applied.settings,
+                        rulesetUpdatedAt: applied.updatedAt,
+                      }
+                    : previous
+                )
+              }
             />
             <BuilderDocumentsArea
               uid={uid}

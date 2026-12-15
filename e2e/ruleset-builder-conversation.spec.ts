@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   adminClient,
@@ -29,6 +29,12 @@ import {
  * model picker lists the stand-in's models, shows the first allowed
  * one until a pick is saved, and a pick of the second model is saved
  * to the GM's builder settings and used for the next message.
+ *
+ * The proposal tests (ticket #321) script the stand-in to propose
+ * changes with tool calls (#319): a valid added move whose card
+ * applies into the copied ruleset (beside an invalid oracle table
+ * whose card offers no Apply), and a move dismissed without a trace
+ * in the content -- each checked in the database and after a reload.
  *
  * The fake OpenAI-compatible server stands in for the model (the same
  * pattern as the GM assistant specs): the spec points the stack's
@@ -127,9 +133,8 @@ test.describe("ruleset builder conversation", () => {
     }
   });
 
-  test("streams the builder's reply to a copied ruleset's conversation, keeps it after a reload, and sends with the picked model", async ({
-    page,
-  }) => {
+  /** Copies Starforged as the GM, opens the copy's builder, and records the copy's id. */
+  async function copyAndOpenBuilder(page: Page) {
     await signInAs(page, config, gm, "/rulesets");
     await expect(
       page.getByRole("heading", { name: "Starforged", exact: true })
@@ -163,6 +168,96 @@ test.describe("ruleset builder conversation", () => {
     await expect(
       page.getByRole("heading", { name: "Conversation", exact: true })
     ).toBeVisible();
+  }
+
+  type Rec = Record<string, unknown>;
+
+  function asRec(value: unknown): Rec | undefined {
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Rec)
+      : undefined;
+  }
+
+  /** The current copy's row, read back from the database. */
+  async function readCopyRow(): Promise<{ content: unknown }> {
+    const { data, error } = await gm.client
+      .from("rulesets")
+      .select("content")
+      .eq("id", copyId)
+      .single();
+    if (error || !data) {
+      throw new Error(`e2e: could not read the copy row: ${error?.message}`);
+    }
+    return data as { content: unknown };
+  }
+
+  /** One real action-roll move and the category holding it, searched nested. */
+  function findMove(
+    section: unknown
+  ): { parentId: string; object: Rec } | null {
+    for (const nodeValue of Object.values(asRec(section) ?? {})) {
+      const node = asRec(nodeValue);
+      const parentId = node?._id;
+      const contents = asRec(node?.contents);
+      if (node && contents && typeof parentId === "string") {
+        for (const entry of Object.values(contents)) {
+          const object = asRec(entry);
+          if (
+            object?.type === "move" &&
+            object.roll_type === "action_roll"
+          ) {
+            return { parentId, object };
+          }
+        }
+      }
+      const nested = findMove(node?.collections);
+      if (nested) {
+        return nested;
+      }
+    }
+    return null;
+  }
+
+  /** A proposal adding a clone of a real move under a new id and name. */
+  function proposedMove(
+    content: unknown,
+    suffix: string,
+    name: string
+  ): { kind: string; operation: string; targetId: string; parentId: string; object: Rec } {
+    const found = findMove(asRec(content)?.moves);
+    if (!found) {
+      throw new Error("e2e: no action-roll move in the copy to propose");
+    }
+    const object = JSON.parse(JSON.stringify(found.object)) as Rec;
+    object._id = `${String(found.object._id)}_${suffix}`;
+    object.name = name;
+    return {
+      kind: "move",
+      operation: "add",
+      targetId: String(object._id),
+      parentId: found.parentId,
+      object,
+    };
+  }
+
+  /** How many builder message rows carry the given proposal state. */
+  async function proposalStateCount(state: string): Promise<number> {
+    const { data, error } = await gm.client
+      .from("builder_messages")
+      .select("proposal_state")
+      .eq("proposal_state", state);
+    if (error) {
+      throw new Error(
+        `e2e: could not read builder messages: ${error.message}`
+      );
+    }
+    return (data ?? []).length;
+  }
+
+  test("streams the builder's reply to a copied ruleset's conversation, keeps it after a reload, and sends with the picked model", async ({
+    page,
+  }) => {
+    await copyAndOpenBuilder(page);
 
     // With no saved pick, the picker shows the first model the
     // server allows (the stand-in's first listed model).
@@ -241,5 +336,164 @@ test.describe("ruleset builder conversation", () => {
     await expect(page.getByText("hello", { exact: true })).toBeVisible();
     await expect(page.getByText("hello again", { exact: true })).toBeVisible();
     await expect(page.getByText("Hello traveller")).toHaveCount(2);
+  });
+
+  test("applies a proposed move from its card and offers no Apply on the invalid oracle card", async ({
+    page,
+  }) => {
+    await copyAndOpenBuilder(page);
+
+    // The stand-in proposes a valid added move and an oracle table
+    // whose object id does not match its target (the server's check
+    // refuses it, saved invalid): one reply, two cards.
+    const { content } = await readCopyRow();
+    const moveChange = proposedMove(
+      content,
+      "e2e321apply",
+      "Proposed builder move"
+    );
+    const oracleParent = asRec(asRec(content)?.oracles);
+    const oracleParentId = String(
+      Object.values(oracleParent ?? {}).map((node) => asRec(node)?._id)[0] ??
+        ""
+    );
+    if (!oracleParentId) {
+      throw new Error("e2e: no oracle collection in the copy");
+    }
+    if (!fake) {
+      throw new Error("e2e: stand-in model server is not running");
+    }
+    fake.chunks = ["Here are two proposals."];
+    fake.toolCalls = [
+      { index: 0, arguments: moveChange },
+      {
+        index: 1,
+        arguments: {
+          kind: "oracle-table",
+          operation: "add",
+          targetId: "oracle_broken_e2e321",
+          parentId: oracleParentId,
+          object: {
+            _id: "oracle_other_e2e321",
+            name: "Broken oracle table",
+          },
+        },
+      },
+    ];
+
+    await page.getByPlaceholder(/Ask the builder/).fill("propose two changes");
+    await page.getByRole("button", { name: "Send to builder" }).click();
+
+    const moveCard = page
+      .getByRole("region", { name: "Builder proposal" })
+      .filter({ hasText: "Proposed builder move" });
+    await expect(moveCard).toBeVisible();
+    await expect(
+      moveCard.getByRole("button", { name: "Apply proposal" })
+    ).toBeVisible();
+
+    const oracleCard = page
+      .getByRole("region", { name: "Builder proposal" })
+      .filter({ hasText: "does not match the object _id" });
+    await expect(oracleCard).toBeVisible();
+    await expect(
+      oracleCard.getByRole("button", { name: "Apply proposal" })
+    ).toHaveCount(0);
+
+    // Applying the move card writes the move into the copy and marks
+    // the proposal applied in the same step.
+    await moveCard.getByRole("button", { name: "Apply proposal" }).click();
+    await expect(moveCard).toContainText("Applied");
+    await expect
+      .poll(
+        async () =>
+          JSON.stringify((await readCopyRow()).content).includes(
+            moveChange.targetId
+          ),
+        { timeout: 30_000 }
+      )
+      .toBe(true);
+    await expect
+      .poll(() => proposalStateCount("applied"), { timeout: 30_000 })
+      .toBeGreaterThan(0);
+
+    // After a reload the card still shows applied, from the saved
+    // state, and the move is still in the ruleset.
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Conversation", exact: true })
+    ).toBeVisible();
+    const reloadedMoveCard = page
+      .getByRole("region", { name: "Builder proposal" })
+      .filter({ hasText: "Proposed builder move" });
+    await expect(reloadedMoveCard).toContainText("Applied");
+    await expect(
+      reloadedMoveCard.getByRole("button", { name: "Apply proposal" })
+    ).toHaveCount(0);
+    expect(
+      JSON.stringify((await readCopyRow()).content).includes(
+        moveChange.targetId
+      )
+    ).toBe(true);
+  });
+
+  test("dismisses a proposed move and leaves the ruleset unchanged after a reload", async ({
+    page,
+  }) => {
+    await copyAndOpenBuilder(page);
+
+    const { content } = await readCopyRow();
+    const moveChange = proposedMove(
+      content,
+      "e2e321dismiss",
+      "Dismissed builder move"
+    );
+    if (!fake) {
+      throw new Error("e2e: stand-in model server is not running");
+    }
+    fake.chunks = ["Here is a proposal to dismiss."];
+    fake.toolCalls = [{ index: 0, arguments: moveChange }];
+
+    await page
+      .getByPlaceholder(/Ask the builder/)
+      .fill("propose a move to dismiss");
+    await page.getByRole("button", { name: "Send to builder" }).click();
+
+    const moveCard = page
+      .getByRole("region", { name: "Builder proposal" })
+      .filter({ hasText: "Dismissed builder move" });
+    await expect(moveCard).toBeVisible();
+
+    await moveCard.getByRole("button", { name: "Dismiss proposal" }).click();
+    await expect(moveCard).toContainText("Dismissed");
+    await expect
+      .poll(() => proposalStateCount("dismissed"), { timeout: 30_000 })
+      .toBeGreaterThan(0);
+
+    // Nothing was written to the ruleset.
+    expect(
+      JSON.stringify((await readCopyRow()).content).includes(
+        moveChange.targetId
+      )
+    ).toBe(false);
+
+    // After a reload the card still shows dismissed, from the saved
+    // state, and the ruleset is still without the move.
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Conversation", exact: true })
+    ).toBeVisible();
+    const reloadedMoveCard = page
+      .getByRole("region", { name: "Builder proposal" })
+      .filter({ hasText: "Dismissed builder move" });
+    await expect(reloadedMoveCard).toContainText("Dismissed");
+    await expect(
+      reloadedMoveCard.getByRole("button", { name: "Dismiss proposal" })
+    ).toHaveCount(0);
+    expect(
+      JSON.stringify((await readCopyRow()).content).includes(
+        moveChange.targetId
+      )
+    ).toBe(false);
   });
 });

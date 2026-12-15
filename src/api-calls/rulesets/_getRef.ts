@@ -21,6 +21,13 @@ export interface RulesetTableRow {
   /** The row's settings values; anything but a record reads as none. */
   settings: unknown;
   copied_from: string | null;
+  /**
+   * The row's `updated_at`, as stored (the exact timestamp string,
+   * unparsed): the apply function's stale check compares against it
+   * (#320, #321). Only the single-row reads select it, so listing
+   * rows carry none.
+   */
+  updated_at?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -34,7 +41,8 @@ export function readRulesetRow(value: unknown): RulesetTableRow | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const { id, name, creator, source, content, settings, copied_from } = value;
+  const { id, name, creator, source, content, settings, copied_from, updated_at } =
+    value;
   if (typeof id !== "string" || typeof name !== "string") {
     return undefined;
   }
@@ -47,6 +55,9 @@ export function readRulesetRow(value: unknown): RulesetTableRow | undefined {
   if (copied_from !== null && typeof copied_from !== "string") {
     return undefined;
   }
+  if (updated_at !== undefined && typeof updated_at !== "string") {
+    return undefined;
+  }
   return {
     id,
     name,
@@ -55,5 +66,6 @@ export function readRulesetRow(value: unknown): RulesetTableRow | undefined {
     content,
     settings,
     copied_from: copied_from as string | null,
+    updated_at: updated_at as string | undefined,
   };
 }

@@ -26,7 +26,12 @@ import {
  */
 export interface ProposalCardState {
   status: BuilderProposalState;
-  /** For an invalid proposal: the problem the server's check named. */
+  /**
+   * For an invalid proposal: the problem the server's check named.
+   * For a pending one: the host's refusal from its latest Apply (or
+   * Dismiss) attempt -- the database refusing a stale apply, say --
+   * shown on the card while the proposal stays pending (#321).
+   */
   problem?: string;
 }
 
@@ -430,6 +435,11 @@ export function ProposalCard(props: ProposalCardProps) {
       <Typography variant={"subtitle1"} sx={{ mt: 0.5 }}>
         {objectName(parsed.kind, afterObject ?? beforeObject, parsed.targetId)}
       </Typography>
+      {state.status === "pending" && state.problem?.trim() && (
+        <Alert severity={"error"} sx={{ mt: 1 }}>
+          {state.problem}
+        </Alert>
+      )}
       <Stack
         direction={"row"}
         spacing={2}
