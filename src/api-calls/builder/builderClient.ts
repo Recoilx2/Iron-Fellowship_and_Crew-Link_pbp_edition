@@ -1,17 +1,24 @@
-import { BUILDER_CHAT_PATH } from "../../../supabase/functions/builder/protocol";
-import { streamChatCompletion } from "../conversation/aiClient";
+import {
+  BUILDER_CHAT_PATH,
+  BUILDER_MODELS_PATH,
+} from "../../../supabase/functions/builder/protocol";
+import {
+  fetchConversationModels,
+  streamChatCompletion,
+} from "../conversation/aiClient";
 
 /**
- * Browser client for the builder server function (spec #248, ticket
- * #317). The browser never sees a model endpoint or its key: it calls
- * the stack's own functions gateway, which proxies to the configured
- * model server. The transport itself is the shared conversation client
- * (`api-calls/conversation/aiClient`, ticket #313); this file binds it
- * to the builder's chat path. The request carries no model: the server
- * falls back to the creator's saved pick, then its first allowed model
- * (the model picker is a later ticket). Every failure maps to a short
- * generic error carrying the server's reference code (or a minted one
- * when the network itself fails), so the page can show it without ever
+ * Browser client for the builder server function (spec #248, tickets
+ * #316-#318). The browser never sees a model endpoint or its key: it
+ * calls the stack's own functions gateway, which proxies to the
+ * configured model server. The transport itself is the shared
+ * conversation client (`api-calls/conversation/aiClient`, ticket
+ * #313); this file binds it to the builder's models and chat paths.
+ * A chat request carries the picker's chosen model when one is given;
+ * without one the server falls back to the creator's saved pick, then
+ * its first allowed model. Every failure maps to a short generic
+ * error carrying the server's reference code (or a minted one when
+ * the network itself fails), so the page can show it without ever
  * exposing internal details.
  */
 
@@ -22,11 +29,35 @@ export { approximateTokensForChars } from "../../../supabase/functions/builder/p
 // The shared conversation error under the builder's name: page code
 // catches `BuilderRequestError`.
 export { ConversationRequestError as BuilderRequestError } from "../conversation/aiClient";
+export type {
+  ConversationModelOption as BuilderModelOption,
+  ConversationModelsResult as BuilderModelsResult,
+} from "../conversation/aiClient";
 
 // The builder's own wording for a failure with no server answer (the
 // shared transport's default is neutral). Screens never show it
 // directly -- they map the code -- but the error carries it.
 const BUILDER_FALLBACK_MESSAGE = "The builder request failed.";
+
+/**
+ * Lists the models the server allows the ruleset's creator to pick
+ * from (`GET /builder/models?rulesetId=...`), each with an approximate
+ * context size, plus the host (never credentials or path) of the
+ * endpoint the server sends material to, or null when it isn't
+ * told. Throws BuilderRequestError with code NOT_SET_UP when the
+ * operator has not configured a model server.
+ */
+export async function fetchBuilderModels(
+  rulesetId: string,
+  options?: { signal?: AbortSignal }
+) {
+  return fetchConversationModels({
+    path: BUILDER_MODELS_PATH,
+    query: { rulesetId },
+    signal: options?.signal,
+    fallbackMessage: BUILDER_FALLBACK_MESSAGE,
+  });
+}
 
 /**
  * Sends one message and streams the reply back as server-sent events,
@@ -37,13 +68,19 @@ const BUILDER_FALLBACK_MESSAGE = "The builder request failed.";
 export async function streamBuilderChat(args: {
   conversationId: string;
   message: string;
+  /** The picker's chosen model; omitted to use the server's fallback. */
+  model?: string;
   signal: AbortSignal;
   onChunk: (content: string) => void;
 }) {
-  const { conversationId, message, signal, onChunk } = args;
+  const { conversationId, message, model, signal, onChunk } = args;
   return streamChatCompletion({
     path: BUILDER_CHAT_PATH,
-    body: { conversationId, message },
+    body: {
+      conversationId,
+      message,
+      ...(model ? { model } : {}),
+    },
     signal,
     onChunk,
     fallbackMessage: BUILDER_FALLBACK_MESSAGE,

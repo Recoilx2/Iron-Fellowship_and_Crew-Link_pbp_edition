@@ -1,9 +1,15 @@
-import { Alert, Box, Typography } from "@mui/material";
+import { Alert, Box, Stack, Typography } from "@mui/material";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   approximateTokensForChars,
+  fetchBuilderModels,
   streamBuilderChat,
+  type BuilderModelOption,
 } from "api-calls/builder/builderClient";
+import {
+  fetchBuilderSettings,
+  saveBuilderSettings,
+} from "api-calls/builder/builderSettings";
 import { createBuilderConversation } from "api-calls/builder/createBuilderConversation";
 import { deleteBuilderConversation } from "api-calls/builder/deleteBuilderConversation";
 import { fetchBuilderConversation } from "api-calls/builder/fetchBuilderConversation";
@@ -12,6 +18,7 @@ import type {
   BuilderConversationWithId,
   BuilderMessageWithId,
 } from "api-calls/builder/_builder.type";
+import { ConversationModelPicker } from "components/shared/Conversation/ConversationModelPicker";
 import { ConversationThread } from "components/shared/Conversation/ConversationThread";
 import {
   useConversationStream,
@@ -74,6 +81,16 @@ function rememberLastConversationId(rulesetId: string, id: string | null): void 
  * and a reload shows the whole conversation. There is no realtime
  * broadcast for builder rows (unlike the GM assistant's campaign
  * topics), so the read-back is the delivery path here.
+ *
+ * The header's model picker lists the models the server allows for
+ * this ruleset (#316's `/builder/models`); the pick showing is the
+ * creator's saved builder pick when the server still offers it, else
+ * the first allowed model. Picking saves to their builder settings
+ * (reverting with a failure shown when the save fails, as the GM
+ * assistant panel does) and every message is sent with the pick
+ * showing. When the model list cannot be loaded there is no picker
+ * and the conversation works as before: the server's own answer to a
+ * send carries any not-set-up or upstream failure.
  */
 export function BuilderConversationArea(props: {
   uid: string;
@@ -86,6 +103,11 @@ export function BuilderConversationArea(props: {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<BuilderMessageWithId[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
+  // The server's allowed models for this ruleset (null until loaded,
+  // empty when the list failed or none are offered) and the creator's
+  // saved pick (null until settings load or they save one).
+  const [models, setModels] = useState<BuilderModelOption[] | null>(null);
+  const [savedModel, setSavedModel] = useState<string | null>(null);
   // Mirrors of the open conversation and its messages for callbacks
   // that run after a send settles, when the render closures are stale.
   const selectedIdRef = useRef<string | null>(null);
@@ -160,6 +182,41 @@ export function BuilderConversationArea(props: {
       cancelled = true;
     };
   }, [rulesetId, selectConversation]);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      fetchBuilderModels(rulesetId),
+      // A settings read that fails counts as no saved pick (the GM
+      // assistant panel's call): the picker then shows the first
+      // allowed model rather than blocking the conversation.
+      fetchBuilderSettings().catch(() => null),
+    ])
+      .then(([list, saved]) => {
+        if (cancelled) {
+          return;
+        }
+        setModels(Array.isArray(list.models) ? list.models : []);
+        setSavedModel(saved?.model ?? null);
+      })
+      .catch((e) => {
+        logError("BuilderConversationArea", e);
+        if (!cancelled) {
+          setModels([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rulesetId]);
+
+  // The pick showing: the saved one while the server still offers
+  // it, else the first allowed model (a stale saved pick never
+  // reaches a request, because the showing pick is what is sent).
+  const currentModel =
+    models?.find((model) => model.id === savedModel)?.id ??
+    models?.[0]?.id ??
+    "";
 
   useEffect(() => {
     if (!selectedId) {
@@ -256,6 +313,7 @@ export function BuilderConversationArea(props: {
         result = await streamBuilderChat({
           conversationId,
           message,
+          model: currentModel || undefined,
           signal,
           onChunk,
         });
@@ -273,7 +331,7 @@ export function BuilderConversationArea(props: {
       });
       return result;
     },
-    [awaitSavedReply, loadMessages]
+    [awaitSavedReply, currentModel, loadMessages]
   );
 
   const stream = useConversationStream({
@@ -284,6 +342,20 @@ export function BuilderConversationArea(props: {
     toFailure: toBuilderFailure,
     estimateTokens: approximateTokensForChars,
   });
+
+  // Picking a model shows it at once and saves it to the creator's
+  // builder settings; a failed save puts the previous pick back and
+  // shows the failure, so the pick showing is always one the server
+  // was told about (the GM assistant panel's pattern).
+  const pickModel = (id: string): void => {
+    const previous = savedModel;
+    stream.clearFailure();
+    setSavedModel(id);
+    saveBuilderSettings({ model: id }).catch((error: unknown) => {
+      setSavedModel(previous);
+      stream.setFailure(toBuilderFailure(error));
+    });
+  };
 
   const startConversation = async (): Promise<void> => {
     stream.clearFailure();
@@ -323,9 +395,23 @@ export function BuilderConversationArea(props: {
         minHeight: 320,
       }}
     >
-      <Typography variant={"h6"} component={"h2"} sx={{ pb: 1 }}>
-        Conversation
-      </Typography>
+      <Stack
+        direction={"row"}
+        alignItems={"center"}
+        spacing={1}
+        sx={{ pb: 1 }}
+      >
+        <Typography variant={"h6"} component={"h2"} sx={{ flexGrow: 1 }}>
+          Conversation
+        </Typography>
+        {models !== null && models.length > 0 && (
+          <ConversationModelPicker
+            models={models}
+            value={currentModel}
+            onChange={pickModel}
+          />
+        )}
+      </Stack>
       {loadFailed && (
         <Alert severity={"error"} sx={{ mb: 1 }}>
           Error loading conversations.

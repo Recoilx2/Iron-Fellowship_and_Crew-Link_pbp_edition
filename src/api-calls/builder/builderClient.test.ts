@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BuilderRequestError,
   approximateTokensForChars,
+  fetchBuilderModels,
   streamBuilderChat,
 } from "./builderClient";
 
@@ -21,10 +22,11 @@ vi.mock("config/supabase.config", () => ({
 }));
 
 // Seam under test: the browser client for the builder server function.
-// It streams chat replies as server-sent events from `/builder/chat`
-// only, carrying no model (the server falls back to the creator's
-// saved pick) and mapping every failure to a short generic error that
-// carries the server's reference code.
+// It lists the server's allowed models from `/builder/models` for one
+// ruleset, streams chat replies as server-sent events from
+// `/builder/chat` carrying the picker's chosen model when one is given,
+// and maps every failure to a short generic error that carries the
+// server's reference code.
 describe("builderClient", () => {
   const realFetch = globalThis.fetch;
 
@@ -82,6 +84,72 @@ describe("builderClient", () => {
     expect(JSON.parse(init.body as string)).toEqual({
       conversationId: "convo-1",
       message: "hello",
+    });
+  });
+
+  it("lists the server's allowed models for the ruleset", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse(200, {
+        endpointHost: "llm.example:8443",
+        models: [
+          { id: "live-chat-model", context_tokens: 4096 },
+          { id: "live-other-model" },
+        ],
+      })
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchBuilderModels("ruleset-1");
+
+    expect(result).toEqual({
+      endpointHost: "llm.example:8443",
+      models: [
+        { id: "live-chat-model", contextTokens: 4096 },
+        { id: "live-other-model", contextTokens: 8192 },
+      ],
+    });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      "https://stack.example/functions/v1/builder/models?rulesetId=ruleset-1"
+    );
+    expect((init.headers as Headers).get("Authorization")).toBe(
+      `Bearer ${sessionToken}`
+    );
+  });
+
+  it("reports the not-set-up state with the server code", async () => {
+    globalThis.fetch = (async () =>
+      jsonResponse(503, {
+        code: "NOT_SET_UP",
+        message: "The builder is not set up on this server.",
+        ref: "ABC123",
+      })) as unknown as typeof fetch;
+
+    const failure = await fetchBuilderModels("ruleset-1").catch(
+      (error: unknown) => error
+    );
+    expect(failure).toBeInstanceOf(BuilderRequestError);
+    expect((failure as BuilderRequestError).code).toBe("NOT_SET_UP");
+    expect((failure as BuilderRequestError).ref).toBe("ABC123");
+  });
+
+  it("sends the chosen model with the chat message", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse(["Hello "]));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await streamBuilderChat({
+      conversationId: "convo-1",
+      message: "hello",
+      model: "live-other-model",
+      signal: new AbortController().signal,
+      onChunk: () => {},
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      conversationId: "convo-1",
+      message: "hello",
+      model: "live-other-model",
     });
   });
 
