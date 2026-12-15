@@ -77,33 +77,35 @@ test.describe("character tokens on a location map", () => {
         `e2e: could not create location: ${locationError.message}`
       );
     }
-    // The player's two campaign characters. Ids are generated here so the
-    // inserts need no RETURNING clause (the #69 pattern).
+    // Two campaign characters, one per owner: a player holds at most one
+    // active character per campaign, and character inserts are
+    // owner-only, so each row goes through its owner's client. Ids are
+    // generated here so the inserts need no RETURNING clause (the #69
+    // pattern).
     aldaId = crypto.randomUUID();
     const borinId = crypto.randomUUID();
-    const { error: characterError } = await player.client
-      .from("characters")
-      .insert([
-        {
-          id: aldaId,
-          owner_id: player.userId,
-          campaign_id: campaignId,
-          world_id: worldId,
-          name: ALDA,
-        },
-        {
-          // The GM's own character: a player holds at most one active
-          // character per campaign, so Borin is not the player's.
-          id: borinId,
-          owner_id: gm.userId,
-          campaign_id: campaignId,
-          world_id: worldId,
-          name: BORIN,
-        },
-      ]);
-    if (characterError) {
+    const { error: aldaError } = await player.client.from("characters").insert({
+      id: aldaId,
+      owner_id: player.userId,
+      campaign_id: campaignId,
+      world_id: worldId,
+      name: ALDA,
+    });
+    if (aldaError) {
       throw new Error(
-        `e2e: could not create characters: ${characterError.message}`
+        `e2e: could not create player character: ${aldaError.message}`
+      );
+    }
+    const { error: borinError } = await gm.client.from("characters").insert({
+      id: borinId,
+      owner_id: gm.userId,
+      campaign_id: campaignId,
+      world_id: worldId,
+      name: BORIN,
+    });
+    if (borinError) {
+      throw new Error(
+        `e2e: could not create GM character: ${borinError.message}`
       );
     }
   });
