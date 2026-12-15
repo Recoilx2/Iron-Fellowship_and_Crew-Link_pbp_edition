@@ -1,5 +1,9 @@
 import { test, expect } from "@playwright/test";
 import {
+  inventedImageOnlyPdf,
+  inventedTextPdf,
+} from "../src/api-calls/testing/inventedPdf";
+import {
   adminClient,
   createPerson,
   deletePerson,
@@ -10,17 +14,27 @@ import {
 } from "./fixtures";
 
 /**
- * The GM uploads a Markdown document to the builder (spec #248, ticket
- * #324): picking an invented Markdown rules file on the builder page
+ * The GM uploads documents to the builder (spec #248, tickets #324 and
+ * #325): picking an invented Markdown rules file on the builder page
  * lists it with its size, it is still listed after a reload (the listing
  * comes from storage, not page state), its stored text is the file's
- * words, and deleting it from the page removes it for good.
+ * words, and deleting it from the page removes it for good. A text PDF
+ * uploads the same way, its stored text being the PDF's embedded words;
+ * an image-only (scanned) PDF is refused with the no-text message and
+ * stores nothing. The PDFs are generated in the test (inventedPdf) and
+ * contain invented text only.
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
 
 const RULES_TEXT = "# Invented rules\n\nWhen the lantern is lit, roll twice.\n";
 const DOCUMENT_NAME = "invented-rules.md";
+const PDF_TEXT =
+  "When the lantern is lit, roll twice and mark the harbour in ink.";
+const PDF_NAME = "invented-rules.pdf";
+const SCANNED_PDF_NAME = "scanned-rules.pdf";
+const SCANNED_PDF_MESSAGE =
+  "This PDF has no text to read (scanned pages aren't supported)";
 
 test.describe("builder document upload", () => {
   let config: StackConfig;
@@ -44,7 +58,11 @@ test.describe("builder document upload", () => {
     if (copyId) {
       await adminClient(config)
         .storage.from("builder-documents")
-        .remove([`${gm.userId}/${copyId}/${DOCUMENT_NAME}`])
+        .remove([
+          `${gm.userId}/${copyId}/${DOCUMENT_NAME}`,
+          `${gm.userId}/${copyId}/${PDF_NAME}`,
+          `${gm.userId}/${copyId}/${SCANNED_PDF_NAME}`,
+        ])
         .catch(() => {});
       await adminClient(config).from("rulesets").delete().eq("id", copyId);
     }
@@ -57,7 +75,7 @@ test.describe("builder document upload", () => {
     }
   });
 
-  test("uploads a Markdown rules file, sees it after a reload, and deletes it", async ({
+  test("uploads a Markdown rules file and PDFs, sees them after a reload, and deletes them", async ({
     page,
   }) => {
     await signInAs(page, config, gm, "/rulesets");
@@ -132,5 +150,59 @@ test.describe("builder document upload", () => {
       .from("builder-documents")
       .download(documentPath);
     expect(gone.error).not.toBeNull();
+
+    // A text PDF uploads as its embedded words: the picker takes the
+    // generated invented PDF, it lists with the stored text's size, and
+    // what is stored under its name is the extracted text.
+    const pdfPath = `${gm.userId}/${copyId}/${PDF_NAME}`;
+    await page.locator('input[aria-label="Upload document file"]').setInputFiles({
+      name: PDF_NAME,
+      mimeType: "application/pdf",
+      buffer: Buffer.from(inventedTextPdf([[PDF_TEXT]])),
+    });
+    await expect(page.getByText(PDF_NAME)).toBeVisible();
+    await expect(page.getByText(`${Buffer.byteLength(PDF_TEXT)} B`)).toBeVisible();
+
+    const storedPdf = await gm.client.storage
+      .from("builder-documents")
+      .download(pdfPath);
+    if (storedPdf.error || !storedPdf.data) {
+      throw new Error(
+        `e2e: stored PDF text unreadable: ${storedPdf.error?.message}`
+      );
+    }
+    expect(await storedPdf.data.text()).toContain(PDF_TEXT);
+
+    // After a reload the listing still shows the PDF document.
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Documents", exact: true })
+    ).toBeVisible();
+    await expect(page.getByText(PDF_NAME)).toBeVisible();
+
+    // An image-only PDF is refused with the no-text message, is not
+    // listed, and stores nothing.
+    await page.locator('input[aria-label="Upload document file"]').setInputFiles({
+      name: SCANNED_PDF_NAME,
+      mimeType: "application/pdf",
+      buffer: Buffer.from(inventedImageOnlyPdf()),
+    });
+    await expect(page.getByText(SCANNED_PDF_MESSAGE)).toBeVisible();
+    await expect(page.getByText(SCANNED_PDF_NAME)).toHaveCount(0);
+    const scannedStored = await gm.client.storage
+      .from("builder-documents")
+      .download(`${gm.userId}/${copyId}/${SCANNED_PDF_NAME}`);
+    expect(scannedStored.error).not.toBeNull();
+
+    // Deleting the PDF document from the page removes it for good, like
+    // the Markdown document above.
+    await page
+      .getByRole("button", { name: `Delete ${PDF_NAME}` })
+      .click();
+    await expect(page.getByText(PDF_NAME)).toHaveCount(0);
+    const pdfGone = await gm.client.storage
+      .from("builder-documents")
+      .download(pdfPath);
+    expect(pdfGone.error).not.toBeNull();
   });
 });

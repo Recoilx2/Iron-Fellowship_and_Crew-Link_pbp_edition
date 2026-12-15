@@ -26,6 +26,7 @@ vi.mock("api-calls/rulesets/builderDocuments", async (importOriginal) => {
   };
 });
 
+import { PDF_NO_TEXT_MESSAGE } from "api-calls/rulesets/pdfText";
 import { BuilderDocumentsArea } from "../BuilderDocumentsArea";
 
 const theme = createTheme();
@@ -152,7 +153,7 @@ describe("BuilderDocumentsArea", () => {
       })
     );
     expect(view.textContent).toContain(
-      "Documents must be Markdown (.md) or plain text (.txt) files."
+      "Documents must be Markdown (.md), plain text (.txt) or PDF (.pdf) files."
     );
     expect(uploadBuilderDocument).not.toHaveBeenCalled();
 
@@ -165,6 +166,50 @@ describe("BuilderDocumentsArea", () => {
       "Document is too large. The maximum size is 10 MB."
     );
     expect(uploadBuilderDocument).not.toHaveBeenCalled();
+  });
+
+  it("shows the scanned-PDF refusal for a PDF with no text to read", async () => {
+    listBuilderDocuments.mockResolvedValue([]);
+    uploadBuilderDocument.mockRejectedValue(new Error(PDF_NO_TEXT_MESSAGE));
+
+    const view = await renderArea();
+    await pickFile(
+      view,
+      new File(["%PDF invented scanned bytes"], "scanned-rules.pdf", {
+        type: "application/pdf",
+      })
+    );
+
+    expect(view.textContent).toContain(PDF_NO_TEXT_MESSAGE);
+    expect(view.textContent).not.toContain("Error uploading document.");
+  });
+
+  it("keeps other upload failures generic", async () => {
+    listBuilderDocuments.mockResolvedValue([]);
+    uploadBuilderDocument.mockRejectedValue(new Error("storage exploded"));
+
+    const view = await renderArea();
+    await pickFile(
+      view,
+      new File(["%PDF invented text bytes"], "invented-rules.pdf", {
+        type: "application/pdf",
+      })
+    );
+
+    expect(view.textContent).toContain("Error uploading document.");
+    expect(view.textContent).not.toContain("storage exploded");
+  });
+
+  it("offers PDF files in the picker", async () => {
+    listBuilderDocuments.mockResolvedValue([]);
+
+    const view = await renderArea();
+    const input = view.querySelector(
+      'input[aria-label="Upload document file"]'
+    );
+
+    expect(input?.getAttribute("accept")).toContain(".pdf");
+    expect(input?.getAttribute("accept")).toContain("application/pdf");
   });
 
   it("deletes a document and shows the refreshed listing without it", async () => {
