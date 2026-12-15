@@ -17,16 +17,17 @@ import {
 } from "./protocol.ts";
 import type { GmAssistantEnv, UpstreamFetch } from "./env.ts";
 import { systemPrompt } from "./env.ts";
-import { errorName, errorResponse, corsHeaders } from "./http.ts";
-import { logServerError } from "./log.ts";
+import { errorName, errorResponse, corsHeaders } from "../_shared/ai/http.ts";
+import { logServerError } from "../_shared/ai/log.ts";
 import {
-  campaignRulesetName,
   mintReference,
   UUID_PATTERN,
   type VerifiedCaller,
-} from "./security.ts";
-import { postgrest } from "./postgrest.ts";
-import { fetchUpstreamModels } from "./upstream.ts";
+} from "../_shared/ai/caller.ts";
+import { campaignRulesetName } from "./security.ts";
+import { postgrest } from "../_shared/ai/postgrest.ts";
+import { fetchUpstreamChatCompletion, fetchUpstreamModels } from "../_shared/ai/upstream.ts";
+import { sseChunk, upstreamChatDeltaContent } from "../_shared/ai/streaming.ts";
 import {
   buildAssistantContext,
   readSavedContext,
@@ -136,10 +137,6 @@ async function saveMessage(
     },
   );
   return status === 200 || status === 201;
-}
-
-function sseChunk(content: string): string {
-  return `data: ${JSON.stringify({ content })}\n\n`;
 }
 
 export function outlineRevisionInstruction(): string {
@@ -317,20 +314,11 @@ export async function handleChat(
 
   let upstream: Response;
   try {
-    const headers = new Headers();
-    headers.set("Content-Type", "application/json");
-    if (env.apiKey.trim()) {
-      headers.set("Authorization", `Bearer ${env.apiKey}`);
-    }
-    upstream = await fetchImpl(
-      `${env.endpoint.replace(/\/+$/, "")}/chat/completions`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ model: chosen, messages: outgoing, stream: true }),
-        signal: upstreamAbort.signal,
-      },
-    );
+    upstream = await fetchUpstreamChatCompletion(env, fetchImpl, {
+      model: chosen,
+      messages: outgoing,
+      signal: upstreamAbort.signal,
+    });
   } catch (error) {
     req.signal.removeEventListener("abort", onClientAbort);
     // The client is gone or the network failed: keep the partial reply (if
@@ -453,21 +441,10 @@ export async function handleChat(
           const lines = buffer.split("\n");
           buffer = lines.pop() ?? "";
           for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith("data:")) continue;
-            const payload = trimmed.slice("data:".length).trim();
-            if (payload === "[DONE]") continue;
-            try {
-              const parsedLine = JSON.parse(payload) as {
-                choices?: Array<{ delta?: { content?: unknown } }>;
-              };
-              const content = parsedLine.choices?.[0]?.delta?.content;
-              if (typeof content === "string" && content) {
-                reply += content;
-                if (!clientGone) enqueue(sseChunk(content));
-              }
-            } catch {
-              continue;
+            const content = upstreamChatDeltaContent(line);
+            if (content) {
+              reply += content;
+              if (!clientGone) enqueue(sseChunk(content));
             }
           }
           if (clientGone) break;

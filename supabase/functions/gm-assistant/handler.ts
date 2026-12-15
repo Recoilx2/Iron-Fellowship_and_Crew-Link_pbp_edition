@@ -50,12 +50,12 @@
  * generic message plus a correlation ID.
  *
  * Split along its jobs (ticket #151): `env.ts` holds the deployment config
- * and prompts, `security.ts` the JWT and GM checks, `http.ts` the CORS and
- * error contract, `postgrest.ts` the database edge, `yjsText.ts` the note
- * decoder, `upstream.ts` the model calls, `context.ts` the context
- * building and `chat.ts` the streamed chat turn. This file is the route
- * table and the two smaller routes; it re-exports the shared names the
- * tests import.
+ * and prompts, `security.ts` the GM checks, `yjsText.ts` the note decoder,
+ * `context.ts` the context building and `chat.ts` the streamed chat turn.
+ * The sign-in check, CORS and error contract, database edge, model calls,
+ * streaming and logging are shared with the other AI functions and live
+ * under `../_shared/ai/` (ticket #312). This file is the route table and
+ * the two smaller routes; it re-exports the shared names the tests import.
  */
 import {
   approximateTokensForChars,
@@ -67,16 +67,15 @@ import {
 } from "./protocol.ts";
 import type { GmAssistantEnv, UpstreamFetch } from "./env.ts";
 import { systemPrompt } from "./env.ts";
-import { corsHeaders, errorName, errorResponse, readBodyCapped } from "./http.ts";
+import { corsHeaders, errorName, errorResponse, readBodyCapped } from "../_shared/ai/http.ts";
 import {
-  campaignRulesetName,
-  isCampaignGm,
   mintReference,
   UUID_PATTERN,
   verifyCaller,
   type VerifiedCaller,
-} from "./security.ts";
-import { endpointHostOf, fetchUpstreamModels } from "./upstream.ts";
+} from "../_shared/ai/caller.ts";
+import { campaignRulesetName, isCampaignGm } from "./security.ts";
+import { endpointHostOf, fetchUpstreamModels } from "../_shared/ai/upstream.ts";
 import {
   buildAssistantContext,
   normalizeContextChoice,
