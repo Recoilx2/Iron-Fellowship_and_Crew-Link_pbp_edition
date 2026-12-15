@@ -14,8 +14,10 @@ import {
   writeRulesetFile,
 } from "data/rulesetFile";
 import { deleteRuleset } from "api-calls/rulesets/deleteRuleset";
+import { copyRuleset } from "api-calls/rulesets/copyRuleset";
 import { importRuleset } from "api-calls/rulesets/importRuleset";
 import { updateRuleset } from "api-calls/rulesets/updateRuleset";
+import { constructRulesetBuilderPath } from "pages/Rulesets/routes";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
 
@@ -32,6 +34,11 @@ const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
  * made a ruleset sees its delete action; deleting one a campaign or
  * character still uses is refused and the page says so, while any other
  * failure takes the usual generic message.
+ *
+ * Any ruleset copies to a new user ruleset the caller created (#314):
+ * the copy loads through the catalogue, so built-in and config-file
+ * rulesets copy too. Only the creator sees a ruleset's Open builder
+ * action, linking to its builder page.
  *
  * Any ruleset exports to a file (#289) through the catalogue load and
  * the ruleset file module. A signed-in user imports a file as a new
@@ -52,6 +59,7 @@ export function RulesetsPage() {
   const [inUseRulesetId, setInUseRulesetId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
+  const [copyingId, setCopyingId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -149,6 +157,40 @@ export function RulesetsPage() {
       setFileError(`Could not export ${entry.name}.`);
     } finally {
       setExportingId(null);
+    }
+  };
+
+  const handleCopy = async (entry: RulesetCatalogueEntry) => {
+    setFileError(null);
+    if (!uid) {
+      setFileError("Sign in to copy a ruleset.");
+      return;
+    }
+    setCopyingId(entry.id);
+    try {
+      let loaded;
+      try {
+        loaded = await loadRuleset(entry.id);
+      } catch (e) {
+        logError("RulesetsPage", e);
+        setFileError(`Could not copy ${entry.name}.`);
+        return;
+      }
+      try {
+        await copyRuleset({
+          creator: uid,
+          sourceName: loaded.name,
+          package: loaded.package,
+          settings: loaded.settings,
+          copiedFrom: entry.id,
+        });
+      } catch {
+        // The copy call already showed the generic failure message.
+        return;
+      }
+      await loadEntries();
+    } finally {
+      setCopyingId(null);
     }
   };
 
@@ -305,6 +347,15 @@ export function RulesetsPage() {
                   <Button
                     variant={"outlined"}
                     size={"small"}
+                    aria-label={`Copy ${entry.name}`}
+                    disabled={copyingId === entry.id}
+                    onClick={() => void handleCopy(entry)}
+                  >
+                    Copy
+                  </Button>
+                  <Button
+                    variant={"outlined"}
+                    size={"small"}
                     aria-label={`Export ${entry.name}`}
                     disabled={exportingId === entry.id}
                     onClick={() => void handleExport(entry)}
@@ -313,6 +364,14 @@ export function RulesetsPage() {
                   </Button>
                   {entry.creator !== null && entry.creator === uid && (
                     <>
+                      <Button
+                        variant={"outlined"}
+                        size={"small"}
+                        aria-label={`Open builder for ${entry.name}`}
+                        href={constructRulesetBuilderPath(entry.id)}
+                      >
+                        Open builder
+                      </Button>
                       <Button
                         variant={"outlined"}
                         size={"small"}
