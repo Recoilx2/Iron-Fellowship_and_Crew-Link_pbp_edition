@@ -17,6 +17,9 @@ const fetchBuilderConversation = vi.hoisted(() => vi.fn());
 const createBuilderConversation = vi.hoisted(() => vi.fn());
 const deleteBuilderConversation = vi.hoisted(() => vi.fn());
 const streamBuilderChat = vi.hoisted(() => vi.fn());
+const fetchBuilderModels = vi.hoisted(() => vi.fn());
+const fetchBuilderSettings = vi.hoisted(() => vi.fn());
+const saveBuilderSettings = vi.hoisted(() => vi.fn());
 
 // The builder data calls are the boundary this suite mocks; the shared
 // conversation thread and stream hook stay real, as do the builder
@@ -39,8 +42,13 @@ vi.mock("api-calls/builder/builderClient", async (importOriginal) => {
   return {
     ...actual,
     streamBuilderChat,
+    fetchBuilderModels,
   };
 });
+vi.mock("api-calls/builder/builderSettings", () => ({
+  fetchBuilderSettings,
+  saveBuilderSettings,
+}));
 
 import { BuilderConversationArea } from "../BuilderConversationArea";
 
@@ -86,7 +94,10 @@ function savedMessage(
 // shared conversation thread. Sending streams the builder's reply in
 // with Stop; stopping keeps the part received (saved by the server as
 // stopped partway, then read back); reopening shows the saved history;
-// sending with no conversation open starts one.
+// sending with no conversation open starts one. The model picker lists
+// the server's allowed models, shows the creator's saved pick (else
+// the first allowed model), saves a new pick to their builder
+// settings, and sends each message with the pick showing.
 describe("BuilderConversationArea", () => {
   let root: Root | undefined;
   let container: HTMLDivElement | undefined;
@@ -111,6 +122,15 @@ describe("BuilderConversationArea", () => {
   }
 
   function stubServerReads(conversations: BuilderConversationWithId[]) {
+    fetchBuilderModels.mockResolvedValue({
+      endpointHost: "llm.example:8443",
+      models: [
+        { id: "first-model", contextTokens: 4096 },
+        { id: "second-model", contextTokens: 8192 },
+      ],
+    });
+    fetchBuilderSettings.mockResolvedValue(null);
+    saveBuilderSettings.mockResolvedValue(undefined);
     listBuilderConversations.mockResolvedValue(conversations);
     fetchBuilderConversation.mockImplementation(
       async ({ conversationId }: { conversationId: string }) => ({
@@ -168,6 +188,56 @@ describe("BuilderConversationArea", () => {
         new MouseEvent("click", { bubbles: true })
       );
     });
+  }
+
+  function modelPicker(view: HTMLDivElement): HTMLSelectElement | null {
+    return view.querySelector(
+      'select[aria-label="Model"]'
+    ) as HTMLSelectElement | null;
+  }
+
+  function selectModel(view: HTMLDivElement, id: string) {
+    const picker = modelPicker(view);
+    if (!picker) {
+      throw new Error("no model picker");
+    }
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLSelectElement.prototype,
+      "value"
+    )?.set;
+    act(() => {
+      setter?.call(picker, id);
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+
+  // A stream fake that saves the two rows the way the builder server
+  // does, so the area's read-back settles on the reply.
+  function stubReply(text: string) {
+    streamBuilderChat.mockImplementation(
+      async ({
+        onChunk,
+      }: {
+        onChunk: (chunk: string) => void;
+      }) => {
+        const base = serverMessages.length;
+        serverMessages = [
+          ...serverMessages,
+          savedMessage({
+            id: `message-${base + 1}`,
+            content: "hello",
+          }),
+          savedMessage({
+            id: `message-${base + 2}`,
+            role: "assistant",
+            content: text,
+            createdAt: "2026-12-15T12:00:40.000Z",
+          }),
+        ];
+        onChunk(text);
+        return { text, aborted: false };
+      }
+    );
   }
 
   it("shows the saved conversation when the area opens", async () => {
@@ -475,5 +545,119 @@ describe("BuilderConversationArea", () => {
     );
     expect(view.textContent).toContain("hello");
     expect(view.textContent).not.toContain("(stopped)");
+  });
+
+  it("shows the first allowed model when nothing is saved and sends with it", async () => {
+    stubServerReads([conversationRow()]);
+    stubReply("Hi there.");
+
+    const view = await renderArea();
+
+    expect(fetchBuilderModels).toHaveBeenCalledWith("ruleset-1");
+    expect(fetchBuilderSettings).toHaveBeenCalledWith();
+    expect(modelPicker(view)?.value).toBe("first-model");
+
+    typeMessage(view, "hello");
+    click(view, "Send to builder");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Hi there.");
+    });
+    expect(streamBuilderChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: "conv-1",
+        message: "hello",
+        model: "first-model",
+      })
+    );
+  });
+
+  it("shows the saved pick when the area reopens", async () => {
+    stubServerReads([conversationRow()]);
+    fetchBuilderSettings.mockResolvedValue({
+      model: "second-model",
+      updatedAt: "2026-12-15T12:02:00.000Z",
+    });
+
+    const view = await renderArea();
+
+    expect(modelPicker(view)?.value).toBe("second-model");
+  });
+
+  it("falls back to the first allowed model when the saved pick is no longer offered", async () => {
+    stubServerReads([conversationRow()]);
+    fetchBuilderSettings.mockResolvedValue({
+      model: "retired-model",
+      updatedAt: "2026-12-15T12:02:00.000Z",
+    });
+    stubReply("Hi there.");
+
+    const view = await renderArea();
+
+    expect(modelPicker(view)?.value).toBe("first-model");
+
+    typeMessage(view, "hello");
+    click(view, "Send to builder");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Hi there.");
+    });
+    expect(streamBuilderChat).toHaveBeenCalledWith(
+      expect.objectContaining({ model: "first-model" })
+    );
+  });
+
+  it("saves a new pick and sends the next message with it", async () => {
+    stubServerReads([conversationRow()]);
+    stubReply("Hi there.");
+
+    const view = await renderArea();
+    selectModel(view, "second-model");
+    await flush();
+
+    expect(saveBuilderSettings).toHaveBeenCalledWith({
+      model: "second-model",
+    });
+    expect(modelPicker(view)?.value).toBe("second-model");
+
+    typeMessage(view, "hello");
+    click(view, "Send to builder");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Hi there.");
+    });
+    expect(streamBuilderChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: "conv-1",
+        message: "hello",
+        model: "second-model",
+      })
+    );
+  });
+
+  it("puts the pick back and shows a generic failure when saving it fails", async () => {
+    stubServerReads([conversationRow()]);
+    saveBuilderSettings.mockRejectedValue(
+      new Error("row-level security policy violated")
+    );
+
+    const view = await renderArea();
+    selectModel(view, "second-model");
+    await flush();
+
+    expect(modelPicker(view)?.value).toBe("first-model");
+    expect(view.textContent).toContain("The builder request failed.");
+    expect(view.textContent).not.toContain("row-level security");
+  });
+
+  it("shows no picker but keeps the conversation when the model list fails to load", async () => {
+    stubServerReads([conversationRow()]);
+    fetchBuilderModels.mockRejectedValue(new Error("functions down"));
+    serverMessages = [savedMessage({ content: "Add a move." })];
+
+    const view = await renderArea();
+
+    expect(modelPicker(view)).toBeNull();
+    expect(view.textContent).toContain("Add a move.");
   });
 });

@@ -11,6 +11,8 @@ import { ThemeProvider, createTheme } from "@mui/material";
 const getRulesetRow = vi.hoisted(() => vi.fn());
 const listBuilderDocuments = vi.hoisted(() => vi.fn());
 const listBuilderConversations = vi.hoisted(() => vi.fn());
+const fetchBuilderModels = vi.hoisted(() => vi.fn());
+const fetchBuilderSettings = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ rulesetId: "copy-1" }),
@@ -37,6 +39,21 @@ vi.mock("api-calls/rulesets/builderDocuments", async (importOriginal) => {
 // empty boundary stub.
 vi.mock("api-calls/builder/listBuilderConversations", () => ({
   listBuilderConversations,
+}));
+// The conversation area also loads the server's model list and the
+// creator's saved pick on open; this suite proves the page's creator
+// gate, so both are empty boundary stubs too.
+vi.mock("api-calls/builder/builderClient", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("api-calls/builder/builderClient")>();
+  return {
+    ...actual,
+    fetchBuilderModels,
+  };
+});
+vi.mock("api-calls/builder/builderSettings", () => ({
+  fetchBuilderSettings,
+  saveBuilderSettings: vi.fn(),
 }));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
@@ -92,6 +109,8 @@ describe("RulesetBuilderPage", () => {
   async function renderPage() {
     listBuilderDocuments.mockResolvedValue([]);
     listBuilderConversations.mockResolvedValue([]);
+    fetchBuilderModels.mockResolvedValue({ endpointHost: null, models: [] });
+    fetchBuilderSettings.mockResolvedValue(null);
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
