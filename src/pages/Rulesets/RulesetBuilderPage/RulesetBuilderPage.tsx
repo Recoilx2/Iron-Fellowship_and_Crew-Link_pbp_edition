@@ -15,7 +15,7 @@ type BuilderPageState =
   | { status: "loading" }
   | { status: "refused" }
   | { status: "failed" }
-  | { status: "ready"; rulesetName: string };
+  | { status: "ready"; rulesetName: string; rulesetId: string };
 
 /**
  * The builder page for one ruleset (#314), laid out in three areas --
@@ -45,7 +45,11 @@ export function RulesetBuilderPage() {
           setPageState({ status: "refused" });
           return;
         }
-        setPageState({ status: "ready", rulesetName: row.name });
+        setPageState({
+          status: "ready",
+          rulesetName: row.name,
+          rulesetId,
+        });
       })
       .catch((e) => {
         logError("RulesetBuilderPage", e);
@@ -100,7 +104,10 @@ export function RulesetBuilderPage() {
             }}
           >
             <BuilderConversationArea />
-            <BuilderDocumentsArea />
+            <BuilderDocumentsArea
+              uid={uid}
+              rulesetId={pageState.rulesetId}
+            />
             <BuilderRulesetViewArea rulesetName={pageState.rulesetName} />
           </Box>
         )}
