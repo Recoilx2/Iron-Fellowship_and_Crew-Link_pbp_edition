@@ -205,8 +205,9 @@ test.describe("character tokens on a location map", () => {
     await expect(tokenOnMap(page, ALDA)).toHaveCount(0);
 
     // The same map from a character sheet in this campaign (which sets
-    // the same current campaign) shows no tokens at all.
-    await signInAs(page, config, gm, `/characters/${aldaId}?tab=location`);
+    // the same current campaign) shows no tokens at all. The sheet is
+    // Alda's owner's: only she can open it.
+    await signInAs(page, config, player, `/characters/${aldaId}?tab=location`);
     await expect(page.getByText(LOCATION_NAME).first()).toBeVisible();
     await page.getByText(LOCATION_NAME).first().click();
     await expect(page.locator("polygon.hexagon").first()).toBeVisible();
