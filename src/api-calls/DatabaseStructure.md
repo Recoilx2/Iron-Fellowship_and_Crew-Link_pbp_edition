@@ -50,6 +50,13 @@ assistant_outline_versions     one row per kept outline text for Undo
                              campaign's GMs like the outline; Apply keeps
                              one, Undo drops the one it restores (by id); pruned to the
                              last 20 per campaign
+ruleset_changes              one row per applied builder change to a
+                             ruleset (ruleset, the change, the object
+                             before and after, who applied it, when,
+                             whether undone and what it undoes); only
+                             the ruleset's creator reads or writes it,
+                             and writes go through apply_ruleset_change
+                             in one transaction
 worlds                       one row per world (+ locations, lore, npcs,
                              notes, images metadata; no sectors: Starforged
                              locations replaced them, see ticket #21)
