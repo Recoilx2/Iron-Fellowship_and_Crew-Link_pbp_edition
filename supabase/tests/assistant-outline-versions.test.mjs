@@ -49,6 +49,7 @@ describe("assistant outline versions migration (#133)", () => {
       "20261211120000_ruleset_broadcast.sql",
       "20261215120000_builder_conversations.sql",
       "20261215120000_builder_documents.sql",
+      "20261215130000_ruleset_changes.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) =>

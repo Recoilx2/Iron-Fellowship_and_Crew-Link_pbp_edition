@@ -61,6 +61,7 @@ describe("chat image hardening migration (#118 points 1-3)", () => {
       "20261211120000_ruleset_broadcast.sql",
       "20261215120000_builder_conversations.sql",
       "20261215120000_builder_documents.sql",
+      "20261215130000_ruleset_changes.sql",
     ]);
     const others = readdirSync(migrationsDir).filter(
       (f) => /^\d{14}_/.test(f) && f !== hardeningFile() && !landedLater.has(f)
