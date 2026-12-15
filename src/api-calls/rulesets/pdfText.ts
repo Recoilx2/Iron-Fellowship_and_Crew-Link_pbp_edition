@@ -29,12 +29,12 @@ function textOfItems(
       continue;
     }
     characterCount += item.str.length;
-    if (item.str) {
-      if (text && !text.endsWith(" ") && !text.endsWith("\n")) {
-        text += " ";
-      }
-      text += item.str;
-    }
+    // Items join exactly as pdfjs-dist emits them: it already carries
+    // word spaces in the strings (or as space items of their own) using
+    // each run's on-page position, so inventing a separator here would
+    // split a word drawn contiguously across a font change. A line's
+    // end is the one break pdfjs marks without text: hasEOL.
+    text += item.str;
     if (item.hasEOL) {
       text += "\n";
     }

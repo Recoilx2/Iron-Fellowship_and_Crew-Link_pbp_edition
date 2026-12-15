@@ -5,7 +5,9 @@ import {
   extractPdfText,
 } from "api-calls/rulesets/pdfText";
 import {
+  inventedFontSplitPdf,
   inventedImageOnlyPdf,
+  inventedPositionSpacedPdf,
   inventedTextPdf,
 } from "api-calls/testing/inventedPdf";
 
@@ -40,6 +42,22 @@ describe("extractPdfText", () => {
 
     expect(text).toContain("First page invented words for the rule");
     expect(text).toContain("Second page more invented words here");
+  });
+
+  it("does not split a word drawn contiguously across two fonts", async () => {
+    const text = await extractPdfText(inventedFontSplitPdf());
+
+    expect(text).toContain(
+      "When the lantern is lit, roll twice and mark the harbour in ink."
+    );
+  });
+
+  it("keeps words apart when only their position separates them", async () => {
+    const text = await extractPdfText(inventedPositionSpacedPdf());
+
+    expect(text).toContain(
+      "mark the harbour in ink when the lantern is lit"
+    );
   });
 
   it("refuses an image-only PDF with the scanned message", async () => {

@@ -36,18 +36,17 @@ export function inventedTextPdf(pages: string[][]): Uint8Array {
   const objects: string[] = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "",
-    "",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
   ];
-  const pageObjectNumber = (page: number) => 5 + page * 2;
-  const contentObjectNumber = (page: number) => 6 + page * 2;
+  const pageObjectNumber = (page: number) => 4 + page * 2;
+  const contentObjectNumber = (page: number) => 5 + page * 2;
   objects[1] = `<< /Type /Pages /Kids [${pages
     .map((_, page) => `${pageObjectNumber(page)} 0 R`)
     .join(" ")}] /Count ${pages.length} >>`;
   pages.forEach((lines, page) => {
     objects[pageObjectNumber(page) - 1] =
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] ` +
-      `/Contents ${contentObjectNumber(page)} 0 R /Resources << /Font << /F1 4 0 R >> >> >>`;
+      `/Contents ${contentObjectNumber(page)} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`;
     const content =
       "BT /F1 12 Tf 72 720 Td " +
       lines.map((line) => `(${escapePdfString(line)}) Tj T*`).join(" ") +
@@ -63,14 +62,50 @@ export function inventedTextPdf(pages: string[][]): Uint8Array {
  * text at all, like a scanned page.
  */
 export function inventedImageOnlyPdf(): Uint8Array {
+  const content = "q 100 0 0 100 72 600 cm /Im1 Do Q";
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R " +
       "/Resources << /XObject << /Im1 5 0 R >> >> >>",
-    "<< /Length 30 >>\nstream\nq 100 0 0 100 72 600 cm /Im1 Do Q\nendstream",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
     "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray " +
       "/BitsPerComponent 8 /Length 1 >>\nstream\n\x00\nendstream",
   ];
   return assemblePdf(objects);
+}
+
+function onePagePdfWithFonts(content: string): Uint8Array {
+  return assemblePdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [5 0 R] /Count 1 >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R " +
+      "/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>",
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+  ]);
+}
+
+/**
+ * A PDF whose first word is drawn contiguously across two fonts: "W" in
+ * Helvetica immediately followed by "hen …" in Times, with no gap and no
+ * space glyph between them.
+ */
+export function inventedFontSplitPdf(): Uint8Array {
+  return onePagePdfWithFonts(
+    "BT /F1 12 Tf 72 720 Td (W) Tj /F2 12 Tf " +
+      "(hen the lantern is lit, roll twice and mark the harbour in ink.) Tj ET"
+  );
+}
+
+/**
+ * A PDF whose first two words are apart by position alone: one TJ run
+ * moves the second word a word-space to the right, with no space glyph
+ * between them.
+ */
+export function inventedPositionSpacedPdf(): Uint8Array {
+  return onePagePdfWithFonts(
+    "BT /F1 12 Tf 72 720 Td [(mark) -300 (the harbour in ink when the lantern is lit)] TJ ET"
+  );
 }
