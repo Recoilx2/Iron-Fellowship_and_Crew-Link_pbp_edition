@@ -7,9 +7,8 @@ import {
   FormLabel,
 } from "@mui/material";
 import { SectionHeading } from "components/shared/SectionHeading";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { useStore } from "stores/store";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
 
 export function DebilitiesOrImpacts() {
   const impacts = useStore((store) => store.rules.impacts);
@@ -26,10 +25,7 @@ export function DebilitiesOrImpacts() {
     updateCharacter({ [`debilities.${debilityKey}`]: active }).catch(() => {});
   };
 
-  const impactsLabel = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: "Debilities",
-    [GAME_SYSTEMS.STARFORGED]: "Impacts",
-  });
+  const impactsLabel = useRulesetProfile().labels.impacts;
 
   return (
     <>

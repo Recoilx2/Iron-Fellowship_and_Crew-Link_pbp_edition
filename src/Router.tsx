@@ -113,6 +113,10 @@ const router = createBrowserRouter(
             path={basePaths[BASE_ROUTES.RULES]}
             lazy={() => import("pages/Rules/RulesPage")}
           />
+          <Route
+            path={basePaths[BASE_ROUTES.RULESETS]}
+            lazy={() => import("pages/Rulesets/RulesetsPage")}
+          />
         </Route>
         {/* Unauthenticated Pages */}
         <Route>

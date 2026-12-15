@@ -2,7 +2,7 @@ import { Dialog, DialogContent, Stack } from "@mui/material";
 import { HomebrewLegacyTrackDocument } from "api-calls/homebrew/rules/legacyTracks/_homebrewLegacyTrack.type";
 import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithCloseButton";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
-import { isIronswornRuleset } from "data/activeRuleset";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { LegacyTrack } from "pages/Character/CharacterSheetPage/Tabs/TracksSection/LegacyTrack";
 import { ProgressTrack } from "components/features/ProgressTrack";
 
@@ -15,7 +15,7 @@ export interface LegacyTrackPreviewDialogProps {
 export function LegacyTrackPreviewDialog(props: LegacyTrackPreviewDialogProps) {
   const { open, onClose, legacyTrack } = props;
 
-  const isIronsworn = isIronswornRuleset();
+  const usesLegacyTracks = useRulesetProfile().tracks.usesLegacyTracks;
 
   return (
     <Dialog open={open} onClose={onClose}>
@@ -28,7 +28,7 @@ export function LegacyTrackPreviewDialog(props: LegacyTrackPreviewDialogProps) {
             <MarkdownRenderer markdown={legacyTrack.description} />
           )}
 
-          {isIronsworn ? (
+          {!usesLegacyTracks ? (
             <ProgressTrack
               label={legacyTrack.label}
               value={0}

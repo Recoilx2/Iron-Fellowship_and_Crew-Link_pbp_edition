@@ -1,6 +1,6 @@
 import { Box, Stack } from "@mui/material";
 import { SectionHeading } from "components/shared/SectionHeading";
-import { getActiveRulesetId, isIronswornRuleset } from "data/activeRuleset";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { useStore } from "stores/store";
 import { ExperienceTrack } from "./ExperienceTrack";
 import { ProgressTrack } from "components/features/ProgressTrack";
@@ -102,19 +102,18 @@ export function SpecialTracks() {
     }
   };
 
-  const activeRulesetId = getActiveRulesetId();
+  const profile = useRulesetProfile();
   const useLegacy = usesLegacyTracks(
-    activeRulesetId,
+    profile,
     specialTracksRules as Record<string, { label: string }>,
   );
-  const isShipped = activeRulesetId === "classic" || activeRulesetId === "starforged";
 
   const isMobile = useIsMobile();
 
   if (!useLegacy) {
     return (
       <>
-        {isIronswornRuleset(activeRulesetId) && (
+        {profile.isShipped && profile.tracks.showExperience && (
           <>
             <SectionHeading label={"Experience"} />
             <Box px={2}>
@@ -122,7 +121,7 @@ export function SpecialTracks() {
             </Box>
           </>
         )}
-        <SectionHeading label={isShipped ? "Legacy Tracks" : "Special Tracks"} />
+        <SectionHeading label={profile.labels.specialTracks} />
         <Stack spacing={2} px={2}>
           {Object.keys(specialTracksRules).map((specialTrackKey) => (
             <ProgressTrack
@@ -141,7 +140,7 @@ export function SpecialTracks() {
   }
   return (
     <>
-      <SectionHeading label={isShipped ? "Legacy Tracks" : "Special Tracks"} />
+      <SectionHeading label={profile.labels.specialTracks} />
       <Stack spacing={2} px={2} sx={{ overflowX: "auto", alignItems: isMobile ? "center" : undefined }}>
         {Object.keys(specialTracksRules).map((specialTrackKey) => {
           const specialTrackLabel = specialTracksRules[specialTrackKey].label;

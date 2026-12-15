@@ -12,7 +12,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
  *
  * Live tests read `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
  * `SUPABASE_SERVICE_ROLE_KEY` from the environment (in CI these come from
- * the generated per-copy env file) and skip when they are missing, so the
+ * the generated env file) and skip when they are missing, so the
  * plain `npm test` run stays green without Docker.
  */
 

@@ -11,6 +11,7 @@ import { useStore } from "stores/store";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { ScreenReaderOnly } from "components/shared/ScreenReaderOnly";
 import { getRollDescription, getRollTitle } from "functions/rollText";
+import { rulesetSourceFromRules } from "config/rulesetSettings";
 
 export interface RollDisplayProps {
   roll: Roll;
@@ -41,6 +42,15 @@ export function RollDisplay(props: RollDisplayProps) {
 
   const oracles = useStore((store) => store.rules.oracleMaps.oracleRollableMap);
 
+  // The store's current ruleset, as `getCurrentRuleset` reads it outside
+  // React: no loaded ruleset reads every setting's default. Passed down so
+  // the visible total and its screen-reader description read the same
+  // `actionTotalCap` reactively, instead of a render-time module read.
+  const rules = useStore((store) => store.rules);
+  const ruleset = rules.baseRuleset
+    ? rulesetSourceFromRules(rules)
+    : undefined;
+
   const isOracleMatch =
     roll.type === ROLL_TYPE.ORACLE_TABLE &&
     !!roll.oracleId &&
@@ -68,7 +78,7 @@ export function RollDisplay(props: RollDisplayProps) {
       <ScreenReaderOnly>
         {[
           descriptionPrefix,
-          getRollDescription(roll, { oracleMatch: isOracleMatch }),
+          getRollDescription(roll, { oracleMatch: isOracleMatch, ruleset }),
           descriptionSuffix,
         ]
           .filter(Boolean)
@@ -96,6 +106,7 @@ export function RollDisplay(props: RollDisplayProps) {
                 }}
                 crossOutD6={!!roll.momentumBurned}
                 crossOutD6Value={roll.matchedNegativeMomentum}
+                ruleset={ruleset}
                 d10Results={[roll.challenge1, roll.challenge2]}
                 fixedResult={
                   roll.momentumBurned

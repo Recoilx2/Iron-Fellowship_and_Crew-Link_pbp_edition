@@ -1,4 +1,4 @@
-// Generates the per-copy asymmetric JWT signing material (ticket #152):
+// Generates the stack's asymmetric JWT signing material (ticket #152):
 //
 // - one RSA-3072 key pair: the private JWK goes to GoTrue only (it signs
 //   access tokens with it), the public JWK goes to every token verifier;

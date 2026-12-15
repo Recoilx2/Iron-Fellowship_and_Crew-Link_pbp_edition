@@ -5,6 +5,15 @@ export interface RulesSliceData {
   expansionIds: string[];
   activeRulesetId: string;
   baseRuleset?: Datasworn.Ruleset;
+  /** Raw setting values the loaded ruleset carries, as the catalogue returned them. */
+  rulesetSettings: Record<string, unknown>;
+  /**
+   * Why the last load failed, in the catalogue's words (for example a
+   * mounted ruleset whose file is gone, #298), or undefined when the last
+   * attempted load succeeded. SetRuleset still rejects, so callers keep
+   * their own failure handling; this is what a page renders.
+   */
+  rulesetLoadError?: string;
   mergedRuleset?: Datasworn.Ruleset;
   progressTracks: string[];
   rootOracleCollectionIds: string[];
@@ -44,9 +53,8 @@ export interface RulesSliceData {
 }
 
 export interface RulesSliceActions {
-  setBaseRuleset: (ruleset: Datasworn.Ruleset) => void;
+  setRuleset: (id: string) => Promise<void>;
   setExpansionIds: (expansionIds: string[]) => void;
-  loadBaseRuleset: () => Promise<void>;
   loadIncludedExpansions: (expansionIds: string[]) => Promise<void>;
   rebuildNonLinearMeters: () => void;
   rebuildRules: () => void;

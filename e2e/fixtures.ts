@@ -32,7 +32,7 @@ export function stackConfig(): StackConfig {
   if (!url || !anonKey || !serviceRoleKey) {
     throw new Error(
       "e2e: SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY " +
-        "must be set (supabase/tests/e2e.sh exports them from the per-copy env file)."
+        "must be set (supabase/tests/e2e.sh exports them from the env file)."
     );
   }
   return { url, anonKey, serviceRoleKey };
@@ -48,7 +48,7 @@ export function storageKeyFor(supabaseUrl: string): string {
   return `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`;
 }
 
-function adminClient(config: StackConfig): SupabaseClient {
+export function adminClient(config: StackConfig): SupabaseClient {
   return createClient(config.url, config.serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -129,11 +129,15 @@ export async function createCampaignAs(
   name: string,
   // Guided by default (the founder plays); co-op makes the founder a GM,
   // which the GM-only roll tests need for the eye toggle.
-  ctype = "guided"
+  ctype = "guided",
+  // The campaign's ruleset catalogue id; omitted keeps the function's
+  // default.
+  rulesetId?: string
 ): Promise<string> {
   const { data, error } = await person.client.rpc("create_campaign", {
     cname: name,
     ctype,
+    ...(rulesetId ? { cruleset: rulesetId } : {}),
   });
   if (error || !data) {
     throw new Error(`e2e: could not create campaign: ${error?.message}`);

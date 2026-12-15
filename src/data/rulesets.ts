@@ -1,16 +1,6 @@
 import { Datasworn } from "@datasworn-community/core";
 import { logError } from "functions/errorReference";
-import {
-  getActiveRulesetId,
-  setActiveRulesetId,
-} from "data/activeRuleset";
-import { applyMountedBranding } from "config/branding.config";
-import { applyMechanics } from "config/mechanics.config";
-import {
-  loadMountedManifest,
-  parseRulesetBranding,
-  parseRulesetMechanics,
-} from "./mountedRulesets";
+import { loadMountedManifest } from "./mountedRulesets";
 
 export interface IRulesetConfig {
   id: string;
@@ -215,18 +205,12 @@ export const includedExpansions: Record<
 
 // ─── Backward-Compatible Lazy-Loaded Exports ─────────────────────────────────
 // These preserve the existing interface expected by rules.slice.ts,
-// homebrew.slice.ts, useDataswornTree.ts, and baseRules.ts.
+// homebrew.slice.ts and useDataswornTree.ts.
 
-let ruleset: Datasworn.Ruleset | undefined = undefined;
 const defaultExpansions: Record<string, Datasworn.Expansion> = {};
 const thirdPartyExpansions: Record<string, Datasworn.Expansion> = {};
 
-const rulesetLoadPromises: Record<string, Promise<Datasworn.Ruleset>> = {};
 const expansionLoadPromises: Record<string, Promise<Datasworn.Expansion>> = {};
-
-export function preloadActiveRuleset(): Promise<Datasworn.Ruleset> {
-  return loadIncludedRuleset(getActiveRulesetId());
-}
 
 export function findIncludedExpansionConfig(
   expansionId: string
@@ -244,19 +228,17 @@ let mountedPackagesRegistration: Promise<void> | undefined;
 /**
  * Adds operator-supplied packages to the same registries the built-ins use,
  * so rebuildRules(), useDataswornTree(), homebrew loading and the expansion
- * selector all see them. Called from bootstrapRules(), before any consumer
- * reads the derived defaults. A replacing ruleset also becomes the active
- * base id and supplies branding and mechanics overrides from its package.
+ * selector all see them. Called from bootstrapRules(), before a page loads
+ * its play context's ruleset. A mounted ruleset joins the catalogue
+ * registries only: it does not become a site base or supply site branding,
+ * and its `x-mechanics` settings arrive with the catalogue load that
+ * follows, through the rules store. A mounted expansion is filed under
+ * the ruleset named by its own Datasworn `ruleset` field.
  */
 export function registerMountedPackages(): Promise<void> {
-  mountedPackagesRegistration ??= loadMountedManifest(getActiveRulesetId())
+  mountedPackagesRegistration ??= loadMountedManifest()
     .then(({ packages }) => {
-      // Register rulesets first: a replacing ruleset changes the active id
-      // that its accompanying expansions must be filed under.
-      const ordered = [...packages].sort(
-        (a, b) => (b.ref.type === "ruleset" ? 1 : 0) - (a.ref.type === "ruleset" ? 1 : 0),
-      );
-      for (const { ref, data } of ordered) {
+      for (const { ref, data } of packages) {
         if (ref.type === "ruleset") {
           if (includedRulesets[ref.id]) {
             logError(
@@ -273,11 +255,6 @@ export function registerMountedPackages(): Promise<void> {
             isHomebrew: false,
             load: async () => ruleset,
           };
-          if (ref.replacesBase) {
-            setActiveRulesetId(ref.id);
-            applyMountedBranding(parseRulesetBranding(data));
-            applyMechanics(parseRulesetMechanics(data));
-          }
         } else if (findIncludedExpansionConfig(ref.id)) {
           logError(
             "rulesets",
@@ -294,7 +271,7 @@ export function registerMountedPackages(): Promise<void> {
             licenseInfo: ref.licenseInfo,
             load: async () => expansion,
           };
-          (includedExpansions[getActiveRulesetId()] ??= {})[ref.id] = config;
+          (includedExpansions[expansion.ruleset] ??= {})[ref.id] = config;
           thirdPartyExpansions[ref.id] = expansion;
         }
       }
@@ -306,28 +283,6 @@ export function registerMountedPackages(): Promise<void> {
 /** Clears the cached registration for tests that change the mounted manifest. */
 export function resetMountedPackagesRegistration(): void {
   mountedPackagesRegistration = undefined;
-}
-
-export async function loadIncludedRuleset(
-  rulesetId = getActiveRulesetId(),
-): Promise<Datasworn.Ruleset> {
-  if (ruleset?._id === rulesetId) {
-    return ruleset;
-  }
-
-  const config = includedRulesets[rulesetId];
-  if (!config) {
-    throw new Error(`Unknown included ruleset: ${rulesetId}`);
-  }
-
-  rulesetLoadPromises[rulesetId] ??= config.load().then((loadedRuleset) => {
-    if (rulesetId === getActiveRulesetId()) {
-      ruleset = loadedRuleset;
-    }
-    return loadedRuleset;
-  });
-
-  return rulesetLoadPromises[rulesetId];
 }
 
 export async function loadIncludedExpansion(
@@ -356,6 +311,4 @@ export async function loadIncludedExpansion(
   return expansionLoadPromises[expansionId];
 }
 
-preloadActiveRuleset().catch((e) => logError("rulesets", e));
-
-export { ruleset, defaultExpansions, thirdPartyExpansions };
+export { defaultExpansions, thirdPartyExpansions };

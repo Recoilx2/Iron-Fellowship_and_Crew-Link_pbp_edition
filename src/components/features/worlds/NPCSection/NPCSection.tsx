@@ -16,9 +16,8 @@ import AddNPCIcon from "@mui/icons-material/PersonAdd";
 import { useWorldPermissions } from "../useWorldPermissions";
 import { useStore } from "stores/store";
 import { useState } from "react";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
-import { DefaultNPCSpecies, NPC } from "types/NPCs.type";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
+import { NPC } from "types/NPCs.type";
 
 export interface NPCSectionProps {
   isSinglePlayer?: boolean;
@@ -32,10 +31,10 @@ export function NPCSection(props: NPCSectionProps) {
   const { showGMFields, isGuidedGame } = useWorldPermissions();
   const canToggleVisibility = showGMFields && isGuidedGame;
 
-  const defaultNPC = useGameSystemValue<Partial<NPC>>({
-    [GAME_SYSTEMS.IRONSWORN]: { species: DefaultNPCSpecies.Ironlander },
-    [GAME_SYSTEMS.STARFORGED]: {},
-  });
+  const profile = useRulesetProfile();
+  const defaultNPC: Partial<NPC> = profile.world.defaultNpcSpecies
+    ? { species: profile.world.defaultNpcSpecies }
+    : {};
 
   const worldId = useStore((store) => store.worlds.currentWorld.currentWorldId);
   const isWorldOwner = useStore(

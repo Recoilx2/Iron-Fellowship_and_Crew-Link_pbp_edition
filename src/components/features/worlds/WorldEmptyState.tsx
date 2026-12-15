@@ -10,7 +10,7 @@ import {
 import { World } from "api-calls/world/_world.type";
 import { EmptyState } from "../../shared/EmptyState/EmptyState";
 import { useStore } from "stores/store";
-import { isStarforgedRuleset } from "data/activeRuleset";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { useCampaignType } from "hooks/useCampaignType";
 
 export interface WorldEmptyStateProps {
@@ -56,7 +56,7 @@ export function WorldEmptyState(props: WorldEmptyStateProps) {
       .catch(() => {});
   };
 
-  const isStarforged = isStarforgedRuleset();
+  const profile = useRulesetProfile();
 
   return (
     <>
@@ -98,9 +98,7 @@ export function WorldEmptyState(props: WorldEmptyStateProps) {
           message={
             showGuidedPlayerView
               ? "No world found. Only your guide can add a world to this campaign."
-              : `Worlds allow you to share ${
-                  isStarforged ? "sectors" : "locations"
-                }, npcs, lore, and world truths across different campaigns and characters. ${
+              : `Worlds allow you to share ${profile.labels.locations}, npcs, lore, and world truths across different campaigns and characters. ${
                   !isOnWorldTab ? `You can add a world from the world tab.` : ""
                 }`
           }

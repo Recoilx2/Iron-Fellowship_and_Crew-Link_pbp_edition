@@ -2,7 +2,6 @@ import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import {
   campaignUrl,
-  createCampaignAs,
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
@@ -19,14 +18,17 @@ import {
  * reload. Completing every truth then switches the World tab from the
  * chooser to the read-only truths view, where the chosen sub-option shows
  * as plain text on its card (#266). The shipped Ironsworn copy carries no
- * truth sub-tables, so the test mounts the fixture the replacement spec
- * already uses, extended with two truths -- one with a table, one without,
- * so the chooser stays open after the first choice.
+ * truth sub-tables, so the test mounts the example config-file ruleset
+ * fixture, extended with two truths -- one with a table, one without, so
+ * the chooser stays open after the first choice. The campaign is created
+ * with Frontier as its ruleset (#284, #291): a campaign plays by its own
+ * ruleset, and Frontier's catalogue row is written at stack start by the
+ * migrate service.
  *
  * Nothing here may skip: setup throws without a running stack.
  */
 const fixture = (name: string) =>
-  readFileSync(new URL(`../supabase/site/config-replacement/${name}`, import.meta.url));
+  readFileSync(new URL(`../supabase/site/config/rulesets/${name}`, import.meta.url));
 
 const TRUTH_SUMMARY = "The first light on the ridge marks the way.";
 const SUB_OPTION = "A smouldering signal fire";
@@ -35,17 +37,28 @@ const SECOND_TRUTH_DESCRIPTION = "A second wind carries the weary home.";
 test.describe("world truth sub-options", () => {
   let config: StackConfig;
   let campaignId: string;
+  let worldId: string;
   const campaignName = `E2E Truths ${Date.now()}`;
   let gm: E2EPerson;
 
   test.beforeAll(async () => {
     config = stackConfig();
     gm = await createPerson(config, "e2e-truths-gm");
+    // The campaign's ruleset must have a catalogue row for the foreign key
+    // (#284); the stack-start sync writes Frontier's mounted row from the
+    // default config manifest (#291), so no row is written here.
     // Co-op makes the founder a GM, whose World tab shows the truth chooser.
-    campaignId = await createCampaignAs(gm, campaignName, "co-op");
+    const { data, error: campaignError } = await gm.client.rpc(
+      "create_campaign",
+      { cname: campaignName, ctype: "co-op", cruleset: "frontier" },
+    );
+    if (campaignError || !data) {
+      throw new Error(`e2e: could not create campaign: ${campaignError?.message}`);
+    }
+    campaignId = Array.isArray(data) ? data[0] : data;
 
     // The world starts with no truths chosen, so the chooser is shown.
-    const worldId = crypto.randomUUID();
+    worldId = crypto.randomUUID();
     const { error: worldError } = await gm.client.from("worlds").insert({
       id: worldId,
       name: "E2E Truth World",
@@ -62,6 +75,27 @@ test.describe("world truth sub-options", () => {
       throw new Error(`e2e: could not link world: ${linkError.message}`);
     }
   });
+
+  // Choosing a sub-option saves asynchronously (the chooser settles its
+  // checked state at once), so a reload right after checking can outrun
+  // the write and re-seed the unchosen row. Poll the saved world row
+  // first, as the world-description spec does, so the reload below is
+  // deterministic.
+  async function savedSubOptionIndex(): Promise<unknown> {
+    const { data, error } = await gm.client
+      .from("worlds")
+      .select("new_truths")
+      .eq("id", worldId);
+    expect(error).toBeNull();
+    const row = data?.[0] as
+      | {
+          new_truths?: {
+            first_light?: { selectedSubItemIndex?: unknown };
+          };
+        }
+      | undefined;
+    return row?.new_truths?.first_light?.selectedSubItemIndex;
+  }
 
   test.afterAll(async () => {
     if (campaignId) {
@@ -112,6 +146,11 @@ test.describe("world truth sub-options", () => {
     await expect(subOption).toBeEnabled();
     await subOption.check();
     await expect(subOption).toBeChecked();
+    // The saved sub-option is the rows' second entry ("A smouldering
+    // signal fire"); wait for that write before reloading onto it.
+    await expect
+      .poll(() => savedSubOptionIndex(), { timeout: 30000 })
+      .toBe(1);
 
     await page.reload();
     await sections.getByRole("tab", { name: "World", exact: true }).click();

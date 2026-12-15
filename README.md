@@ -22,14 +22,14 @@ Featuring clean character sheets, campaigns with shared assets and tracks, and c
 
 ## Self-hosting with Docker Compose
 
-This fork runs on self-hosted Supabase: one Docker Compose template started
-once per game system (Ironsworn, Starforged), each copy fully separate with
-its own data, accounts, ports and volumes. No cloud account is needed.
+This fork runs on self-hosted Supabase: one Docker Compose template, and
+the one stack copy it starts serves every ruleset. No cloud account is
+needed.
 
 ```sh
 cd supabase
-python3 bin/gen-env.py --copy ironsworn --port 8000
-ENV_FILE=.env.ironsworn docker compose -p ironsworn --env-file .env.ironsworn up -d
+python3 bin/gen-env.py
+ENV_FILE=.env docker compose -p ironfellowship --env-file .env up -d
 ```
 
 Sign in with an email magic link (see `SETUP.md` for the mail-server setup,

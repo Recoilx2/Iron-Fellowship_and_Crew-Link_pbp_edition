@@ -9,6 +9,7 @@ import { createCharacter } from "api-calls/character/createCharacter";
 import { getCharacterPortraitUrl } from "api-calls/character/getCharacterPortrait";
 import { createCurrentCharacterSlice } from "./currentCharacter/currentCharacter.slice";
 import { updateCharacterPortrait } from "api-calls/character/updateCharacterPortrait";
+import { rulesetSourceFromRules } from "config/rulesetSettings";
 import { getActiveMomentumTrack } from "data/defaultTracks";
 
 export const createCharacterSlice: CreateSliceType<CharacterSlice> = (
@@ -39,7 +40,9 @@ export const createCharacterSlice: CreateSliceType<CharacterSlice> = (
                     characterDocument.debilities ?? {}
                   ).filter((debility) => debility).length;
 
-                  let momentumResetValue = getActiveMomentumTrack().startingValue;
+                  let momentumResetValue = getActiveMomentumTrack(
+                    rulesetSourceFromRules(store.rules),
+                  ).startingValue;
 
                   if (numberOfActiveDebilities >= 2) {
                     momentumResetValue = 0;
@@ -122,7 +125,7 @@ export const createCharacterSlice: CreateSliceType<CharacterSlice> = (
       }
     },
 
-    createCharacter: (name, stats, assets, portrait, expansionIds) => {
+    createCharacter: (name, stats, assets, portrait, expansionIds, rulesetId) => {
       const uid = getState().auth.user?.uid;
       if (!uid) {
         return new Promise((res, reject) =>
@@ -136,6 +139,7 @@ export const createCharacterSlice: CreateSliceType<CharacterSlice> = (
           stats,
           assets,
           expansionIds,
+          rulesetId,
         }).then((characterId) => {
           if (
             portrait &&

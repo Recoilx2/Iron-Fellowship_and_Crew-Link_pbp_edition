@@ -1,7 +1,6 @@
 import { LocationWithGMProperties } from "stores/world/currentWorld/locations/locations.slice.type";
 import { locationConfigs } from "config/locations.config";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { IconColors } from "types/Icon.type";
 import { CardWithImage } from "../common/CardWithImage";
 import { VisibilityToggleButton } from "../common/VisibilityToggleButton";
@@ -25,10 +24,7 @@ export function LocationCard(props: LocationCardProps) {
   } = props;
 
   // Todo - replace with world type from datasworn once released
-  const settingId = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: "ironlands",
-    [GAME_SYSTEMS.STARFORGED]: "forge",
-  });
+  const settingId = useRulesetProfile().world.locationConfigKey;
   let settingConfig = { ...locationConfigs[settingId] };
   if (location.type && settingConfig.locationTypeOverrides?.[location.type]) {
     settingConfig = {

@@ -12,10 +12,12 @@ import {
 import { D10Icon } from "assets/D10Icon";
 import { D6Icon } from "assets/D6Icon";
 import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithCloseButton";
-import { ROLL_RESULT, StatRoll } from "types/DieRolls.type";
+import { StatRoll } from "types/DieRolls.type";
 import { RollDisplay } from "./RollDisplay";
 import React, { useState } from "react";
 import { getRolls } from "stores/appState/useRoller";
+import { scoreStatRoll } from "stores/appState/rollers/scoreStatRoll";
+import { rulesetSourceFromRules } from "config/rulesetSettings";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { useStore } from "stores/store";
 
@@ -33,6 +35,15 @@ export function DieRerollDialog(props: DieRerollDialogProps) {
     (store) => store.characters.currentCharacter.currentCharacter?.momentum ?? 0
   );
 
+  // The store's current ruleset, as `RollDisplay` reads it below: no loaded
+  // ruleset reads every setting's default. Passed to `scoreStatRoll` so the
+  // reroll is scored with the same `actionTotalCap` (and negative-momentum
+  // setting) the card displays, and re-scores if the ruleset changes.
+  const rules = useStore((store) => store.rules);
+  const ruleset = rules.baseRuleset
+    ? rulesetSourceFromRules(rules)
+    : undefined;
+
   const { info } = useSnackbar();
   const updateRoll = useStore((store) => store.gameLog.updateRoll);
   const [loading, setLoading] = useState(false);
@@ -41,21 +52,17 @@ export function DieRerollDialog(props: DieRerollDialogProps) {
   const [challenge1, setChallenge1] = useState(roll.challenge1);
   const [challenge2, setChallenge2] = useState(roll.challenge2);
 
-  const matchedNegativeMomentum = momentum < 0 && Math.abs(momentum) === action;
-  const actionTotal = Math.min(
-    10,
-    (matchedNegativeMomentum ? 0 : action) +
-      (roll.modifier ?? 0) +
-      (roll.adds ?? 0)
+  const { result, matchedNegativeMomentum } = scoreStatRoll(
+    {
+      action,
+      modifier: roll.modifier,
+      adds: roll.adds,
+      challenge1,
+      challenge2,
+      momentum,
+    },
+    ruleset,
   );
-
-  let result: ROLL_RESULT = ROLL_RESULT.WEAK_HIT;
-  if (actionTotal > challenge1 && actionTotal > challenge2) {
-    result = ROLL_RESULT.HIT;
-    // Strong Hit
-  } else if (actionTotal <= challenge1 && actionTotal <= challenge2) {
-    result = ROLL_RESULT.MISS;
-  }
   const updatedRoll: StatRoll = {
     ...roll,
     action,

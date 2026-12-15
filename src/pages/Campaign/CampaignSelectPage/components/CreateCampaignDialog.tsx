@@ -1,5 +1,6 @@
 import { LoadingButton } from "@mui/lab";
 import {
+  Alert,
   Button,
   Dialog,
   DialogActions,
@@ -15,6 +16,8 @@ import { CAMPAIGN_ROUTES, constructCampaignSheetPath } from "../../routes";
 import { useStore } from "stores/store";
 import { CampaignType } from "api-calls/campaign/_campaign.type";
 import { CampaignTypeChooser } from "components/features/campaigns/CampaignTypeChooser";
+import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
+import { RulesetPicker } from "components/features/rulesets/RulesetPicker";
 
 export interface CreateCampaignDialogProps {
   open: boolean;
@@ -29,10 +32,20 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
   const [loading, setLoading] = useState(false);
   const [label, setLabel] = useState<string>("");
   const [type, setType] = useState<CampaignType>(CampaignType.Guided);
+  // The picker starts on classic (#305) and lists only catalogue entries
+  // that have a row in the rulesets table. A failed catalogue read must
+  // show as a failure here, not as an empty picker the user cannot tell
+  // apart from having no rulesets (#455).
+  const {
+    entries: rulesets,
+    loadFailed,
+    pickedId: rulesetId,
+    setPickedId: setRulesetId,
+  } = useRulesetCatalogue({ enabled: open, hasRowOnly: true });
 
   const handleCreate = () => {
     setLoading(true);
-    createCampaign(label, type)
+    createCampaign(label, type, rulesetId)
       .then((campaignId) => {
         navigate(constructCampaignSheetPath(campaignId, CAMPAIGN_ROUTES.SHEET));
       })
@@ -63,6 +76,27 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
           Campaign Type
         </Typography>
         <CampaignTypeChooser type={type} onChange={setType} />
+        <RulesetPicker
+          rulesetId={rulesetId}
+          rulesets={rulesets ?? []}
+          onChange={setRulesetId}
+          sx={{ mt: 1 }}
+          heading={
+            <Typography
+              variant={"subtitle1"}
+              component={"p"}
+              display={"block"}
+              sx={{ mt: 2, mb: 1 }}
+            >
+              Ruleset
+            </Typography>
+          }
+        />
+        {loadFailed && (
+          <Alert severity={"error"} sx={{ mt: 2 }}>
+            Error loading your rulesets.
+          </Alert>
+        )}
       </DialogContent>
       <DialogActions>
         <Button
@@ -77,6 +111,7 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
           loading={loading}
           loadingPosition={"end"}
           variant={"contained"}
+          disabled={loadFailed}
           onClick={() => handleCreate()}
         >
           Create

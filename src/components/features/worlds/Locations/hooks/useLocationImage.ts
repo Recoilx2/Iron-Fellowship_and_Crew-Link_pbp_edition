@@ -1,15 +1,11 @@
 import { mergeIcons } from "components/shared/GameIcons/mergeIcons";
 import { locationConfigs } from "config/locations.config";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { LocationWithGMProperties } from "stores/world/currentWorld/locations/locations.slice.type";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
 import { IconColors } from "types/Icon.type";
 
 export function useLocationImage(location?: LocationWithGMProperties) {
-  const settingId = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: "ironlands",
-    [GAME_SYSTEMS.STARFORGED]: "forge",
-  });
+  const settingId = useRulesetProfile().world.locationConfigKey;
   let settingConfig = { ...locationConfigs[settingId] };
   if (location?.type && settingConfig.locationTypeOverrides?.[location.type]) {
     settingConfig = {

@@ -16,13 +16,9 @@ import { Clock } from "components/features/charactersAndCampaigns/Clocks/Clock";
 import { ClockDialog } from "components/features/charactersAndCampaigns/Clocks/ClockDialog";
 import { useCampaignType } from "hooks/useCampaignType";
 import { useIsMobile } from "hooks/useIsMobile";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { useId, useMemo, useRef, useState } from "react";
 import { useStore } from "stores/store";
-import {
-  getActiveRulesetId,
-  isIronswornRuleset,
-  isStarforgedRuleset,
-} from "data/activeRuleset";
 import {
   ProgressTrack as IProgressTrack,
   SceneChallenge,
@@ -72,22 +68,14 @@ const allTrackTypes: TrackSectionTracks[] = [
 export function UnifiedTracksSection(props: UnifiedTracksSectionProps) {
   const { mode, headingBreakContainer } = props;
 
-  // Track labels and availability follow the active base ruleset, not the
-  // game system baked into the image: a mounted replacement can rename the
-  // core tracks while the shipped games keep their existing wording.
-  const activeRulesetId = getActiveRulesetId();
-  const isStarforged = isStarforgedRuleset(activeRulesetId);
-  const isIronsworn = isIronswornRuleset(activeRulesetId);
+  // Track labels and availability follow the active ruleset's profile: a
+  // generic ruleset renames the core tracks from its own progress tracks
+  // while the shipped games keep their existing wording.
+  const profile = useRulesetProfile();
   const progressTracks = useStore((store) => store.rules.progressTracks);
-  const labelOptions = { progressTracks, activeRulesetId };
+  const expansionIds = useStore((store) => store.rules.expansionIds);
   const labelFor = (trackType: TrackSectionTracks) =>
-    getTrackTypeLabel(trackType, isStarforged, labelOptions);
-  const isDelveEnabled = useStore((store) =>
-    store.rules.expansionIds.includes("delve")
-  );
-  const isLodestarEnabled = useStore((store) =>
-    store.rules.expansionIds.includes("lodestar")
-  );
+    getTrackTypeLabel(profile, trackType, progressTracks);
   const isInCampaign = useStore(
     (store) => !!store.campaigns.currentCampaign.currentCampaignId
   );
@@ -142,14 +130,11 @@ export function UnifiedTracksSection(props: UnifiedTracksSectionProps) {
   const addMenuRef = useRef<HTMLButtonElement | null>(null);
   const addMenuId = useId();
 
-  const availableTrackTypes = getAvailableTrackTypes({
-    isDelveEnabled,
-    isIronsworn,
-    isLodestarEnabled,
-    isStarforged,
+  const availableTrackTypes = getAvailableTrackTypes(
+    profile,
+    expansionIds,
     progressTracks,
-    activeRulesetId,
-  });
+  );
 
   const canChooseCreateSource = mode === "character" && isInCampaign;
   const defaultCreateSource: CreateSource =

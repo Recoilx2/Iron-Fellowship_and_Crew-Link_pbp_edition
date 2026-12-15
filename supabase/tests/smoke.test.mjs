@@ -20,13 +20,14 @@ describe("smoke test", () => {
     assert.ok(isExec(smoke), "tests/smoke.sh not executable");
   });
 
-  it("starts both copies side by side from the template", () => {
+  it("starts the one stack copy from the template", () => {
     const text = read(smoke);
-    assert.ok(text.includes("ironsworn") && text.includes("starforged"), "both copies not covered");
     assert.ok(text.includes("docker-compose.yml"), "does not use the template compose file");
+    assert.ok(!text.includes("starforged"), "a second copy is still started");
+    assert.equal((text.match(/up -d/g) ?? []).length, 1, "does not start exactly one copy");
   });
 
-  it("checks health through both gateways and cleans up", () => {
+  it("checks health through the gateway and cleans up", () => {
     const text = read(smoke);
     for (const endpoint of ["auth/v1/health", "rest/v1/", "storage/v1/", "functions/v1/", "hocuspocus/"]) {
       assert.ok(text.includes(endpoint), `no check for ${endpoint}`);
@@ -48,8 +49,17 @@ describe("ci workflow", () => {
     const text = read(workflow);
     assert.ok(/pull_request/.test(text), "does not trigger on pull_request");
     assert.ok(text.includes("smoke.sh"), "does not run the smoke test");
-    assert.ok(text.includes("gen-env.py"), "does not generate per-copy env files");
-    assert.ok(/ironsworn/.test(text) && /starforged/.test(text), "does not start both copies");
+    const job = text.slice(text.search(/^  smoke:/m), text.search(/^  live:/m));
+    assert.ok(job.length > 0, "smoke job missing");
+    assert.equal(
+      (job.match(/gen-env\.py/g) ?? []).length,
+      1,
+      "smoke job does not generate exactly one env file",
+    );
+    assert.ok(
+      !job.includes("ironsworn") && !job.includes("starforged"),
+      "smoke job still starts both copies",
+    );
   });
 });
 
@@ -58,7 +68,7 @@ describe("operator docs", () => {
     const path = join(sup, "README.md");
     assert.ok(existsSync(path), "supabase/README.md missing");
     const text = read(path).toLowerCase();
-    for (const topic of ["ironsworn", "starforged", "backup", "restore", "psql", "studio"]) {
+    for (const topic of ["ruleset", "backup", "restore", "psql", "studio"]) {
       assert.ok(text.includes(topic), `README does not document ${topic}`);
     }
   });

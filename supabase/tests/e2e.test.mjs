@@ -90,7 +90,8 @@ describe("browser tests (Playwright) in CI", () => {
       "supabase/tests/e2e.sh is not executable"
     );
     const text = read("supabase/tests/e2e.sh");
-    assert.ok(/ENV_FILE/.test(text), "e2e.sh does not read the per-copy env");
+    assert.ok(/ENV_FILE/.test(text), "e2e.sh does not read the env file");
+    assert.ok(!text.includes("GAME"), "e2e.sh still sets a game system");
     assert.ok(/playwright/.test(text), "e2e.sh does not run Playwright");
     assert.ok(/skipped/i.test(text), "e2e.sh does not fail when tests skip");
   });
