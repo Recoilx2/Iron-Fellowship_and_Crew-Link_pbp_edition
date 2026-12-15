@@ -50,6 +50,18 @@ assistant_outline_versions     one row per kept outline text for Undo
                              campaign's GMs like the outline; Apply keeps
                              one, Undo drops the one it restores (by id); pruned to the
                              last 20 per campaign
+builder_conversations        one row per ruleset-builder thread (ruleset,
+                             owning creator, title); only the ruleset's
+                             creator, as owner, reads or writes it
+builder_messages             one row per turn in a builder conversation
+                             (user or assistant, text, stopped-partway
+                             flag, and for a proposal its jsonb and state:
+                             pending, applied, dismissed, or invalid saved
+                             by the server; states only move pending ->
+                             applied/dismissed); deleting the conversation
+                             removes its messages
+builder_settings             one row per user holding that user's builder
+                             model pick
 worlds                       one row per world (+ locations, lore, npcs,
                              notes, images metadata; no sectors: Starforged
                              locations replaced them, see ticket #21)
@@ -101,6 +113,9 @@ Signed links stay short-lived on the client (minutes, re-signed when shown, see
 | AssistantMessageDocument      | [\_assistant.type](./assistant/_assistant.type.ts)                                                      |
 | AssistantSettingsDocument     | [\_assistant.type](./assistant/_assistant.type.ts)                                                      |
 | AssistantOutlineVersion       | [\_getRef](./assistant/_getRef.ts)                                                                    |
+| BuilderConversationDocument   | [\_builder.type](./builder/_builder.type.ts)                                                          |
+| BuilderMessageDocument        | [\_builder.type](./builder/_builder.type.ts)                                                          |
+| BuilderSettingsDocument       | [\_builder.type](./builder/_builder.type.ts)                                                          |
 | SettingsDocument             | [\_character-campaign-settings.type](./character-campaign-settings/_character-campaign-settings.type.ts) |
 | **Worlds**                   |                                                                                                          |
 | WorldDocument                | [\_world.type](./world/_world.type.ts)                                                                   |
