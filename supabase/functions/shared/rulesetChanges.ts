@@ -1,8 +1,10 @@
 /**
- * Ruleset changes as pure functions (ticket #310, spec #248): applying a
- * builder proposal to a Datasworn ruleset package — adding, editing or
- * removing a move, an oracle table or an asset — without touching the
- * input, plus the inverse change that undoes an applied one.
+ * Ruleset changes as pure functions (tickets #310 and #311, spec #248):
+ * applying a builder proposal to a Datasworn ruleset package and the
+ * settings beside it — adding, editing or removing a move, an oracle
+ * table, an asset, a stat or a condition meter, or changing a ruleset
+ * setting — without touching the inputs, plus the inverse change that
+ * undoes an applied one.
  *
  * One shared source for the browser and the functions server, which is why
  * this file pulls in nothing outside itself: the server runs with
@@ -14,36 +16,69 @@
  * content passes and otherwise its first problem, which `applyChange`
  * refuses with verbatim.
  *
- * A change names its kind, its operation, the target object's Datasworn
- * `_id`, the `_id` of the category or collection holding it (nested
- * categories and collections are searched), and — for an add or edit — the
- * full replacement object, whose `_id` must be the target. An add inserts
- * the object into the parent's contents dictionary under the last segment
- * of its `_id`, as Datasworn dictionaries are keyed. Nothing here throws:
+ * A change names its kind and operation. For a move, an oracle table or an
+ * asset, the target is the object's Datasworn `_id`, its parent is the
+ * `_id` of the category or collection holding it (nested categories and
+ * collections are searched), and an add or edit carries the full
+ * replacement object, whose `_id` must be the target; an add inserts it
+ * into the parent's contents dictionary under the last segment of its
+ * `_id`, as Datasworn dictionaries are keyed. A stat or a condition meter
+ * ("meter", decision #328) has no `_id` or parent: it lives in the
+ * content's rules section (`rules.stats` / `rules.condition_meters`),
+ * the target is its dictionary key there, and an add or edit carries the
+ * full replacement rule. A setting lives beside the content, not in it:
+ * the target is the setting's name and an add or edit carries its new
+ * `value`, checked against the settings definitions below (the name must
+ * exist and the value must have the setting's type). Nothing here throws:
  * a malformed change or content, a missing parent or target, a duplicate
- * add, and a validator problem are all refusals naming the problem,
- * because the server side applies changes built from a model's tool-call
- * arguments, which are never trusted.
+ * add, an unknown setting or a wrongly typed value, and a validator
+ * problem are all refusals naming the problem, because the server side
+ * applies changes built from a model's tool-call arguments, which are
+ * never trusted.
  */
 
 export type RulesetContent = Record<string, unknown>;
 
-/** One Datasworn object (a move, an oracle table or an asset). */
+/** The stored values of a ruleset's settings, keyed by setting name. */
+export type RulesetSettings = Record<string, unknown>;
+
+/** What `applyChange` applies a change to: the content and its settings. */
+export interface RulesetChangeInput {
+  content: RulesetContent;
+  settings?: RulesetSettings | null;
+}
+
+/** One Datasworn object (a move, an oracle table, an asset, a stat rule or a condition meter rule). */
 export type RulesetChangeObject = Record<string, unknown>;
 
-export type RulesetChangeKind = "move" | "oracle-table" | "asset";
+export type RulesetChangeKind =
+  | "move"
+  | "oracle-table"
+  | "asset"
+  | "stat"
+  | "meter"
+  | "setting";
 
 export type RulesetChangeOperation = "add" | "edit" | "remove";
 
 export interface RulesetChange {
   kind: RulesetChangeKind;
   operation: RulesetChangeOperation;
-  /** The Datasworn `_id` of the object being added, edited or removed. */
+  /**
+   * What the change targets: the Datasworn `_id` of a move, oracle table
+   * or asset; the dictionary key of a stat or condition meter in the rules
+   * section; or the name of a setting.
+   */
   targetId: string;
-  /** The `_id` of the category or collection containing the target. */
-  parentId: string;
-  /** The full new object, for an add or edit. */
+  /**
+   * The `_id` of the category or collection containing the target. Only
+   * moves, oracle tables and assets have one.
+   */
+  parentId?: string;
+  /** The full new object, for an add or edit of every kind but a setting. */
   object?: RulesetChangeObject;
+  /** The new value, for an add or edit of a setting. */
+  value?: unknown;
 }
 
 /**
@@ -56,15 +91,112 @@ export type RulesetContentValidator = (content: RulesetContent) => string;
 export type ApplyChangeResult =
   | {
       content: RulesetContent;
-      /** The object before the change, or null when it did not exist. */
-      before: RulesetChangeObject | null;
-      /** The object after the change, or null when it no longer exists. */
-      after: RulesetChangeObject | null;
+      settings: RulesetSettings;
+      /**
+       * What the change replaced: the object (or rules-section entry)
+       * before it, a setting's previous value, or null when there was
+       * none stored.
+       */
+      before: unknown;
+      /** The object (or setting value) after the change, or null when it no longer exists. */
+      after: unknown;
     }
   | { refused: string };
 
+export type RulesetSettingType =
+  | "number"
+  | "boolean"
+  | "string"
+  | "array"
+  | "object";
+
+/**
+ * One named ruleset setting, as the server reads it: its name, the type a
+ * value for it must have, what it does, and its default. The default is a
+ * value, or a function of the ruleset it belongs to for a setting whose
+ * default follows the ruleset's content. How a stored value is read back
+ * (normalizing partial or malformed values) stays with the browser-side
+ * registry in `src/`, which re-exports these definitions and adds its
+ * normalizers; this module checks a proposed value's type only.
+ */
+export type RulesetSettingName =
+  | "actionTotalCap"
+  | "momentumBurn"
+  | "progressTracks"
+  | "oracleThresholds";
+
+export interface RulesetSettingDefinition {
+  name: RulesetSettingName;
+  type: RulesetSettingType;
+  description: string;
+  default: unknown;
+}
+
+interface RulesetSettingDefaultSource {
+  id?: string;
+  package?: { _id: string } | null;
+}
+
+const ironswornProgressTracks = ["Combat", "Vow", "Journey"];
+const starforgedProgressTracks = [
+  "Combat",
+  "Vow",
+  "Expedition",
+  "Connection",
+  "Scene Challenge",
+];
+
+/**
+ * The shipped progress tracks follow the package a ruleset was made from,
+ * as the browser-side registry has always read them.
+ */
+function shippedProgressTracks(source: RulesetSettingDefaultSource): string[] {
+  const packageId = source.package?._id ?? source.id;
+  return [
+    ...(packageId === "starforged"
+      ? starforgedProgressTracks
+      : ironswornProgressTracks),
+  ];
+}
+
+/** Every registered ruleset setting (#274, moved here by #311). */
+export const RULESET_SETTINGS: readonly RulesetSettingDefinition[] = [
+  {
+    name: "actionTotalCap",
+    type: "number",
+    description: "Cap on an action roll's total.",
+    default: 10,
+  },
+  {
+    name: "momentumBurn",
+    type: "object",
+    description: "Momentum burn and the momentum track's range.",
+    default: {
+      enabled: true,
+      min: -6,
+      max: 10,
+      startingValue: 2,
+      liftOnTie: false,
+      negativeMomentumCancels: true,
+    },
+  },
+  {
+    name: "progressTracks",
+    type: "array",
+    description: "Labels of the progress tracks a character starts with.",
+    default: shippedProgressTracks,
+  },
+  {
+    name: "oracleThresholds",
+    type: "object",
+    description:
+      "Ask-the-oracle odds overridden to Datasworn oracle table ids, merged over the shipped ids.",
+    default: {},
+  },
+];
+
 const KIND_SECTIONS: Record<
-  RulesetChangeKind,
+  "move" | "oracle-table" | "asset",
   { section: string; parentNoun: string; objectNoun: string }
 > = {
   move: { section: "moves", parentNoun: "move category", objectNoun: "move" },
@@ -74,6 +206,15 @@ const KIND_SECTIONS: Record<
     objectNoun: "oracle table",
   },
   asset: { section: "assets", parentNoun: "asset collection", objectNoun: "asset" },
+};
+
+/** Where a stat or a condition meter lives: a dictionary in the rules section. */
+const RULES_KIND_SECTIONS: Record<
+  "stat" | "meter",
+  { section: string; objectNoun: string }
+> = {
+  stat: { section: "stats", objectNoun: "stat" },
+  meter: { section: "condition_meters", objectNoun: "condition meter" },
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -126,7 +267,10 @@ function changeProblem(change: RulesetChange): string | null {
   if (
     raw.kind !== "move" &&
     raw.kind !== "oracle-table" &&
-    raw.kind !== "asset"
+    raw.kind !== "asset" &&
+    raw.kind !== "stat" &&
+    raw.kind !== "meter" &&
+    raw.kind !== "setting"
   ) {
     return `unknown change kind ${String(raw.kind)}`;
   }
@@ -139,6 +283,20 @@ function changeProblem(change: RulesetChange): string | null {
   }
   if (!isNonEmptyString(raw.targetId)) {
     return "change targetId must be a non-empty string";
+  }
+  if (raw.kind === "setting") {
+    if (raw.operation === "remove") return null;
+    if (!Object.prototype.hasOwnProperty.call(raw, "value")) {
+      return `change value is required to ${raw.operation} a setting`;
+    }
+    return null;
+  }
+  if (raw.kind === "stat" || raw.kind === "meter") {
+    if (raw.operation === "remove") return null;
+    if (!isRecord(raw.object)) {
+      return `change object is required to ${raw.operation} a ${RULES_KIND_SECTIONS[raw.kind].objectNoun}`;
+    }
+    return null;
   }
   if (!isNonEmptyString(raw.parentId)) {
     return "change parentId must be a non-empty string";
@@ -187,58 +345,130 @@ function findEntry(
   return undefined;
 }
 
+function hasOwn(record: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(record, key);
+}
+
+/** Whether a value has the type a setting's definition asks for. */
+function valueHasSettingType(
+  definition: RulesetSettingDefinition,
+  value: unknown,
+): boolean {
+  switch (definition.type) {
+    case "number":
+      return typeof value === "number";
+    case "boolean":
+      return typeof value === "boolean";
+    case "string":
+      return typeof value === "string";
+    case "array":
+      return Array.isArray(value);
+    case "object":
+      return isRecord(value);
+  }
+}
+
 /**
- * Applies one change to ruleset content. Returns the new content with the
- * object before and after (null where the object did not exist), or a
- * refusal naming the problem — including the validator's first problem
- * when the changed content fails its check. The input content and the
- * change's object are never mutated, and the returned content, `before`
+ * Runs the caller's validator over the changed content and shapes the
+ * result: the new content and settings with what was there before and
+ * what is there now, or the validator's first problem as a refusal.
+ */
+function finishChange(
+  content: RulesetContent,
+  settings: RulesetSettings,
+  before: unknown,
+  after: unknown,
+  validate: RulesetContentValidator,
+): ApplyChangeResult {
+  let validationProblem: string;
+  try {
+    validationProblem = validate(content);
+  } catch (error) {
+    return { refused: error instanceof Error ? error.message : String(error) };
+  }
+  if (typeof validationProblem !== "string") {
+    return { refused: "content validator must return a string problem" };
+  }
+  if (validationProblem) return { refused: validationProblem };
+
+  return { content, settings, before, after };
+}
+
+/**
+ * Applies one change to ruleset content and settings. Returns the new
+ * content and settings with what the change replaced before it and put
+ * there after it (null where there was nothing stored), or a refusal
+ * naming the problem — including the validator's first problem when the
+ * changed content fails its check. The inputs and the change's object or
+ * value are never mutated, and the returned content, settings, `before`
  * and `after` share no objects with either.
  */
 export function applyChange(
-  content: RulesetContent,
+  input: RulesetChangeInput,
   change: RulesetChange,
   validate: RulesetContentValidator,
 ): ApplyChangeResult {
-  if (!isRecord(content)) return { refused: "ruleset content must be an object" };
+  if (!isRecord(input)) {
+    return { refused: "ruleset change input must be an object" };
+  }
+  if (!isRecord(input.content)) {
+    return { refused: "ruleset content must be an object" };
+  }
   if (typeof validate !== "function") {
     return { refused: "a content validator is required" };
   }
   const problem = changeProblem(change);
   if (problem) return { refused: problem };
+  if (
+    input.settings !== undefined &&
+    input.settings !== null &&
+    !isRecord(input.settings)
+  ) {
+    return { refused: "ruleset settings must be an object" };
+  }
 
+  const next = cloneRecord(input.content);
+  const nextSettings = cloneRecord(input.settings ?? {});
+
+  if (change.kind === "setting") {
+    return applySettingChange(next, nextSettings, change, validate);
+  }
+  if (change.kind === "stat" || change.kind === "meter") {
+    return applyRulesEntryChange(next, nextSettings, change, validate);
+  }
+
+  const parentId = change.parentId as string;
   const { section, parentNoun, objectNoun } = KIND_SECTIONS[change.kind];
-  const next = cloneRecord(content);
-  const parent = findCollection(next[section], change.parentId);
+  const parent = findCollection(next[section], parentId);
   if (!parent) {
-    return { refused: `${parentNoun} ${change.parentId} was not found` };
+    return { refused: `${parentNoun} ${parentId} was not found` };
   }
   if (parent.contents !== undefined && !isRecord(parent.contents)) {
     return {
-      refused: `${parentNoun} ${change.parentId} has no contents object`,
+      refused: `${parentNoun} ${parentId} has no contents object`,
     };
   }
   const contents: Record<string, unknown> = isRecord(parent.contents)
     ? parent.contents
     : (parent.contents = {});
 
-  let before: RulesetChangeObject | null = null;
-  let after: RulesetChangeObject | null = null;
+  let before: unknown = null;
+  let after: unknown = null;
 
   if (change.operation === "add") {
     const object = change.object as RulesetChangeObject;
     if (findEntry(contents, change.targetId)) {
       return {
-        refused: `${objectNoun} ${change.targetId} already exists in ${parentNoun} ${change.parentId}`,
+        refused: `${objectNoun} ${change.targetId} already exists in ${parentNoun} ${parentId}`,
       };
     }
     const key = String(object._id).split("/").pop();
     if (!key) {
       return { refused: `${objectNoun} ${change.targetId} has no dictionary key` };
     }
-    if (Object.prototype.hasOwnProperty.call(contents, key)) {
+    if (hasOwn(contents, key)) {
       return {
-        refused: `${objectNoun} ${change.targetId} already exists in ${parentNoun} ${change.parentId}`,
+        refused: `${objectNoun} ${change.targetId} already exists in ${parentNoun} ${parentId}`,
       };
     }
     setOwn(contents, key, cloneRecord(object));
@@ -247,7 +477,7 @@ export function applyChange(
     const entry = findEntry(contents, change.targetId);
     if (!entry) {
       return {
-        refused: `${objectNoun} ${change.targetId} was not found in ${parentNoun} ${change.parentId}`,
+        refused: `${objectNoun} ${change.targetId} was not found in ${parentNoun} ${parentId}`,
       };
     }
     before = cloneRecord(entry.value);
@@ -260,46 +490,154 @@ export function applyChange(
     }
   }
 
-  let validationProblem: string;
-  try {
-    validationProblem = validate(next);
-  } catch (error) {
-    return { refused: error instanceof Error ? error.message : String(error) };
-  }
-  if (typeof validationProblem !== "string") {
-    return { refused: "content validator must return a string problem" };
-  }
-  if (validationProblem) return { refused: validationProblem };
+  return finishChange(next, nextSettings, before, after, validate);
+}
 
-  return { content: next, before, after };
+/**
+ * Adds, edits or removes a stat or condition meter in the content's rules
+ * section, keyed by the change's target. The counterpart of the
+ * collection path above, minus the parent: the rules dictionary is the
+ * one place these entries can live.
+ */
+function applyRulesEntryChange(
+  next: RulesetContent,
+  nextSettings: RulesetSettings,
+  change: RulesetChange,
+  validate: RulesetContentValidator,
+): ApplyChangeResult {
+  const { section, objectNoun } = RULES_KIND_SECTIONS[
+    change.kind as "stat" | "meter"
+  ];
+  if (!isRecord(next.rules)) {
+    return { refused: "ruleset content has no rules section" };
+  }
+  const rules = next.rules;
+  const sectionValue = rules[section];
+  if (sectionValue !== undefined && !isRecord(sectionValue)) {
+    return { refused: `rules section has no ${section} object` };
+  }
+  const entries: Record<string, unknown> = isRecord(sectionValue)
+    ? sectionValue
+    : (rules[section] = {});
+
+  let before: unknown = null;
+  let after: unknown = null;
+
+  if (change.operation === "add") {
+    if (hasOwn(entries, change.targetId)) {
+      return {
+        refused: `${objectNoun} ${change.targetId} already exists in the rules section`,
+      };
+    }
+    const object = change.object as RulesetChangeObject;
+    setOwn(entries, change.targetId, cloneRecord(object));
+    after = cloneRecord(object);
+  } else {
+    if (!hasOwn(entries, change.targetId)) {
+      return {
+        refused: `${objectNoun} ${change.targetId} was not found in the rules section`,
+      };
+    }
+    before = cloneValue(entries[change.targetId]);
+    if (change.operation === "edit") {
+      const object = change.object as RulesetChangeObject;
+      setOwn(entries, change.targetId, cloneRecord(object));
+      after = cloneRecord(object);
+    } else {
+      delete entries[change.targetId];
+    }
+  }
+
+  return finishChange(next, nextSettings, before, after, validate);
+}
+
+/**
+ * Adds, edits or removes one stored setting value beside the content,
+ * checked against the settings definitions: the name must be registered
+ * and a new value must have the setting's type. An add needs no stored
+ * value yet (its before is the absence the inverse remove restores); an
+ * edit or remove needs a stored value to replace or drop.
+ */
+function applySettingChange(
+  next: RulesetContent,
+  nextSettings: RulesetSettings,
+  change: RulesetChange,
+  validate: RulesetContentValidator,
+): ApplyChangeResult {
+  const definition = RULESET_SETTINGS.find(
+    (setting) => setting.name === change.targetId,
+  );
+  if (!definition) {
+    return { refused: `unknown ruleset setting ${change.targetId}` };
+  }
+
+  let before: unknown = null;
+  let after: unknown = null;
+  const present = hasOwn(nextSettings, change.targetId);
+
+  if (change.operation === "remove") {
+    if (!present) {
+      return { refused: `ruleset setting ${change.targetId} was not found` };
+    }
+    before = cloneValue(nextSettings[change.targetId]);
+    delete nextSettings[change.targetId];
+    return finishChange(next, nextSettings, before, after, validate);
+  }
+
+  if (!valueHasSettingType(definition, change.value)) {
+    return {
+      refused: `ruleset setting ${change.targetId} must be a value of type ${definition.type}`,
+    };
+  }
+  if (change.operation === "add") {
+    if (present) {
+      return { refused: `ruleset setting ${change.targetId} already exists` };
+    }
+  } else {
+    if (!present) {
+      return { refused: `ruleset setting ${change.targetId} was not found` };
+    }
+    before = cloneValue(nextSettings[change.targetId]);
+  }
+  setOwn(nextSettings, change.targetId, cloneValue(change.value));
+  after = cloneValue(change.value);
+
+  return finishChange(next, nextSettings, before, after, validate);
 }
 
 /**
  * The change that undoes an applied one: an add inverts to a remove, a
- * remove to an add of the `before` object, and an edit to an edit
- * restoring the `before` object. The inverse follows from the recorded
- * before/after — no before is a remove, no after is an add of the before
- * object, both present is an edit back to it. Applying the inverse to
- * the applied content gives the original content back. (The inverse of
- * a remove is an add, so the restored object lands at the end of its
- * dictionary; restoring its original position is the undo ticket's
- * concern.)
+ * remove to an add of the `before` object or setting value, and an edit
+ * to an edit restoring the `before`. The inverse follows from the applied
+ * change and its recorded before/after — an add had no before, so it
+ * inverts to a remove; otherwise the inverse restores the before, as an
+ * add when nothing stood after it and as an edit when something did. A
+ * malformed stored before (say a settings value of null, read back by the
+ * accessor's fallback) still inverts to a change restoring it, which
+ * applying then refuses as wrongly shaped instead of silently dropping
+ * the entry. Applying the inverse to the applied content and settings
+ * gives the originals back. (The inverse of a remove is an add, so a
+ * restored object lands at the end of its dictionary; restoring its
+ * original position is the undo ticket's concern.)
  */
 export function invertChange(
   change: RulesetChange,
-  before: RulesetChangeObject | null,
-  after: RulesetChangeObject | null,
+  before: unknown,
+  after: unknown,
 ): RulesetChange {
-  const base = {
+  const base: RulesetChange = {
     kind: change.kind,
+    operation: "remove",
     targetId: change.targetId,
-    parentId: change.parentId,
+    ...(change.parentId !== undefined ? { parentId: change.parentId } : {}),
   };
-  if (!before) {
-    return { ...base, operation: "remove" };
+  if (change.operation === "add") {
+    return base;
   }
-  const object = cloneRecord(before);
-  return after
-    ? { ...base, operation: "edit", object }
-    : { ...base, operation: "add", object };
+  const operation = after === null || after === undefined ? "add" : "edit";
+  if (change.kind === "setting") {
+    return { ...base, operation, value: cloneValue(before) };
+  }
+  const object = cloneRecord(before as RulesetChangeObject);
+  return { ...base, operation, object };
 }
