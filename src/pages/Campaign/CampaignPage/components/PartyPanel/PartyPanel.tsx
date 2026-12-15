@@ -1,4 +1,5 @@
 import {
+  Box,
   Card,
   Table,
   TableBody,
@@ -46,7 +47,10 @@ export function PartyPanel() {
       aria-label={"Party"}
       data-testid={"party-panel"}
       sx={{
-        flexShrink: 0,
+        // Shrinkable with an internal scroll (below) so a long party
+        // list scrolls inside the panel instead of pushing the moves
+        // and oracles below it out of the clipped sidebar.
+        minHeight: 0,
         display: "flex",
         flexDirection: "column",
         minWidth: 250,
@@ -62,7 +66,8 @@ export function PartyPanel() {
           No active characters
         </Typography>
       ) : (
-        <Table size={"small"} aria-label={"Party stats"}>
+        <Box sx={{ overflowY: "auto", minHeight: 0, flexGrow: 1 }}>
+          <Table size={"small"} aria-label={"Party stats"}>
           <TableHead>
             <TableRow>
               <TableCell sx={{ py: 0.75, px: 1 }}>Character</TableCell>
@@ -115,7 +120,8 @@ export function PartyPanel() {
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+          </Table>
+        </Box>
       )}
     </Card>
   );

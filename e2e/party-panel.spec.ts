@@ -148,8 +148,17 @@ test.describe("party panel on the campaign page", () => {
     await expect(panel(page).getByText(BORIN)).toBeVisible();
     await expect(panel(page).getByText(RETIRED)).toHaveCount(0);
 
-    // The panel sits above the moves and oracles in this campaign.
-    await expect(page.getByRole("tab", { name: "Moves" })).toBeVisible();
+    // The panel sits above the moves and oracles in this campaign:
+    // its box ends before the Moves tab begins.
+    const movesTab = page.getByRole("tab", { name: "Moves" });
+    await expect(movesTab).toBeVisible();
+    const panelBox = await panel(page).boundingBox();
+    const movesTabBox = await movesTab.boundingBox();
+    expect(panelBox).not.toBeNull();
+    expect(movesTabBox).not.toBeNull();
+    if (panelBox && movesTabBox) {
+      expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(movesTabBox.y);
+    }
 
     // Edge: Alda's 3 is the highest active value (the retired 5 does
     // not count). Heart: 2 and 2 tie, so both cells highlight.
