@@ -36,6 +36,8 @@ export interface LocationHexagonProps {
     bottomRight?: boolean;
   };
   onClick?: (ref: SVGPolygonElement) => void;
+  /** Tokens standing on this cell, drawn with their names. */
+  tokens?: { tokenId: string; name: string }[];
   /** Makes the hex a focusable button with this name. */
   buttonLabel?: string;
   /** The button opens a menu (a hex holding several locations). */
@@ -57,6 +59,7 @@ export function LocationHexagon(props: LocationHexagonProps) {
     pathConnections,
     hasBackgroundImage,
     onClick,
+    tokens,
     buttonLabel,
     opensMenu,
     onMouseDown,
@@ -285,6 +288,44 @@ export function LocationHexagon(props: LocationHexagonProps) {
               />
             );
           })}
+      {(tokens ?? []).map((token, index) => {
+        const tokenY =
+          y + (index - ((tokens?.length ?? 1) - 1) / 2) * size * 0.55;
+        return (
+          <g
+            key={token.tokenId}
+            className={"token"}
+            aria-hidden={true}
+            style={{ pointerEvents: "none" }}
+          >
+            <circle
+              cx={x}
+              cy={tokenY - size * 0.22}
+              r={size * 0.2}
+              fill={"#fff"}
+              stroke={"#000"}
+              strokeWidth={1}
+            />
+            <text
+              x={x}
+              y={tokenY + size * 0.62}
+              fontSize={size * 0.45}
+              textAnchor="middle"
+              fill={"#fff"}
+              style={{
+                paintOrder: "stroke",
+                stroke: "#000000",
+                strokeOpacity: hasBackgroundImage ? "100%" : "60%",
+                strokeWidth: Math.max(1, size * 0.45 / 3),
+                strokeLinecap: "butt",
+                strokeLinejoin: "miter",
+              }}
+            >
+              {token.name}
+            </text>
+          </g>
+        );
+      })}
     </>
   );
 }

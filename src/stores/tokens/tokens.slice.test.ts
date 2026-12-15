@@ -1,0 +1,138 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { listTokens } from "api-calls/world/tokens/listTokens";
+import { placeToken } from "api-calls/world/tokens/placeToken";
+import { removeToken } from "api-calls/world/tokens/removeToken";
+import { TokenKind, type Token } from "api-calls/world/tokens/_token.type";
+import { createTokensSlice } from "stores/tokens/tokens.slice";
+import { defaultTokensSlice } from "stores/tokens/tokens.slice.default";
+import type {
+  TokensSlice,
+  TokensSliceData,
+} from "stores/tokens/tokens.slice.type";
+
+vi.mock("api-calls/world/tokens/listTokens");
+vi.mock("api-calls/world/tokens/placeToken");
+vi.mock("api-calls/world/tokens/removeToken");
+
+const mockedListTokens = vi.mocked(listTokens);
+const mockedPlaceToken = vi.mocked(placeToken);
+const mockedRemoveToken = vi.mocked(removeToken);
+
+function token(overrides: Partial<Token> = {}): Token {
+  return {
+    id: "token-1",
+    campaignId: "campaign-1",
+    locationId: "location-1",
+    kind: TokenKind.Character,
+    characterId: "character-1",
+    row: 2,
+    col: 3,
+    createdDate: new Date("2026-12-15T00:00:00Z"),
+    updatedDate: new Date("2026-12-15T00:00:00Z"),
+    ...overrides,
+  };
+}
+
+// Seam under test: the tokens slice holds one campaign's tokens for one
+// location. Placement and removal go to the database through the tokens
+// API (stubbed here; the live tests cover the rules), and the slice
+// reflects exactly what the API returned.
+function setUpSlice() {
+  const draft: { tokens: TokensSliceData } = {
+    tokens: { ...defaultTokensSlice, tokensByCampaignLocation: {} },
+  };
+  const set = (fn: (store: typeof draft) => void) => {
+    fn(draft);
+  };
+  const slice = createTokensSlice(
+    set as never,
+    (() => draft) as never,
+    undefined as never
+  ) as unknown as TokensSlice;
+  return { draft, slice };
+}
+
+describe("tokens slice", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("loads a campaign's tokens for a location", async () => {
+    const { draft, slice } = setUpSlice();
+    const placed = token();
+    mockedListTokens.mockResolvedValue([placed]);
+
+    await slice.loadTokens("campaign-1", "location-1");
+
+    expect(mockedListTokens).toHaveBeenCalledWith({
+      campaignId: "campaign-1",
+      locationId: "location-1",
+    });
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]
+    ).toEqual({ "token-1": placed });
+  });
+
+  it("places a character token and keeps the row the API returned", async () => {
+    const { draft, slice } = setUpSlice();
+    const placed = token({ id: "token-2", characterId: "character-9", row: 0, col: 1 });
+    mockedPlaceToken.mockResolvedValue(placed);
+
+    const result = await slice.placeCharacterToken(
+      "campaign-1",
+      "location-1",
+      "character-9",
+      0,
+      1
+    );
+
+    expect(result).toBe(placed);
+    expect(mockedPlaceToken).toHaveBeenCalledWith({
+      campaignId: "campaign-1",
+      locationId: "location-1",
+      kind: TokenKind.Character,
+      characterId: "character-9",
+      row: 0,
+      col: 1,
+    });
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "token-2"
+      ]
+    ).toBe(placed);
+  });
+
+  it("removes a token from the slice after the API removes it", async () => {
+    const { draft, slice } = setUpSlice();
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "token-1": token() } },
+    };
+    mockedRemoveToken.mockResolvedValue(undefined);
+
+    await slice.removeToken("campaign-1", "location-1", "token-1");
+
+    expect(mockedRemoveToken).toHaveBeenCalledWith({ tokenId: "token-1" });
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]
+    ).toEqual({});
+  });
+
+  it("keeps the placed token when removal fails", async () => {
+    const { draft, slice } = setUpSlice();
+    const placed = token();
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "token-1": placed } },
+    };
+    mockedRemoveToken.mockRejectedValue(new Error("denied"));
+
+    await expect(
+      slice.removeToken("campaign-1", "location-1", "token-1")
+    ).rejects.toThrow("denied");
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "token-1"
+      ]
+    ).toBe(placed);
+  });
+});

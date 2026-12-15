@@ -1,0 +1,371 @@
+import { afterEach, describe, expect, it } from "vitest";
+
+import { getSupabaseClient } from "config/supabase.config";
+import {
+  adminClient,
+  createPerson,
+  deletePerson,
+  liveStackConfig,
+  type LivePerson,
+  type LiveStackConfig,
+} from "api-calls/testing/liveHarness";
+import { listTokens } from "api-calls/world/tokens/listTokens";
+import { placeToken } from "api-calls/world/tokens/placeToken";
+import { removeToken } from "api-calls/world/tokens/removeToken";
+import { TokenKind } from "api-calls/world/tokens/_token.type";
+
+const config = liveStackConfig();
+
+async function signInAs(person: LivePerson): Promise<void> {
+  const { error } = await getSupabaseClient().auth.signInWithPassword({
+    email: person.email,
+    password: person.password,
+  });
+  if (error) throw error;
+}
+
+async function signOut(): Promise<void> {
+  await getSupabaseClient().auth.signOut();
+}
+
+/**
+ * Token rules end to end (ticket #335): tokens belong to a campaign, so
+ * only that campaign's GMs place and remove them, its players read them
+ * on locations shared with players, and a GM of another campaign linked
+ * to the same world gets nothing. Fixtures are inserted with the service
+ * key; the code under test acts as each person through the tokens API.
+ */
+describe.skipIf(!config)("tokens end to end", () => {
+  const cfg = config as LiveStackConfig;
+  let people: LivePerson[] = [];
+
+  afterEach(async () => {
+    await signOut().catch(() => {});
+    await Promise.all(
+      people.map((person) => deletePerson(cfg, person.userId).catch(() => {}))
+    );
+    people = [];
+  });
+
+  async function actAs<T>(
+    person: LivePerson,
+    run: () => Promise<T>
+  ): Promise<T> {
+    await signOut().catch(() => {});
+    await signInAs(person);
+    try {
+      return await run();
+    } finally {
+      await signOut().catch(() => {});
+    }
+  }
+
+  async function setUp() {
+    const gm = await createPerson(cfg, "token-gm");
+    const otherGm = await createPerson(cfg, "token-other-gm");
+    const player = await createPerson(cfg, "token-player");
+    const outsider = await createPerson(cfg, "token-outsider");
+    people.push(gm, otherGm, player, outsider);
+
+    const admin = adminClient(cfg);
+    const worldId = crypto.randomUUID();
+    const otherWorldId = crypto.randomUUID();
+    const campaignId = crypto.randomUUID();
+    const otherCampaignId = crypto.randomUUID();
+    const sharedLocationId = crypto.randomUUID();
+    const hiddenLocationId = crypto.randomUUID();
+    const foreignLocationId = crypto.randomUUID();
+    const characterId = crypto.randomUUID();
+    const secondCharacterId = crypto.randomUUID();
+
+    const insert = async (
+      table: string,
+      row: Record<string, unknown>
+    ): Promise<void> => {
+      const { error } = await admin.from(table).insert(row);
+      expect(error).toBeNull();
+    };
+
+    await insert("worlds", {
+      id: worldId,
+      name: "Token world",
+      setting_key: "ironlands",
+      owner_ids: [gm.userId],
+    });
+    await insert("worlds", {
+      id: otherWorldId,
+      name: "Foreign world",
+      setting_key: "ironlands",
+      owner_ids: [gm.userId],
+    });
+    await insert("campaigns", {
+      id: campaignId,
+      name: "Token campaign",
+      type: "co-op",
+      world_id: worldId,
+    });
+    await insert("campaigns", {
+      id: otherCampaignId,
+      name: "Other token campaign",
+      type: "co-op",
+      world_id: worldId,
+    });
+    await insert("campaign_members", {
+      campaign_id: campaignId,
+      user_id: gm.userId,
+      role: "gm",
+    });
+    await insert("campaign_members", {
+      campaign_id: campaignId,
+      user_id: player.userId,
+      role: "player",
+    });
+    await insert("campaign_members", {
+      campaign_id: otherCampaignId,
+      user_id: otherGm.userId,
+      role: "gm",
+    });
+    await insert("world_locations", {
+      id: sharedLocationId,
+      world_id: worldId,
+      name: "Shared location",
+      shared_with_players: true,
+    });
+    await insert("world_locations", {
+      id: hiddenLocationId,
+      world_id: worldId,
+      name: "Hidden location",
+      shared_with_players: false,
+    });
+    await insert("world_locations", {
+      id: foreignLocationId,
+      world_id: otherWorldId,
+      name: "Foreign location",
+      shared_with_players: true,
+    });
+    await insert("characters", {
+      id: characterId,
+      owner_id: player.userId,
+      campaign_id: campaignId,
+      name: "Token one",
+    });
+    await insert("characters", {
+      id: secondCharacterId,
+      owner_id: player.userId,
+      campaign_id: campaignId,
+      name: "Token two",
+    });
+
+    return {
+      gm,
+      otherGm,
+      player,
+      outsider,
+      admin,
+      worldId,
+      campaignId,
+      sharedLocationId,
+      hiddenLocationId,
+      foreignLocationId,
+      characterId,
+      secondCharacterId,
+    };
+  }
+
+  it("lets a campaign GM place and remove character tokens; a player and a non-member can do neither", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    const placed = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Character,
+        characterId: setup.characterId,
+        row: 0,
+        col: 0,
+      })
+    );
+    expect(placed.characterId).toBe(setup.characterId);
+
+    // A character stands on the map at most once per campaign.
+    await actAs(setup.gm, () =>
+      expect(
+        placeToken({
+          campaignId: setup.campaignId,
+          locationId: setup.sharedLocationId,
+          kind: TokenKind.Character,
+          characterId: setup.characterId,
+          row: 1,
+          col: 1,
+        })
+      ).rejects.toBeTruthy()
+    );
+
+    for (const person of [setup.player, setup.outsider]) {
+      await actAs(person, async () => {
+        await expect(
+          placeToken({
+            campaignId: setup.campaignId,
+            locationId: setup.sharedLocationId,
+            kind: TokenKind.Character,
+            characterId: setup.secondCharacterId,
+            row: 0,
+            col: 1,
+          })
+        ).rejects.toBeTruthy();
+        await expect(removeToken({ tokenId: placed.id })).rejects.toBeTruthy();
+      });
+    }
+
+    // The GM's token survives both attempts; the GM removes it for good.
+    const stillThere = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      })
+    );
+    expect(stillThere.map((token) => token.id)).toEqual([placed.id]);
+
+    await actAs(setup.gm, () => removeToken({ tokenId: placed.id }));
+    const afterRemoval = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      })
+    );
+    expect(afterRemoval).toEqual([]);
+  });
+
+  it("keeps a GM of another campaign on the same world out entirely", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    const placed = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Character,
+        characterId: setup.characterId,
+        row: 0,
+        col: 0,
+      })
+    );
+
+    await actAs(setup.otherGm, async () => {
+      const seen = await listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      });
+      expect(seen).toEqual([]);
+      await expect(
+        placeToken({
+          campaignId: setup.campaignId,
+          locationId: setup.sharedLocationId,
+          kind: TokenKind.Character,
+          characterId: setup.secondCharacterId,
+          row: 0,
+          col: 1,
+        })
+      ).rejects.toBeTruthy();
+      await expect(removeToken({ tokenId: placed.id })).rejects.toBeTruthy();
+    });
+
+    const rows = await setup.admin
+      .from("tokens")
+      .select("id")
+      .eq("id", placed.id);
+    expect(rows.error).toBeNull();
+    expect((rows.data ?? []).map((row) => row.id)).toEqual([placed.id]);
+  });
+
+  it("refuses a token outside the campaign's world, and deleting a character deletes its token", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    await actAs(setup.gm, () =>
+      expect(
+        placeToken({
+          campaignId: setup.campaignId,
+          locationId: setup.foreignLocationId,
+          kind: TokenKind.Character,
+          characterId: setup.characterId,
+          row: 0,
+          col: 0,
+        })
+      ).rejects.toBeTruthy()
+    );
+
+    const placed = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Character,
+        characterId: setup.characterId,
+        row: 0,
+        col: 0,
+      })
+    );
+
+    // The character's owner deletes the character (players write only
+    // their own characters); the token goes with it.
+    const deleted = await setup.player.client
+      .from("characters")
+      .delete()
+      .eq("id", setup.characterId);
+    expect(deleted.error).toBeNull();
+
+    const rows = await setup.admin
+      .from("tokens")
+      .select("id")
+      .eq("id", placed.id);
+    expect(rows.error).toBeNull();
+    expect(rows.data ?? []).toEqual([]);
+  });
+
+  it("shows a player tokens on a shared location and none on a hidden one", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    const shared = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Character,
+        characterId: setup.characterId,
+        row: 0,
+        col: 0,
+      })
+    );
+    await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.hiddenLocationId,
+        kind: TokenKind.Character,
+        characterId: setup.secondCharacterId,
+        row: 0,
+        col: 0,
+      })
+    );
+
+    const playerShared = await actAs(setup.player, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      })
+    );
+    expect(playerShared.map((token) => token.id)).toEqual([shared.id]);
+
+    const playerHidden = await actAs(setup.player, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.hiddenLocationId,
+      })
+    );
+    expect(playerHidden).toEqual([]);
+
+    const outsiderShared = await actAs(setup.outsider, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      })
+    );
+    expect(outsiderShared).toEqual([]);
+  });
+});
