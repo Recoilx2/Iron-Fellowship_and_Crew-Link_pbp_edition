@@ -1,0 +1,137 @@
+/** @vitest-environment jsdom */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot, Root } from "react-dom/client";
+import { ThemeProvider, createTheme } from "@mui/material";
+
+(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const getRulesetRow = vi.hoisted(() => vi.fn());
+
+vi.mock("react-router-dom", () => ({
+  useParams: () => ({ rulesetId: "copy-1" }),
+}));
+vi.mock("api-calls/rulesets/getRulesetRow", () => ({
+  getRulesetRow,
+}));
+vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
+vi.mock("components/shared/Layout/PageHeader", () => ({
+  PageHeader: (props: { label?: string }) => <h1>{props.label}</h1>,
+}));
+vi.mock("components/shared/Layout/PageContent", () => ({
+  PageContent: (props: { children?: React.ReactNode }) => (
+    <div>{props.children}</div>
+  ),
+}));
+
+type TestState = {
+  auth: { uid: string };
+};
+
+const state: TestState = {
+  auth: { uid: "me" },
+};
+vi.mock("stores/store", () => ({
+  useStore: (selector: (store: TestState) => unknown) => selector(state),
+}));
+
+import { RulesetBuilderPage } from "../RulesetBuilderPage";
+
+const theme = createTheme();
+
+function ownCopyRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "copy-1",
+    name: "Copy of Starforged",
+    creator: "me",
+    source: "user",
+    content: { _id: "starforged", type: "ruleset" },
+    settings: {},
+    copied_from: "starforged",
+    ...overrides,
+  };
+}
+
+describe("RulesetBuilderPage", () => {
+  let root: Root | undefined;
+  let container: HTMLDivElement | undefined;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+    state.auth.uid = "me";
+    vi.clearAllMocks();
+  });
+
+  async function renderPage() {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <RulesetBuilderPage />
+        </ThemeProvider>
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return container;
+  }
+
+  it("shows the conversation, documents and ruleset view areas to the creator", async () => {
+    getRulesetRow.mockResolvedValue(ownCopyRow());
+
+    const view = await renderPage();
+
+    expect(getRulesetRow).toHaveBeenCalledWith({ rulesetId: "copy-1" });
+    expect(view.textContent).toContain("Copy of Starforged");
+    expect(view.textContent).toContain("Conversation");
+    expect(view.textContent).toContain("Documents");
+    expect(view.textContent).toContain("Ruleset view");
+    expect(view.textContent).not.toContain(
+      "Only this ruleset's creator can open its builder."
+    );
+  });
+
+  it("refuses another signed-in user with the plain creator message", async () => {
+    state.auth.uid = "someone-else";
+    getRulesetRow.mockResolvedValue(ownCopyRow());
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain(
+      "Only this ruleset's creator can open its builder."
+    );
+    expect(view.textContent).not.toContain("Conversation");
+    expect(view.textContent).not.toContain("Documents");
+    expect(view.textContent).not.toContain("Ruleset view");
+  });
+
+  it("shows the error state when the row read fails, with no areas", async () => {
+    getRulesetRow.mockRejectedValue(new Error("rulesets request failed: boom"));
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("Error loading this ruleset.");
+    expect(view.textContent).not.toContain("Conversation");
+    expect(view.textContent).not.toContain(
+      "Only this ruleset's creator can open its builder."
+    );
+  });
+
+  it("refuses anyone when the ruleset has no row to create them", async () => {
+    getRulesetRow.mockResolvedValue(undefined);
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain(
+      "Only this ruleset's creator can open its builder."
+    );
+  });
+});
