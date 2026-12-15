@@ -57,7 +57,7 @@ describe("ruleset changes migration (#320)", () => {
     );
   });
 
-  it("enables row-level security and lets only the ruleset's creator read or write a ruleset's changes", () => {
+  it("enables row-level security, lets only the ruleset's creator read a ruleset's changes, and grants no direct writes", () => {
     const sql = text();
     assert.match(
       sql,
@@ -65,20 +65,46 @@ describe("ruleset changes migration (#320)", () => {
     );
     assert.match(
       sql,
-      /GRANT SELECT, INSERT, UPDATE, DELETE ON public\.ruleset_changes TO authenticated/i
+      /GRANT SELECT ON public\.ruleset_changes TO authenticated/i
     );
-    for (const operation of ["select", "insert", "update", "delete"]) {
-      assert.ok(
-        new RegExp(
-          `ruleset_changes_${operation}_creator[\\s\\S]*?source = 'user'[\\s\\S]*?creator = \\(select auth\\.uid\\(\\)\\)`,
-          "i"
-        ).test(sql),
-        `ruleset_changes ${operation} is not limited to the ruleset's creator`
-      );
-    }
+    assert.ok(
+      /ruleset_changes_select_creator[\s\S]*?source = 'user'[\s\S]*?creator = \(select auth\.uid\(\)\)/i.test(
+        sql
+      ),
+      "ruleset_changes select is not limited to the ruleset's creator"
+    );
+    assert.ok(
+      !/GRANT SELECT, INSERT/i.test(sql) &&
+        !/CREATE POLICY "ruleset_changes_(insert|update|delete)_creator"/i.test(
+          sql
+        ),
+      "signed-in users can write change history rows directly, bypassing apply_ruleset_change"
+    );
     assert.ok(
       !/\bTO\s+anon\b/i.test(sql),
       "signed-out users are granted a ruleset change table or function"
+    );
+  });
+
+  it("pins the apply function's search_path, execute revocation and row locks", () => {
+    const sql = text();
+    assert.ok(
+      /SECURITY DEFINER\s+SET search_path = ''/i.test(sql),
+      "apply_ruleset_change does not pin an empty search_path"
+    );
+    assert.ok(
+      /REVOKE EXECUTE ON FUNCTION public\.apply_ruleset_change\([\s\S]*?FROM PUBLIC, anon/i.test(
+        sql
+      ),
+      "apply_ruleset_change is not revoked from PUBLIC and anon before the authenticated grant"
+    );
+    assert.ok(
+      /FROM public\.rulesets AS r[\s\S]*?FOR UPDATE;/i.test(sql),
+      "the ruleset row is not locked before the stale check"
+    );
+    assert.ok(
+      /only a pending proposal can be applied/i.test(sql),
+      "a proposal that is not pending is not refused"
     );
   });
 

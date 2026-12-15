@@ -190,6 +190,18 @@ describe.skipIf(!config)("applying a ruleset change (#320)", () => {
       .eq("ruleset_id", row.id);
     expect(otherRead.error).toBeNull();
     expect(otherRead.data).toEqual([]);
+
+    // Even the creator cannot write a history row directly: rows are
+    // recorded only by apply_ruleset_change, with their content write.
+    const forged = await creator.client.from("ruleset_changes").insert({
+      ruleset_id: row.id,
+      change: addMove,
+      before_object: null,
+      after_object: move,
+      applied_by: creator.userId,
+    });
+    expect(forged.error).toBeTruthy();
+    expect(await readChanges(row.id)).toHaveLength(1);
   });
 
   it("refuses a non-creator and changes nothing", { timeout: 120000 }, async () => {

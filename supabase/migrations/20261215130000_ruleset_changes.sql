@@ -6,9 +6,10 @@
 -- module's apply result, #310/#311), who applied it and when, and
 -- whether it has been undone. `undo_of` names the change an undo row
 -- undoes (null for a normal apply), so the history can tell an undo
--- from a proposal apply. Only that ruleset's creator reads or writes
--- these rows (decision #307); the creator check is written out in the
--- policies as the rulesets table's own write policies write it.
+-- from a proposal apply. Only that ruleset's creator reads these rows
+-- (decision #307); nobody writes them directly -- every write happens
+-- inside the function below, in the same transaction as the content
+-- it records, so a history row always matches a content write.
 --
 -- `apply_ruleset_change` is the one write path: in a single transaction
 -- it refuses anyone but the ruleset's creator (checked here, never
@@ -52,9 +53,12 @@ CREATE INDEX IF NOT EXISTS ruleset_changes_by_ruleset
 
 ALTER TABLE public.ruleset_changes ENABLE ROW LEVEL SECURITY;
 
--- The ruleset's creator, and nobody else, reads and writes its change
--- history. The checks name the row's own ruleset (plus the creator
--- lookup on the rulesets table), never re-querying this table.
+-- The ruleset's creator, and nobody else, reads its change history.
+-- The check names the row's own ruleset (plus the creator lookup on
+-- the rulesets table), never re-querying this table. There are no
+-- write policies and no write grants: signed-in users cannot insert,
+-- update or delete a history row directly, so a row can neither be
+-- forged nor marked undone outside the apply function below.
 DROP POLICY IF EXISTS "ruleset_changes_select_creator" ON public.ruleset_changes;
 CREATE POLICY "ruleset_changes_select_creator" ON public.ruleset_changes
   FOR SELECT TO authenticated USING (
@@ -67,49 +71,11 @@ CREATE POLICY "ruleset_changes_select_creator" ON public.ruleset_changes
   );
 
 DROP POLICY IF EXISTS "ruleset_changes_insert_creator" ON public.ruleset_changes;
-CREATE POLICY "ruleset_changes_insert_creator" ON public.ruleset_changes
-  FOR INSERT TO authenticated WITH CHECK (
-    applied_by = (select auth.uid())
-    AND EXISTS (
-      SELECT 1 FROM public.rulesets AS r
-      WHERE r.id = ruleset_changes.ruleset_id
-        AND r.source = 'user'
-        AND r.creator = (select auth.uid())
-    )
-  );
-
 DROP POLICY IF EXISTS "ruleset_changes_update_creator" ON public.ruleset_changes;
-CREATE POLICY "ruleset_changes_update_creator" ON public.ruleset_changes
-  FOR UPDATE TO authenticated
-  USING (
-    EXISTS (
-      SELECT 1 FROM public.rulesets AS r
-      WHERE r.id = ruleset_changes.ruleset_id
-        AND r.source = 'user'
-        AND r.creator = (select auth.uid())
-    )
-  )
-  WITH CHECK (
-    EXISTS (
-      SELECT 1 FROM public.rulesets AS r
-      WHERE r.id = ruleset_changes.ruleset_id
-        AND r.source = 'user'
-        AND r.creator = (select auth.uid())
-    )
-  );
-
 DROP POLICY IF EXISTS "ruleset_changes_delete_creator" ON public.ruleset_changes;
-CREATE POLICY "ruleset_changes_delete_creator" ON public.ruleset_changes
-  FOR DELETE TO authenticated USING (
-    EXISTS (
-      SELECT 1 FROM public.rulesets AS r
-      WHERE r.id = ruleset_changes.ruleset_id
-        AND r.source = 'user'
-        AND r.creator = (select auth.uid())
-    )
-  );
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.ruleset_changes TO authenticated;
+REVOKE INSERT, UPDATE, DELETE ON public.ruleset_changes FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.ruleset_changes TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.apply_ruleset_change(
   p_ruleset_id text,
