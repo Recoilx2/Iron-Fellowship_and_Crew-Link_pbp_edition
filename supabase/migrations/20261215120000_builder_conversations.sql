@@ -231,7 +231,7 @@ CREATE OR REPLACE FUNCTION private.builder_proposal_state_transition()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN

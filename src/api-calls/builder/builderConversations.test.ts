@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("notistack", () => ({
+  enqueueSnackbar: vi.fn(),
+}));
+
+import { enqueueSnackbar } from "notistack";
 import { createBuilderConversation } from "api-calls/builder/createBuilderConversation";
 import { listBuilderConversations } from "api-calls/builder/listBuilderConversations";
 import { fetchBuilderConversation } from "api-calls/builder/fetchBuilderConversation";
@@ -64,6 +69,7 @@ function chain(table: string) {
 }
 
 beforeEach(() => {
+  vi.mocked(enqueueSnackbar).mockClear();
   state.userId = "creator-1";
   state.inserted = [];
   state.upserted = [];
@@ -350,5 +356,60 @@ describe("builder conversations client", () => {
       saveBuilderSettings({ model: "test-model" })
     ).rejects.toThrow(/logged in/i);
     expect(state.upserted).toEqual([]);
+  });
+
+  it("shows a friendly error with a reference when a builder call fails", async () => {
+    const consoleSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      await expect(
+        createBuilderConversation({ rulesetId: "  " })
+      ).rejects.toThrow(/ruleset/i);
+      await expect(
+        saveBuilderProposalState({
+          messageId: "message-1",
+          state: "pending" as unknown as "applied",
+        })
+      ).rejects.toThrow(/applied|dismissed/i);
+      await expect(listBuilderConversations({ rulesetId: "" })).rejects.toThrow(
+        /ruleset/i
+      );
+      await expect(
+        fetchBuilderConversation({ conversationId: "" })
+      ).rejects.toThrow(/conversation/i);
+
+      state.userId = null;
+      await expect(saveBuilderSettings({ model: "test-model" })).rejects.toThrow(
+        /logged in/i
+      );
+      await expect(fetchBuilderSettings()).rejects.toThrow(/logged in/i);
+    } finally {
+      consoleSpy.mockRestore();
+    }
+
+    const messages = vi
+      .mocked(enqueueSnackbar)
+      .mock.calls.map(([message]) => message as string);
+    expect(messages).toEqual([
+      expect.stringMatching(
+        /^Failed to start conversation\. \(ref: [A-Z0-9]{6}\)$/
+      ),
+      expect.stringMatching(
+        /^Failed to save the proposal state\. \(ref: [A-Z0-9]{6}\)$/
+      ),
+      expect.stringMatching(
+        /^Failed to read builder conversations\. \(ref: [A-Z0-9]{6}\)$/
+      ),
+      expect.stringMatching(
+        /^Failed to read builder conversation\. \(ref: [A-Z0-9]{6}\)$/
+      ),
+      expect.stringMatching(
+        /^Failed to save builder settings\. \(ref: [A-Z0-9]{6}\)$/
+      ),
+      expect.stringMatching(
+        /^Failed to read builder settings\. \(ref: [A-Z0-9]{6}\)$/
+      ),
+    ]);
   });
 });

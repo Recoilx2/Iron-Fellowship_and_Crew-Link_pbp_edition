@@ -1,4 +1,5 @@
 import { getSupabaseClient } from "config/supabase.config";
+import { createApiFunction } from "api-calls/createApiFunction";
 import type { BuilderConversationWithMessages } from "./_builder.type";
 import {
   BUILDER_CONVERSATIONS_TABLE,
@@ -16,9 +17,10 @@ import {
  * owner, so another user's read is indistinguishable from a missing
  * conversation and leaks nothing. A failed read rejects.
  */
-export async function fetchBuilderConversation(params: {
-  conversationId: string;
-}): Promise<BuilderConversationWithMessages | null> {
+export const fetchBuilderConversation = createApiFunction<
+  { conversationId: string },
+  BuilderConversationWithMessages | null
+>(async (params) => {
   const { conversationId } = params;
   if (!conversationId || conversationId.trim().length === 0) {
     throw new Error("A conversation is required to read it.");
@@ -59,4 +61,4 @@ export async function fetchBuilderConversation(params: {
       })
     ),
   };
-}
+}, "Failed to read builder conversation.");

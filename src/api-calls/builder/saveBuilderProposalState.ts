@@ -1,4 +1,5 @@
 import { getSupabaseClient } from "config/supabase.config";
+import { createApiFunction } from "api-calls/createApiFunction";
 import { BUILDER_MESSAGES_TABLE } from "./_getRef";
 
 /**
@@ -16,10 +17,10 @@ export type BuilderProposalOutcome = "applied" | "dismissed";
  * anyone else's update matches no row, which reads as "message not
  * found", and the database refuses a move that is not from pending.
  */
-export async function saveBuilderProposalState(params: {
-  messageId: string;
-  state: BuilderProposalOutcome;
-}): Promise<void> {
+export const saveBuilderProposalState = createApiFunction<
+  { messageId: string; state: BuilderProposalOutcome },
+  void
+>(async (params) => {
   const { messageId, state } = params;
   if (!messageId || messageId.trim().length === 0) {
     throw new Error("A message is required to save a proposal state.");
@@ -37,4 +38,4 @@ export async function saveBuilderProposalState(params: {
   if (error || !data || data.length === 0) {
     throw error ?? new Error("Message not found.");
   }
-}
+}, "Failed to save the proposal state.");

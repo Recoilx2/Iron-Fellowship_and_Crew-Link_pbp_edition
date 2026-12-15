@@ -1,4 +1,5 @@
 import { getSupabaseClient } from "config/supabase.config";
+import { createApiFunction } from "api-calls/createApiFunction";
 import type { BuilderConversationWithId } from "./_builder.type";
 import {
   BUILDER_CONVERSATIONS_TABLE,
@@ -13,9 +14,10 @@ import {
  * another signed-in user sees none. A failed read rejects rather than
  * reading as an empty list.
  */
-export async function listBuilderConversations(params: {
-  rulesetId: string;
-}): Promise<BuilderConversationWithId[]> {
+export const listBuilderConversations = createApiFunction<
+  { rulesetId: string },
+  BuilderConversationWithId[]
+>(async (params) => {
   const { rulesetId } = params;
   if (!rulesetId || rulesetId.trim().length === 0) {
     throw new Error("A ruleset is required to list conversations.");
@@ -34,4 +36,4 @@ export async function listBuilderConversations(params: {
     ownerId: row.owner_id,
     ...conversationRowToDocument(row),
   }));
-}
+}, "Failed to read builder conversations.");

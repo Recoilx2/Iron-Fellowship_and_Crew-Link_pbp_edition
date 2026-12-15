@@ -1,4 +1,5 @@
 import { getSupabaseClient } from "config/supabase.config";
+import { createApiFunction } from "api-calls/createApiFunction";
 import { BUILDER_CONVERSATIONS_TABLE } from "./_getRef";
 
 /**
@@ -7,10 +8,10 @@ import { BUILDER_CONVERSATIONS_TABLE } from "./_getRef";
  * on the conversation access rules. The id is generated here so the
  * insert needs no RETURNING clause (notes convention, #69).
  */
-export async function createBuilderConversation(params: {
-  rulesetId: string;
-  title?: string;
-}): Promise<string> {
+export const createBuilderConversation = createApiFunction<
+  { rulesetId: string; title?: string },
+  string
+>(async (params) => {
   const { rulesetId, title } = params;
   if (!rulesetId || rulesetId.trim().length === 0) {
     throw new Error("A ruleset is required to start a conversation.");
@@ -35,4 +36,4 @@ export async function createBuilderConversation(params: {
     throw error;
   }
   return id;
-}
+}, "Failed to start conversation.");

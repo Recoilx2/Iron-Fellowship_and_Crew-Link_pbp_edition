@@ -170,6 +170,12 @@ describe("builder conversations migration (#315)", () => {
       ),
       "the guard is not triggered on builder_messages proposal_state"
     );
+    assert.ok(
+      /CREATE OR REPLACE FUNCTION private\.builder_proposal_state_transition\(\)[\s\S]*?SET search_path = ''/.test(
+        sql
+      ),
+      "the guard does not pin an empty search_path"
+    );
   });
 
   it("keeps updated_at fresh and removes nothing", () => {
