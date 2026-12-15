@@ -28,19 +28,35 @@ import EraseIcon from "@mui/icons-material/FormatColorReset";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { backgroundColors } from "./backgroundColors";
 import CursorIcon from "@mui/icons-material/TouchApp";
+import PersonIcon from "@mui/icons-material/Person";
+import {
+  PlaceTokenChooserDialog,
+  TokenCharacterOption,
+} from "./PlaceTokenChooserDialog";
 
 export interface MapToolChooserProps {
   currentTool?: MapTool;
   setCurrentTool: (tool?: MapTool) => void;
   locations: Record<string, LocationWithGMProperties>;
   currentLocationId: string;
+  /** Tokens are placed from the campaign page by its GMs only. */
+  canPlaceTokens?: boolean;
+  tokenCharacters?: TokenCharacterOption[];
 }
 
 export function MapToolChooser(props: MapToolChooserProps) {
-  const { currentTool, setCurrentTool, locations, currentLocationId } = props;
+  const {
+    currentTool,
+    setCurrentTool,
+    locations,
+    currentLocationId,
+    canPlaceTokens,
+    tokenCharacters = [],
+  } = props;
 
   const [addMoveLocationChooserOpen, setAddMoveLocationChooserOpen] =
     useState(false);
+  const [placeTokenChooserOpen, setPlaceTokenChooserOpen] = useState(false);
 
   const [backgroundColorChooserOpen, setBackgroundColorChooserOpen] =
     useState(false);
@@ -59,6 +75,8 @@ export function MapToolChooser(props: MapToolChooserProps) {
       currentTool?.type === MapTools.BackgroundEraser
     ) {
       return "_paintBG";
+    } else if (currentTool?.type === MapTools.PlaceToken) {
+      return "_placeToken";
     }
     return "_cursor";
   };
@@ -78,6 +96,9 @@ export function MapToolChooser(props: MapToolChooserProps) {
     } else if (toolName === "_paintBG") {
       setCurrentTool(undefined);
       setBackgroundColorChooserOpen(true);
+    } else if (toolName === "_placeToken") {
+      setCurrentTool(undefined);
+      setPlaceTokenChooserOpen(true);
     } else if (toolName) {
       setCurrentTool({
         type: MapTools.AddLocation,
@@ -239,6 +260,24 @@ export function MapToolChooser(props: MapToolChooserProps) {
               <MoveIcon sx={{ color: "#fff" }} />
             </ToggleButton>
           </Tooltip>
+          {canPlaceTokens && (
+            <Tooltip title={"Place Token"}>
+              <ToggleButton
+                value={"_placeToken"}
+                aria-label={"Place Token"}
+                sx={(theme) => ({
+                  bgcolor:
+                    currentTool?.type === MapTools.PlaceToken
+                      ? theme.palette.grey[
+                          theme.palette.mode === "dark" ? 700 : 600
+                        ]
+                      : undefined,
+                })}
+              >
+                <PersonIcon sx={{ color: "#fff" }} />
+              </ToggleButton>
+            </Tooltip>
+          )}
         </ToggleButtonGroup>
         <Tooltip
           enterTouchDelay={0}
@@ -263,6 +302,18 @@ export function MapToolChooser(props: MapToolChooserProps) {
           <HelpIcon color={"info"} sx={{ ml: 2 }} />
         </Tooltip>
       </Box>
+      <PlaceTokenChooserDialog
+        open={placeTokenChooserOpen}
+        onClose={() => setPlaceTokenChooserOpen(false)}
+        characters={tokenCharacters}
+        onCharacterSelected={(characterId) => {
+          setCurrentTool({
+            type: MapTools.PlaceToken,
+            characterId,
+          });
+          setPlaceTokenChooserOpen(false);
+        }}
+      />
       <AddMoveLocationChooserDialog
         open={addMoveLocationChooserOpen}
         onClose={() => setAddMoveLocationChooserOpen(false)}

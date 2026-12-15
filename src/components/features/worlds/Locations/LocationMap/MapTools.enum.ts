@@ -6,6 +6,7 @@ export enum MapTools {
   MoveLocation,
   BackgroundPaint,
   BackgroundEraser,
+  PlaceToken,
 }
 
 interface BaseMapTool {
@@ -30,13 +31,18 @@ export interface BackgroundPaintTool extends BaseMapTool {
 export interface BackgroundEraserTool extends BaseMapTool {
   type: MapTools.BackgroundEraser;
 }
+export interface PlaceTokenTool extends BaseMapTool {
+  type: MapTools.PlaceToken;
+  characterId: string;
+}
 
 export type MapTool =
   | AddLocationTool
   | AddPathTool
   | MoveLocationTool
   | BackgroundPaintTool
-  | BackgroundEraserTool;
+  | BackgroundEraserTool
+  | PlaceTokenTool;
 
 export const draggableMapTools = [
   MapTools.BackgroundPaint,

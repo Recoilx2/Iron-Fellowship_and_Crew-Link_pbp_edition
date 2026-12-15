@@ -1,0 +1,216 @@
+import { test, expect, type Page } from "@playwright/test";
+import {
+  campaignUrl,
+  createCampaignAs,
+  createPerson,
+  deleteCampaignAsAdmin,
+  deletePerson,
+  joinCampaignAs,
+  signInAs,
+  stackConfig,
+  type E2EPerson,
+  type StackConfig,
+} from "./fixtures";
+
+/**
+ * Character tokens on a location's hex map (ticket #335): a campaign GM
+ * places two character tokens from the campaign page's Locations tab,
+ * removes one with the same tool, reloads and still sees the other; the
+ * same map on a character sheet's world side shows no tokens, because
+ * tokens belong to the campaign page alone.
+ *
+ * Nothing here may skip: setup throws without a running stack copy, so a
+ * misconfigured run fails instead of passing silently.
+ */
+
+const LOCATION_NAME = "E2E Token Location";
+const ALDA = "E2E Alda Tokenhero";
+const BORIN = "E2E Borin Tokenhero";
+
+test.describe("character tokens on a location map", () => {
+  let config: StackConfig;
+  let gm: E2EPerson;
+  let player: E2EPerson;
+  let people: E2EPerson[] = [];
+  let campaignId: string;
+  let worldId: string;
+  let aldaId: string;
+  const campaignName = `E2E Tokens ${Date.now()}`;
+
+  test.beforeAll(async () => {
+    config = stackConfig();
+    gm = await createPerson(config, "e2e-tokens-gm");
+    player = await createPerson(config, "e2e-tokens-player");
+    people = [gm, player];
+    // Co-op makes the founder a GM of the campaign.
+    campaignId = await createCampaignAs(gm, campaignName, "co-op");
+    await joinCampaignAs(player, campaignId);
+
+    worldId = crypto.randomUUID();
+    const { error: worldError } = await gm.client.from("worlds").insert({
+      id: worldId,
+      name: "E2E Token world",
+      setting_key: "ironlands",
+      owner_ids: [gm.userId],
+    });
+    if (worldError) {
+      throw new Error(`e2e: could not create world: ${worldError.message}`);
+    }
+    const { error: linkError } = await gm.client
+      .from("campaigns")
+      .update({ world_id: worldId })
+      .eq("id", campaignId);
+    if (linkError) {
+      throw new Error(`e2e: could not link world: ${linkError.message}`);
+    }
+    const { error: locationError } = await gm.client
+      .from("world_locations")
+      .insert({
+        id: crypto.randomUUID(),
+        world_id: worldId,
+        name: LOCATION_NAME,
+        shared_with_players: true,
+        show_map: true,
+      });
+    if (locationError) {
+      throw new Error(
+        `e2e: could not create location: ${locationError.message}`
+      );
+    }
+    // Two campaign characters, one per owner: a player holds at most one
+    // active character per campaign, and character inserts are
+    // owner-only, so each row goes through its owner's client. Ids are
+    // generated here so the inserts need no RETURNING clause (the #69
+    // pattern).
+    aldaId = crypto.randomUUID();
+    const borinId = crypto.randomUUID();
+    const { error: aldaError } = await player.client.from("characters").insert({
+      id: aldaId,
+      owner_id: player.userId,
+      campaign_id: campaignId,
+      world_id: worldId,
+      name: ALDA,
+    });
+    if (aldaError) {
+      throw new Error(
+        `e2e: could not create player character: ${aldaError.message}`
+      );
+    }
+    const { error: borinError } = await gm.client.from("characters").insert({
+      id: borinId,
+      owner_id: gm.userId,
+      campaign_id: campaignId,
+      world_id: worldId,
+      name: BORIN,
+    });
+    if (borinError) {
+      throw new Error(
+        `e2e: could not create GM character: ${borinError.message}`
+      );
+    }
+  });
+
+  test.afterAll(async () => {
+    if (campaignId) {
+      await deleteCampaignAsAdmin(config, campaignId).catch(() => undefined);
+    }
+    if (worldId) {
+      try {
+        await gm.client.from("worlds").delete().eq("id", worldId);
+      } catch {
+        // Cleanup only.
+      }
+    }
+    await Promise.all(
+      people.map((person) =>
+        deletePerson(config, person.userId).catch(() => undefined)
+      )
+    );
+    people = [];
+  });
+
+  function tokenOnMap(page: Page, characterName: string) {
+    return page.locator("g.token").filter({ hasText: characterName });
+  }
+
+  // The token stands on the hex it was placed on: its box sits inside
+  // that hexagon's box.
+  async function expectTokenInHex(
+    page: Page,
+    characterName: string,
+    hexIndex: number
+  ) {
+    const token = tokenOnMap(page, characterName);
+    await expect(token).toBeVisible();
+    const hexBox = await page
+      .locator("polygon.hexagon")
+      .nth(hexIndex)
+      .boundingBox();
+    const tokenBox = await token.boundingBox();
+    expect(hexBox).not.toBeNull();
+    expect(tokenBox).not.toBeNull();
+    if (!hexBox || !tokenBox) return;
+    const tokenCenterX = tokenBox.x + tokenBox.width / 2;
+    const tokenCenterY = tokenBox.y + tokenBox.height / 2;
+    expect(tokenCenterX).toBeGreaterThanOrEqual(hexBox.x);
+    expect(tokenCenterX).toBeLessThanOrEqual(hexBox.x + hexBox.width);
+    expect(tokenCenterY).toBeGreaterThanOrEqual(hexBox.y);
+    expect(tokenCenterY).toBeLessThanOrEqual(hexBox.y + hexBox.height);
+  }
+
+  async function openLocationMap(page: Page) {
+    const sections = page.getByRole("tablist", {
+      name: "Campaign sections",
+    });
+    await sections.getByRole("tab", { name: "Locations" }).click();
+    await expect(page.getByText(LOCATION_NAME).first()).toBeVisible();
+    await page.getByText(LOCATION_NAME).first().click();
+    await expect(page.locator("polygon.hexagon").first()).toBeVisible();
+  }
+
+  async function placeOrRemoveToken(
+    page: Page,
+    characterName: string,
+    hexIndex: number
+  ) {
+    await page.getByRole("button", { name: "Place Token" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: characterName }).click();
+    await page.locator("polygon.hexagon").nth(hexIndex).click();
+  }
+
+  test("a GM places two tokens, removes one, reloads to see the other; a character sheet shows none", async ({
+    page,
+  }) => {
+    await signInAs(page, config, gm, campaignUrl(campaignId));
+    await openLocationMap(page);
+
+    await placeOrRemoveToken(page, ALDA, 0);
+    await expectTokenInHex(page, ALDA, 0);
+
+    await placeOrRemoveToken(page, BORIN, 1);
+    await expectTokenInHex(page, BORIN, 1);
+
+    // Clicking the cell a character's token stands on, with the token
+    // tool armed for that character, removes it.
+    await placeOrRemoveToken(page, ALDA, 0);
+    await expect(tokenOnMap(page, ALDA)).toHaveCount(0);
+    await expect(tokenOnMap(page, BORIN)).toBeVisible();
+
+    // The remaining token is still there after a reload.
+    await page.reload();
+    await openLocationMap(page);
+    await expectTokenInHex(page, BORIN, 1);
+    await expect(tokenOnMap(page, ALDA)).toHaveCount(0);
+
+    // The same map from a character sheet in this campaign (which sets
+    // the same current campaign) shows no tokens at all. The sheet is
+    // Alda's owner's: only she can open it.
+    await signInAs(page, config, player, `/characters/${aldaId}?tab=location`);
+    await expect(page.getByText(LOCATION_NAME).first()).toBeVisible();
+    await page.getByText(LOCATION_NAME).first().click();
+    await expect(page.locator("polygon.hexagon").first()).toBeVisible();
+    await expect(page.locator("g.token")).toHaveCount(0);
+  });
+});

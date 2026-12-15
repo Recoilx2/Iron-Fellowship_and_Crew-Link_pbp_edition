@@ -16,12 +16,16 @@ import {
   MapStrokeColors,
 } from "types/Locations.type";
 import { useStore } from "stores/store";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MapTool, MapTools, draggableMapTools } from "./MapTools.enum";
 import { MapToolChooser } from "./MapToolChooser";
 import { LocationItemAvatar } from "./LocationItemAvatar";
 import { checkIsLocationCell, getValidLocations } from "./checkIsLocationCell";
 import { LocationWithGMProperties } from "stores/world/currentWorld/locations/locations.slice.type";
+import { useIsOnCampaignPage } from "hooks/useIsOnCampaignPage";
+import { currentUserIsGm } from "stores/currentUserIsGm";
+import { TokenKind } from "api-calls/world/tokens/_token.type";
+import { groupTokensByCell } from "./tokensByCell";
 import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { locationConfigs } from "config/locations.config";
 import { useRoller } from "stores/appState/useRoller";
@@ -104,6 +108,51 @@ export function LocationMap(props: LocationMapProps) {
   const moveLocation = useStore(
     (store) => store.worlds.currentWorld.currentWorldLocations.moveLocation
   );
+
+  // Tokens show only on the campaign page (matched by route, not the
+  // store's current campaign, which a character sheet also sets), and
+  // only its GMs place them. The database enforces the same rules.
+  const isOnCampaignPage = useIsOnCampaignPage();
+  const isCampaignGm = useStore((store) => currentUserIsGm(store));
+  const campaignId = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaignId
+  );
+  const characterMap = useStore(
+    (store) => store.campaigns.currentCampaign.characters.characterMap
+  );
+  const loadTokens = useStore((store) => store.tokens.loadTokens);
+  const placeCharacterToken = useStore(
+    (store) => store.tokens.placeCharacterToken
+  );
+  const removePlacedToken = useStore((store) => store.tokens.removeToken);
+  const tokensOnLocation = useStore((store) =>
+    campaignId
+      ? store.tokens.tokensByCampaignLocation[campaignId]?.[locationId]
+      : undefined
+  );
+
+  useEffect(() => {
+    if (isOnCampaignPage && campaignId) {
+      loadTokens(campaignId, locationId).catch(() => {});
+    }
+  }, [isOnCampaignPage, campaignId, locationId, loadTokens]);
+
+  const canPlaceTokens = isOnCampaignPage && isCampaignGm;
+
+  const tokensByCell =
+    isOnCampaignPage && tokensOnLocation
+      ? groupTokensByCell(
+          Object.values(tokensOnLocation),
+          Object.fromEntries(
+            Object.entries(characterMap).map(([id, character]) => [
+              id,
+              character.name,
+            ])
+          ),
+          rows,
+          cols
+        )
+      : new Map<string, { tokenId: string; name: string }[]>();
 
   const [mapTool, setMapTool] = useState<MapTool>();
 
@@ -189,6 +238,34 @@ export function LocationMap(props: LocationMapProps) {
           locationIds: filteredLocationIds,
           parentCell: cellRef,
         });
+      }
+    } else if (mapTool?.type === MapTools.PlaceToken) {
+      // Clicking the cell a character's token stands on removes it;
+      // clicking another cell places it. Moving a placed token to a
+      // different cell is a later ticket, so a token standing elsewhere
+      // is left where it is.
+      if (campaignId && tokensOnLocation) {
+        const existing = Object.values(tokensOnLocation).find(
+          (token) =>
+            token.kind === TokenKind.Character &&
+            token.characterId === mapTool.characterId
+        );
+        if (existing && existing.row === row && existing.col === col) {
+          removePlacedToken(campaignId, locationId, existing.id).catch(
+            () => {}
+          );
+          setMapTool(undefined);
+        } else if (!existing) {
+          placeCharacterToken(
+            campaignId,
+            locationId,
+            mapTool.characterId,
+            row,
+            col
+          )
+            .then(() => setMapTool(undefined))
+            .catch(() => {});
+        }
       }
     } else if (mapTool?.type === MapTools.BackgroundEraser) {
       updateLocation(locationId, {
@@ -383,6 +460,7 @@ export function LocationMap(props: LocationMapProps) {
                     size={hexSize}
                     locationMap={locationMap}
                     mapEntry={mapEntry ?? undefined}
+                    tokens={tokensByCell.get(`${row}-${col}`)}
                     pathConnections={pathConnections}
                     buttonLabel={getHexLocationName(hexLocationIds)}
                     opensMenu={hexLocationIds.length > 1}
@@ -504,6 +582,10 @@ export function LocationMap(props: LocationMapProps) {
           setCurrentTool={setMapTool}
           locations={locationMap}
           currentLocationId={locationId}
+          canPlaceTokens={canPlaceTokens}
+          tokenCharacters={Object.entries(characterMap).map(
+            ([id, character]) => ({ id, name: character.name })
+          )}
         />
       </Box>
     </Box>
