@@ -6,7 +6,6 @@ import {
   MAX_BUILDER_DOCUMENT_BYTES,
   builderDocumentPath,
   listBuilderDocuments,
-  readBuilderDocumentText,
   removeBuilderDocument,
   uploadBuilderDocument,
 } from "api-calls/rulesets/builderDocuments";
@@ -39,6 +38,16 @@ function markdownFile(): File {
   return new File([RULES_TEXT], "invented-rules.md", {
     type: "text/markdown",
   });
+}
+
+async function readStoredText(person: LivePerson, path: string): Promise<string> {
+  const { data, error } = await person.client.storage
+    .from(BUILDER_DOCUMENTS_BUCKET)
+    .download(path);
+  if (error || !data) {
+    throw new Error(`stored document unreadable: ${error?.message}`);
+  }
+  return data.text();
 }
 
 // Seam under test: the private builder-documents bucket and the client
@@ -89,12 +98,12 @@ describe.skipIf(!config)("builder documents end to end", () => {
     await expect(
       listBuilderDocuments(owner.userId, rulesetId)
     ).resolves.toEqual([document]);
-    await expect(readBuilderDocumentText(document.path)).resolves.toBe(
+    await expect(readStoredText(owner, document.path)).resolves.toBe(
       RULES_TEXT
     );
 
-    // Another user cannot read the file even with its exact path, list
-    // the owner's folder, or resolve it through the client read.
+    // Another user cannot read the file even with its exact path, and
+    // cannot list the owner's folder.
     const outsiderDownload = await other.client.storage
       .from(BUILDER_DOCUMENTS_BUCKET)
       .download(document.path);
@@ -103,10 +112,6 @@ describe.skipIf(!config)("builder documents end to end", () => {
       .from(BUILDER_DOCUMENTS_BUCKET)
       .list(`${owner.userId}/${rulesetId}`);
     expect(outsiderList.data ?? []).toEqual([]);
-    await signOut();
-    await signInAs(other);
-    await expect(readBuilderDocumentText(document.path)).rejects.toBeTruthy();
-    await signOut();
 
     // Nor can they delete it: the file still reads for its uploader.
     const outsiderRemove = await other.client.storage
@@ -115,7 +120,7 @@ describe.skipIf(!config)("builder documents end to end", () => {
     expect(outsiderRemove.error).toBeNull();
     expect(outsiderRemove.data ?? []).toEqual([]);
     await signInAs(owner);
-    await expect(readBuilderDocumentText(document.path)).resolves.toBe(
+    await expect(readStoredText(owner, document.path)).resolves.toBe(
       RULES_TEXT
     );
 

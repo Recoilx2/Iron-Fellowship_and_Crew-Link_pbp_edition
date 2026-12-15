@@ -127,20 +127,6 @@ export async function uploadBuilderDocument(
   return uploadBuilderDocumentText(uid, rulesetId, file.name, text);
 }
 
-/**
- * Reads one stored document back as text with the caller's own token, so
- * another user's path resolves to nothing.
- */
-export async function readBuilderDocumentText(path: string): Promise<string> {
-  const { data, error } = await getSupabaseClient()
-    .storage.from(BUILDER_DOCUMENTS_BUCKET)
-    .download(path);
-  if (error || !data) {
-    throw error ?? new Error("Failed to load builder document.");
-  }
-  return data.text();
-}
-
 export async function removeBuilderDocument(path: string): Promise<void> {
   const { error } = await getSupabaseClient()
     .storage.from(BUILDER_DOCUMENTS_BUCKET)
