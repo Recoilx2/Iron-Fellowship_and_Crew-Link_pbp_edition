@@ -9,6 +9,7 @@ import { ThemeProvider, createTheme } from "@mui/material";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const getRulesetRow = vi.hoisted(() => vi.fn());
+const listBuilderDocuments = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ rulesetId: "copy-1" }),
@@ -16,6 +17,20 @@ vi.mock("react-router-dom", () => ({
 vi.mock("api-calls/rulesets/getRulesetRow", () => ({
   getRulesetRow,
 }));
+// The documents area lists storage on open; this suite proves the page's
+// creator gate, so the listing is an empty boundary stub.
+vi.mock("api-calls/rulesets/builderDocuments", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("api-calls/rulesets/builderDocuments")
+    >();
+  return {
+    ...actual,
+    listBuilderDocuments,
+    uploadBuilderDocument: vi.fn(),
+    removeBuilderDocument: vi.fn(),
+  };
+});
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
   PageHeader: (props: { label?: string }) => <h1>{props.label}</h1>,
@@ -68,6 +83,7 @@ describe("RulesetBuilderPage", () => {
   });
 
   async function renderPage() {
+    listBuilderDocuments.mockResolvedValue([]);
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
