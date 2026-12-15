@@ -8,8 +8,8 @@
 // the three sides cannot drift.
 import { createGmAssistantHandler } from "../gm-assistant/handler.ts";
 import { isGmAssistantPath } from "../gm-assistant/protocol.ts";
-import { parseJwkSet } from "../gm-assistant/env.ts";
-import { logServerError } from "../gm-assistant/log.ts";
+import { parseJwkSet } from "../_shared/ai/caller.ts";
+import { logServerError } from "../_shared/ai/log.ts";
 
 // The public JWKS every caller token is verified against (RS256,
 // ticket #152). Missing or malformed key material is a broken deployment,
