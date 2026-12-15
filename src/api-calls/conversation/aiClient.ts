@@ -93,16 +93,18 @@ interface ErrorBody {
  * This already logs, so wrapping its callers in `createApiFunction` would
  * log the same reference twice.
  */
+const DEFAULT_FALLBACK_MESSAGE = "The request failed.";
+
 export function conversationNetworkFailure(
-  path: string
+  path: string,
+  fallbackMessage: string = DEFAULT_FALLBACK_MESSAGE
 ): ConversationRequestError {
   const ref = mintErrorReference();
   logFailureReference(ref, `${path} network failure (status 0)`);
-  return new ConversationRequestError(
-    "NETWORK_ERROR",
-    "The assistant request failed.",
-    { status: 0, ref }
-  );
+  return new ConversationRequestError("NETWORK_ERROR", fallbackMessage, {
+    status: 0,
+    ref,
+  });
 }
 
 // Logs the reference it mints itself (see `conversationNetworkFailure`):
@@ -157,8 +159,10 @@ export async function fetchConversationModels(args: {
   path: string;
   query?: Record<string, string>;
   signal?: AbortSignal;
+  fallbackMessage?: string;
 }): Promise<ConversationModelsResult> {
   const { path, query, signal } = args;
+  const fallbackMessage = args.fallbackMessage ?? DEFAULT_FALLBACK_MESSAGE;
   let response: Response;
   try {
     const headers = await conversationAuthHeaders();
@@ -171,14 +175,10 @@ export async function fetchConversationModels(args: {
     if (error instanceof ConversationRequestError) {
       throw error;
     }
-    throw conversationNetworkFailure(path);
+    throw conversationNetworkFailure(path, fallbackMessage);
   }
   if (!response.ok) {
-    await throwForConversationStatus(
-      response,
-      path,
-      "The assistant request failed."
-    );
+    await throwForConversationStatus(response, path, fallbackMessage);
   }
   const parsed = (await response.json()) as {
     endpointHost?: unknown;
@@ -214,8 +214,10 @@ export async function streamChatCompletion(args: {
   body: Record<string, unknown>;
   signal: AbortSignal;
   onChunk: (content: string) => void;
+  fallbackMessage?: string;
 }): Promise<ConversationStreamResult> {
   const { path, body, signal, onChunk } = args;
+  const fallbackMessage = args.fallbackMessage ?? DEFAULT_FALLBACK_MESSAGE;
   let response: Response;
   try {
     const headers = await conversationAuthHeaders();
@@ -233,17 +235,13 @@ export async function streamChatCompletion(args: {
     if (error instanceof DOMException && error.name === "AbortError") {
       return { text: "", aborted: true };
     }
-    throw conversationNetworkFailure(path);
+    throw conversationNetworkFailure(path, fallbackMessage);
   }
   if (!response.ok) {
-    await throwForConversationStatus(
-      response,
-      path,
-      "The assistant request failed."
-    );
+    await throwForConversationStatus(response, path, fallbackMessage);
   }
   if (!response.body) {
-    throw conversationNetworkFailure(path);
+    throw conversationNetworkFailure(path, fallbackMessage);
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -286,7 +284,7 @@ export async function streamChatCompletion(args: {
     if (error instanceof DOMException && error.name === "AbortError") {
       return { text, aborted: true };
     }
-    throw conversationNetworkFailure(path);
+    throw conversationNetworkFailure(path, fallbackMessage);
   } finally {
     reader.releaseLock();
   }

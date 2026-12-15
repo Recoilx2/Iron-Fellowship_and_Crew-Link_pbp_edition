@@ -73,6 +73,11 @@ export interface AssistantContextSize {
   unavailable: AssistantContextUnavailable[];
 }
 
+// The assistant's own wording for a failure with no server answer (the
+// shared transport's default is neutral). Screens never show it
+// directly -- they map the code -- but the error carries it.
+const ASSISTANT_FALLBACK_MESSAGE = "The assistant request failed.";
+
 const MODELS_PATH = GM_ASSISTANT_MODELS_PATH;
 const CONTEXT_SIZE_PATH = GM_ASSISTANT_CONTEXT_SIZE_PATH;
 const CHAT_PATH = GM_ASSISTANT_CHAT_PATH;
@@ -91,6 +96,7 @@ export async function fetchAssistantModels(
     path: MODELS_PATH,
     query: { campaignId },
     signal: options?.signal,
+    fallbackMessage: ASSISTANT_FALLBACK_MESSAGE,
   });
 }
 
@@ -136,13 +142,16 @@ export async function fetchAssistantContextSize(
     if (error instanceof DOMException && error.name === "AbortError") {
       throw error;
     }
-    throw conversationNetworkFailure(CONTEXT_SIZE_PATH);
+    throw conversationNetworkFailure(
+      CONTEXT_SIZE_PATH,
+      ASSISTANT_FALLBACK_MESSAGE
+    );
   }
   if (!response.ok) {
     await throwForConversationStatus(
       response,
       CONTEXT_SIZE_PATH,
-      "The assistant request failed."
+      ASSISTANT_FALLBACK_MESSAGE
     );
   }
   const parsed = (await response.json()) as {
@@ -213,5 +222,6 @@ export async function streamAssistantChat(args: {
     },
     signal,
     onChunk,
+    fallbackMessage: ASSISTANT_FALLBACK_MESSAGE,
   });
 }

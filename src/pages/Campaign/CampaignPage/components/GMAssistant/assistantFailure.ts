@@ -30,6 +30,10 @@ const MESSAGES_BY_CODE: Record<string, string> = {
   PAYLOAD_TOO_LARGE: "That request was too large.",
 };
 
+// The shared extractor under the assistant's class name. In production
+// it matches the shared default (the same class), but the panel tests
+// mock this client with their own error class, so the check must run
+// against the class panel code actually catches.
 function extractAssistantRequestError(
   error: unknown
 ): ConversationRequestErrorShape | null {
