@@ -163,6 +163,16 @@ describe("site container", () => {
     );
   });
 
+  it("serves module scripts (.mjs) as JavaScript for module workers", () => {
+    const text = read("site/nginx.conf");
+    assert.ok(
+      /application\/javascript[^;]*\bmjs\b/.test(text),
+      "nginx does not serve .mjs as application/javascript; the pinned " +
+        "nginx mime.types has no mjs mapping, so browsers refuse module " +
+        "workers (the pdf.js worker, ticket #325)"
+    );
+  });
+
   it("serves the ruleset volume read-only", () => {
     const nginx = read("site/nginx.conf");
     assert.ok(
