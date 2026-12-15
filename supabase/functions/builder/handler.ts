@@ -15,7 +15,11 @@
  *   `builder_messages`, and streams the reply back as server-sent
  *   events. The model is the request's chosen model, else the
  *   creator's saved builder pick, else the first allowed model; a
- *   chosen model outside the allowed list is refused. No tools yet.
+ *   chosen model outside the allowed list is refused. It is offered
+ *   the `propose_change` tool (#319): each call is checked against the
+ *   ruleset, saved on its own message as pending (or invalid, with the
+ *   problem) and sent back as a proposal (or invalid-proposal) event
+ *   in the stream.
  *
  * Security: the caller's JWT is verified in code (the shared check,
  * ticket #312) and the creator check runs before anything else on
