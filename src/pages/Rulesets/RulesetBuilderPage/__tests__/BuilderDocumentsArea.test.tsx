@@ -1,0 +1,193 @@
+/** @vitest-environment jsdom */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot, Root } from "react-dom/client";
+import { ThemeProvider, createTheme } from "@mui/material";
+
+(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const listBuilderDocuments = vi.hoisted(() => vi.fn());
+const uploadBuilderDocument = vi.hoisted(() => vi.fn());
+const removeBuilderDocument = vi.hoisted(() => vi.fn());
+
+// The storage calls are the boundary this suite mocks; the file rules
+// (types, cap, messages) stay the real client's, as page tests keep the
+// real file parsing beside mocked saves.
+vi.mock("api-calls/rulesets/builderDocuments", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("api-calls/rulesets/builderDocuments")>();
+  return {
+    ...actual,
+    listBuilderDocuments,
+    uploadBuilderDocument,
+    removeBuilderDocument,
+  };
+});
+
+import { BuilderDocumentsArea } from "../BuilderDocumentsArea";
+
+const theme = createTheme();
+
+const RULES_MD = {
+  name: "invented-rules.md",
+  path: "user-1/ruleset-1/invented-rules.md",
+  size: 2048,
+};
+
+describe("BuilderDocumentsArea", () => {
+  let root: Root | undefined;
+  let container: HTMLDivElement | undefined;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+    vi.clearAllMocks();
+  });
+
+  async function flush() {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  async function renderArea() {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <BuilderDocumentsArea uid={"user-1"} rulesetId={"ruleset-1"} />
+        </ThemeProvider>
+      );
+    });
+    await flush();
+    return container;
+  }
+
+  async function pickFile(view: HTMLElement, file: File) {
+    const input = view.querySelector(
+      'input[aria-label="Upload document file"]'
+    ) as HTMLInputElement | null;
+    if (!input) {
+      throw new Error("no document file picker");
+    }
+    Object.defineProperty(input, "files", {
+      value: [file],
+      configurable: true,
+    });
+    act(() => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flush();
+  }
+
+  function button(view: HTMLElement, ariaLabel: string): HTMLButtonElement {
+    const found = Array.from(view.querySelectorAll("button")).find(
+      (candidate) => candidate.getAttribute("aria-label") === ariaLabel
+    );
+    if (!found) {
+      throw new Error(`no button labelled ${ariaLabel}`);
+    }
+    return found;
+  }
+
+  it("lists the ruleset's documents with their sizes", async () => {
+    listBuilderDocuments.mockResolvedValue([
+      RULES_MD,
+      {
+        name: "notes.txt",
+        path: "user-1/ruleset-1/notes.txt",
+        size: 12,
+      },
+    ]);
+
+    const view = await renderArea();
+
+    expect(listBuilderDocuments).toHaveBeenCalledWith("user-1", "ruleset-1");
+    expect(view.textContent).toContain("invented-rules.md");
+    expect(view.textContent).toContain("2 KB");
+    expect(view.textContent).toContain("notes.txt");
+    expect(view.textContent).toContain("12 B");
+  });
+
+  it("uploads a Markdown file and lists it from the refreshed listing", async () => {
+    listBuilderDocuments
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([RULES_MD]);
+    uploadBuilderDocument.mockResolvedValue(RULES_MD);
+
+    const view = await renderArea();
+    const file = new File(["# Invented rules\n"], "invented-rules.md", {
+      type: "text/markdown",
+    });
+    await pickFile(view, file);
+
+    expect(uploadBuilderDocument).toHaveBeenCalledWith(
+      "user-1",
+      "ruleset-1",
+      file
+    );
+    expect(view.textContent).toContain("invented-rules.md");
+    expect(view.textContent).toContain("2 KB");
+  });
+
+  it("refuses a .docx and an oversized file with their messages, storing nothing", async () => {
+    listBuilderDocuments.mockResolvedValue([]);
+    uploadBuilderDocument.mockResolvedValue(RULES_MD);
+
+    const view = await renderArea();
+
+    await pickFile(
+      view,
+      new File(["word"], "house-rules.docx", {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      })
+    );
+    expect(view.textContent).toContain(
+      "Documents must be Markdown (.md) or plain text (.txt) files."
+    );
+    expect(uploadBuilderDocument).not.toHaveBeenCalled();
+
+    const huge = new File(["# Huge\n"], "huge-rules.md", {
+      type: "text/markdown",
+    });
+    Object.defineProperty(huge, "size", { value: 11 * 1024 * 1024 });
+    await pickFile(view, huge);
+    expect(view.textContent).toContain(
+      "Document is too large. The maximum size is 10 MB."
+    );
+    expect(uploadBuilderDocument).not.toHaveBeenCalled();
+  });
+
+  it("deletes a document and shows the refreshed listing without it", async () => {
+    listBuilderDocuments
+      .mockResolvedValueOnce([RULES_MD])
+      .mockResolvedValue([]);
+    removeBuilderDocument.mockResolvedValue(undefined);
+
+    const view = await renderArea();
+    act(() => {
+      button(view, "Delete invented-rules.md").click();
+    });
+    await flush();
+
+    expect(removeBuilderDocument).toHaveBeenCalledWith(RULES_MD.path);
+    expect(view.textContent).not.toContain("invented-rules.md");
+  });
+
+  it("shows the error state when the listing fails", async () => {
+    listBuilderDocuments.mockRejectedValue(new Error("storage down"));
+
+    const view = await renderArea();
+
+    expect(view.textContent).toContain("Error loading documents.");
+  });
+});
