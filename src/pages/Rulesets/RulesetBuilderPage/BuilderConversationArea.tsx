@@ -14,22 +14,23 @@ import { createBuilderConversation } from "api-calls/builder/createBuilderConver
 import { deleteBuilderConversation } from "api-calls/builder/deleteBuilderConversation";
 import { fetchBuilderConversation } from "api-calls/builder/fetchBuilderConversation";
 import { listBuilderConversations } from "api-calls/builder/listBuilderConversations";
-import { saveBuilderProposalState } from "api-calls/builder/saveBuilderProposalState";
 import type {
   BuilderConversationWithId,
   BuilderMessageWithId,
   BuilderProposalState,
 } from "api-calls/builder/_builder.type";
-import { applyRulesetChange } from "api-calls/rulesets/applyRulesetChange";
-import { dataswornPackageProblem } from "data/mountedRulesets";
-import {
-  applyChange,
-  type RulesetChange,
-  type RulesetContent,
-  type RulesetSettings,
+import type {
+  RulesetContent,
+  RulesetSettings,
 } from "../../../../supabase/functions/shared/rulesetChanges";
 import { ProposalCard } from "./ProposalCard";
-import { withReference } from "components/shared/Conversation/conversationFailure";
+import {
+  useProposalActions,
+  savedProposalOf,
+  type AppliedRulesetSnapshot,
+} from "./useProposalActions";
+
+export type { AppliedRulesetSnapshot };
 import { ConversationModelPicker } from "components/shared/Conversation/ConversationModelPicker";
 import { ConversationThread } from "components/shared/Conversation/ConversationThread";
 import {
@@ -38,7 +39,6 @@ import {
 } from "components/shared/Conversation/useConversationStream";
 import { logError } from "functions/errorReference";
 import { toBuilderFailure } from "./builderFailure";
-import { asRecord } from "./asRecord";
 
 // The builder server saves the reply as the stream closes (a partial
 // one as stopped partway when the caller hangs up), so the read-back
@@ -80,53 +80,6 @@ function rememberLastConversationId(rulesetId: string, id: string | null): void 
   } catch {
     return;
   }
-}
-
-/**
- * The proposal a saved message carries (#319): the change it saved,
- * plus the server's problem for an invalid one. A proposal saved in
- * any other shape is read as the change itself, so the card refuses
- * what it cannot read instead of this area throwing.
- */
-function savedProposalOf(
-  message: BuilderMessageWithId
-): { change: unknown; problem?: string } | null {
-  if (message.proposal === null || message.proposal === undefined) {
-    return null;
-  }
-  const saved = asRecord(message.proposal);
-  if (saved && "change" in saved) {
-    const problem =
-      typeof saved.problem === "string" && saved.problem.trim().length > 0
-        ? saved.problem
-        : undefined;
-    return { change: saved.change, ...(problem ? { problem } : {}) };
-  }
-  return { change: message.proposal };
-}
-
-/**
- * The wording of an apply refusal for the card: the database error's
- * own message -- naming the stale ruleset, say -- which the apply
- * call carries through for exactly this (#320), or a fixed sentence
- * when the failure carries none.
- */
-function refusalText(error: unknown): string {
-  const message = asRecord(error)?.message;
-  if (typeof message === "string" && message.trim().length > 0) {
-    return message;
-  }
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
-  }
-  return "The change couldn't be applied.";
-}
-
-/** The ruleset snapshot an applied proposal leaves behind (#321). */
-export interface AppliedRulesetSnapshot {
-  content: RulesetContent;
-  settings: RulesetSettings;
-  updatedAt: string;
 }
 
 /**
@@ -205,14 +158,6 @@ export function BuilderConversationArea(props: {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<BuilderMessageWithId[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
-  // The latest refusal per proposal message, shown on its card while
-  // it stays pending; cleared when an attempt lands.
-  const [proposalProblems, setProposalProblems] = useState<
-    Record<string, string>
-  >({});
-  // Proposals with an apply or dismiss in flight, so a second click
-  // on the same card cannot start a duplicate attempt.
-  const proposalBusyRef = useRef<Set<string>>(new Set());
   // The server's allowed models for this ruleset (null until loaded,
   // empty when the list failed or none are offered) and the creator's
   // saved pick (null until settings load or they save one).
@@ -468,126 +413,19 @@ export function BuilderConversationArea(props: {
     );
   };
 
-  const setProposalProblem = (messageId: string, problem: string): void => {
-    setProposalProblems((previous) => ({ ...previous, [messageId]: problem }));
-  };
-
-  const clearProposalProblem = (messageId: string): void => {
-    setProposalProblems((previous) => {
-      if (!(messageId in previous)) {
-        return previous;
-      }
-      const next = { ...previous };
-      delete next[messageId];
-      return next;
+  // The proposal-card actions (#321): apply/dismiss, their refusals
+  // and the snapshot refresh on a refused apply live in their own
+  // hook; this area only hosts the cards and shows landed outcomes.
+  const { proposalProblems, applyProposal, dismissProposal } =
+    useProposalActions({
+      rulesetId,
+      rulesetContent,
+      rulesetSettings,
+      rulesetUpdatedAt,
+      onRulesetApplied,
+      refreshRulesetSnapshot,
+      showProposalState,
     });
-  };
-
-  // Applying runs the change module on the snapshot the cards were
-  // computed against and calls the creator-only apply function with
-  // that snapshot's updated_at and this message's id: the function
-  // refuses a stale snapshot (the ruleset changed meanwhile) and
-  // otherwise writes the content, records the change and marks the
-  // proposal applied together. A refusal shows on the card and
-  // saves nothing -- the proposal stays pending.
-  const applyProposal = async (
-    message: BuilderMessageWithId
-  ): Promise<void> => {
-    if (proposalBusyRef.current.has(message.id)) {
-      return;
-    }
-    const saved = savedProposalOf(message);
-    if (!saved) {
-      return;
-    }
-    const change = saved.change as RulesetChange;
-    const result = applyChange(
-      { content: rulesetContent, settings: rulesetSettings },
-      change,
-      (changed) => dataswornPackageProblem(changed)
-    );
-    if ("refused" in result) {
-      setProposalProblem(message.id, result.refused);
-      return;
-    }
-    proposalBusyRef.current.add(message.id);
-    try {
-      const applied = await applyRulesetChange({
-        rulesetId,
-        content: result.content,
-        settings: result.settings,
-        change,
-        before: result.before,
-        after: result.after,
-        expectedUpdatedAt: rulesetUpdatedAt,
-        proposalMessageId: message.id,
-      });
-      onRulesetApplied?.({
-        content: result.content,
-        settings: result.settings,
-        updatedAt: applied.updatedAt,
-      });
-      // The snapshot just moved, so every other card's refusal --
-      // computed against the old one -- no longer describes the
-      // ruleset; clear them all rather than leaving stale wording
-      // on screen.
-      setProposalProblems({});
-      showProposalState(message.id, "applied");
-    } catch (error) {
-      const text = refusalText(error);
-      // A refusal may mean the ruleset changed under this page (the
-      // database refused this snapshot's updated_at). Refresh the
-      // page-owned snapshot so a retry runs the change module and
-      // the apply function against the ruleset as it now stands,
-      // instead of resending the same stale timestamp forever. The
-      // refresh is best-effort: a failed or unchanged refresh leaves
-      // this refusal showing and the other cards' refusals alone.
-      // When the snapshot moved, those other refusals were written
-      // against the old one, so only this card's is kept.
-      let refreshed: AppliedRulesetSnapshot | null = null;
-      try {
-        refreshed = (await refreshRulesetSnapshot?.()) ?? null;
-      } catch {
-        refreshed = null;
-      }
-      if (refreshed && refreshed.updatedAt !== rulesetUpdatedAt) {
-        setProposalProblems({ [message.id]: text });
-      } else {
-        setProposalProblem(message.id, text);
-      }
-    } finally {
-      proposalBusyRef.current.delete(message.id);
-    }
-  };
-
-  // Dismissing only saves the state; the ruleset is untouched. A
-  // failed save shows as the card's problem (the builder's fixed
-  // failure wording with its reference, as elsewhere in this area)
-  // and the proposal stays pending.
-  const dismissProposal = async (
-    message: BuilderMessageWithId
-  ): Promise<void> => {
-    if (proposalBusyRef.current.has(message.id)) {
-      return;
-    }
-    proposalBusyRef.current.add(message.id);
-    try {
-      await saveBuilderProposalState({
-        messageId: message.id,
-        state: "dismissed",
-      });
-      clearProposalProblem(message.id);
-      showProposalState(message.id, "dismissed");
-    } catch (error) {
-      const failure = toBuilderFailure(error);
-      setProposalProblem(
-        message.id,
-        withReference(failure.message, failure.ref)
-      );
-    } finally {
-      proposalBusyRef.current.delete(message.id);
-    }
-  };
 
   const renderMessageExtra = (
     message: BuilderMessageWithId
