@@ -62,6 +62,13 @@ builder_messages             one row per turn in a builder conversation
                              removes its messages
 builder_settings             one row per user holding that user's builder
                              model pick
+ruleset_changes              one row per applied builder change to a
+                             ruleset (ruleset, the change, the object
+                             before and after, who applied it, when,
+                             whether undone and what it undoes); only
+                             the ruleset's creator reads or writes it,
+                             and writes go through apply_ruleset_change
+                             in one transaction
 worlds                       one row per world (+ locations, lore, npcs,
                              notes, images metadata; no sectors: Starforged
                              locations replaced them, see ticket #21)
