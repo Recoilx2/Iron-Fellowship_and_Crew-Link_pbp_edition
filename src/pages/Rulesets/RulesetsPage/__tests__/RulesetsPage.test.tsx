@@ -462,6 +462,87 @@ describe("RulesetsPage", () => {
     expect(openBuilder.getAttribute("href")).toBe("/rulesets/own-1/builder");
   });
 
+  it("copies a config-file ruleset with no row, with copied_from left null for the foreign key", async () => {
+    // A mounted ruleset the table has no row for yet (#314 review): its
+    // content and x-mechanics settings come from the config files
+    // through the catalogue load, and copied_from cannot name it --
+    // the column references rulesets(id), so a row-less source copies
+    // with copied_from null instead of failing the insert.
+    const frontierPackage = validPackage({
+      _id: "frontier",
+      title: "Frontier Ruleset",
+      "x-mechanics": { actionTotalCap: 12 },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown) => {
+        const path = String(url);
+        if (path.endsWith("/config/rulesets/manifest.json")) {
+          return {
+            status: 200,
+            ok: true,
+            json: async () => ({
+              version: 1,
+              ruleset: {
+                id: "frontier",
+                path: "/config/rulesets/frontier.json",
+                name: "Frontier Ruleset",
+                type: "ruleset",
+              },
+              expansions: [],
+            }),
+          };
+        }
+        if (path.endsWith("/config/rulesets/frontier.json")) {
+          return {
+            status: 200,
+            ok: true,
+            json: async () => frontierPackage,
+          };
+        }
+        return { status: 404, ok: false, json: async () => ({}) };
+      })
+    );
+    state.users.loadUserDocuments = () => {};
+    state.users.userMap = {};
+    listRulesetRows.mockResolvedValue([]);
+    getRulesetRow.mockResolvedValue(undefined);
+    copyRuleset.mockResolvedValue("copy-row-1");
+    const view = await renderPage();
+
+    act(() => {
+      button(view, "Copy Frontier Ruleset").click();
+    });
+    await flush();
+    vi.unstubAllGlobals();
+
+    expect(copyRuleset).toHaveBeenCalledWith({
+      creator: "me",
+      sourceName: "Frontier Ruleset",
+      package: frontierPackage,
+      settings: { actionTotalCap: 12 },
+      copiedFrom: null,
+    });
+  });
+
+  it("names the ruleset when the catalogue load behind Copy fails, and saves nothing", async () => {
+    const view = await setupPage([ownRow()]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ status: 404, ok: false, json: async () => ({}) }))
+    );
+    getRulesetRow.mockRejectedValue(new Error("rulesets request failed: boom"));
+
+    act(() => {
+      button(view, "Copy Own Ruleset").click();
+    });
+    await flush();
+    vi.unstubAllGlobals();
+
+    expect(view.textContent).toContain("Could not copy Own Ruleset.");
+    expect(copyRuleset).not.toHaveBeenCalled();
+  });
+
   it("copies another user's ruleset from the catalogue load, created by the caller", async () => {
     const view = await setupPage([otherRow()]);
 

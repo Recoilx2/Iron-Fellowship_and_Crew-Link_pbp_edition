@@ -28,6 +28,14 @@ test.describe("ruleset copy and builder", () => {
 
   test.beforeAll(async () => {
     config = stackConfig();
+    // The copy's name is fixed by the spec, so a stale copy from an
+    // interrupted earlier run would duplicate its heading on this
+    // stack: clear every row under that name first (this stack is
+    // dedicated to these tests, and no other spec uses the name).
+    await adminClient(config)
+      .from("rulesets")
+      .delete()
+      .eq("name", "Copy of Starforged");
     gm = await createPerson(config, "e2e-ruleset-builder");
     otherPerson = await createPerson(config, "e2e-ruleset-builder-other");
   });
@@ -41,8 +49,7 @@ test.describe("ruleset copy and builder", () => {
     await adminClient(config)
       .from("rulesets")
       .delete()
-      .eq("name", "Copy of Starforged")
-      .eq("creator", gm?.userId);
+      .eq("name", "Copy of Starforged");
     if (gm) {
       await deletePerson(config, gm.userId).catch(() => {});
     }
@@ -62,7 +69,9 @@ test.describe("ruleset copy and builder", () => {
 
     await page.getByRole("button", { name: "Copy Starforged" }).click();
     await expect(
-      page.getByRole("heading", { name: "Copy of Starforged", exact: true })
+      page
+        .getByRole("heading", { name: "Copy of Starforged", exact: true })
+        .first()
     ).toBeVisible();
 
     // The copy the page just made: the GM created it, it carries

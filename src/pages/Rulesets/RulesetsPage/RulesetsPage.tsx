@@ -182,7 +182,10 @@ export function RulesetsPage() {
           sourceName: loaded.name,
           package: loaded.package,
           settings: loaded.settings,
-          copiedFrom: entry.id,
+          // copied_from references a rulesets row, so a source with no
+          // row yet (a config-file ruleset the table has not caught up
+          // with) copies with it null rather than failing the insert.
+          copiedFrom: entry.hasRow ? entry.id : null,
         });
       } catch {
         // The copy call already showed the generic failure message.

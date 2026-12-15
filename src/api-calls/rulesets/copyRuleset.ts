@@ -6,7 +6,9 @@ import { createApiFunction } from "api-calls/createApiFunction";
 /**
  * Saves a copy of an existing ruleset as a new user ruleset created by
  * the caller (#314), holding the source's full Datasworn content and
- * settings and pointing back at the source with `copied_from`. The
+ * settings and pointing back at the source with `copied_from` -- null
+ * when the source has no rulesets row for the foreign key to name
+ * (a config-file ruleset before its stack-start row). The
  * content and settings come from the catalogue load, so built-in and
  * config-file rulesets copy too. The database generates the id and
  * row-level security requires the creator to be the caller, so copying
@@ -19,7 +21,7 @@ export const copyRuleset = createApiFunction<
     sourceName: string;
     package: Datasworn.Ruleset;
     settings: Record<string, unknown>;
-    copiedFrom: string;
+    copiedFrom: string | null;
   },
   string
 >(async (params) => {

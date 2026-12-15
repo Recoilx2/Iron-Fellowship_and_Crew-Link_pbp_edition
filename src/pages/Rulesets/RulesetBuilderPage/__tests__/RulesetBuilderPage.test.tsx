@@ -113,6 +113,18 @@ describe("RulesetBuilderPage", () => {
     expect(view.textContent).not.toContain("Ruleset view");
   });
 
+  it("shows the error state when the row read fails, with no areas", async () => {
+    getRulesetRow.mockRejectedValue(new Error("rulesets request failed: boom"));
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("Error loading this ruleset.");
+    expect(view.textContent).not.toContain("Conversation");
+    expect(view.textContent).not.toContain(
+      "Only this ruleset's creator can open its builder."
+    );
+  });
+
   it("refuses anyone when the ruleset has no row to create them", async () => {
     getRulesetRow.mockResolvedValue(undefined);
 
