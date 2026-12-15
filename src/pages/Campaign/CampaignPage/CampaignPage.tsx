@@ -14,6 +14,7 @@ import { CampaignContent } from "./components/CampaignContent";
 import { CampaignType } from "api-calls/campaign/_campaign.type";
 import { CampaignSettingsMenu } from "./components/CampaignSettingsMenu";
 import { CampaignMoveOracleButtons } from "./components/CampaignMoveOracleButtons";
+import { PartyPanel } from "./components/PartyPanel/PartyPanel";
 import { InviteUsersDialog } from "./components/InviteUsersDialog";
 import { GMAssistant, GMAssistantDockProvider } from "./components/GMAssistant";
 
@@ -167,7 +168,29 @@ export function CampaignPage() {
       >
         <SectionWithSidebar
           respectUserSetting
-          sidebar={showMovesAndOracles && <Sidebar />}
+          sidebar={
+            // The party panel (#345) sits above the moves and oracles
+            // for every campaign type; where those are hidden (solo
+            // campaigns, the guided-player view) it shows alone. It is
+            // composed here, not added to the shared Sidebar, which the
+            // character sheet also uses unchanged.
+            <Stack spacing={2} sx={{ height: "100%", minHeight: 0 }}>
+              <PartyPanel />
+              {showMovesAndOracles && (
+                <Box
+                  sx={{
+                    flexGrow: 1,
+                    minHeight: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    "& > *": { minHeight: 0 },
+                  }}
+                >
+                  <Sidebar />
+                </Box>
+              )}
+            </Stack>
+          }
           mainContent={
             <CampaignContent
               openInviteDialog={() => setInviteUsersDialogOpen(true)}
