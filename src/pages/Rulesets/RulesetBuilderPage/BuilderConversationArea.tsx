@@ -33,13 +33,43 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// A sent message does not move its conversation's updated_at (only an
+// update of the conversation row does), so the stored list stays in
+// creation order: the conversation just used is not the first row.
+// Remembering the open conversation per ruleset reopens the one the
+// creator last used; storage failures just fall back to the first row.
+function lastConversationStorageKey(rulesetId: string): string {
+  return `builderLastConversation-${rulesetId}`;
+}
+
+function readLastConversationId(rulesetId: string): string | null {
+  try {
+    return localStorage.getItem(lastConversationStorageKey(rulesetId));
+  } catch {
+    return null;
+  }
+}
+
+function rememberLastConversationId(rulesetId: string, id: string | null): void {
+  try {
+    if (id) {
+      localStorage.setItem(lastConversationStorageKey(rulesetId), id);
+    } else {
+      localStorage.removeItem(lastConversationStorageKey(rulesetId));
+    }
+  } catch {
+    return;
+  }
+}
+
 /**
  * The builder page's conversation area (ticket #317): the shared
  * conversation thread (#313) wired to the builder server's chat route
  * (`/builder/chat`, #316) for one ruleset. Opening the page lists this
- * creator's conversations on the ruleset and opens the most recent
- * with its saved messages; sending starts a conversation when none is
- * open, streams the reply in with Stop, and reads the saved copy back
+ * creator's conversations on the ruleset and opens the one last used
+ * here (else the first listed) with its saved messages; sending
+ * starts a conversation when none is open, streams the reply in with
+ * Stop, and reads the saved copy back
  * once the stream settles, so a stopped reply keeps the part received
  * and a reload shows the whole conversation. There is no realtime
  * broadcast for builder rows (unlike the GM assistant's campaign
@@ -70,10 +100,14 @@ export function BuilderConversationArea(props: {
     setMessages(next);
   }, []);
 
-  const selectConversation = useCallback((id: string | null) => {
-    selectedIdRef.current = id;
-    setSelectedId(id);
-  }, []);
+  const selectConversation = useCallback(
+    (id: string | null) => {
+      selectedIdRef.current = id;
+      setSelectedId(id);
+      rememberLastConversationId(rulesetId, id);
+    },
+    [rulesetId]
+  );
 
   const loadMessages = useCallback(
     async (conversationId: string): Promise<BuilderMessageWithId[] | null> => {
@@ -107,7 +141,12 @@ export function BuilderConversationArea(props: {
         }
         setLoadFailed(false);
         setConversations(list);
-        selectConversation(list[0]?.id ?? null);
+        const remembered = readLastConversationId(rulesetId);
+        const rememberedId =
+          remembered && list.some((entry) => entry.id === remembered)
+            ? remembered
+            : null;
+        selectConversation(rememberedId ?? list[0]?.id ?? null);
       })
       .catch((e) => {
         logError("BuilderConversationArea", e);
@@ -169,12 +208,14 @@ export function BuilderConversationArea(props: {
           continue;
         }
         const last = saved[saved.length - 1];
+        // The saved reply landing is what counts, not its exact text:
+        // the server takes one more chunk into the saved reply than
+        // the browser received before a stop lands, so the saved
+        // partial can be ahead of the streamed text held here.
         const replySaved =
           text.length === 0
             ? saved.length > baseline
-            : saved.length > baseline + 1 &&
-              last?.role === "assistant" &&
-              last.content === text;
+            : saved.length > baseline + 1 && last?.role === "assistant";
         if (replySaved) {
           return;
         }
@@ -184,8 +225,10 @@ export function BuilderConversationArea(props: {
       // reads what is really stored.
       if (text.length > 0 && selectedIdRef.current === conversationId) {
         const current = messagesRef.current;
-        const last = current[current.length - 1];
-        if (!(last?.role === "assistant" && last.content === text)) {
+        const savedReplyShown = current
+          .slice(baseline)
+          .some((message) => message.role === "assistant");
+        if (!savedReplyShown) {
           applyMessages([
             ...current,
             {

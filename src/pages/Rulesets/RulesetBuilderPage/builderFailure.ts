@@ -1,6 +1,5 @@
 import { BuilderRequestError } from "api-calls/builder/builderClient";
 import {
-  conversationFailureReference,
   toConversationFailure,
   type ConversationFailure,
   type ConversationRequestErrorShape,
@@ -53,14 +52,3 @@ export function toBuilderFailure(error: unknown): ConversationFailure {
     extractRequestError: extractBuilderRequestError,
   });
 }
-
-/**
- * The reference to show for a thrown error: the server's when it gave
- * one, else the one already logged for it, else a new one.
- */
-export function referenceFor(error: unknown): string {
-  return conversationFailureReference(error, extractBuilderRequestError);
-}
-
-/** `message (ref: ABC123)`, the shape every builder error is shown in. */
-export { withReference } from "components/shared/Conversation/conversationFailure";

@@ -97,6 +97,7 @@ describe("BuilderConversationArea", () => {
     root = undefined;
     container = undefined;
     serverMessages = [];
+    localStorage.clear();
     vi.clearAllMocks();
   });
 
@@ -194,6 +195,34 @@ describe("BuilderConversationArea", () => {
     expect(view.textContent).toContain("Here is a move.");
   });
 
+  it("reopens the last-used conversation, not the newest-created one", async () => {
+    // Conversation rows keep their creation order (a sent message
+    // does not move a conversation's updated_at), so the list arrives
+    // newest-created first; the area must still reopen the one this
+    // creator last used on this ruleset.
+    localStorage.setItem("builderLastConversation-ruleset-1", "conv-1");
+    serverMessages = [savedMessage({ content: "Add a move." })];
+    stubServerReads([
+      conversationRow({
+        id: "conv-2",
+        title: "Stats",
+        updatedAt: "2026-12-15T12:05:00.000Z",
+      }),
+      conversationRow(),
+    ]);
+
+    const view = await renderArea();
+
+    expect(fetchBuilderConversation).toHaveBeenCalledWith({
+      conversationId: "conv-1",
+    });
+    expect(fetchBuilderConversation).not.toHaveBeenCalledWith({
+      conversationId: "conv-2",
+    });
+    expect(view.textContent).toContain("Moves");
+    expect(view.textContent).toContain("Add a move.");
+  });
+
   it("streams a reply and keeps the part received after Stop", async () => {
     stubServerReads([conversationRow()]);
     streamBuilderChat.mockImplementation(
@@ -247,6 +276,159 @@ describe("BuilderConversationArea", () => {
     expect(
       view.querySelectorAll('button[aria-label="Stop reply"]')
     ).toHaveLength(0);
+  });
+
+  it("shows the saved partial once when it is ahead of the streamed text after Stop", async () => {
+    stubServerReads([conversationRow()]);
+    streamBuilderChat.mockImplementation(
+      ({
+        signal,
+        onChunk,
+      }: {
+        signal: AbortSignal;
+        onChunk: (chunk: string) => void;
+      }) =>
+        new Promise<{ text: string; aborted: boolean }>((resolve) => {
+          onChunk("Partial ");
+          signal.addEventListener("abort", () => {
+            // The server had already taken one more chunk into the
+            // reply it saves than the browser received before the
+            // abort landed, so the saved partial is ahead of ours.
+            serverMessages = [
+              savedMessage({ id: "message-1", content: "hello" }),
+              savedMessage({
+                id: "message-2",
+                role: "assistant",
+                content: "Partial plus ",
+                stoppedPartway: true,
+                createdAt: "2026-12-15T12:00:40.000Z",
+              }),
+            ];
+            resolve({ text: "Partial ", aborted: true });
+          });
+        })
+    );
+
+    // Fake timers drive the read-back poll: asserting is only honest
+    // once the whole poll window has passed, which would otherwise
+    // take seconds of wall clock (and the duplicate local bubble a
+    // buggy poll appends only appears at the end of it).
+    vi.useFakeTimers();
+    try {
+      container = document.createElement("div");
+      document.body.appendChild(container);
+      root = createRoot(container);
+      act(() => {
+        root?.render(
+          <ThemeProvider theme={theme}>
+            <BuilderConversationArea uid={"me"} rulesetId={"ruleset-1"} />
+          </ThemeProvider>
+        );
+      });
+      const view = container;
+      const tick = async () => {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+      };
+      await tick();
+      await tick();
+
+      typeMessage(view, "hello");
+      click(view, "Send to builder");
+      await tick();
+      expect(
+        view.querySelectorAll('button[aria-label="Stop reply"]')
+      ).toHaveLength(1);
+
+      click(view, "Stop reply");
+      await tick();
+      await tick();
+      expect(view.textContent).toContain("Partial plus");
+      expect(view.textContent?.split("(stopped)")).toHaveLength(2);
+
+      // Past the whole read-back window there is still exactly one
+      // stopped bubble, carrying the saved text — never a second
+      // local bubble with only the part the browser saw.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(view.textContent?.split("(stopped)")).toHaveLength(2);
+      expect(view.textContent).toContain("Partial plus");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the streamed part after Stop when the saved copy never lands", async () => {
+    stubServerReads([conversationRow()]);
+    streamBuilderChat.mockImplementation(
+      ({
+        signal,
+        onChunk,
+      }: {
+        signal: AbortSignal;
+        onChunk: (chunk: string) => void;
+      }) =>
+        new Promise<{ text: string; aborted: boolean }>((resolve) => {
+          onChunk("Partial ");
+          signal.addEventListener("abort", () => {
+            // The user row is stored, but the partial reply's save
+            // never lands (the server-side save failed).
+            serverMessages = [
+              savedMessage({ id: "message-1", content: "hello" }),
+            ];
+            resolve({ text: "Partial ", aborted: true });
+          });
+        })
+    );
+
+    vi.useFakeTimers();
+    try {
+      container = document.createElement("div");
+      document.body.appendChild(container);
+      root = createRoot(container);
+      act(() => {
+        root?.render(
+          <ThemeProvider theme={theme}>
+            <BuilderConversationArea uid={"me"} rulesetId={"ruleset-1"} />
+          </ThemeProvider>
+        );
+      });
+      const view = container;
+      const tick = async () => {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+      };
+      await tick();
+      await tick();
+
+      typeMessage(view, "hello");
+      click(view, "Send to builder");
+      await tick();
+      click(view, "Stop reply");
+      await tick();
+      await tick();
+      // Still inside the read-back window: the streamed part is on
+      // screen, not yet settled as a stopped message.
+      expect(view.textContent).toContain("Partial");
+      expect(view.textContent).not.toContain("(stopped)");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      // The window ran out with no saved reply: the part received is
+      // kept on screen as stopped, beside the stored user message.
+      expect(view.textContent).toContain("hello");
+      expect(view.textContent).toContain("Partial");
+      expect(view.textContent?.split("(stopped)")).toHaveLength(2);
+      expect(
+        view.querySelectorAll('button[aria-label="Stop reply"]')
+      ).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("starts a conversation when sending with none open", async () => {

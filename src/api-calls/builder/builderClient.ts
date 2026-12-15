@@ -21,15 +21,7 @@ export { approximateTokensForChars } from "../../../supabase/functions/builder/p
 
 // The shared conversation error under the builder's name: page code
 // catches `BuilderRequestError`.
-export {
-  ConversationRequestError,
-  ConversationRequestError as BuilderRequestError,
-} from "../conversation/aiClient";
-export type {
-  ConversationModelOption as BuilderModelOption,
-  ConversationModelsResult as BuilderModelsResult,
-  ConversationStreamResult as BuilderStreamResult,
-} from "../conversation/aiClient";
+export { ConversationRequestError as BuilderRequestError } from "../conversation/aiClient";
 
 // The builder's own wording for a failure with no server answer (the
 // shared transport's default is neutral). Screens never show it
