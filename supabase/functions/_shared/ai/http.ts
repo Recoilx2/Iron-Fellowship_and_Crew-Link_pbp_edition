@@ -1,12 +1,14 @@
 /**
- * HTTP contract helpers for the GM assistant function: CORS echoing only
- * the site's own origin, and the generic-error response (spec #10, story
- * 29). Split out of `handler.ts` (ticket #151).
+ * HTTP contract helpers shared by the AI functions (ticket #312): CORS
+ * echoing only the site's own origin, and the generic-error response
+ * (spec #10, story 29). Split out of the GM assistant's `handler.ts`
+ * (ticket #151) and moved here so every AI function answers errors and
+ * preflights the same way. Only the site's own origin is needed, so any
+ * function's env object carrying `siteUrl` passes straight in.
  */
-import type { GmAssistantEnv } from "./env.ts";
 import { logServerError } from "./log.ts";
 
-export function corsHeaders(req: Request, env: GmAssistantEnv): Headers {
+export function corsHeaders(req: Request, env: { siteUrl: string }): Headers {
   const headers = new Headers();
   const origin = req.headers.get("origin");
   if (origin && env.siteUrl && origin === env.siteUrl) {
@@ -30,7 +32,7 @@ export function errorName(error: unknown): string {
 
 export function errorResponse(
   req: Request,
-  env: GmAssistantEnv,
+  env: { siteUrl: string },
   status: number,
   code: string,
   message: string,
