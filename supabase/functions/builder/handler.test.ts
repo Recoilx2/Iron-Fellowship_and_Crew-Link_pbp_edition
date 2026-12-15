@@ -1141,7 +1141,8 @@ describe("builder chat proposals (#319)", () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       type: "invalid-proposal",
-      change: null,
+      // What the call carried rides along raw when it is not JSON.
+      change: "{not json",
     });
     expect(String((events[0] as { problem?: unknown }).problem)).toContain(
       "not valid JSON",
@@ -1152,8 +1153,63 @@ describe("builder chat proposals (#319)", () => {
     expect(saves[1].body).toMatchObject({
       role: "assistant",
       proposal_state: "invalid",
-      proposal: { change: null },
+      proposal: { change: "{not json" },
     });
+  });
+
+  it("saves a tool call whose arguments are valid JSON but not a change object as an invalid proposal", async () => {
+    const { fetchImpl, calls } = makeFake({
+      chatChunks: [],
+      chatToolCalls: [{ arguments: "[]" }],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "hi" }),
+    );
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    expect(events[0]).toMatchObject({
+      type: "invalid-proposal",
+      change: [],
+    });
+    expect(String((events[0] as { problem?: unknown }).problem)).toContain(
+      "must be a change object",
+    );
+    const saves = messageSaves(calls);
+    expect(saves[1].body).toMatchObject({
+      role: "assistant",
+      proposal_state: "invalid",
+      proposal: { change: [] },
+    });
+  });
+
+  it("sends a multi-proposal reply's duplicated text to the model only once", async () => {
+    // A reply with two proposals saved one row per proposal, each
+    // carrying the reply text; the next turn's history (the duplicate
+    // assistant rows below) must read as the single reply it was.
+    const { fetchImpl, calls } = makeFake({
+      history: [
+        { role: "user", content: "Add things" },
+        { role: "assistant", content: "Two changes coming." },
+        { role: "assistant", content: "Two changes coming." },
+      ],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "More?" }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    const outgoing = (
+      upstreamChatCall(calls)?.body as {
+        messages: Array<{ role: string; content: string }>;
+      }
+    ).messages;
+    expect(outgoing.slice(2)).toEqual([
+      { role: "user", content: "Add things" },
+      { role: "assistant", content: "Two changes coming." },
+      { role: "user", content: "More?" },
+    ]);
   });
 
   it("ignores a tool call that is not propose_change and saves the text reply as before", async () => {

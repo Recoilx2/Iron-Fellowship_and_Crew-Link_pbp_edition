@@ -9,8 +9,8 @@
  * (#319): each of its calls is checked against the ruleset before it
  * is shown, saved on its own message row as pending (or invalid, with
  * the problem) and sent to the client as a proposal event (or an
- * invalid-proposal one). A reply that stops partway keeps its text;
- * its half-gathered tool calls are dropped, never checked.
+ * invalid-proposal one). A reply the creator stops partway keeps its
+ * text; tool calls gathered by then are dropped unchecked.
  *
  * Security: the conversation lookup and the creator check run first,
  * every read and write carries the caller's JWT (so the row-level
@@ -113,6 +113,18 @@ async function readHistory(
       (row.role === "user" || row.role === "assistant") &&
       typeof row.content === "string"
     ) {
+      // One reply carrying several proposals is saved once per
+      // proposal, each row with the reply's text (#319): consecutive
+      // identical assistant rows are that one reply, so the model
+      // reads its text once, not once per proposal.
+      const previous = history[history.length - 1];
+      if (
+        row.role === "assistant" &&
+        previous?.role === "assistant" &&
+        previous.content === row.content
+      ) {
+        continue;
+      }
       history.push({ role: row.role, content: row.content });
     }
   }
@@ -166,7 +178,7 @@ async function saveMessage(
     content,
     stopped_partway: stoppedPartway,
   };
-  if (proposal) {
+  if (proposal && role === "assistant") {
     body.proposal = proposal.saved;
     body.proposal_state = proposal.state;
   }

@@ -24,25 +24,37 @@ export function sseChunk(content: string): string {
 }
 
 /**
- * The delta content in one upstream SSE line, or null when the line
- * carries none: a non-`data:` line, the `[DONE]` marker, malformed JSON,
- * or a delta whose content is not a non-empty string. Callers skip nulls,
- * so a stray or split line never breaks a streamed reply.
+ * The one upstream delta in an SSE line (the first choice's), or null
+ * when the line carries none: a non-`data:` line, the `[DONE]` marker,
+ * malformed JSON, or a payload with no delta object. Both readers
+ * below skip nulls, so a stray or split line never breaks a reply.
  */
-export function upstreamChatDeltaContent(line: string): string | null {
+function upstreamChatDelta(
+  line: string,
+): { content?: unknown; tool_calls?: unknown } | null {
   const trimmed = line.trim();
   if (!trimmed.startsWith("data:")) return null;
   const payload = trimmed.slice("data:".length).trim();
   if (payload === "[DONE]") return null;
   try {
     const parsed = JSON.parse(payload) as {
-      choices?: Array<{ delta?: { content?: unknown } }>;
+      choices?: Array<{ delta?: { content?: unknown; tool_calls?: unknown } }>;
     };
-    const content = parsed.choices?.[0]?.delta?.content;
-    return typeof content === "string" && content ? content : null;
+    const delta = parsed.choices?.[0]?.delta;
+    return delta && typeof delta === "object" ? delta : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The delta content in one upstream SSE line, or null when the line
+ * carries none (see `upstreamChatDelta`) or its content is not a
+ * non-empty string.
+ */
+export function upstreamChatDeltaContent(line: string): string | null {
+  const content = upstreamChatDelta(line)?.content;
+  return typeof content === "string" && content ? content : null;
 }
 
 /**
@@ -67,19 +79,7 @@ export interface UpstreamToolCallDelta {
 export function upstreamChatDeltaToolCalls(
   line: string,
 ): UpstreamToolCallDelta[] {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("data:")) return [];
-  const payload = trimmed.slice("data:".length).trim();
-  if (payload === "[DONE]") return [];
-  let parsed: {
-    choices?: Array<{ delta?: { tool_calls?: unknown } }>;
-  };
-  try {
-    parsed = JSON.parse(payload) as typeof parsed;
-  } catch {
-    return [];
-  }
-  const rawPieces = parsed.choices?.[0]?.delta?.tool_calls;
+  const rawPieces = upstreamChatDelta(line)?.tool_calls;
   if (!Array.isArray(rawPieces)) return [];
   const pieces: UpstreamToolCallDelta[] = [];
   rawPieces.forEach((raw, position) => {

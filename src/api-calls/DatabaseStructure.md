@@ -58,7 +58,10 @@ builder_messages             one row per turn in a builder conversation
                              flag, and for a proposal its jsonb and state:
                              pending, applied, dismissed, or invalid saved
                              by the server; states only move pending ->
-                             applied/dismissed); deleting the conversation
+                             applied/dismissed), plus one row per proposal
+                             a reply carries (each proposal row holds that
+                             reply's text; applying a proposal marks its
+                             own row, #330); deleting the conversation
                              removes its messages
 builder_settings             one row per user holding that user's builder
                              model pick

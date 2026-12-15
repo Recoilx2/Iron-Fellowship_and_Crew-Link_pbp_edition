@@ -110,9 +110,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Checks one `propose_change` call's arguments against the ruleset's
- * current content and settings. The parsed arguments ride along either
- * way (null when they were empty or not JSON), so an invalid proposal
- * keeps what was refused beside the problem its check named.
+ * current content and settings. What the call carried rides along
+ * either way — the parsed arguments, or the raw text when they were
+ * empty or not JSON — so an invalid proposal keeps what was refused
+ * beside the problem its check named.
  */
 export function checkProposalArguments(
   rawArguments: string,
@@ -122,7 +123,7 @@ export function checkProposalArguments(
   if (!rawArguments.trim()) {
     return {
       state: "invalid",
-      change: null,
+      change: rawArguments,
       problem: "the propose_change tool call had no arguments",
     };
   }
@@ -132,7 +133,7 @@ export function checkProposalArguments(
   } catch {
     return {
       state: "invalid",
-      change: null,
+      change: rawArguments,
       problem: "the propose_change tool call arguments were not valid JSON",
     };
   }

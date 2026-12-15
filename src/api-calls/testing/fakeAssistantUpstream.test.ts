@@ -92,6 +92,11 @@ describe("fake assistant upstream scripted tool calls (#319)", () => {
       choices?: Array<{ delta?: { content?: unknown } }>;
     };
     expect(first.choices?.[0]?.delta?.content).toBe("Adding a move.");
+    // The text chunk precedes every tool_calls delta.
+    const firstToolEvent = events.findIndex((event) =>
+      JSON.stringify(event).includes("tool_calls"),
+    );
+    expect(firstToolEvent).toBeGreaterThan(0);
 
     const pieces = toolCallPieces(events);
     expect(pieces.length).toBeGreaterThan(0);
@@ -105,7 +110,7 @@ describe("fake assistant upstream scripted tool calls (#319)", () => {
       .filter((part): part is string => typeof part === "string")
       .join("");
     expect(JSON.parse(joinedArguments)).toEqual(change);
-    // The request it arrived on is still recorded whole, tools and all.
+    // The request it arrived on is still recorded.
     expect(fake.receivedChats).toHaveLength(1);
   });
 
