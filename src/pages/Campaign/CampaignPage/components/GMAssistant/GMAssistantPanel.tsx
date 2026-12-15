@@ -6,7 +6,6 @@ import {
   Stack,
   Tab,
   Tabs,
-  TextField,
   Typography,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
@@ -21,6 +20,7 @@ import {
   saveAssistantSettings,
 } from "api-calls/assistant/assistantSettings";
 import { toAssistantFailure } from "./assistantFailure";
+import { ConversationModelPicker } from "components/shared/Conversation/ConversationModelPicker";
 import { ContextSizeBar } from "./ContextSizeBar";
 import { ContextTab } from "./ContextTab";
 import { OutlineTab } from "./OutlineTab";
@@ -192,21 +192,11 @@ export function GMAssistantPanel(props: {
           GM assistant
         </Typography>
         {models !== null && models.length > 0 && (
-          <TextField
-            select
-            size={"small"}
+          <ConversationModelPicker
+            models={models}
             value={currentModel}
-            onChange={(event) => pickModel(event.target.value)}
-            SelectProps={{ native: true }}
-            inputProps={{ "aria-label": "Model" }}
-            sx={{ maxWidth: 200 }}
-          >
-            {models.map((model) => (
-              <option key={model.id} value={model.id}>
-                {model.id}
-              </option>
-            ))}
-          </TextField>
+            onChange={pickModel}
+          />
         )}
         <IconButton onClick={onClose} aria-label={"Close assistant"}>
           <CloseIcon />
