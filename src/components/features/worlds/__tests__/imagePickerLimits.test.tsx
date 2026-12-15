@@ -22,6 +22,7 @@ const handleImageUpload = vi.fn();
 const resolved = () => Promise.resolve();
 
 const state = {
+  rules: { baseRuleset: { _id: "classic", title: "Ironsworn" } },
   auth: { uid: "user-1" },
   appState: {
     screenReaderAnnouncement: undefined as string | undefined,
