@@ -12,9 +12,13 @@ import {
   TrackProgressRoll,
 } from "types/DieRolls.type";
 import { getRollResultLabel } from "components/features/charactersAndCampaigns/RollDisplay/getRollResultLabel";
+import { formatActionTotal } from "components/features/charactersAndCampaigns/RollDisplay/formatActionTotal";
 import { getTrackTypeLabel } from "components/features/charactersAndCampaigns/RollDisplay/clipboardFormatter";
-
-const MAX_ACTION_TOTAL = 10;
+import {
+  getCurrentRuleset,
+  settingFor,
+  type RulesetSettingsSource,
+} from "config/rulesetSettings";
 
 /** "a 7", but "an 8", "an 11" and "an 18". */
 export function withArticle(value: number): string {
@@ -65,14 +69,19 @@ function getStatRollTitle(roll: StatRoll): string {
     : roll.rollLabel;
 }
 
-function getStatTotals(roll: StatRoll) {
+function getStatTotals(
+  roll: StatRoll,
+  ruleset: RulesetSettingsSource | undefined
+) {
   const rawTotal =
     (roll.matchedNegativeMomentum ? 0 : roll.action) +
     (roll.modifier ?? 0) +
     (roll.adds ?? 0);
-  const total = Math.min(MAX_ACTION_TOTAL, rawTotal);
-  const totalText =
-    rawTotal > MAX_ACTION_TOTAL ? `${total}, the maximum` : `${total}`;
+  // The total is capped at the given ruleset's `actionTotalCap` setting
+  // (10 for the shipped games), the cap `scoreStatRoll` scores with.
+  const actionTotalCap = settingFor(ruleset, "actionTotalCap");
+  const total = Math.min(actionTotalCap, rawTotal);
+  const totalText = formatActionTotal(rawTotal, actionTotalCap, ", the maximum");
   const modifiersText =
     formatSigned(roll.modifier) +
     (roll.adds ? ` plus ${roll.adds} ${roll.adds === 1 ? "add" : "adds"}` : "");
@@ -108,9 +117,10 @@ function getClockOutcome(roll: ClockProgressionRoll): string {
 
 export function getStatRollAnnouncement(
   roll: StatRoll,
-  verbose: boolean
+  verbose: boolean,
+  ruleset: RulesetSettingsSource | undefined = getCurrentRuleset()
 ): string {
-  const { totalText, modifiersText } = getStatTotals(roll);
+  const { totalText, modifiersText } = getStatTotals(roll, ruleset);
   const result = getRollResultLabel(roll.result);
   const match = roll.challenge1 === roll.challenge2 ? ", with a match" : "";
   const title = getStatRollTitle(roll);
@@ -197,6 +207,9 @@ export interface RollDescriptionOptions {
   // Whether an oracle roll counts as a match. Only some oracles have matches,
   // which the roll itself does not record.
   oracleMatch?: boolean;
+  // The ruleset whose `actionTotalCap` caps a stat roll's total. Defaults to
+  // the current ruleset, as `scoreStatRoll` scores with.
+  ruleset?: RulesetSettingsSource;
 }
 
 /**
@@ -209,7 +222,10 @@ export function getRollDescription(
 ): string {
   switch (roll.type) {
     case ROLL_TYPE.STAT: {
-      const { totalText, modifiersText } = getStatTotals(roll);
+      const { totalText, modifiersText } = getStatTotals(
+        roll,
+        options.ruleset ?? getCurrentRuleset()
+      );
       const title = roll.moveName
         ? `${roll.moveName}, using ${roll.rollLabel}`
         : roll.rollLabel;

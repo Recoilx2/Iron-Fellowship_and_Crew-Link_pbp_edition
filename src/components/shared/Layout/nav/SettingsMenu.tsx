@@ -16,14 +16,6 @@ import LightThemeIcon from "@mui/icons-material/LightMode";
 import DarkThemeIcon from "@mui/icons-material/DarkMode";
 import DieIcon from "@mui/icons-material/Casino";
 import { ThemeType } from "providers/ThemeProvider/themes/theme.types";
-import { useGameSystem } from "hooks/useGameSystem";
-import { getIsLocalEnvironment } from "functions/getGameSystem";
-import SystemIcon from "@mui/icons-material/Casino";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
-import {
-  CHARACTER_ROUTES,
-  constructCharacterPath,
-} from "pages/Character/routes";
 import AccessibilityIcon from "@mui/icons-material/AccessibilityNew";
 import { AccessibilitySettingsDialog } from "./AccessibilitySettingsDialog";
 import SettingsIcon from "@mui/icons-material/Settings";
@@ -32,16 +24,17 @@ import { useStore } from "stores/store";
 import { AUTH_STATE } from "stores/auth/auth.slice.type";
 import { UserNameDialog } from "components/shared/UserNameDialog";
 import UsernameIcon from "@mui/icons-material/AccountCircle";
+import RulesetsIcon from "@mui/icons-material/MenuBook";
+import { useNavigate } from "react-router-dom";
+import { BASE_ROUTES, basePaths } from "routes";
 
 export function SettingsMenu() {
+  const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
 
   const { themeType, toggleTheme } = useToggleTheme();
-
-  const { gameSystem, chooseGameSystem } = useGameSystem();
-  const isLocal = getIsLocalEnvironment();
 
   const [accessibilitySettingsOpen, setAccessibilitySettingsOpen] =
     useState(false);
@@ -136,6 +129,19 @@ export function SettingsMenu() {
             <ListItemText>Accessibility Settings</ListItemText>
           </MenuItem>
         )}
+        {isLoggedIn && (
+          <MenuItem
+            onClick={() => {
+              setMenuOpen(false);
+              navigate(basePaths[BASE_ROUTES.RULESETS]);
+            }}
+          >
+            <ListItemIcon>
+              <RulesetsIcon />
+            </ListItemIcon>
+            <ListItemText>Rulesets</ListItemText>
+          </MenuItem>
+        )}
         <MenuItem
           onClick={() => {
             setMenuOpen(false);
@@ -179,26 +185,6 @@ export function SettingsMenu() {
               <LogoutIcon />
             </ListItemIcon>
             <ListItemText>Logout</ListItemText>
-          </MenuItem>
-        )}
-        {isLocal && (
-          <MenuItem
-            onClick={() => {
-              chooseGameSystem(
-                gameSystem === GAME_SYSTEMS.IRONSWORN
-                  ? GAME_SYSTEMS.STARFORGED
-                  : GAME_SYSTEMS.IRONSWORN
-              );
-              setMenuOpen(false);
-              location.pathname = constructCharacterPath(
-                CHARACTER_ROUTES.SELECT
-              );
-            }}
-          >
-            <ListItemIcon>
-              <SystemIcon />
-            </ListItemIcon>
-            <ListItemText>Switch System</ListItemText>
           </MenuItem>
         )}
       </Menu>

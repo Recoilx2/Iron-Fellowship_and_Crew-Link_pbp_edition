@@ -1,4 +1,8 @@
-import { getMechanics, MechanicsConfig } from "config/mechanics.config";
+import {
+  getCurrentRuleset,
+  settingFor,
+  type RulesetSettingsSource,
+} from "config/rulesetSettings";
 import { ROLL_RESULT } from "types/DieRolls.type";
 
 /**
@@ -9,9 +13,9 @@ import { ROLL_RESULT } from "types/DieRolls.type";
  * when it matches a negative momentum. Dice come from the caller, so this
  * stays pure and both rollers pin the same outcomes.
  *
- * A replacement ruleset can change the cap or turn off negative-momentum
- * cancellation through its mechanics config; the argument defaults to the
- * active ruleset's mechanics, whose defaults are Ironsworn's.
+ * A ruleset can change the cap or turn off negative-momentum cancellation
+ * through its settings; the argument defaults to the current ruleset's
+ * settings, whose defaults are Ironsworn's.
  */
 export interface StatScoreInput {
   action: number;
@@ -30,13 +34,14 @@ export interface StatScore {
 
 export function scoreStatRoll(
   input: StatScoreInput,
-  mechanics: MechanicsConfig = getMechanics(),
+  ruleset: RulesetSettingsSource | undefined = getCurrentRuleset(),
 ): StatScore {
   const { action, challenge1, challenge2 } = input;
+  const momentumBurn = settingFor(ruleset, "momentumBurn");
 
   let matchedNegativeMomentum = false;
   if (
-    mechanics.momentumBurn.negativeMomentumCancels &&
+    momentumBurn.negativeMomentumCancels &&
     input.momentum !== undefined &&
     input.momentum < 0 &&
     Math.abs(input.momentum) === action
@@ -45,7 +50,7 @@ export function scoreStatRoll(
   }
 
   const total = Math.min(
-    mechanics.actionTotalCap,
+    settingFor(ruleset, "actionTotalCap"),
     (matchedNegativeMomentum ? 0 : action) +
       (input.modifier ?? 0) +
       (input.adds ?? 0),

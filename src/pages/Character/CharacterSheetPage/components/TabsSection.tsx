@@ -16,10 +16,9 @@ import { LoreSection } from "components/features/worlds/Lore";
 import { TracksSection } from "../Tabs/TracksSection";
 import { useStore } from "stores/store";
 import { useUpdateQueryStringValueWithoutNavigation } from "hooks/useUpdateQueryStringValueWithoutNavigation";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
 import { useCampaignType } from "hooks/useCampaignType";
 import { useIsMobile } from "hooks/useIsMobile";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 
 enum TABS {
   MOVES = "moves",
@@ -37,10 +36,7 @@ enum TABS {
 export function TabsSection() {
   const isMobile = useIsMobile();
 
-  const impactsLabel = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: "Debilities",
-    [GAME_SYSTEMS.STARFORGED]: "Impacts",
-  });
+  const impactsLabel = useRulesetProfile().labels.impacts;
 
   const [searchParams] = useSearchParams();
   const [selectedTab, setSelectedTab] = useState<TABS>(

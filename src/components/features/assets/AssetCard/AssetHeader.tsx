@@ -1,6 +1,6 @@
 import { Datasworn } from "@datasworn-community/core";
 import { Box, IconButton, Tooltip, Typography } from "@mui/material";
-import { getIsLocalEnvironment } from "functions/getGameSystem";
+import { getIsLocalEnvironment } from "functions/getIsLocalEnvironment";
 import LinkIcon from "@mui/icons-material/Link";
 import DeleteIcon from "@mui/icons-material/Delete";
 

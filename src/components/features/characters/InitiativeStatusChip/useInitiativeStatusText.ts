@@ -1,20 +1,14 @@
 import { InitiativeStatus } from "api-calls/character/_character.type";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 
 export function useInitiativeStatusText(shortVariants?: boolean) {
-  return useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: {
-      [InitiativeStatus.HasInitiative]: "Has Initiative",
-      [InitiativeStatus.DoesNotHaveInitiative]: shortVariants
-        ? "No Initiative"
-        : "Does not have Initiative",
-      [InitiativeStatus.OutOfCombat]: "Out of Combat",
-    },
-    [GAME_SYSTEMS.STARFORGED]: {
-      [InitiativeStatus.HasInitiative]: "In Control",
-      [InitiativeStatus.DoesNotHaveInitiative]: "In a Bad Spot",
-      [InitiativeStatus.OutOfCombat]: "Out of Combat",
-    },
-  });
+  const profile = useRulesetProfile();
+
+  return {
+    [InitiativeStatus.HasInitiative]: profile.initiative.has,
+    [InitiativeStatus.DoesNotHaveInitiative]: shortVariants
+      ? profile.initiative.doesNotShort
+      : profile.initiative.doesNot,
+    [InitiativeStatus.OutOfCombat]: profile.initiative.outOfCombat,
+  };
 }

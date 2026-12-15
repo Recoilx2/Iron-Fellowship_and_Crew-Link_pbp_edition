@@ -1,65 +1,65 @@
-import { afterEach, describe, expect, it } from "vitest";
-import {
-  applyMountedBranding,
-  getAppBranding,
-  resetBranding,
-} from "../branding.config";
-import {
-  resetActiveRulesetId,
-  setActiveRulesetId,
-} from "data/activeRuleset";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { getAppBranding } from "../branding.config";
+import { loadSiteConfig } from "../siteConfig";
 import { Themes } from "providers/ThemeProvider/themes/theme.types";
+import { useStore } from "stores/store";
 
-afterEach(() => {
-  resetBranding();
-  resetActiveRulesetId();
+afterEach(async () => {
+  useStore.setState((store) => {
+    store.rules.activeRulesetId = "";
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: false, status: 404, json: async () => ({}) })),
+  );
+  await loadSiteConfig();
+  vi.unstubAllGlobals();
 });
 
 describe("branding selection", () => {
-  it("keeps the shipped games' branding", () => {
-    setActiveRulesetId("classic");
+  it("uses the default site branding with no site config", () => {
     expect(getAppBranding()).toMatchObject({
       appName: "Iron Fellowship",
-      title: "Iron Fellowship for Ironsworn",
+      title: "Iron Fellowship",
+      faviconPath: "/theme/sunset.svg",
+      openGraphPath: "/assets/opengraph-default.png",
+      theme: Themes.Sunset,
+    });
+  });
+
+  it("uses one neutral link-preview picture for every theme", async () => {
+    // No theme family's preview may carry a baked-in site name or
+    // hostname: a renamed site must not preview under another brand (#294).
+    for (const theme of Object.values(Themes)) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({ name: "Test Table", theme }),
+        })),
+      );
+      await loadSiteConfig();
+
+      expect(getAppBranding()).toMatchObject({
+        openGraphPath: "/assets/opengraph-default.png",
+        theme,
+      });
+    }
+  });
+
+  it("keeps the site branding after the store loads another campaign's ruleset", () => {
+    // The store's current id is the last campaign opened, which branding
+    // must ignore (#297).
+    useStore.setState((store) => {
+      store.rules.activeRulesetId = "starforged";
+    });
+
+    expect(getAppBranding()).toMatchObject({
+      appName: "Iron Fellowship",
+      title: "Iron Fellowship",
       faviconPath: "/theme/sunset.svg",
       theme: Themes.Sunset,
     });
-    expect(getAppBranding().mountedFaviconPath).toBeUndefined();
-
-    setActiveRulesetId("starforged");
-    expect(getAppBranding()).toMatchObject({
-      appName: "Crew Link",
-      title: "Crew Link for Starforged",
-      faviconPath: "/theme/eidolon.svg",
-      theme: Themes.Eidolon,
-    });
-  });
-
-  it("falls back to Ironsworn branding for an unknown id", () => {
-    setActiveRulesetId("frontier");
-    expect(getAppBranding()).toMatchObject({
-      appName: "Iron Fellowship",
-      title: "Iron Fellowship for Ironsworn",
-      theme: Themes.Sunset,
-    });
-  });
-
-  it("uses the active ruleset package's title, favicon and theme", () => {
-    setActiveRulesetId("frontier");
-    applyMountedBranding({
-      appName: "Frontier Fellowship",
-      title: "Frontier Fellowship",
-      description: "A game of frontier oaths",
-      faviconPath: "/config/rulesets/frontier-favicon.svg",
-      theme: Themes.Hinterlands,
-    });
-
-    const branding = getAppBranding();
-    expect(branding.appName).toBe("Frontier Fellowship");
-    expect(branding.title).toBe("Frontier Fellowship");
-    expect(branding.description).toBe("A game of frontier oaths");
-    expect(branding.faviconPath).toBe("/config/rulesets/frontier-favicon.svg");
-    expect(branding.mountedFaviconPath).toBe("/config/rulesets/frontier-favicon.svg");
-    expect(branding.theme).toBe(Themes.Hinterlands);
   });
 });

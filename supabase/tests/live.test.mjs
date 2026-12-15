@@ -74,6 +74,7 @@ describe("docker behavior tests", () => {
       text.includes("VITE_SUPABASE_URL"),
       "does not configure the data-layer client"
     );
+    assert.ok(!text.includes("GAME"), "live.sh still sets a game system");
     assert.ok(/^set -euo? pipefail/m.test(text), "not fail-fast");
   });
 

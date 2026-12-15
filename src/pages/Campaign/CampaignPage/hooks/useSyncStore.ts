@@ -12,7 +12,7 @@ import { useListenToNPCs } from "stores/world/currentWorld/npcs/useListenToNPCs"
 import { useListenToLoreDocuments } from "stores/world/currentWorld/lore/useListenToLoreDocuments";
 import { useListenToSharedAssets } from "stores/campaign/currentCampaign/sharedAssets/useListenToSharedAssets";
 import { useListenToLogs } from "stores/gameLog/useListenToLogs";
-import { useListenToHomebrewContent } from "stores/homebrew/useListenToHomebrewContent";
+import { usePlayContextRules } from "hooks/usePlayContextRules";
 import { useSyncTheme } from "providers/ThemeProvider/useSyncTheme";
 
 export function useSyncStore() {
@@ -24,6 +24,9 @@ export function useSyncStore() {
   const expansionIds = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign?.expansionIds
   );
+  const rulesetId = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
+  );
 
   useEffect(() => {
     setCampaignId(campaignId);
@@ -31,6 +34,11 @@ export function useSyncStore() {
       setCampaignId(undefined);
     };
   }, [campaignId, setCampaignId]);
+
+  // The campaign plays by its own ruleset (#284): opening a campaign
+  // builds its rules through the catalogue, and opening another one
+  // after it rebuilds them with no page reload (#287).
+  usePlayContextRules(rulesetId, expansionIds);
 
   useListenToCurrentCampaignCharacters();
   useListenToCurrentCampaignCharacterAssets();
@@ -46,8 +54,6 @@ export function useSyncStore() {
 
   useListenToSettings();
   useListenToLogs();
-
-  useListenToHomebrewContent(expansionIds ?? []);
 
   useSyncTheme();
 }

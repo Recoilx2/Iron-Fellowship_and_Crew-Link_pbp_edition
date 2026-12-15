@@ -12,6 +12,11 @@ import {
 import { getRollResultLabel } from "components/features/charactersAndCampaigns/RollDisplay/getRollResultLabel";
 import { markdownToPlainText } from "functions/rollText";
 import { scoreStatRoll } from "stores/appState/rollers/scoreStatRoll";
+import {
+  getCurrentRuleset,
+  settingFor,
+  type RulesetSettingsSource,
+} from "config/rulesetSettings";
 
 /**
  * The composer's rolls (spec #9): move, stat, ask-the-oracle, oracle table
@@ -280,13 +285,19 @@ export async function rollChatCustomDice(
 /**
  * The dark one-line summary beside a roll post (spec #9, prototype variant
  * D): the title lives on the button, this is the result beside it, e.g.
- * Face Danger "Weak hit · 6 vs 3, 8".
+ * Face Danger "Weak hit · 6 vs 3, 8". The action total is capped at the
+ * ruleset's `actionTotalCap` setting -- the current ruleset's by default
+ * (10 for the shipped games) -- matching how `scoreStatRoll` scored the
+ * roll, so the number beside the result never disagrees with it.
  */
-export function getChatRollSummary(roll: Roll): string {
+export function getChatRollSummary(
+  roll: Roll,
+  ruleset: RulesetSettingsSource | undefined = getCurrentRuleset(),
+): string {
   switch (roll.type) {
     case ROLL_TYPE.STAT: {
       const total = Math.min(
-        10,
+        settingFor(ruleset, "actionTotalCap"),
         (roll.matchedNegativeMomentum ? 0 : roll.action) +
           (roll.modifier ?? 0) +
           (roll.adds ?? 0)

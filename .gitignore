@@ -23,13 +23,17 @@ dist-ssr
 *.sln
 *.sw?
 
-# Per-copy Supabase stack env files (secrets - never commit; see supabase/.env.example)
+# Supabase stack env files (secrets - never commit; see supabase/.env.example)
 supabase/.env
-supabase/.env.ironsworn
-supabase/.env.starforged
 supabase/.env.live
+supabase/.env.gotrue
+supabase/.env.storage
 supabase/.env.*.gotrue
 supabase/.env.*.storage
+# Legacy per-game-system env file names (before #295): an old checkout's
+# secret files stay ignored so they can never be committed by accident.
+supabase/.env.ironsworn
+supabase/.env.starforged
 
 # Playwright browser-test output (kept as CI artifacts on failure, never committed)
 test-results/

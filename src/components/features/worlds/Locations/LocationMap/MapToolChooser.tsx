@@ -14,8 +14,7 @@ import {
 import { MapTool, MapTools } from "./MapTools.enum";
 import PathIcon from "@mui/icons-material/Timeline";
 import HelpIcon from "@mui/icons-material/Help";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { ILocationConfig, locationConfigs } from "config/locations.config";
 import { IconColors } from "types/Icon.type";
 import { GameIcon } from "components/shared/GameIcons/GameIcon";
@@ -95,10 +94,7 @@ export function MapToolChooser(props: MapToolChooserProps) {
     }
   };
 
-  const settingId = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: "ironlands",
-    [GAME_SYSTEMS.STARFORGED]: "forge",
-  });
+  const settingId = useRulesetProfile().world.locationConfigKey;
   const settingConfig: ILocationConfig = {
     defaultIcon: {
       key: "GiCompass",

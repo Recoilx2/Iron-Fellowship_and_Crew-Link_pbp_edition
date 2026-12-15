@@ -6,10 +6,11 @@ import { AssetDocument } from "api-calls/assets/_asset.type";
 import { useConfirm } from "material-ui-confirm";
 import { useStore } from "stores/store";
 import { SectionHeading } from "components/shared/SectionHeading";
-import { isStarforgedRuleset } from "data/activeRuleset";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 
 export function AssetsSection() {
-  const isStarforged = isStarforgedRuleset();
+  const profile = useRulesetProfile();
+  const isStarforged = profile.assets.shared;
 
   const isInCampaign = useStore(
     (store) => !!store.characters.currentCharacter.currentCharacter?.campaignId

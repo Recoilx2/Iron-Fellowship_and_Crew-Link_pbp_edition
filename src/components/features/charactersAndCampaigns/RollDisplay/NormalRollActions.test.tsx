@@ -46,6 +46,13 @@ const state = {
   },
   worlds: { currentWorld: {} },
   gameLog: { updateRoll: vi.fn(), removeRoll: vi.fn() },
+  // The reroll dialog reads the store's ruleset to score through
+  // `scoreStatRoll`; no ruleset loaded here reads every setting's default.
+  rules: {
+    oracleMaps: { oracleRollableMap: {} },
+    baseRuleset: undefined,
+    rulesetSettings: {},
+  },
 };
 
 vi.mock("stores/store", () => ({

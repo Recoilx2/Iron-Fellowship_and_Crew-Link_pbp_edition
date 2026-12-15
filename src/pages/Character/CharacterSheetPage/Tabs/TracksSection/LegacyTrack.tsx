@@ -20,7 +20,7 @@ import { LEGACY_TrackTypes } from "types/LegacyTrack.type";
 import { useConfirm } from "material-ui-confirm";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { useIsMobile } from "hooks/useIsMobile";
-import { starforged } from "@datasworn-community/starforged";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { getProgressTrackValueText } from "functions/trackValueText";
 
 export interface LegacyTrackProps {
@@ -72,8 +72,9 @@ export function LegacyTrack(props: LegacyTrackProps) {
   const openDialog = useStore((store) => store.appState.openDialog);
   const moveMap = useStore((store) => store.rules.moveMaps.moveMap);
 
-  const legacyMoveId = starforged.moves.legacy.contents.continue_a_legacy._id;
-  const experienceMoveId = starforged.moves.legacy.contents.earn_experience._id;
+  const profile = useRulesetProfile();
+  const legacyMoveId = profile.tracks.legacyMoveIds.continueALegacy;
+  const experienceMoveId = profile.tracks.legacyMoveIds.earnExperience;
 
   const move = Object.keys(moveMap).includes(legacyMoveId) ? moveMap[legacyMoveId] : undefined;
 

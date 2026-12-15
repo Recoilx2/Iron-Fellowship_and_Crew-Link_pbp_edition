@@ -21,6 +21,7 @@ for a in "$@"; do
 done
 if [ -n "$file" ]; then
   if grep -q "__FAIL__" "$file"; then echo "stub: failing $file" >&2; exit 1; fi
+  cat "$file" >> "$state/sql.txt" 2>/dev/null || true
   basename "$file" >> "$state/invoked.txt"
   exit 0
 fi
@@ -49,7 +50,7 @@ function harness(files) {
   for (const [name, body] of Object.entries(files)) {
     writeFileSync(join(mig, name), body ?? "-- empty\n");
   }
-  const run = () => {
+  const run = (extraEnv = {}) => {
     try {
       const out = execFileSync("sh", [applySh], {
         encoding: "utf8",
@@ -59,6 +60,7 @@ function harness(files) {
           POSTGRES_PASSWORD: "dummy",
           MIGRATIONS_DIR: mig,
           PSQL_STUB_STATE: state,
+          ...extraEnv,
         },
       });
       return { ok: true, out };
@@ -74,7 +76,11 @@ function harness(files) {
     existsSync(join(state, "applied.txt"))
       ? readFileSync(join(state, "applied.txt"), "utf8").split("\n").filter(Boolean)
       : [];
-  return { run, invoked, applied };
+  const sql = () =>
+    existsSync(join(state, "sql.txt"))
+      ? readFileSync(join(state, "sql.txt"), "utf8")
+      : "";
+  return { run, invoked, applied, sql, tmpDir: tmp };
 }
 
 describe("supabase/migrate/apply.sh", () => {
@@ -103,6 +109,43 @@ describe("supabase/migrate/apply.sh", () => {
     const r = empty.run();
     assert.ok(r.ok, `empty run failed: ${r.out}`);
     assert.ok(r.out.includes("0 of 0"), `unexpected summary: ${r.out}`);
+  });
+
+  it("syncs the mounted ruleset row from the mounted manifest (#291)", () => {
+    const mounted = harness({ "0001_first.sql": null });
+    const manifestPath = join(mounted.tmpDir, "manifest.json");
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        version: 1,
+        ruleset: {
+          id: "frontier",
+          name: "Frontier's Ruleset",
+          type: "ruleset",
+          path: "/config/rulesets/frontier.json",
+        },
+        expansions: [],
+      }),
+    );
+    const r = mounted.run({ MOUNTED_RULESETS_MANIFEST: manifestPath });
+    assert.ok(r.ok, `apply failed: ${r.out}`);
+    const sql = mounted.sql();
+    assert.ok(
+      sql.includes("Frontier''s Ruleset"),
+      `manifest name was not escaped into the sync SQL:\n${sql}`,
+    );
+    assert.ok(
+      /public\.rulesets\.source\s*=\s*'mounted'/.test(sql),
+      "sync SQL does not guard updates on source = 'mounted'",
+    );
+    assert.ok(
+      sql.includes("IS DISTINCT FROM EXCLUDED.name"),
+      "sync SQL does not limit writes to a changed name",
+    );
+    assert.ok(
+      sql.includes("matches a built-in"),
+      "sync SQL does not log a built-in id collision as skipped",
+    );
   });
 
   it("aborts on failure without running later files", () => {

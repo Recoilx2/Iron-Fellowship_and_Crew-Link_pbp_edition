@@ -1,4 +1,8 @@
-import { getMechanics, MechanicsConfig } from "config/mechanics.config";
+import {
+  getCurrentRuleset,
+  settingFor,
+  type RulesetSettingsSource,
+} from "config/rulesetSettings";
 import { ROLL_RESULT, ROLL_TYPE, type Roll, type StatRoll } from "types/DieRolls.type";
 
 function beats(challenge: number, momentum: number, liftOnTie: boolean) {
@@ -14,15 +18,15 @@ function beats(challenge: number, momentum: number, liftOnTie: boolean) {
  * and posted-roll burn use this one rule, so the same dice burn the same
  * way everywhere.
  *
- * The active ruleset's mechanics are read by default; a package can disable
+ * The current ruleset's settings are read by default; a ruleset can disable
  * burning or let momentum lift a tie without changing the two shipped games.
  */
 export function isMomentumBurnUseful(
   roll: Roll,
   momentum: number,
-  mechanics: MechanicsConfig = getMechanics(),
+  ruleset: RulesetSettingsSource | undefined = getCurrentRuleset(),
 ): boolean {
-  const { enabled, liftOnTie } = mechanics.momentumBurn;
+  const { enabled, liftOnTie } = settingFor(ruleset, "momentumBurn");
   if (!enabled || roll.type !== ROLL_TYPE.STAT || roll.momentumBurned !== undefined) {
     return false;
   }
@@ -52,9 +56,9 @@ export function isMomentumBurnUseful(
 export function burnMomentumResult(
   roll: StatRoll,
   momentum: number,
-  mechanics: MechanicsConfig = getMechanics(),
+  ruleset: RulesetSettingsSource | undefined = getCurrentRuleset(),
 ): ROLL_RESULT {
-  const liftOnTie = mechanics.momentumBurn.liftOnTie;
+  const liftOnTie = settingFor(ruleset, "momentumBurn").liftOnTie;
   if (beats(roll.challenge1, momentum, liftOnTie) && beats(roll.challenge2, momentum, liftOnTie)) {
     return ROLL_RESULT.HIT;
   }
