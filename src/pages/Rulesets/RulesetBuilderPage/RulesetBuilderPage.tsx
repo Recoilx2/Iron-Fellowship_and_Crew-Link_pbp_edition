@@ -103,7 +103,10 @@ export function RulesetBuilderPage() {
               px: { xs: 2, sm: 0 },
             }}
           >
-            <BuilderConversationArea />
+            <BuilderConversationArea
+              uid={uid}
+              rulesetId={pageState.rulesetId}
+            />
             <BuilderDocumentsArea
               uid={uid}
               rulesetId={pageState.rulesetId}

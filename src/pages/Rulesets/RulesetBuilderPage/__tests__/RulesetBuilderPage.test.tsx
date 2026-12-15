@@ -10,6 +10,7 @@ import { ThemeProvider, createTheme } from "@mui/material";
 
 const getRulesetRow = vi.hoisted(() => vi.fn());
 const listBuilderDocuments = vi.hoisted(() => vi.fn());
+const listBuilderConversations = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ rulesetId: "copy-1" }),
@@ -31,6 +32,12 @@ vi.mock("api-calls/rulesets/builderDocuments", async (importOriginal) => {
     removeBuilderDocument: vi.fn(),
   };
 });
+// The conversation area lists the creator's conversations on open;
+// this suite proves the page's creator gate, so the listing is an
+// empty boundary stub.
+vi.mock("api-calls/builder/listBuilderConversations", () => ({
+  listBuilderConversations,
+}));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
   PageHeader: (props: { label?: string }) => <h1>{props.label}</h1>,
@@ -84,6 +91,7 @@ describe("RulesetBuilderPage", () => {
 
   async function renderPage() {
     listBuilderDocuments.mockResolvedValue([]);
+    listBuilderConversations.mockResolvedValue([]);
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
