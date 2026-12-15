@@ -1,7 +1,7 @@
 import { UseFormWatch } from "react-hook-form";
 import { Form } from "../CharacterCreatePageContent";
 import { useStore } from "stores/store";
-import { useListenToHomebrewContent } from "stores/homebrew/useListenToHomebrewContent";
+import { usePlayContextRules } from "hooks/usePlayContextRules";
 import { useMemo } from "react";
 
 export function useSyncHomebrewContent(
@@ -23,7 +23,14 @@ export function useSyncHomebrewContent(
       : undefined
   );
 
-  useListenToHomebrewContent(
+  // The creation page loads the effective ruleset itself, because the
+  // form may only build once that load settles (and its retry owns the
+  // failure state); this sync follows the expansions through the same
+  // play-context hook as the campaign and sheet pages (#287): the
+  // campaign's expansions in a campaign, the form's chosen ones on its
+  // own.
+  usePlayContextRules(
+    undefined,
     (campaignId ? campaignExpansions : expansions) ?? []
   );
 }

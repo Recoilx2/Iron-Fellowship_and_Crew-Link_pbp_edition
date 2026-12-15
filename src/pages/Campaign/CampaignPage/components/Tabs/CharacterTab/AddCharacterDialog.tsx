@@ -28,6 +28,21 @@ export function AddCharacterDialog(props: AddCharacterDialogProps) {
   const characters = useStore((store) => store.characters.characterMap);
   const currentUserUid = useStore((store) => store.auth.uid);
   const isLoading = useStore((store) => store.characters.loading);
+  const campaignRulesetId = useStore(
+    (store) => store.campaigns.campaignMap[campaignId]?.rulesetId
+  );
+
+  // A campaign only offers characters that play by its ruleset (#302):
+  // the database refuses the join for any other ruleset, so a mismatched
+  // character is not listed at all. While the campaign's ruleset is not
+  // known yet, nothing is offered either.
+  const listedCharacters = Object.fromEntries(
+    Object.entries(characters).filter(
+      ([, character]) =>
+        !!campaignRulesetId && character.rulesetId === campaignRulesetId
+    )
+  );
+  const hasListedCharacters = Object.keys(listedCharacters).length > 0;
 
   const addCharacterToCampaign = useStore(
     (store) => store.campaigns.currentCampaign.addCharacter
@@ -79,7 +94,7 @@ export function AddCharacterDialog(props: AddCharacterDialogProps) {
         </IconButton>
       </DialogTitle>
       <DialogContent>
-        {Object.keys(characters).length > 0 && (
+        {hasListedCharacters && (
           <Typography
             sx={{ mb: 1 }}
             color={(theme) => theme.palette.text.secondary}
@@ -91,7 +106,7 @@ export function AddCharacterDialog(props: AddCharacterDialogProps) {
         )}
         {!isLoading && (
           <CharacterList
-            characters={characters}
+            characters={listedCharacters}
             maxColumns={1}
             actions={(characterId) => {
               if (characterId === activeCharacterId) {
@@ -119,9 +134,7 @@ export function AddCharacterDialog(props: AddCharacterDialogProps) {
             }}
           />
         )}
-        {Object.keys(characters).length > 0 && (
-          <Divider sx={{ my: 3 }}>OR</Divider>
-        )}
+        {hasListedCharacters && <Divider sx={{ my: 3 }}>OR</Divider>}
         <Box
           display={"flex"}
           alignItems={"center"}

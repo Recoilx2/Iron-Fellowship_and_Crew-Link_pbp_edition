@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   ClockProgressionRoll,
   CustomDiceRoll,
@@ -20,6 +20,18 @@ import {
   markdownToPlainText,
   withArticle,
 } from "../rollText";
+import {
+  registerCurrentRulesetReader,
+  type RulesetSettingsSource,
+} from "config/rulesetSettings";
+
+const cap12: RulesetSettingsSource = {
+  settings: { actionTotalCap: 12 },
+};
+
+afterEach(() => {
+  registerCurrentRulesetReader(() => undefined);
+});
 
 const base = {
   timestamp: new Date(0),
@@ -100,6 +112,33 @@ describe("getStatRollAnnouncement", () => {
     expect(getStatRollAnnouncement({ ...statRoll, modifier: 0 }, true)).toContain(
       "rolled a 4, for a total of 4."
     );
+  });
+
+  it("caps the total at a cap-12 ruleset's actionTotalCap instead of 10", () => {
+    const roll = {
+      ...statRoll,
+      moveName: undefined,
+      action: 8,
+      modifier: 4,
+      result: ROLL_RESULT.HIT,
+    };
+    expect(getStatRollAnnouncement(roll, true, cap12)).toContain(
+      "for a total of 12."
+    );
+    expect(
+      getStatRollAnnouncement({ ...roll, action: 9 }, true, cap12)
+    ).toContain("for a total of 12, the maximum.");
+  });
+
+  it("reads the cap from the current ruleset when none is passed", () => {
+    registerCurrentRulesetReader(() => cap12);
+
+    expect(
+      getStatRollAnnouncement(
+        { ...statRoll, action: 8, modifier: 4, result: ROLL_RESULT.HIT },
+        true
+      )
+    ).toContain("for a total of 12.");
   });
 
   it("says when negative momentum cancelled the action die", () => {
@@ -232,6 +271,21 @@ describe("getRollDescription", () => {
         result: ROLL_RESULT.HIT,
       })
     ).toContain("Burned 9 momentum in place of the action total. Strong Hit.");
+  });
+
+  it("describes a cap-12 total as 12, not the maximum at 10", () => {
+    const roll = {
+      ...statRoll,
+      action: 8,
+      modifier: 4,
+      result: ROLL_RESULT.HIT,
+    };
+    expect(getRollDescription(roll, { ruleset: cap12 })).toContain(
+      "total 12."
+    );
+    expect(
+      getRollDescription({ ...roll, action: 9 }, { ruleset: cap12 })
+    ).toContain("total 12, the maximum.");
   });
 
   it("describes an oracle roll with its category and match", () => {

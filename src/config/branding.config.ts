@@ -1,43 +1,16 @@
 import { appDetails } from "config/appDetails.config";
-import { getActiveRulesetId } from "data/activeRuleset";
+import { getSiteConfig } from "config/siteConfig";
 import { Themes } from "providers/ThemeProvider/themes/theme.types";
-import {
-  GAME_SYSTEMS,
-  GameSystemChooser,
-  getValueForSystem,
-} from "types/GameSystems.type";
-
-/** Branding an operator's ruleset package can supply. */
-export interface RulesetBranding {
-  appName?: string;
-  title?: string;
-  description?: string;
-  faviconPath?: string;
-  openGraphPath?: string;
-  theme?: Themes;
-}
 
 export interface AppBranding {
   appName: string;
   title: string;
   description: string;
-  /** Theme-derived default icon; used only when no package favicon is set. */
+  /** Theme-derived default icon. */
   faviconPath: string;
-  /** Explicit favicon from the active ruleset package, if it supplied one. */
-  mountedFaviconPath?: string;
   openGraphPath: string;
   theme: Themes;
 }
-
-const shippedAppNames: GameSystemChooser<string> = {
-  [GAME_SYSTEMS.IRONSWORN]: "Iron Fellowship",
-  [GAME_SYSTEMS.STARFORGED]: "Crew Link",
-};
-
-const shippedThemes: GameSystemChooser<Themes> = {
-  [GAME_SYSTEMS.IRONSWORN]: Themes.Sunset,
-  [GAME_SYSTEMS.STARFORGED]: Themes.Eidolon,
-};
 
 const shippedFavicons: Record<Themes, string> = {
   [Themes.Sunset]: "/theme/sunset.svg",
@@ -46,39 +19,29 @@ const shippedFavicons: Record<Themes, string> = {
   [Themes.Myriad]: "/theme/myriad.svg",
 };
 
-let mountedBranding: RulesetBranding | undefined;
+/**
+ * The one shipped link-preview picture, for every theme: it carries no
+ * baked-in site name or hostname, so a renamed site never previews
+ * under another brand (#294).
+ */
+const openGraphPath = "/assets/opengraph-default.png";
 
-export function applyMountedBranding(branding?: RulesetBranding): void {
-  mountedBranding = branding;
-}
-
-export function resetBranding(): void {
-  mountedBranding = undefined;
-}
-
-/** Branding for the given ruleset, with the shipped games kept unchanged. */
-export function getAppBranding(rulesetId = getActiveRulesetId()): AppBranding {
-  const details = getValueForSystem(appDetails, rulesetId);
-  const theme = getValueForSystem(shippedThemes, rulesetId);
-  const defaultFavicon = shippedFavicons[theme];
-  const openGraphFolder = getValueForSystem(
-    {
-      [GAME_SYSTEMS.IRONSWORN]: "ironsworn",
-      [GAME_SYSTEMS.STARFORGED]: "starforged",
-    },
-    rulesetId,
-  );
+/**
+ * Branding for the whole site, read from the server config loaded at
+ * start-up: the configured name is the app name and the page title, and
+ * its theme is the default outside any campaign (#294, decisions #277
+ * and #297). Opening a campaign never renames the shell.
+ */
+export function getAppBranding(): AppBranding {
+  const site = getSiteConfig();
+  const theme = site.theme;
 
   return {
-    appName: getValueForSystem(shippedAppNames, rulesetId),
-    title: details.title,
-    description: details.description,
-    faviconPath: defaultFavicon,
-    ...(mountedBranding?.faviconPath
-      ? { mountedFaviconPath: mountedBranding.faviconPath }
-      : {}),
-    openGraphPath: `/assets/${openGraphFolder}/opengraph-default.png`,
+    appName: site.name,
+    title: site.name,
+    description: appDetails.description,
+    faviconPath: shippedFavicons[theme],
+    openGraphPath,
     theme,
-    ...(mountedBranding ?? {}),
   };
 }

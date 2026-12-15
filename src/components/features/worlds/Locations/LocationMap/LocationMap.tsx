@@ -22,12 +22,11 @@ import { MapToolChooser } from "./MapToolChooser";
 import { LocationItemAvatar } from "./LocationItemAvatar";
 import { checkIsLocationCell, getValidLocations } from "./checkIsLocationCell";
 import { LocationWithGMProperties } from "stores/world/currentWorld/locations/locations.slice.type";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
 import { useIsOnCampaignPage } from "hooks/useIsOnCampaignPage";
 import { currentUserIsGm } from "stores/currentUserIsGm";
 import { TokenKind } from "api-calls/world/tokens/_token.type";
 import { groupTokensByCell } from "./tokensByCell";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { locationConfigs } from "config/locations.config";
 import { useRoller } from "stores/appState/useRoller";
 import { useImageDimensions } from "./useImageDimensions";
@@ -89,10 +88,7 @@ export function LocationMap(props: LocationMapProps) {
   const labelSize = DEFAULT_LABEL_SIZE * labelScaleRatio;
   const labelOutlineWidth = Math.max(1.5, labelSize / 9);
 
-  const settingId = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: "ironlands",
-    [GAME_SYSTEMS.STARFORGED]: "forge",
-  });
+  const settingId = useRulesetProfile().world.locationConfigKey;
   const settingConfig = locationConfigs[settingId];
 
   const createLocation = useStore(

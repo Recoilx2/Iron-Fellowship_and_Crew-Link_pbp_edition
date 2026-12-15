@@ -22,23 +22,37 @@ function parseEnv(text) {
 
 describe("bin/gen-env.py", () => {
   let tmp;
-  let iron;
-  let star;
+  let env;
+  let other;
   before(() => {
     tmp = mkdtempSync(join(tmpdir(), "gen-env-"));
-    const ironOut = join(tmp, ".env.ironsworn");
-    const starOut = join(tmp, ".env.starforged");
-    execFileSync("python3", [genEnv, "--copy", "ironsworn", "--port", "8000", "--out", ironOut], { stdio: "pipe" });
-    execFileSync("python3", [genEnv, "--copy", "starforged", "--port", "8001", "--out", starOut], { stdio: "pipe" });
-    iron = parseEnv(readFileSync(ironOut, "utf8"));
-    star = parseEnv(readFileSync(starOut, "utf8"));
+    const envOut = join(tmp, ".env");
+    const otherOut = join(tmp, ".env.other");
+    execFileSync("python3", [genEnv, "--out", envOut], { stdio: "pipe" });
+    execFileSync("python3", [genEnv, "--port", "9000", "--site-port", "9001", "--out", otherOut], { stdio: "pipe" });
+    env = parseEnv(readFileSync(envOut, "utf8"));
+    other = parseEnv(readFileSync(otherOut, "utf8"));
     // The private signing JWK (GoTrue) and Storage's static secret live in
     // service-only files beside the main one.
-    iron.gotrue = parseEnv(readFileSync(join(tmp, ".env.ironsworn.gotrue"), "utf8"));
-    star.gotrue = parseEnv(readFileSync(join(tmp, ".env.starforged.gotrue"), "utf8"));
-    iron.storage = parseEnv(readFileSync(join(tmp, ".env.ironsworn.storage"), "utf8"));
-    star.storage = parseEnv(readFileSync(join(tmp, ".env.starforged.storage"), "utf8"));
-    iron.__tmp = tmp;
+    env.gotrue = parseEnv(readFileSync(join(tmp, ".env.gotrue"), "utf8"));
+    other.gotrue = parseEnv(readFileSync(join(tmp, ".env.other.gotrue"), "utf8"));
+    env.storage = parseEnv(readFileSync(join(tmp, ".env.storage"), "utf8"));
+    other.storage = parseEnv(readFileSync(join(tmp, ".env.other.storage"), "utf8"));
+    env.__tmp = tmp;
+  });
+
+  it("writes one env file on the default ports, with no game system", () => {
+    assert.equal(env.API_GW_HTTP_PORT, "8000", "default gateway port is not 8000");
+    assert.equal(env.SITE_HTTP_PORT, "8080", "default site port is not 8080");
+    assert.equal(env.SUPABASE_PUBLIC_URL, "http://localhost:8000");
+    assert.equal(env.SITE_URL, "http://localhost:8080");
+    assert.equal(env.ENV_FILE, ".env", "env file does not name itself");
+    assert.ok(
+      !Object.keys(env).some((key) => key.includes("GAME")),
+      "generated env file still sets a game system",
+    );
+    assert.equal(other.API_GW_HTTP_PORT, "9000", "custom gateway port not honoured");
+    assert.equal(other.SITE_HTTP_PORT, "9001", "custom site port not honoured");
   });
 
   it("fills every secret with a fresh random value", () => {
@@ -51,33 +65,33 @@ describe("bin/gen-env.py", () => {
       "REALTIME_DB_ENC_KEY_GCM",
       "PG_META_CRYPTO_KEY",
     ]) {
-      assert.ok(iron[v], `${v} blank`);
-      assert.ok(star[v], `${v} blank in second copy`);
-      assert.notEqual(iron[v], star[v], `${v} identical across copies`);
+      assert.ok(env[v], `${v} blank`);
+      assert.ok(other[v], `${v} blank in second generation`);
+      assert.notEqual(env[v], other[v], `${v} identical across generations`);
     }
-    assert.equal(iron.REALTIME_DB_ENC_KEY_GCM.length, 32, "GCM key must be exactly 32 chars");
+    assert.equal(env.REALTIME_DB_ENC_KEY_GCM.length, 32, "GCM key must be exactly 32 chars");
   });
 
   it("keeps the private signing key and Storage's static secret out of the shared env file", () => {
-    assert.equal(iron.JWT_KEYS, undefined, "shared env file carries JWT_KEYS");
-    assert.equal(iron.AUTH_JWT_SECRET, undefined, "shared env file carries AUTH_JWT_SECRET");
-    assert.match(iron.JWT_KEYS_FILE, /^\.env\.ironsworn\.gotrue$/);
-    assert.match(iron.STORAGE_AUTH_FILE, /^\.env\.ironsworn\.storage$/);
-    assert.ok(iron.gotrue.GOTRUE_JWT_KEYS, "GoTrue-only env file has no signing key");
-    assert.notEqual(iron.gotrue.GOTRUE_JWT_KEYS, star.gotrue.GOTRUE_JWT_KEYS, "same key in both copies");
+    assert.equal(env.JWT_KEYS, undefined, "shared env file carries JWT_KEYS");
+    assert.equal(env.AUTH_JWT_SECRET, undefined, "shared env file carries AUTH_JWT_SECRET");
+    assert.match(env.JWT_KEYS_FILE, /^\.env\.gotrue$/);
+    assert.match(env.STORAGE_AUTH_FILE, /^\.env\.storage$/);
+    assert.ok(env.gotrue.GOTRUE_JWT_KEYS, "GoTrue-only env file has no signing key");
+    assert.notEqual(env.gotrue.GOTRUE_JWT_KEYS, other.gotrue.GOTRUE_JWT_KEYS, "same key in two generations");
     // The pinned GoTrue refuses to boot without GOTRUE_JWT_SECRET even when
     // keys are set: a random dead value rides along in the GoTrue-only file.
-    assert.ok(iron.gotrue.GOTRUE_JWT_SECRET, "GoTrue-only env file misses the boot-required secret");
-    assert.notEqual(iron.gotrue.GOTRUE_JWT_SECRET, star.gotrue.GOTRUE_JWT_SECRET);
+    assert.ok(env.gotrue.GOTRUE_JWT_SECRET, "GoTrue-only env file misses the boot-required secret");
+    assert.notEqual(env.gotrue.GOTRUE_JWT_SECRET, other.gotrue.GOTRUE_JWT_SECRET);
     // Storage's static secret: boot check and object-URL signing only.
-    assert.ok(iron.storage.AUTH_JWT_SECRET, "storage-only env file misses its secret");
-    assert.notEqual(iron.storage.AUTH_JWT_SECRET, star.storage.AUTH_JWT_SECRET);
-    const shared = Object.keys(iron).filter((key) => key.startsWith("GOTRUE_JWT") || key === "AUTH_JWT_SECRET");
+    assert.ok(env.storage.AUTH_JWT_SECRET, "storage-only env file misses its secret");
+    assert.notEqual(env.storage.AUTH_JWT_SECRET, other.storage.AUTH_JWT_SECRET);
+    const shared = Object.keys(env).filter((key) => key.startsWith("GOTRUE_JWT") || key === "AUTH_JWT_SECRET");
     assert.deepEqual(shared, [], "shared env file carries a service-only JWT variable");
   });
 
-  it("generates one RSA key pair of at least 3072 bits per copy", () => {
-    const keys = JSON.parse(iron.gotrue.GOTRUE_JWT_KEYS);
+  it("generates one RSA key pair of at least 3072 bits", () => {
+    const keys = JSON.parse(env.gotrue.GOTRUE_JWT_KEYS);
     assert.equal(keys.length, 1, "exactly one signing key");
     const [privateJwk] = keys;
     assert.equal(privateJwk.kty, "RSA");
@@ -91,8 +105,8 @@ describe("bin/gen-env.py", () => {
   });
 
   it("keeps the private key out of the public JWKS", () => {
-    const [privateJwk] = JSON.parse(iron.gotrue.GOTRUE_JWT_KEYS);
-    const jwks = JSON.parse(iron.JWT_JWKS);
+    const [privateJwk] = JSON.parse(env.gotrue.GOTRUE_JWT_KEYS);
+    const jwks = JSON.parse(env.JWT_JWKS);
     assert.equal(jwks.keys.length, 1);
     const [publicJwk] = jwks.keys;
     assert.equal(publicJwk.kid, privateJwk.kid, "public key must carry the signing key's kid");
@@ -104,10 +118,10 @@ describe("bin/gen-env.py", () => {
   });
 
   it("mints RS256 anon/service keys signed by the GoTrue-only private key", () => {
-    const [privateJwk] = JSON.parse(iron.gotrue.GOTRUE_JWT_KEYS);
+    const [privateJwk] = JSON.parse(env.gotrue.GOTRUE_JWT_KEYS);
     const publicKey = createPublicKey({ key: { ...privateJwk, key_ops: undefined }, format: "jwk" });
     for (const [key, role] of [["ANON_KEY", "anon"], ["SERVICE_ROLE_KEY", "service_role"]]) {
-      const [h, p, s] = iron[key].split(".");
+      const [h, p, s] = env[key].split(".");
       const header = JSON.parse(Buffer.from(h, "base64url").toString());
       const payload = JSON.parse(Buffer.from(p, "base64url").toString());
       assert.equal(header.alg, "RS256");

@@ -12,6 +12,7 @@ function makeRow(overrides: Partial<CharacterRow> = {}): CharacterRow {
     id: "char-1",
     owner_id: "user-1",
     campaign_id: null,
+    ruleset_id: "classic",
     world_id: null,
     is_active: true,
     name: "Del Nar",
@@ -50,6 +51,7 @@ describe("character row mapping", () => {
     expect(document).toEqual({
       uid: "user-1",
       campaignId: "camp-1",
+      rulesetId: "classic",
       isActive: true,
       name: "Del Nar",
       stats: { edge: 2 },
@@ -62,6 +64,14 @@ describe("character row mapping", () => {
         scale: 1,
       },
     });
+  });
+
+  it("reads a starforged character's ruleset onto the document", () => {
+    const document = characterRowToDocument(
+      makeRow({ ruleset_id: "starforged" })
+    );
+
+    expect(document.rulesetId).toBe("starforged");
   });
 
   it("reads a retired character as inactive", () => {
@@ -112,6 +122,14 @@ describe("character row mapping", () => {
     );
 
     expect(columns).toEqual({ profile_image: null });
+  });
+
+  it("writes the ruleset back to its column", () => {
+    const columns = characterUpdateToColumns(makeRow(), {
+      rulesetId: "starforged",
+    });
+
+    expect(columns).toEqual({ ruleset_id: "starforged" });
   });
 
   it("writes the active flag back to its column", () => {

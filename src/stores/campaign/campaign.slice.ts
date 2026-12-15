@@ -69,10 +69,10 @@ export const createCampaignSlice: CreateSliceType<CampaignSlice> = (
       }
     },
 
-    createCampaign: (campaignName, campaignType) => {
+    createCampaign: (campaignName, campaignType, rulesetId) => {
       const uid = getState().auth.uid;
 
-      return createCampaign({ uid, campaignName, campaignType });
+      return createCampaign({ uid, campaignName, campaignType, rulesetId });
     },
     getCampaign: (campaignId) => {
       const campaign = getState().campaigns.campaignMap[campaignId];

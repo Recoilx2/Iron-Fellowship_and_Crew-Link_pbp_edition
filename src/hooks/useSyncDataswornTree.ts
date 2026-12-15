@@ -1,14 +1,6 @@
 import { Datasworn, IdParser } from "@datasworn-community/core";
 import { useEffect } from "react";
-import { useStore } from "stores/store";
 import { useDataswornTree } from "./useDataswornTree";
-import { logError } from "functions/errorReference";
-
-export function loadBaseRulesetForSync(
-  loadBaseRuleset: () => Promise<void>,
-): void {
-  loadBaseRuleset().catch((e) => logError("useSyncDataswornTree", e));
-}
 
 export function syncDataswornTree(
   tree: Record<string, Datasworn.RulesPackage> | undefined,
@@ -19,12 +11,7 @@ export function syncDataswornTree(
 }
 
 export function useSyncDataswornTree() {
-  const loadBaseRuleset = useStore((store) => store.rules.loadBaseRuleset);
   const tree = useDataswornTree();
-
-  useEffect(() => {
-    loadBaseRulesetForSync(loadBaseRuleset);
-  }, [loadBaseRuleset]);
 
   useEffect(() => {
     syncDataswornTree(tree);

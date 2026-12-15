@@ -1,5 +1,5 @@
 import { LoadingButton } from "@mui/lab";
-import { Box, LinearProgress } from "@mui/material";
+import { Alert, Box, Button, LinearProgress } from "@mui/material";
 import { acceptEditorInvite } from "api-calls/homebrew/editorFunction/acceptEditorInvite";
 import { getHomebrewCollectionFromInviteUrl } from "api-calls/homebrew/editorFunction/getHomebrewCollectionFromInviteUrl";
 import { EmptyState } from "components/shared/EmptyState";
@@ -11,6 +11,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useListenToHomebrewContent } from "stores/homebrew/useListenToHomebrewContent";
 import { useStore } from "stores/store";
 import { constructHomebrewEditorPath } from "../routes";
+import { useHomebrewCollectionRuleset } from "../hooks/useHomebrewCollectionRuleset";
 import { logError } from "functions/errorReference";
 
 export function HomebrewEditorInvitationPage() {
@@ -43,6 +44,23 @@ export function HomebrewEditorInvitationPage() {
       homebrewId ? store.homebrew.collections[homebrewId]?.base : undefined,
     (a, b) => JSON.stringify(a) === JSON.stringify(b)
   );
+
+  const rulesetLoadError = useStore(
+    (store) => store.rules.rulesetLoadError
+  );
+
+  // The invitation follows its collection's ruleset too, as the editor
+  // it leads to does. The invitation itself needs no rules, so a failed
+  // load shows a retryable error here without blocking accepting it;
+  // the editor it leads to gates its sections on the load instead.
+  const collectionRulesetId = useStore(
+    (store) =>
+      homebrewId
+        ? store.homebrew.collections[homebrewId]?.base?.rulesetId
+        : undefined
+  );
+  const { loadFailed, retryLoad } =
+    useHomebrewCollectionRuleset(collectionRulesetId);
 
   const navigate = useNavigate();
   const { success, error } = useSnackbar();
@@ -77,6 +95,20 @@ export function HomebrewEditorInvitationPage() {
       <Head title={`Join ${homebrewDetails.title}`} />
       <PageHeader label={`Join ${homebrewDetails.title}`} />
       <PageContent isPaper>
+        {loadFailed && (
+          <Alert
+            severity={"error"}
+            sx={{ mt: 2 }}
+            action={
+              <Button color={"inherit"} size={"small"} onClick={retryLoad}>
+                Retry
+              </Button>
+            }
+          >
+            {rulesetLoadError ??
+              "Could not load this collection's ruleset."}
+          </Alert>
+        )}
         <Box display={"flex"} mt={4} justifyContent={"center"}>
           <EmptyState
             title={"Invitation to Edit"}

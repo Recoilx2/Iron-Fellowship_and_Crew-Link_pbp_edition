@@ -2,30 +2,14 @@ import { Box } from "@mui/material";
 import { StatComponent } from "components/features/characters/StatComponent";
 import { TryItOut } from "./TryItOut";
 import { useCallback, useState } from "react";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { useClassicRulesetProfile } from "hooks/useRulesetProfile";
 import { useRoller } from "stores/appState/useRoller";
 import { TextFieldWithOracle } from "components/shared/TextFieldWithOracle/TextFieldWithOracle";
 
-const nameOraclesIronsworn = [
-  "classic/oracles/name/ironlander/a",
-  "classic/oracles/name/ironlander/b",
-];
-
-const nameOracleStarforged = [
-  "starforged/oracles/characters/name/given",
-  "starforged/oracles/characters/name/family_name",
-];
-
 export function ExampleStatsSection() {
-  const nameOracles = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: nameOraclesIronsworn,
-    [GAME_SYSTEMS.STARFORGED]: nameOracleStarforged,
-  });
-  const joinOracles = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: false,
-    [GAME_SYSTEMS.STARFORGED]: true,
-  });
+  const profile = useClassicRulesetProfile();
+  const nameOracles = profile.oracles.characterNames;
+  const joinOracles = profile.oracles.joinCharacterNames;
 
   const { rollOracleTable } = useRoller();
   const handleOracleRoll = useCallback(async () => {

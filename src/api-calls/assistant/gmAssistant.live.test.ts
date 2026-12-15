@@ -92,7 +92,6 @@ describe.skipIf(!config)("gm assistant server function", () => {
   let fake: FakeAssistantUpstream | null = null;
   let target: ComposeTarget | null = null;
   let siteUrl = "";
-  let gameSystem = "";
   let configured = false;
   const seen: FunctionCallResult[] = [];
 
@@ -111,6 +110,9 @@ describe.skipIf(!config)("gm assistant server function", () => {
       GM_ASSISTANT_ENDPOINT: fake.containerUrl,
       GM_ASSISTANT_API_KEY: TEST_API_KEY,
       GM_ASSISTANT_ALLOWED_MODELS: ALLOW_LIST,
+      // The prompt names the campaign's ruleset from the catalogue
+      // (ticket #292), and the stack configures the functions server
+      // with no site-wide system setting at all (ticket #295).
     });
     await waitForFunctionsReady(functionsBase);
     configured = true;
@@ -126,11 +128,10 @@ describe.skipIf(!config)("gm assistant server function", () => {
     const vars = readEnvFile(envFile);
     if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
       throw new Error(
-        "live: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the not-set-up test runs against a pristine stack",
+        "live: GM_ASSISTANT_ENDPOINT must be blank in the env file so the not-set-up test runs against a pristine stack",
       );
     }
     siteUrl = process.env.LIVE_SITE_URL || vars.SITE_URL || "";
-    gameSystem = process.env.LIVE_GAME_SYSTEM || vars.GAME_SYSTEM || "ironsworn";
     target = detectComposeProject(envFile);
     fake = await startFakeAssistantUpstream(FAKE_PORT);
   }, 60000);
@@ -152,7 +153,7 @@ describe.skipIf(!config)("gm assistant server function", () => {
     }
   }, 180000);
 
-  async function setUpCampaign(): Promise<{
+  async function setUpCampaign(rulesetId?: string): Promise<{
     gm: LivePerson;
     player: LivePerson;
     outsider: LivePerson;
@@ -167,6 +168,7 @@ describe.skipIf(!config)("gm assistant server function", () => {
       uid: gm.userId,
       campaignName: "Assisted quest",
       campaignType: CampaignType.Coop,
+      rulesetId,
     });
     await signOut();
     await signInAs(player);
@@ -220,8 +222,9 @@ describe.skipIf(!config)("gm assistant server function", () => {
     ]);
 
     // The fake saw the server-side request: the default model, the caller's
-    // JWT nowhere near it, and the system prompt naming this copy's game
-    // system with drafting-only instructions.
+    // JWT nowhere near it, and the system prompt naming the campaign's
+    // ruleset (created without a pick, so `classic`, whose catalogue name
+    // is Ironsworn) with drafting-only instructions.
     const received = fake?.receivedChats.at(-1);
     expect(received?.authorization).toBe(`Bearer ${TEST_API_KEY}`);
     const body = received?.body as {
@@ -230,13 +233,38 @@ describe.skipIf(!config)("gm assistant server function", () => {
     };
     expect(body.model).toBe(FAKE_CHAT_MODEL);
     expect(body.messages?.[0]?.role).toBe("system");
-    const systemLabel = gameSystem === "starforged" ? "Starforged" : "Ironsworn";
-    expect(body.messages?.[0]?.content).toContain(systemLabel);
+    expect(body.messages?.[0]?.content).toContain("Ironsworn");
     expect(body.messages?.[0]?.content.toLowerCase()).toContain("draft");
     expect(body.messages?.at(-1)).toMatchObject({
       role: "user",
       content: "What happens next?",
     });
+  });
+
+  it("names the campaign's ruleset with no site-wide system setting", { timeout: 180000 }, async () => {
+    // The stack configures the functions server with no site-wide
+    // system setting, so the name in the prompt can only come from the
+    // campaign's ruleset in the catalogue.
+    await ensureConfigured();
+    const { gm, campaignId } = await setUpCampaign("starforged");
+    await signInAs(gm);
+    const conversationId = await createConversation({ campaignId, title: "Starforged planning" });
+    await signOut();
+    const token = await personToken(gm);
+
+    const chat = await call("/gm-assistant/chat", {
+      token,
+      body: { conversationId, message: "What happens next?" },
+    });
+    expect(chat.status).toBe(200);
+    expect(sseContents(chat.text)).toEqual(["Hello ", "traveller"]);
+
+    const body = fake?.receivedChats.at(-1)?.body as {
+      messages?: Array<{ role: string; content: string }>;
+    };
+    expect(body.messages?.[0]?.role).toBe("system");
+    expect(body.messages?.[0]?.content).toContain("Starforged");
+    expect(body.messages?.[0]?.content).not.toContain("Ironsworn");
   });
 
   it("refuses a player, an outsider and an anonymous caller", { timeout: 180000 }, async () => {

@@ -7,8 +7,7 @@ import { createWorld } from "api-calls/world/createWorld";
 import { createCurrentWorldSlice } from "./currentWorld/currentWorld.slice";
 import { deleteWorld } from "api-calls/world/deleteWorld";
 import { updateWorldGuide } from "api-calls/world/updateWorldGuide";
-import { getSystem } from "hooks/useGameSystem";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { profileForRulesetId } from "config/rulesetProfile";
 import { logError } from "functions/errorReference";
 import { currentUserIsGm } from "stores/currentUserIsGm";
 
@@ -90,13 +89,22 @@ export const createWorldSlice: CreateSliceType<WorldSlice> = (...params) => {
       };
     },
     createWorld: () => {
-      const system = getSystem();
-      // Unknown (operator-supplied) rulesets reuse the Ironsworn setting.
-      const defaultSettingKey =
-        system === GAME_SYSTEMS.STARFORGED ? "the_forge" : "ironlands";
+      // Worlds carry no ruleset (decision #277): a new world's setting
+      // comes from the creating campaign's ruleset profile, or the
+      // character's when there is no campaign. With neither in context
+      // (the worlds list page) the fixed classic profile decides
+      // (decision #297), never whatever ruleset was last loaded, and
+      // unknown rulesets reuse the Ironsworn setting through the
+      // generic profile.
+      const state = getState();
+      const rulesetId =
+        state.campaigns.currentCampaign.currentCampaign?.rulesetId ??
+        state.characters.currentCharacter.currentCharacter?.rulesetId ??
+        "classic";
+      const profile = profileForRulesetId(rulesetId);
       return createWorld({
         name: "New World",
-        settingKey: defaultSettingKey,
+        settingKey: profile.world.settingKey,
       });
     },
     deleteWorld: (worldId) => {

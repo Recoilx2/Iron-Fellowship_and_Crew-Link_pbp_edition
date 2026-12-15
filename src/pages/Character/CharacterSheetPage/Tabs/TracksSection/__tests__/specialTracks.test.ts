@@ -1,17 +1,24 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { profileFor } from "config/rulesetProfile";
 import { usesLegacyTracks } from "../specialTrackStyle";
-
-vi.mock("hooks/useGameSystem", () => ({ getSystem: () => "ironsworn" }));
 
 describe("special track style", () => {
   it("keeps the shipped systems' styles", () => {
-    expect(usesLegacyTracks("classic", { bonds: { label: "Bonds" } })).toBe(false);
-    expect(usesLegacyTracks("starforged", { quests: { label: "Quests" } })).toBe(true);
+    expect(
+      usesLegacyTracks(profileFor({ _id: "classic", title: "Ironsworn" }), {
+        bonds: { label: "Bonds" },
+      }),
+    ).toBe(false);
+    expect(
+      usesLegacyTracks(profileFor({ _id: "starforged", title: "Starforged" }), {
+        quests: { label: "Quests" },
+      }),
+    ).toBe(true);
   });
 
   it("renders a replacement's own special tracks as progress tracks by default", () => {
     expect(
-      usesLegacyTracks("frontier", {
+      usesLegacyTracks(profileFor({ _id: "frontier", title: "Frontier" }), {
         legacy_of_oaths: { label: "Legacy of Oaths" },
       }),
     ).toBe(false);
@@ -19,7 +26,7 @@ describe("special track style", () => {
 
   it("uses legacy tracks when a replacement declares legacy labels", () => {
     expect(
-      usesLegacyTracks("frontier", {
+      usesLegacyTracks(profileFor({ _id: "frontier", title: "Frontier" }), {
         bonds: { label: "Bonds" },
       }),
     ).toBe(true);

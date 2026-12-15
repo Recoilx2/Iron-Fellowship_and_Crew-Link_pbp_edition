@@ -16,6 +16,10 @@ import { createAppStateSlice } from "./appState/appState.slice";
 import { createHomebrewSlice } from "./homebrew/homebrew.slice";
 import { createRulesSlice } from "./rules/rules.slice";
 import { createTokensSlice } from "./tokens/tokens.slice";
+import {
+  registerCurrentRulesetReader,
+  rulesetSourceFromRules,
+} from "config/rulesetSettings";
 
 export const useStore = createWithEqualityFn<IStore>()(
   immer((...params) => ({
@@ -36,3 +40,10 @@ export const useStore = createWithEqualityFn<IStore>()(
   })),
   shallow
 );
+
+// Ruleset settings read the store lazily for the same reason: the rollers
+// and burn helper ask for the current ruleset's settings outside React.
+registerCurrentRulesetReader(() => {
+  const rules = useStore.getState().rules;
+  return rules.baseRuleset ? rulesetSourceFromRules(rules) : undefined;
+});

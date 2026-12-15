@@ -1,15 +1,14 @@
 import { Box, Divider, Stack, Typography } from "@mui/material";
 import { useAppName } from "hooks/useAppName";
-import { useGameSystem } from "hooks/useGameSystem";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import MapIcon from "@mui/icons-material/Map";
 import { getPublicAssetPath } from "functions/getPublicAssetPath";
 
 export function MapsUpdate() {
   const appName = useAppName();
-  const gameSystem = useGameSystem().gameSystem;
+  const profile = useRulesetProfile();
 
-  if (gameSystem === GAME_SYSTEMS.STARFORGED) {
+  if (profile.isStarforged) {
     return (
       <Stack spacing={3}>
         <Typography>
@@ -25,28 +24,28 @@ export function MapsUpdate() {
         <Box sx={{ display: "flex", flexDirection: "column" }}>
           <Typography>Locations can now be stacked.</Typography>
           <img
-            src={getPublicAssetPath("CrewLinkStackedLocations.png")}
+            src={getPublicAssetPath("CrewLinkStackedLocations.png", profile)}
             alt={"Map with multiple locations on the same hex."}
           />
         </Box>
         <Box sx={{ display: "flex", flexDirection: "column" }}>
           <Typography>Add Maps to your Planets.</Typography>
           <img
-            src={getPublicAssetPath("CrewLinkPlanet.png")}
+            src={getPublicAssetPath("CrewLinkPlanet.png", profile)}
             alt={"Planet with a map"}
           />
         </Box>
         <Box sx={{ display: "flex", flexDirection: "column" }}>
           <Typography>Add color to the background of your map.</Typography>
           <img
-            src={getPublicAssetPath("CrewLinkColorBackground.png")}
+            src={getPublicAssetPath("CrewLinkColorBackground.png", profile)}
             alt={"Map with a colored in background"}
           />
         </Box>
         <Box sx={{ display: "flex", flexDirection: "column" }}>
           <Typography>Or upload a background image instead.</Typography>
           <img
-            src={getPublicAssetPath("CrewLinkImageBackground.png")}
+            src={getPublicAssetPath("CrewLinkImageBackground.png", profile)}
             alt={"Map with an image in background"}
           />
         </Box>
@@ -71,28 +70,28 @@ export function MapsUpdate() {
       <Box sx={{ display: "flex", flexDirection: "column" }}>
         <Typography>Add new or existing locations to your map</Typography>
         <img
-          src={getPublicAssetPath("CreateOrAddLocations.png")}
+          src={getPublicAssetPath("CreateOrAddLocations.png", profile)}
           alt={"Map with a colored in background"}
         />
       </Box>
       <Box sx={{ display: "flex", flexDirection: "column" }}>
         <Typography>Change location icons.</Typography>
         <img
-          src={getPublicAssetPath("EditLocationImage.png")}
+          src={getPublicAssetPath("EditLocationImage.png", profile)}
           alt={"Map with a colored in background"}
         />
       </Box>
       <Box sx={{ display: "flex", flexDirection: "column" }}>
         <Typography>Add color to the background of your map.</Typography>
         <img
-          src={getPublicAssetPath("ColorLocationBackground.png")}
+          src={getPublicAssetPath("ColorLocationBackground.png", profile)}
           alt={"Map with a colored in background"}
         />
       </Box>
       <Box sx={{ display: "flex", flexDirection: "column" }}>
         <Typography>Or upload a background image instead.</Typography>
         <img
-          src={getPublicAssetPath("BackgroundImage.png")}
+          src={getPublicAssetPath("BackgroundImage.png", profile)}
           alt="Map with a Background Image"
         />
       </Box>

@@ -1,8 +1,7 @@
 import { Control, useFieldArray } from "react-hook-form";
 import { Form } from "../CharacterCreatePageContent";
 import { SectionHeading } from "components/shared/SectionHeading";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { Alert, Button, Grid } from "@mui/material";
 import { EmptyState } from "components/shared/EmptyState";
 import { useState } from "react";
@@ -17,12 +16,7 @@ export interface AssetsProps {
 export function Assets(props: AssetsProps) {
   const { control, campaignId } = props;
 
-  const defaultRuleAlertText = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]:
-      "When playing with the default rules, you should choose three assets when creating your character.",
-    [GAME_SYSTEMS.STARFORGED]:
-      "When playing with the default rules, you should choose the Starship asset, two path assets, and one other non-deed asset when creating your character.",
-  });
+  const defaultRuleAlertText = useRulesetProfile().labels.defaultAssets;
 
   const {
     fields = [],

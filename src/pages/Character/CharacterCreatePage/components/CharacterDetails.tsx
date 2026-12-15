@@ -4,8 +4,7 @@ import { Form } from "../CharacterCreatePageContent";
 import { TextFieldWithOracle } from "components/shared/TextFieldWithOracle/TextFieldWithOracle";
 import { useCallback } from "react";
 import { useRoller } from "stores/appState/useRoller";
-import { useGameSystemValue } from "hooks/useGameSystemValue";
-import { GAME_SYSTEMS } from "types/GameSystems.type";
+import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { Box } from "@mui/material";
 import { ImageInput } from "./ImageInput";
 
@@ -14,28 +13,13 @@ export interface CharacterDetailsProps {
   watch: UseFormWatch<Form>;
 }
 
-const nameOraclesIronsworn = [
-  "classic/oracles/name/ironlander/a",
-  "classic/oracles/name/ironlander/b",
-];
-
-const nameOracleStarforged = [
-  "starforged/oracles/characters/name/given",
-  "starforged/oracles/characters/name/family_name",
-];
-
 export function CharacterDetails(props: CharacterDetailsProps) {
   const { control, watch } = props;
   const { rollOracleTable } = useRoller();
 
-  const nameOracles = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: nameOraclesIronsworn,
-    [GAME_SYSTEMS.STARFORGED]: nameOracleStarforged,
-  });
-  const joinOracles = useGameSystemValue({
-    [GAME_SYSTEMS.IRONSWORN]: false,
-    [GAME_SYSTEMS.STARFORGED]: true,
-  });
+  const profile = useRulesetProfile();
+  const nameOracles = profile.oracles.characterNames;
+  const joinOracles = profile.oracles.joinCharacterNames;
 
   const handleOracleRoll = useCallback(async () => {
     if (joinOracles) {

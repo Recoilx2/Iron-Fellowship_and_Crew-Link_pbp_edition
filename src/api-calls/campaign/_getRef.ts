@@ -27,6 +27,7 @@ export interface CampaignRow {
   id: string;
   name: string;
   world_id: string | null;
+  ruleset_id: string;
   type: string;
   theme: string | null;
   custom_tracks: Record<string, unknown>;
@@ -129,6 +130,9 @@ export function assembleCampaignDocuments(
       if (row.theme) {
         doc.theme = row.theme as CampaignDocument["theme"];
       }
+      if (row.ruleset_id) {
+        doc.rulesetId = row.ruleset_id;
+      }
       if (row.expansion_ids && row.expansion_ids.length > 0) {
         doc.expansionIds = row.expansion_ids;
       }
@@ -195,6 +199,9 @@ export function campaignUpdateToColumns(
   delete update.users;
   delete update.gmIds;
   delete update.characters;
+  // A campaign's ruleset is fixed at creation (#273); the database trigger
+  // refuses the change, and updates never even name the column.
+  delete update.rulesetId;
   const merged = applyDocumentUpdate(base, update);
   const touched = new Set(
     Object.keys(update).map((path) => path.split(".")[0])

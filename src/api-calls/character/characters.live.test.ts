@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { getSupabaseClient } from "config/supabase.config";
 import { createCharacter } from "api-calls/character/createCharacter";
+import { createCampaign } from "api-calls/campaign/createCampaign";
+import { CampaignType } from "api-calls/campaign/_campaign.type";
+import { addCharacterToCampaign } from "api-calls/campaign/addCharacterToCampaign";
 import { updateCharacter } from "api-calls/character/updateCharacter";
 import { deleteCharacter } from "api-calls/character/deleteCharacter";
 import { listenToCharacter } from "api-calls/character/listenToCharacter";
@@ -412,6 +415,140 @@ describe.skipIf(!config)("characters end to end", () => {
     expect(rows.get(firstId)).toMatchObject({
       campaign_id: campaignId,
       is_active: true,
+    });
+  });
+
+  it("keeps a character's ruleset matching its campaign (#285)", { timeout: 120000 }, async () => {
+    const owner = await createPerson(cfg, "owner");
+    people.push(owner);
+    await signInAs(owner);
+
+    const classicId = await createCampaign({
+      uid: owner.userId,
+      campaignName: "Iron ruleset voyage",
+      campaignType: CampaignType.Coop,
+    });
+    const starforgedId = await createCampaign({
+      uid: owner.userId,
+      campaignName: "Forge ruleset voyage",
+      campaignType: CampaignType.Coop,
+      rulesetId: "starforged",
+    });
+
+    const readRow = async (id: string) => {
+      const { data, error } = await owner.client
+        .from("characters")
+        .select("id, campaign_id, ruleset_id")
+        .eq("id", id)
+        .single();
+      expect(error).toBeNull();
+      return data;
+    };
+
+    // A character created without a ruleset stores classic.
+    const classicCharId = await createCharacter({
+      uid: owner.userId,
+      name: "Classic Char",
+      stats: {},
+      assets: [],
+    });
+    expect((await readRow(classicCharId))?.ruleset_id).toBe("classic");
+
+    const starCharId = await createCharacter({
+      uid: owner.userId,
+      name: "Star Char",
+      stats: {},
+      assets: [],
+      rulesetId: "starforged",
+    });
+    expect((await readRow(starCharId))?.ruleset_id).toBe("starforged");
+
+    // Moving a starforged character into a classic campaign is refused,
+    // from the app and from a direct database update alike.
+    await expect(
+      updateCharacter({ characterId: starCharId, character: { campaignId: classicId } })
+    ).rejects.toBeTruthy();
+    const directMove = await owner.client
+      .from("characters")
+      .update({ campaign_id: classicId })
+      .eq("id", starCharId)
+      .select("id");
+    expect(directMove.error).toBeTruthy();
+    expect(directMove.error?.message).toMatch(/does not match its campaign/);
+    expect(await readRow(starCharId)).toMatchObject({
+      campaign_id: null,
+      ruleset_id: "starforged",
+    });
+
+    // A classic character joins a classic campaign.
+    await updateCharacter({
+      characterId: classicCharId,
+      character: { campaignId: classicId },
+    });
+    expect(await readRow(classicCharId)).toMatchObject({
+      campaign_id: classicId,
+      ruleset_id: "classic",
+    });
+
+    // Changing a campaign character's ruleset is refused, app and direct.
+    await expect(
+      updateCharacter({ characterId: classicCharId, character: { rulesetId: "starforged" } })
+    ).rejects.toBeTruthy();
+    const directRuleset = await owner.client
+      .from("characters")
+      .update({ ruleset_id: "starforged" })
+      .eq("id", classicCharId)
+      .select("id");
+    expect(directRuleset.error).toBeTruthy();
+    expect(directRuleset.error?.message).toMatch(/does not match its campaign/);
+    expect(await readRow(classicCharId)).toMatchObject({
+      ruleset_id: "classic",
+    });
+
+    // Inserting a starforged character straight into a classic campaign is
+    // refused; inserting one straight into a starforged campaign is not.
+    const wrongInsert = await owner.client.from("characters").insert({
+      id: crypto.randomUUID(),
+      owner_id: owner.userId,
+      name: "Wrong Insert",
+      campaign_id: classicId,
+      ruleset_id: "starforged",
+    });
+    expect(wrongInsert.error).toBeTruthy();
+    expect(wrongInsert.error?.message).toMatch(/does not match its campaign/);
+
+    const rightInsertId = crypto.randomUUID();
+    const rightInsert = await owner.client.from("characters").insert({
+      id: rightInsertId,
+      owner_id: owner.userId,
+      name: "Right Insert",
+      campaign_id: starforgedId,
+      ruleset_id: "starforged",
+      is_active: false,
+    });
+    expect(rightInsert.error).toBeNull();
+    expect(await readRow(rightInsertId)).toMatchObject({
+      campaign_id: starforgedId,
+      ruleset_id: "starforged",
+    });
+
+    // A character created in a campaign takes the campaign's ruleset, so
+    // the app's create-then-join flow lands it there.
+    const madeInCampaignId = await createCharacter({
+      uid: owner.userId,
+      name: "Made In Forge",
+      stats: {},
+      assets: [],
+      rulesetId: "starforged",
+    });
+    await addCharacterToCampaign({
+      uid: owner.userId,
+      characterId: madeInCampaignId,
+      campaignId: starforgedId,
+    });
+    expect(await readRow(madeInCampaignId)).toMatchObject({
+      campaign_id: starforgedId,
+      ruleset_id: "starforged",
     });
   });
 });

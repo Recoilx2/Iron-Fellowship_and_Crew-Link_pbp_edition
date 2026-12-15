@@ -1,4 +1,5 @@
 import { Box, ButtonBase, Grid } from "@mui/material";
+import { rulesetSourceFromRules } from "config/rulesetSettings";
 import { getActiveMomentumTrack } from "data/defaultTracks";
 import { Track } from "components/features/Track";
 import ResetIcon from "@mui/icons-material/Replay";
@@ -35,7 +36,11 @@ export function TracksSection() {
     (store) => store.characters.currentCharacter.currentCharacter?.momentum ?? 0
   );
 
-  const activeMomentumTrack = getActiveMomentumTrack();
+  const rules = useStore((store) => store.rules);
+
+  const activeMomentumTrack = getActiveMomentumTrack(
+    rulesetSourceFromRules(rules),
+  );
   const maxMomentum = activeMomentumTrack.max - numberOfActiveDebilities;
 
   let momentumResetValue = activeMomentumTrack.startingValue;
