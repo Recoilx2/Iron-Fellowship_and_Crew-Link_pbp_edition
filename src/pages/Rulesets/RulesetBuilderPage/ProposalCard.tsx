@@ -10,6 +10,7 @@ import {
   type RulesetContent,
   type RulesetSettings,
 } from "../../../../supabase/functions/shared/rulesetChanges";
+import { asRecord } from "./asRecord";
 
 /**
  * The preview card for one builder proposal (#329): given the proposed
@@ -53,12 +54,6 @@ export interface ProposalCardProps {
 }
 
 type Rec = Record<string, unknown>;
-
-function asRecord(value: unknown): Rec | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Rec)
-    : undefined;
-}
 
 function textOf(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;

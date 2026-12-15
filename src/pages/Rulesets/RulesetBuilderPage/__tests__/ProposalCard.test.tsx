@@ -11,6 +11,7 @@ import {
   type RulesetContent,
 } from "../../../../../supabase/functions/shared/rulesetChanges";
 import { ProposalCard, type ProposalCardProps } from "../ProposalCard";
+import { asRecord } from "../asRecord";
 
 // Seam under test: the proposal card against the real change module and
 // the browser's Datasworn validator. The fixture is the shipped
@@ -29,12 +30,6 @@ import { ProposalCard, type ProposalCardProps } from "../ProposalCard";
 const theme = createTheme();
 
 type Rec = Record<string, unknown>;
-
-function asRecord(value: unknown): Rec | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Rec)
-    : undefined;
-}
 
 function cloneValue<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;

@@ -20,6 +20,7 @@ import {
   waitForFunctionsReady,
   type ComposeTarget,
 } from "../src/api-calls/testing/liveFunctions";
+import { asRecord as asRec } from "../src/pages/Rulesets/RulesetBuilderPage/asRecord";
 
 /**
  * The builder page's conversation (spec #248, tickets #317-#318): a
@@ -133,6 +134,28 @@ test.describe("ruleset builder conversation", () => {
     }
   });
 
+  // Each test copies Starforged under the same fixed name. Deleting
+  // this test's copy afterwards (the ruleset row cascades to its
+  // conversations and their messages) keeps the next test's copy the
+  // only one under that name; the builder link is still selected by
+  // this copy's id below, never by position in a list whose row
+  // order the database does not promise.
+  test.afterEach(async () => {
+    if (!copyId) {
+      return;
+    }
+    const id = copyId;
+    copyId = "";
+    await adminClient(config)
+      .from("rulesets")
+      .delete()
+      .eq("id", id)
+      .then(
+        () => undefined,
+        () => undefined
+      );
+  });
+
   /** Copies Starforged as the GM, opens the copy's builder, and records the copy's id. */
   async function copyAndOpenBuilder(page: Page) {
     await signInAs(page, config, gm, "/rulesets");
@@ -159,11 +182,12 @@ test.describe("ruleset builder conversation", () => {
     }
     copyId = (copies[0] as { id: string }).id;
 
-    // The creator's copy opens its builder, onto the conversation area.
-    await page
-      .getByRole("link", { name: "Open builder for Copy of Starforged" })
-      .first()
-      .click();
+    // The creator's copy opens its builder, onto the conversation
+    // area. The link is picked by this copy's own href, not the
+    // first link with the (shared) copy name: the rulesets list has
+    // no promised row order, so `.first()` could open an earlier
+    // copy when one is still listed.
+    await page.locator(`a[href="/rulesets/${copyId}/builder"]`).click();
     await expect(page).toHaveURL(new RegExp(`/rulesets/${copyId}/builder$`));
     await expect(
       page.getByRole("heading", { name: "Conversation", exact: true })
@@ -171,12 +195,6 @@ test.describe("ruleset builder conversation", () => {
   }
 
   type Rec = Record<string, unknown>;
-
-  function asRec(value: unknown): Rec | undefined {
-    return typeof value === "object" && value !== null && !Array.isArray(value)
-      ? (value as Rec)
-      : undefined;
-  }
 
   /** The current copy's row, read back from the database. */
   async function readCopyRow(): Promise<{ content: unknown }> {
@@ -241,19 +259,40 @@ test.describe("ruleset builder conversation", () => {
   }
 
   /**
-   * How many builder message rows carry the given proposal state for
-   * the proposal targeting `targetId` -- scoped to this run's
-   * proposal, so rows an earlier run left behind cannot satisfy the
-   * poll before this run's write lands.
+   * How many builder message rows on this copy's conversations carry
+   * the given proposal state for the proposal targeting `targetId`.
+   * Scoped to the current copy: copying keeps the Datasworn ids, so
+   * another copy's proposal carries the same `targetId`, and only
+   * this copy's conversation rows can satisfy the poll for this
+   * test's write. (Stale copies themselves are removed by
+   * `beforeAll`'s delete-by-name and `afterEach`'s delete-by-id,
+   * which cascade to their conversations and messages.)
    */
   async function proposalStateCount(
     state: string,
     targetId: string
   ): Promise<number> {
+    const { data: conversations, error: conversationsError } =
+      await gm.client
+        .from("builder_conversations")
+        .select("id")
+        .eq("ruleset_id", copyId);
+    if (conversationsError) {
+      throw new Error(
+        `e2e: could not read builder conversations: ${conversationsError.message}`
+      );
+    }
+    const conversationIds = (conversations ?? []).map(
+      (row) => (row as { id: string }).id
+    );
+    if (conversationIds.length === 0) {
+      return 0;
+    }
     const { data, error } = await gm.client
       .from("builder_messages")
       .select("proposal,proposal_state")
-      .eq("proposal_state", state);
+      .eq("proposal_state", state)
+      .in("conversation_id", conversationIds);
     if (error) {
       throw new Error(
         `e2e: could not read builder messages: ${error.message}`
