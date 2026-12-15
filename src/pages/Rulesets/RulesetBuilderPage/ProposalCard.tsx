@@ -371,6 +371,11 @@ export function ProposalCard(props: ProposalCardProps) {
         <Alert severity={"error"} sx={{ mt: 1 }}>
           {result.refused}
         </Alert>
+        {state.problem?.trim() && state.problem !== result.refused && (
+          <Alert severity={"error"} sx={{ mt: 1 }}>
+            {state.problem}
+          </Alert>
+        )}
         {onDismiss && (
           <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
             <Button

@@ -240,18 +240,30 @@ test.describe("ruleset builder conversation", () => {
     };
   }
 
-  /** How many builder message rows carry the given proposal state. */
-  async function proposalStateCount(state: string): Promise<number> {
+  /**
+   * How many builder message rows carry the given proposal state for
+   * the proposal targeting `targetId` -- scoped to this run's
+   * proposal, so rows an earlier run left behind cannot satisfy the
+   * poll before this run's write lands.
+   */
+  async function proposalStateCount(
+    state: string,
+    targetId: string
+  ): Promise<number> {
     const { data, error } = await gm.client
       .from("builder_messages")
-      .select("proposal_state")
+      .select("proposal,proposal_state")
       .eq("proposal_state", state);
     if (error) {
       throw new Error(
         `e2e: could not read builder messages: ${error.message}`
       );
     }
-    return (data ?? []).length;
+    return (data ?? []).filter((row) =>
+      JSON.stringify((row as { proposal: unknown }).proposal).includes(
+        targetId
+      )
+    ).length;
   }
 
   test("streams the builder's reply to a copied ruleset's conversation, keeps it after a reload, and sends with the picked model", async ({
@@ -414,7 +426,9 @@ test.describe("ruleset builder conversation", () => {
       )
       .toBe(true);
     await expect
-      .poll(() => proposalStateCount("applied"), { timeout: 30_000 })
+      .poll(() => proposalStateCount("applied", moveChange.targetId), {
+        timeout: 30_000,
+      })
       .toBeGreaterThan(0);
 
     // After a reload the card still shows applied, from the saved
@@ -467,7 +481,9 @@ test.describe("ruleset builder conversation", () => {
     await moveCard.getByRole("button", { name: "Dismiss proposal" }).click();
     await expect(moveCard).toContainText("Dismissed");
     await expect
-      .poll(() => proposalStateCount("dismissed"), { timeout: 30_000 })
+      .poll(() => proposalStateCount("dismissed", moveChange.targetId), {
+        timeout: 30_000,
+      })
       .toBeGreaterThan(0);
 
     // Nothing was written to the ruleset.

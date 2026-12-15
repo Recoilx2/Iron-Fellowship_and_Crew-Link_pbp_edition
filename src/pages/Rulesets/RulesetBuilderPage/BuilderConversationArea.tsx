@@ -519,7 +519,11 @@ export function BuilderConversationArea(props: {
         settings: result.settings,
         updatedAt: applied.updatedAt,
       });
-      clearProposalProblem(message.id);
+      // The snapshot just moved, so every other card's refusal --
+      // computed against the old one -- no longer describes the
+      // ruleset; clear them all rather than leaving stale wording
+      // on screen.
+      setProposalProblems({});
       showProposalState(message.id, "applied");
     } catch (error) {
       setProposalProblem(message.id, refusalText(error));

@@ -122,7 +122,10 @@ function cloneJson<T>(value: T): T {
  * `_id`, so the saved proposal is schema-shaped by construction and
  * the card's real Datasworn check accepts its result.
  */
-function proposalFixture(): { content: RulesetContent; change: RulesetChange } {
+function proposalFixture(
+  name = "Added builder move",
+  suffix = "added321"
+): { content: RulesetContent; change: RulesetChange } {
   const content = cloneJson(classic) as unknown as Rec;
   const moves = asRec(content.moves) ?? {};
   for (const node of Object.values(moves)) {
@@ -135,8 +138,8 @@ function proposalFixture(): { content: RulesetContent; change: RulesetChange } {
       if (!object || object.type !== "move") continue;
       if (object.roll_type !== "action_roll") continue;
       const added = cloneJson(object);
-      added._id = `${String(object._id)}_added321`;
-      added.name = "Added builder move";
+      added._id = `${String(object._id)}_${suffix}`;
+      added.name = name;
       return {
         content: content as RulesetContent,
         change: {
@@ -897,6 +900,125 @@ describe("BuilderConversationArea", () => {
     expect(
       view.querySelectorAll('button[aria-label="Dismiss proposal"]')
     ).toHaveLength(0);
+  });
+
+  it("applies a second proposal against the snapshot the first apply handed back, clearing the first card's old refusal", async () => {
+    const first = proposalFixture("First builder move", "first321");
+    const second = proposalFixture("Second builder move", "second321");
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Add two moves." }),
+      proposalMessage({ change: first.change }, "pending"),
+      savedMessage({
+        id: "message-3",
+        role: "assistant",
+        content: "Here is another move.",
+        proposal: { change: second.change },
+        proposalState: "pending",
+        createdAt: "2026-12-15T12:00:50.000Z",
+      }),
+    ];
+    stubServerReads([conversationRow()]);
+    // The first card's first attempt is refused as stale; the
+    // second card applies, and the first card's retry then applies
+    // against the snapshot that apply handed back.
+    applyRulesetChange
+      .mockRejectedValueOnce({ message: "the ruleset changed; try again" })
+      .mockResolvedValueOnce({
+        changeId: "change-second",
+        updatedAt: "2026-12-15T13:00:00.000Z",
+      })
+      .mockResolvedValueOnce({
+        changeId: "change-first-retry",
+        updatedAt: "2026-12-15T14:00:00.000Z",
+      });
+    let handedBack:
+      | {
+          content: RulesetContent;
+          settings: RulesetSettings;
+          updatedAt: string;
+        }
+      | undefined;
+    const onRulesetApplied = vi.fn(
+      (applied: {
+        content: RulesetContent;
+        settings: RulesetSettings;
+        updatedAt: string;
+      }) => {
+        handedBack = applied;
+      }
+    );
+
+    const view = await renderArea({
+      content: first.content,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+      onRulesetApplied,
+    });
+
+    const applyButtons = () =>
+      Array.from(
+        view.querySelectorAll('button[aria-label="Apply proposal"]')
+      ) as HTMLButtonElement[];
+    const clickApply = (index: number) => {
+      const button = applyButtons()[index];
+      if (!button) {
+        throw new Error(`no Apply button at ${index}`);
+      }
+      act(() => {
+        button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+    };
+
+    // First card refused as stale, second card applied.
+    clickApply(0);
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("the ruleset changed; try again");
+    });
+    clickApply(1);
+    await vi.waitFor(() => {
+      expect(onRulesetApplied).toHaveBeenCalledTimes(1);
+    });
+    if (!handedBack) {
+      throw new Error("no snapshot handed back");
+    }
+
+    // The page feeds the handed-back snapshot back as props (the
+    // wiring RulesetBuilderPage owns); the first card's stale
+    // refusal, written against the old snapshot, is gone.
+    const nextSnapshot = handedBack;
+    await act(async () => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <BuilderConversationArea
+            uid={"me"}
+            rulesetId={"ruleset-1"}
+            rulesetContent={nextSnapshot.content}
+            rulesetSettings={nextSnapshot.settings}
+            rulesetUpdatedAt={nextSnapshot.updatedAt}
+            onRulesetApplied={onRulesetApplied}
+          />
+        </ThemeProvider>
+      );
+    });
+    expect(view.textContent).not.toContain(
+      "the ruleset changed; try again"
+    );
+
+    // Retrying the first card computes over the new snapshot: it
+    // expects the handed-back updated_at and its content already
+    // holds the second card's move.
+    clickApply(0);
+    await vi.waitFor(() => {
+      expect(applyRulesetChange).toHaveBeenCalledTimes(3);
+    });
+    const retryArg = applyRulesetChange.mock.calls[2]?.[0] as {
+      content: RulesetContent;
+      expectedUpdatedAt: string;
+      proposalMessageId: string;
+    };
+    expect(retryArg.expectedUpdatedAt).toBe("2026-12-15T13:00:00.000Z");
+    expect(retryArg.proposalMessageId).toBe("message-2");
+    expect(JSON.stringify(retryArg.content)).toContain("Second builder move");
   });
 
   it("hosts an invalid proposal as an error card with no Apply or Dismiss", async () => {
