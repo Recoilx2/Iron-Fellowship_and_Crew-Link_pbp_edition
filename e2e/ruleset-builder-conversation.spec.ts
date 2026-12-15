@@ -22,10 +22,13 @@ import {
 } from "../src/api-calls/testing/liveFunctions";
 
 /**
- * The builder page's conversation (spec #248, ticket #317): a GM
- * copies Starforged, opens its builder, sends "hello" and watches the
- * builder's reply stream in; after a reload both messages are still
- * there, read back from the saved conversation.
+ * The builder page's conversation (spec #248, tickets #317-#318): a
+ * GM copies Starforged, opens its builder, sends "hello" and watches
+ * the builder's reply stream in; after a reload both messages are
+ * still there, read back from the saved conversation. The header's
+ * model picker lists the stand-in's models, shows the first allowed
+ * one until a pick is saved, and a pick of the second model is saved
+ * to the GM's builder settings and used for the next message.
  *
  * The fake OpenAI-compatible server stands in for the model (the same
  * pattern as the GM assistant specs): the spec points the stack's
@@ -124,7 +127,7 @@ test.describe("ruleset builder conversation", () => {
     }
   });
 
-  test("streams the builder's reply to a copied ruleset's conversation and keeps it after a reload", async ({
+  test("streams the builder's reply to a copied ruleset's conversation, keeps it after a reload, and sends with the picked model", async ({
     page,
   }) => {
     await signInAs(page, config, gm, "/rulesets");
@@ -161,6 +164,12 @@ test.describe("ruleset builder conversation", () => {
       page.getByRole("heading", { name: "Conversation", exact: true })
     ).toBeVisible();
 
+    // With no saved pick, the picker shows the first model the
+    // server allows (the stand-in's first listed model).
+    await expect(
+      page.getByRole("combobox", { name: "Model" })
+    ).toHaveValue("live-chat-model");
+
     // Sending "hello" starts a conversation and streams the stand-in
     // model's reply in ("Hello traveller", in two chunks).
     await page.getByPlaceholder(/Ask the builder/).fill("hello");
@@ -168,8 +177,8 @@ test.describe("ruleset builder conversation", () => {
     await expect(page.getByText("Hello traveller")).toBeVisible();
     await expect(page.getByText("hello", { exact: true })).toBeVisible();
 
-    // The stand-in served the turn (its first allowed model, since the
-    // request carries no model and no saved pick exists yet).
+    // The stand-in served the turn with its first allowed model (no
+    // saved pick existed, so the picker showed and sent that one).
     expect(
       fake?.receivedChats.some(
         (chat) => chat.body.model === "live-chat-model"
@@ -184,5 +193,53 @@ test.describe("ruleset builder conversation", () => {
     ).toBeVisible();
     await expect(page.getByText("hello", { exact: true })).toBeVisible();
     await expect(page.getByText("Hello traveller")).toBeVisible();
+
+    // Picking the second model the stand-in lists saves it to the
+    // GM's builder settings (waited for in the table, so the reload
+    // below cannot outrun the save).
+    await page
+      .getByRole("combobox", { name: "Model" })
+      .selectOption("live-other-model");
+    await expect(
+      page.getByRole("combobox", { name: "Model" })
+    ).toHaveValue("live-other-model");
+    await expect
+      .poll(async () => {
+        const { data, error } = await gm.client
+          .from("builder_settings")
+          .select("model")
+          .eq("user_id", gm.userId)
+          .maybeSingle();
+        if (error) {
+          throw new Error(`e2e: could not read the builder settings: ${error.message}`);
+        }
+        return (data as { model: string } | null)?.model ?? null;
+      })
+      .toBe("live-other-model");
+
+    // The next message is sent with the picked model: the stand-in
+    // records it, and its reply streams in as a second copy.
+    await page.getByPlaceholder(/Ask the builder/).fill("hello again");
+    await page.getByRole("button", { name: "Send to builder" }).click();
+    await expect(page.getByText("Hello traveller")).toHaveCount(2);
+    await expect(page.getByText("hello again", { exact: true })).toBeVisible();
+    expect(
+      fake?.receivedChats.some(
+        (chat) => chat.body.model === "live-other-model"
+      )
+    ).toBe(true);
+
+    // After a reload the picker still shows the saved pick, beside
+    // the whole conversation.
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Conversation", exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("combobox", { name: "Model" })
+    ).toHaveValue("live-other-model");
+    await expect(page.getByText("hello", { exact: true })).toBeVisible();
+    await expect(page.getByText("hello again", { exact: true })).toBeVisible();
+    await expect(page.getByText("Hello traveller")).toHaveCount(2);
   });
 });
