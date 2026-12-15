@@ -149,9 +149,11 @@ describe.skipIf(!config)("tokens end to end", () => {
       campaign_id: campaignId,
       name: "Token one",
     });
+    // The GM's own character: a player holds at most one active
+    // character per campaign, so the second character is not theirs.
     await insert("characters", {
       id: secondCharacterId,
-      owner_id: player.userId,
+      owner_id: gm.userId,
       campaign_id: campaignId,
       name: "Token two",
     });
@@ -181,11 +183,12 @@ describe.skipIf(!config)("tokens end to end", () => {
         locationId: setup.sharedLocationId,
         kind: TokenKind.Character,
         characterId: setup.characterId,
-        row: 0,
-        col: 0,
+        row: 2,
+        col: 3,
       })
     );
     expect(placed.characterId).toBe(setup.characterId);
+    expect({ row: placed.row, col: placed.col }).toEqual({ row: 2, col: 3 });
 
     // A character stands on the map at most once per campaign.
     await actAs(setup.gm, () =>
@@ -214,6 +217,14 @@ describe.skipIf(!config)("tokens end to end", () => {
           })
         ).rejects.toBeTruthy();
         await expect(removeToken({ tokenId: placed.id })).rejects.toBeTruthy();
+        // Moving another person's token is refused too: the update
+        // matches no writable row.
+        const moved = await person.client
+          .from("tokens")
+          .update({ cell_row: 5 })
+          .eq("id", placed.id)
+          .select("id");
+        expect(moved.data ?? []).toEqual([]);
       });
     }
 
@@ -225,6 +236,10 @@ describe.skipIf(!config)("tokens end to end", () => {
       })
     );
     expect(stillThere.map((token) => token.id)).toEqual([placed.id]);
+    expect({ row: stillThere[0].row, col: stillThere[0].col }).toEqual({
+      row: 2,
+      col: 3,
+    });
 
     await actAs(setup.gm, () => removeToken({ tokenId: placed.id }));
     const afterRemoval = await actAs(setup.gm, () =>
@@ -267,6 +282,12 @@ describe.skipIf(!config)("tokens end to end", () => {
         })
       ).rejects.toBeTruthy();
       await expect(removeToken({ tokenId: placed.id })).rejects.toBeTruthy();
+      const moved = await setup.otherGm.client
+        .from("tokens")
+        .update({ cell_row: 5 })
+        .eq("id", placed.id)
+        .select("id");
+      expect(moved.data ?? []).toEqual([]);
     });
 
     const rows = await setup.admin

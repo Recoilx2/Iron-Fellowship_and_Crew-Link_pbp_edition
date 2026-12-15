@@ -92,8 +92,10 @@ test.describe("character tokens on a location map", () => {
           name: ALDA,
         },
         {
+          // The GM's own character: a player holds at most one active
+          // character per campaign, so Borin is not the player's.
           id: borinId,
-          owner_id: player.userId,
+          owner_id: gm.userId,
           campaign_id: campaignId,
           world_id: worldId,
           name: BORIN,
@@ -129,6 +131,31 @@ test.describe("character tokens on a location map", () => {
     return page.locator("g.token").filter({ hasText: characterName });
   }
 
+  // The token stands on the hex it was placed on: its box sits inside
+  // that hexagon's box.
+  async function expectTokenInHex(
+    page: Page,
+    characterName: string,
+    hexIndex: number
+  ) {
+    const token = tokenOnMap(page, characterName);
+    await expect(token).toBeVisible();
+    const hexBox = await page
+      .locator("polygon.hexagon")
+      .nth(hexIndex)
+      .boundingBox();
+    const tokenBox = await token.boundingBox();
+    expect(hexBox).not.toBeNull();
+    expect(tokenBox).not.toBeNull();
+    if (!hexBox || !tokenBox) return;
+    const tokenCenterX = tokenBox.x + tokenBox.width / 2;
+    const tokenCenterY = tokenBox.y + tokenBox.height / 2;
+    expect(tokenCenterX).toBeGreaterThanOrEqual(hexBox.x);
+    expect(tokenCenterX).toBeLessThanOrEqual(hexBox.x + hexBox.width);
+    expect(tokenCenterY).toBeGreaterThanOrEqual(hexBox.y);
+    expect(tokenCenterY).toBeLessThanOrEqual(hexBox.y + hexBox.height);
+  }
+
   async function openLocationMap(page: Page) {
     const sections = page.getByRole("tablist", {
       name: "Campaign sections",
@@ -158,10 +185,10 @@ test.describe("character tokens on a location map", () => {
     await openLocationMap(page);
 
     await placeOrRemoveToken(page, ALDA, 0);
-    await expect(tokenOnMap(page, ALDA)).toBeVisible();
+    await expectTokenInHex(page, ALDA, 0);
 
     await placeOrRemoveToken(page, BORIN, 1);
-    await expect(tokenOnMap(page, BORIN)).toBeVisible();
+    await expectTokenInHex(page, BORIN, 1);
 
     // Clicking the cell a character's token stands on, with the token
     // tool armed for that character, removes it.
@@ -172,7 +199,7 @@ test.describe("character tokens on a location map", () => {
     // The remaining token is still there after a reload.
     await page.reload();
     await openLocationMap(page);
-    await expect(tokenOnMap(page, BORIN)).toBeVisible();
+    await expectTokenInHex(page, BORIN, 1);
     await expect(tokenOnMap(page, ALDA)).toHaveCount(0);
 
     // The same map from a character sheet in this campaign (which sets

@@ -1,0 +1,38 @@
+import type { Token } from "api-calls/world/tokens/_token.type";
+import { getColumnCountForRow } from "./mapDimensions";
+
+/**
+ * Groups a location's tokens by map cell (`row-col`), naming each with
+ * its character's name. A token on a cell a map resize removed (outside
+ * the current rows, or past the short odd rows) is not drawn.
+ */
+export function groupTokensByCell(
+  tokens: Token[],
+  characterNames: Record<string, string>,
+  rows: number,
+  cols: number
+): Map<string, { tokenId: string; name: string }[]> {
+  const tokensByCell = new Map<
+    string,
+    { tokenId: string; name: string }[]
+  >();
+  for (const token of tokens) {
+    if (
+      token.row < 0 ||
+      token.row >= rows ||
+      token.col < 0 ||
+      token.col >= getColumnCountForRow(cols, token.row)
+    ) {
+      continue;
+    }
+    const key = `${token.row}-${token.col}`;
+    const name = token.characterId
+      ? characterNames[token.characterId] ?? "Token"
+      : "Token";
+    tokensByCell.set(key, [
+      ...(tokensByCell.get(key) ?? []),
+      { tokenId: token.id, name },
+    ]);
+  }
+  return tokensByCell;
+}

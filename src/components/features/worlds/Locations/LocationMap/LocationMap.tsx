@@ -25,6 +25,8 @@ import { LocationWithGMProperties } from "stores/world/currentWorld/locations/lo
 import { useGameSystemValue } from "hooks/useGameSystemValue";
 import { useIsOnCampaignPage } from "hooks/useIsOnCampaignPage";
 import { currentUserIsGm } from "stores/currentUserIsGm";
+import { TokenKind } from "api-calls/world/tokens/_token.type";
+import { groupTokensByCell } from "./tokensByCell";
 import { GAME_SYSTEMS } from "types/GameSystems.type";
 import { locationConfigs } from "config/locations.config";
 import { useRoller } from "stores/appState/useRoller";
@@ -141,31 +143,20 @@ export function LocationMap(props: LocationMapProps) {
 
   const canPlaceTokens = isOnCampaignPage && isCampaignGm;
 
-  // Tokens by cell, drawn with the character's name. A token on a cell a
-  // map resize removed is not drawn: only cells inside the current map
-  // bounds are handed to a hexagon.
-  const tokensByCell = new Map<string, { tokenId: string; name: string }[]>();
-  if (isOnCampaignPage && tokensOnLocation) {
-    for (const token of Object.values(tokensOnLocation)) {
-      if (
-        token.row < 0 ||
-        token.row >= rows ||
-        token.col < 0 ||
-        token.col >= getColumnCountForRow(cols, token.row)
-      ) {
-        continue;
-      }
-      const key = `${token.row}-${token.col}`;
-      const name =
-        (token.characterId
-          ? characterMap[token.characterId]?.name
-          : undefined) ?? "Token";
-      tokensByCell.set(key, [
-        ...(tokensByCell.get(key) ?? []),
-        { tokenId: token.id, name },
-      ]);
-    }
-  }
+  const tokensByCell =
+    isOnCampaignPage && tokensOnLocation
+      ? groupTokensByCell(
+          Object.values(tokensOnLocation),
+          Object.fromEntries(
+            Object.entries(characterMap).map(([id, character]) => [
+              id,
+              character.name,
+            ])
+          ),
+          rows,
+          cols
+        )
+      : new Map<string, { tokenId: string; name: string }[]>();
 
   const [mapTool, setMapTool] = useState<MapTool>();
 
@@ -260,7 +251,7 @@ export function LocationMap(props: LocationMapProps) {
       if (campaignId && tokensOnLocation) {
         const existing = Object.values(tokensOnLocation).find(
           (token) =>
-            token.kind === "character" &&
+            token.kind === TokenKind.Character &&
             token.characterId === mapTool.characterId
         );
         if (existing && existing.row === row && existing.col === col) {
