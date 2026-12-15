@@ -5,11 +5,22 @@
  * Moved out of the GM assistant's `chat.ts` so the builder streams its
  * replies in exactly the same shape; each function's own turn lifecycle
  * (heartbeats, abort handling, saving a partial reply) stays with it.
+ *
+ * Tool-call deltas joined with ticket #319: a streamed reply may carry
+ * `tool_calls` pieces beside its content, each piece a fragment of one
+ * indexed call (its name and arguments arrive in fragments the caller
+ * gathers). The GM assistant offers no tools and simply never reads
+ * them.
  */
+
+/** Frames one payload as an SSE `data:` event for the browser. */
+export function sseEvent(payload: unknown): string {
+  return `data: ${JSON.stringify(payload)}\n\n`;
+}
 
 /** Frames one reply chunk as an SSE `data:` event for the browser. */
 export function sseChunk(content: string): string {
-  return `data: ${JSON.stringify({ content })}\n\n`;
+  return sseEvent({ content });
 }
 
 /**
@@ -32,4 +43,72 @@ export function upstreamChatDeltaContent(line: string): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * One streamed `tool_calls` piece: a fragment of the indexed call it
+ * belongs to. `index` is the piece's own index, or its position in the
+ * line's tool-calls array when the provider sends none. The name and
+ * arguments are fragments; gathering them is the caller's.
+ */
+export interface UpstreamToolCallDelta {
+  index: number;
+  id?: string;
+  name?: string;
+  arguments?: string;
+}
+
+/**
+ * The tool-call pieces in one upstream SSE line's delta, or none when
+ * the line carries none (the same skips as the content reader above).
+ * Pieces whose index, name and arguments are all unusable are dropped
+ * rather than guessed at.
+ */
+export function upstreamChatDeltaToolCalls(
+  line: string,
+): UpstreamToolCallDelta[] {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("data:")) return [];
+  const payload = trimmed.slice("data:".length).trim();
+  if (payload === "[DONE]") return [];
+  let parsed: {
+    choices?: Array<{ delta?: { tool_calls?: unknown } }>;
+  };
+  try {
+    parsed = JSON.parse(payload) as typeof parsed;
+  } catch {
+    return [];
+  }
+  const rawPieces = parsed.choices?.[0]?.delta?.tool_calls;
+  if (!Array.isArray(rawPieces)) return [];
+  const pieces: UpstreamToolCallDelta[] = [];
+  rawPieces.forEach((raw, position) => {
+    if (!raw || typeof raw !== "object") return;
+    const piece = raw as {
+      index?: unknown;
+      id?: unknown;
+      function?: { name?: unknown; arguments?: unknown };
+    };
+    const index =
+      typeof piece.index === "number" && Number.isFinite(piece.index)
+        ? Math.trunc(piece.index)
+        : position;
+    const fn =
+      piece.function && typeof piece.function === "object"
+        ? piece.function
+        : undefined;
+    const id = typeof piece.id === "string" && piece.id ? piece.id : undefined;
+    const name =
+      typeof fn?.name === "string" && fn.name ? fn.name : undefined;
+    const args =
+      typeof fn?.arguments === "string" ? fn.arguments : undefined;
+    if (id === undefined && name === undefined && args === undefined) return;
+    pieces.push({
+      index,
+      ...(id !== undefined ? { id } : {}),
+      ...(name !== undefined ? { name } : {}),
+      ...(args !== undefined ? { arguments: args } : {}),
+    });
+  });
+  return pieces;
 }

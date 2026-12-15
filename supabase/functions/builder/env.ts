@@ -33,9 +33,10 @@ export interface BuilderEnv {
 
 /**
  * The system prompt naming the creator's ruleset. The builder only ever
- * answers about the ruleset in this conversation (ticket #316 carries no
- * tools: proposals arrive with a later ticket), so it must say plainly
- * that it changes nothing itself and the creator decides.
+ * answers about the ruleset in this conversation, so it must say
+ * plainly that it changes nothing itself and the creator decides: when
+ * it suggests a change it proposes it through the `propose_change`
+ * tool (#319), whose card the creator applies or dismisses.
  */
 export function systemPrompt(rulesetName: string): string {
   const label = rulesetName.trim();
@@ -43,7 +44,9 @@ export function systemPrompt(rulesetName: string): string {
   return (
     `You are the ruleset builder assistant for the ruleset${named}. ` +
     `You help its creator understand and adapt their own ruleset: explain ` +
-    `what is in it and suggest changes in words. You never change the ` +
-    `ruleset yourself; the creator decides what to use.`
+    `what is in it, and when you suggest a change, propose it with the ` +
+    `propose_change tool (one call per change) instead of describing it ` +
+    `in words. You never change the ruleset yourself; the creator ` +
+    `decides what to use.`
   );
 }

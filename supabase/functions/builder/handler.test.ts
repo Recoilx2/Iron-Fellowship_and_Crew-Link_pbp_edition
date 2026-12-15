@@ -178,6 +178,12 @@ interface FakeOptions {
   modelsStatus?: number;
   chatStatus?: number;
   chatChunks?: string[];
+  chatToolCalls?: Array<{
+    index?: number;
+    id?: string;
+    name?: string;
+    arguments: string;
+  }>;
   chatDelayBetweenChunksMs?: number;
 }
 
@@ -188,6 +194,7 @@ function makeFake(options: FakeOptions = {}): {
 } {
   const calls: RecordedCall[] = [];
   const abortedUpstream = { current: false };
+  let savedMessageCount = 0;
   const fetchImpl: UpstreamFetch = async (input, init = {}) => {
     const url =
       typeof input === "string"
@@ -264,7 +271,10 @@ function makeFake(options: FakeOptions = {}): {
         );
       }
       if (url.includes("builder_messages") && call.method === "POST") {
-        return Response.json([{ id: "new-message-id" }], { status: 201 });
+        savedMessageCount += 1;
+        return Response.json([{ id: `saved-message-${savedMessageCount}` }], {
+          status: 201,
+        });
       }
       if (url.includes("builder_settings")) {
         if (options.savedModel) {
@@ -316,6 +326,38 @@ function makeFake(options: FakeOptions = {}): {
               );
             }
           }
+          // Scripted tool calls stream after the text chunks, their
+          // arguments split across two deltas apiece (the pieces the
+          // server must gather, as a real provider fragments them).
+          for (const [position, toolCall] of (
+            options.chatToolCalls ?? []
+          ).entries()) {
+            const index = toolCall.index ?? position;
+            const splitAt = Math.ceil(toolCall.arguments.length / 2);
+            const pieces = [
+              toolCall.arguments.slice(0, splitAt),
+              toolCall.arguments.slice(splitAt),
+            ];
+            pieces.forEach((piece, pieceIndex) => {
+              const delta =
+                pieceIndex === 0
+                  ? {
+                      index,
+                      id: toolCall.id ?? `call-${index}`,
+                      type: "function",
+                      function: {
+                        name: toolCall.name ?? "propose_change",
+                        arguments: piece,
+                      },
+                    }
+                  : { index, function: { arguments: piece } };
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [delta] } }] })}\n\n`,
+                ),
+              );
+            });
+          }
           controller.enqueue(encoder.encode("data: [DONE]\n\n"));
           controller.close();
         },
@@ -352,6 +394,20 @@ async function readSseContents(res: Response): Promise<string[]> {
     .map((line) => line.slice("data:".length).trim())
     .filter((payload) => payload !== "[DONE]")
     .map((payload) => (JSON.parse(payload) as { content: string }).content);
+}
+
+/** Every SSE data payload of a streamed reply, parsed, in arrival order. */
+async function readSseEvents(
+  res: Response,
+): Promise<Array<Record<string, unknown>>> {
+  const text = await res.text();
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice("data:".length).trim())
+    .filter((payload) => payload !== "[DONE]")
+    .map((payload) => JSON.parse(payload) as Record<string, unknown>);
 }
 
 function chatRequest(
@@ -860,6 +916,270 @@ describe("builder chat endpoint", () => {
     expect(body.code).toBe("UPSTREAM_ERROR");
     expect(body.ref).toMatch(/^[0-9A-Z]{6}$/);
     expect(JSON.stringify(body)).not.toContain(API_KEY);
+  });
+});
+
+describe("builder chat proposals (#319)", () => {
+  const sneakMove = {
+    _id: "move:invented/combat/sneak",
+    type: "move",
+    name: "Sneak",
+    text: "Avoid it.",
+  };
+  const addSneakChange = {
+    kind: "move",
+    operation: "add",
+    targetId: sneakMove._id,
+    parentId: "move_category:invented/combat",
+    object: sneakMove,
+  };
+  const escapeOracle = {
+    _id: "oracle_rollable:invented/action/escape",
+    type: "oracle_rollable",
+    oracle_type: "table_text",
+    name: "Escape an action",
+    dice: "1d6",
+    rows: [
+      {
+        _id: "oracle_rollable:invented/action/escape.0",
+        roll: { min: 1, max: 6 },
+        text: "Slip away",
+      },
+    ],
+  };
+  const addEscapeChange = {
+    kind: "oracle-table",
+    operation: "add",
+    targetId: escapeOracle._id,
+    parentId: "oracle_collection:invented/action",
+    object: escapeOracle,
+  };
+
+  it("offers the model the propose_change tool in the chat request", async () => {
+    const { fetchImpl, calls } = makeFake();
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "hi" }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+
+    const upstream = upstreamChatCall(calls)?.body as {
+      tools?: Array<{
+        type?: unknown;
+        function?: {
+          name?: unknown;
+          parameters?: {
+            required?: unknown;
+            properties?: Record<string, unknown>;
+          };
+        };
+      }>;
+    };
+    expect(upstream.tools).toHaveLength(1);
+    expect(upstream.tools?.[0]?.type).toBe("function");
+    expect(upstream.tools?.[0]?.function?.name).toBe("propose_change");
+    const parameters = upstream.tools?.[0]?.function?.parameters;
+    expect(parameters?.required).toEqual(
+      expect.arrayContaining(["kind", "operation", "targetId"]),
+    );
+    expect(parameters?.properties).toMatchObject({
+      kind: {},
+      operation: {},
+      targetId: {},
+      parentId: {},
+      object: {},
+      value: {},
+    });
+  });
+
+  it("saves a valid tool call as a pending proposal and sends a proposal event", async () => {
+    const { fetchImpl, calls } = makeFake({
+      chatChunks: ["Adding a move."],
+      chatToolCalls: [{ arguments: JSON.stringify(addSneakChange) }],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Add a sneak move",
+      }),
+    );
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    expect(events[0]).toEqual({ content: "Adding a move." });
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      change: addSneakChange,
+    });
+
+    const saves = messageSaves(calls);
+    expect(saves).toHaveLength(2);
+    const proposalSave = saves[1];
+    expect(proposalSave.body).toMatchObject({
+      conversation_id: CONVERSATION_ID,
+      role: "assistant",
+      content: "Adding a move.",
+      stopped_partway: false,
+      proposal_state: "pending",
+      proposal: { change: addSneakChange },
+    });
+    // The event names the saved proposal row (the creator message
+    // saved first, so the proposal row is the second save).
+    expect((events[1] as { messageId?: unknown }).messageId).toBe(
+      "saved-message-2",
+    );
+  });
+
+  it("saves a proposal naming a missing category as invalid and sends an invalid-proposal event naming the problem", async () => {
+    const missingChange = {
+      ...addSneakChange,
+      parentId: "move_category:invented/missing",
+    };
+    const { fetchImpl, calls } = makeFake({
+      chatChunks: ["Adding a move."],
+      chatToolCalls: [{ arguments: JSON.stringify(missingChange) }],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Add a sneak move",
+      }),
+    );
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({
+      type: "invalid-proposal",
+      messageId: "saved-message-2",
+      change: missingChange,
+    });
+    expect(String((events[1] as { problem?: unknown }).problem)).toContain(
+      "move_category:invented/missing",
+    );
+    expect(String((events[1] as { problem?: unknown }).problem)).toContain(
+      "was not found",
+    );
+
+    const saves = messageSaves(calls);
+    expect(saves).toHaveLength(2);
+    expect(saves[1].body).toMatchObject({
+      role: "assistant",
+      proposal_state: "invalid",
+      proposal: { change: missingChange },
+    });
+    expect(
+      String(
+        (
+          saves[1].body as {
+            proposal?: { problem?: unknown };
+          }
+        ).proposal?.problem,
+      ),
+    ).toContain("move_category:invented/missing");
+  });
+
+  it("streams text and two tool calls in one reply in order, saving each proposal", async () => {
+    const { fetchImpl, calls } = makeFake({
+      chatChunks: ["Two changes coming."],
+      chatToolCalls: [
+        { arguments: JSON.stringify(addSneakChange) },
+        { arguments: JSON.stringify(addEscapeChange) },
+      ],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Add a move and a table",
+      }),
+    );
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    expect(events).toHaveLength(3);
+    expect(events[0]).toEqual({ content: "Two changes coming." });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: addSneakChange,
+    });
+    expect(events[2]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-3",
+      change: addEscapeChange,
+    });
+
+    const saves = messageSaves(calls);
+    expect(saves).toHaveLength(3);
+    expect(saves[1].body).toMatchObject({
+      role: "assistant",
+      content: "Two changes coming.",
+      proposal_state: "pending",
+      proposal: { change: addSneakChange },
+    });
+    expect(saves[2].body).toMatchObject({
+      role: "assistant",
+      content: "Two changes coming.",
+      proposal_state: "pending",
+      proposal: { change: addEscapeChange },
+    });
+  });
+
+  it("saves a tool call whose arguments are not JSON as an invalid proposal", async () => {
+    const { fetchImpl, calls } = makeFake({
+      chatChunks: [],
+      chatToolCalls: [{ arguments: "{not json" }],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "hi" }),
+    );
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: "invalid-proposal",
+      change: null,
+    });
+    expect(String((events[0] as { problem?: unknown }).problem)).toContain(
+      "not valid JSON",
+    );
+
+    const saves = messageSaves(calls);
+    expect(saves).toHaveLength(2);
+    expect(saves[1].body).toMatchObject({
+      role: "assistant",
+      proposal_state: "invalid",
+      proposal: { change: null },
+    });
+  });
+
+  it("ignores a tool call that is not propose_change and saves the text reply as before", async () => {
+    const { fetchImpl, calls } = makeFake({
+      chatToolCalls: [{ name: "read_document", arguments: "{}" }],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "hi" }),
+    );
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    expect(events).toEqual([{ content: "Hello" }, { content: " there" }]);
+
+    const saves = messageSaves(calls);
+    expect(saves).toHaveLength(2);
+    expect(saves[1].body).toMatchObject({
+      role: "assistant",
+      content: "Hello there",
+    });
+    expect("proposal_state" in (saves[1].body as Record<string, unknown>)).toBe(
+      false,
+    );
+    expect("proposal" in (saves[1].body as Record<string, unknown>)).toBe(
+      false,
+    );
   });
 });
 
