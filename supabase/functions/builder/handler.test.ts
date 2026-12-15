@@ -774,6 +774,50 @@ describe("builder chat endpoint", () => {
     expect(outgoing[outgoing.length - 1].content).toBe("latest");
   });
 
+  it("trims the oldest history turns first when the conversation exceeds the chosen model's context limit", async () => {
+    // Each turn is 8000 characters ≈ 2000 tokens; the chosen model allows
+    // 5000, so the reserved prompt + summary + newest two turns fits but
+    // all three turns would not. The oldest must be the one dropped
+    // (decision #328), through the real chat entry point.
+    const oldest = `oldest turn ${"x".repeat(8000)}`;
+    const middle = `middle turn ${"y".repeat(8000)}`;
+    const newest = `newest turn ${"z".repeat(8000)}`;
+    const { fetchImpl, calls } = makeFake({
+      history: [
+        { role: "user", content: oldest },
+        { role: "assistant", content: middle },
+        { role: "user", content: newest },
+      ],
+      models: [{ id: "test-chat-model", context_length: 5000 }],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "latest" }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    const outgoing = (
+      upstreamChatCall(calls)?.body as {
+        messages: Array<{ role: string; content: string }>;
+      }
+    ).messages;
+    expect(outgoing.slice(2)).toEqual([
+      { role: "assistant", content: middle },
+      { role: "user", content: newest },
+      { role: "user", content: "latest" },
+    ]);
+  });
+
+  it("reports not set up on chat when no endpoint is configured", async () => {
+    const { fetchImpl } = makeFake();
+    const handle = createBuilderHandler(baseEnv({ endpoint: "" }), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "hi" }),
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "NOT_SET_UP" });
+  });
+
   it("cancels the upstream request when the browser aborts, keeping the partial", async () => {
     const { fetchImpl, calls, abortedUpstream } = makeFake({
       chatChunks: ["Part one ", "part two ", "part three"],
