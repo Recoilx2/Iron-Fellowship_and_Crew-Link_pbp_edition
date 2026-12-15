@@ -6,8 +6,10 @@
  *
  * Dependency-free on purpose: the server side runs in the Edge Runtime
  * (web-standard APIs only, no npm imports), so this module may use
- * nothing but the language itself.
+ * nothing but the language itself. The one exception is a type-only
+ * import of the shared change shape below, erased at runtime.
  */
+import type { RulesetChange } from "../shared/rulesetChanges.ts";
 
 // -- Routes ----------------------------------------------------------------
 
@@ -26,6 +28,63 @@ export const BUILDER_PATHS = [
 export function isBuilderPath(pathname: string): boolean {
   return (BUILDER_PATHS as readonly string[]).includes(pathname);
 }
+
+// -- Proposals (ticket #319, decision #309) ---------------------------------
+
+/**
+ * The tool the builder offers the model for proposing one ruleset
+ * change: its arguments are one change (the shared `RulesetChange`
+ * shape). The server checks every call's arguments against the
+ * ruleset's current content with the change module before anything is
+ * shown — the model's arguments are never trusted.
+ */
+export const PROPOSE_CHANGE_TOOL_NAME = "propose_change";
+
+/**
+ * A proposal as saved on its `builder_messages` row (the row's
+ * `proposal` jsonb, with `proposal_state` beside it): the change the
+ * model proposed, plus — for a proposal the server checked and refused,
+ * saved `invalid` — the problem its check named. A pending proposal's
+ * saved change is the checked `RulesetChange`; an invalid one's change
+ * is whatever the tool call carried (possibly not a change at all),
+ * kept so the card can show what was refused.
+ */
+export interface BuilderSavedProposal {
+  // A pending proposal's change is a `RulesetChange`; an invalid
+  // one's is whatever the tool call carried.
+  change: unknown;
+  problem?: string;
+}
+
+/**
+ * The stream events of one chat reply, as `data:` payloads beside the
+ * plain `{ content }` text chunks the shared streaming client reads:
+ *
+ * - `proposal` — one checked, valid `propose_change` call, saved
+ *   `pending` on the message `messageId` names (null when that save
+ *   failed, so the card cannot be applied from the stream).
+ * - `invalid-proposal` — one `propose_change` call the check refused,
+ *   saved `invalid` with its `problem`.
+ *
+ * One reply may carry several of each, in tool-call order, after its
+ * streamed text. Each proposal gets its own message row — the row the
+ * creator's Apply marks applied (#330) — whose content is the reply's
+ * text (a fixed line when the reply carried none, as the table
+ * requires non-blank content).
+ */
+export type BuilderStreamEvent =
+  | { content: string }
+  | {
+      type: "proposal";
+      messageId: string | null;
+      change: RulesetChange;
+    }
+  | {
+      type: "invalid-proposal";
+      messageId: string | null;
+      change: unknown;
+      problem: string;
+    };
 
 // -- Sizes -----------------------------------------------------------------
 

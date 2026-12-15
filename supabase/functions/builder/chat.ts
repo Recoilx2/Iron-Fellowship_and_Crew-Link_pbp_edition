@@ -5,7 +5,12 @@
  * the creator's chosen model from the server's allowed list, and
  * streams the reply back as server-sent events, saving the reply —
  * including a partial one after a stop or a hang-up — to
- * `builder_messages`. No tools yet (proposals are a later ticket).
+ * `builder_messages`. The model is offered the `propose_change` tool
+ * (#319): each of its calls is checked against the ruleset before it
+ * is shown, saved on its own message row as pending (or invalid, with
+ * the problem) and sent to the client as a proposal event (or an
+ * invalid-proposal one). A reply the creator stops partway keeps its
+ * text; tool calls gathered by then are dropped unchecked.
  *
  * Security: the conversation lookup and the creator check run first,
  * every read and write carries the caller's JWT (so the row-level
@@ -28,17 +33,40 @@ import {
   fetchUpstreamChatCompletion,
   fetchUpstreamModels,
 } from "../_shared/ai/upstream.ts";
-import { sseChunk, upstreamChatDeltaContent } from "../_shared/ai/streaming.ts";
+import {
+  sseChunk,
+  sseEvent,
+  upstreamChatDeltaContent,
+  upstreamChatDeltaToolCalls,
+  type UpstreamToolCallDelta,
+} from "../_shared/ai/streaming.ts";
+import {
+  PROPOSE_CHANGE_TOOL,
+  assembleToolCalls,
+  checkProposalArguments,
+} from "./proposals.ts";
 import { readCreatorRuleset } from "./security.ts";
 import {
   buildRulesetSummary,
   trimHistoryToContextLimit,
   type ChatHistoryMessage,
 } from "./summary.ts";
-import { approximateTokensForChars } from "./protocol.ts";
+import {
+  PROPOSE_CHANGE_TOOL_NAME,
+  approximateTokensForChars,
+  type BuilderSavedProposal,
+  type BuilderStreamEvent,
+} from "./protocol.ts";
 import type { BuilderHandlerOptions } from "./handlerOptions.ts";
 
 const DEFAULT_HEARTBEAT_MS = 3000;
+
+/**
+ * The content of a proposal's message row when the reply carried no
+ * text: the table requires non-blank content, and the row must exist
+ * for the proposal's state to be saved and applied (#330).
+ */
+const EMPTY_REPLY_PROPOSAL_CONTENT = "A change was proposed.";
 
 interface ConversationLookup {
   id: string;
@@ -85,6 +113,18 @@ async function readHistory(
       (row.role === "user" || row.role === "assistant") &&
       typeof row.content === "string"
     ) {
+      // One reply carrying several proposals is saved once per
+      // proposal, each row with the reply's text (#319): consecutive
+      // identical assistant rows are that one reply, so the model
+      // reads its text once, not once per proposal.
+      const previous = history[history.length - 1];
+      if (
+        row.role === "assistant" &&
+        previous?.role === "assistant" &&
+        previous.content === row.content
+      ) {
+        continue;
+      }
       history.push({ role: row.role, content: row.content });
     }
   }
@@ -114,6 +154,11 @@ async function readSavedModel(
   return typeof model === "string" && model.trim() ? model.trim() : null;
 }
 
+/**
+ * Saves one message and returns its row id (null when the save failed
+ * or returned none). A proposal rides along only on an assistant row,
+ * as the saved proposal beside its pending/invalid state.
+ */
 async function saveMessage(
   env: BuilderEnv,
   callerToken: string,
@@ -122,8 +167,22 @@ async function saveMessage(
   content: string,
   stoppedPartway: boolean,
   fetchImpl: UpstreamFetch,
-): Promise<boolean> {
-  const { status } = await postgrest(
+  proposal?: {
+    saved: BuilderSavedProposal;
+    state: "pending" | "invalid";
+  },
+): Promise<string | null> {
+  const body: Record<string, unknown> = {
+    conversation_id: conversationId,
+    role,
+    content,
+    stopped_partway: stoppedPartway,
+  };
+  if (proposal && role === "assistant") {
+    body.proposal = proposal.saved;
+    body.proposal_state = proposal.state;
+  }
+  const { status, rows } = await postgrest(
     env,
     callerToken,
     "builder_messages?select=id",
@@ -131,15 +190,12 @@ async function saveMessage(
     {
       method: "POST",
       prefer: "return=representation",
-      body: {
-        conversation_id: conversationId,
-        role,
-        content,
-        stopped_partway: stoppedPartway,
-      },
+      body,
     },
   );
-  return status === 200 || status === 201;
+  if (status !== 200 && status !== 201) return null;
+  const id = rows[0]?.id;
+  return typeof id === "string" && id ? id : null;
 }
 
 interface ChatRequestBody {
@@ -324,6 +380,7 @@ export async function handleChat(
       model: chosenModel.id,
       messages: outgoing,
       signal: upstreamAbort.signal,
+      tools: [PROPOSE_CHANGE_TOOL],
     });
   } catch (error) {
     req.signal.removeEventListener("abort", onClientAbort);
@@ -353,10 +410,15 @@ export async function handleChat(
   headers.set("Connection", "keep-alive");
 
   let settled = false;
+  // Set when the stream's proposals were each saved on their own row
+  // as it ended (#319); the text-only finish below must not then save
+  // the same reply again.
+  let proposalsHandled = false;
   const finish = (reply: string, stopped: boolean): Promise<void> => {
     if (settled) return Promise.resolve();
     settled = true;
     req.signal.removeEventListener("abort", onClientAbort);
+    if (proposalsHandled) return Promise.resolve();
     // An empty reply carries nothing to keep (and the table requires
     // non-blank content), so only non-empty replies are stored.
     if (!reply) return Promise.resolve();
@@ -407,6 +469,7 @@ export async function handleChat(
       let buffer = "";
       let reply = "";
       let clientGone = false;
+      const toolCallPieces: UpstreamToolCallDelta[] = [];
       // The runtime only learns that the browser hung up when the function
       // next writes, so a stalled upstream would leave this stream parked in
       // `reader.read()` forever. Heartbeat comments force a write every few
@@ -451,10 +514,76 @@ export async function handleChat(
               reply += content;
               if (!clientGone) enqueue(sseChunk(content));
             }
+            // Tool-call pieces are gathered, not streamed: a call can
+            // only be checked once every piece of it has arrived.
+            for (const piece of upstreamChatDeltaToolCalls(line)) {
+              toolCallPieces.push(piece);
+            }
           }
           if (clientGone) break;
         }
         buffer += decoder.decode();
+        // The upstream finished: check each propose_change call,
+        // save it on its own message row and send its event, in
+        // tool-call order after the streamed text. A stopped or
+        // dropped reply never reaches here with a client still
+        // attached, so its half-gathered calls are dropped and only
+        // the partial text is kept (below).
+        if (!clientGone && !req.signal.aborted) {
+          const proposalContent = reply.trim()
+            ? reply
+            : EMPTY_REPLY_PROPOSAL_CONTENT;
+          for (const call of assembleToolCalls(toolCallPieces)) {
+            if (call.name !== PROPOSE_CHANGE_TOOL_NAME) continue;
+            proposalsHandled = true;
+            const checked = checkProposalArguments(
+              call.arguments,
+              ruleset.content,
+              ruleset.settings,
+            );
+            const savedProposal: BuilderSavedProposal =
+              checked.state === "pending"
+                ? { change: checked.change }
+                : { change: checked.change, problem: checked.problem };
+            let messageId: string | null = null;
+            try {
+              messageId = await saveMessage(
+                env,
+                callerToken,
+                conversation.id,
+                "assistant",
+                proposalContent,
+                false,
+                fetchImpl,
+                { saved: savedProposal, state: checked.state },
+              );
+            } catch {
+              messageId = null;
+            }
+            if (!messageId) {
+              // The event still goes out (with no message to apply
+              // from); the log line carries only the fixed text.
+              logServerError(
+                "REPLY_SAVE_FAILED",
+                "builder proposal save failed",
+              );
+            }
+            const event: BuilderStreamEvent =
+              checked.state === "pending"
+                ? {
+                    type: "proposal",
+                    messageId,
+                    change: checked.change,
+                  }
+                : {
+                    type: "invalid-proposal",
+                    messageId,
+                    change: checked.change,
+                    problem: checked.problem,
+                  };
+            enqueue(sseEvent(event));
+          }
+        }
       } catch {
         clientGone = true;
       } finally {
