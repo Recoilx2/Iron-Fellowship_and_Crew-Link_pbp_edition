@@ -68,13 +68,20 @@ describe("ruleset changes migration (#320)", () => {
       /GRANT SELECT ON public\.ruleset_changes TO authenticated/i
     );
     assert.ok(
-      /ruleset_changes_select_creator[\s\S]*?source = 'user'[\s\S]*?creator = \(select auth\.uid\(\)\)/i.test(
+      /ruleset_changes_select_creator[\s\S]*?private\.is_ruleset_creator\(ruleset_id\)/i.test(
         sql
       ),
-      "ruleset_changes select is not limited to the ruleset's creator"
+      "ruleset_changes select is not limited to the ruleset's creator through #315's private.is_ruleset_creator helper"
+    );
+    assert.match(
+      sql,
+      /REVOKE INSERT, UPDATE, DELETE ON public\.ruleset_changes FROM PUBLIC, anon, authenticated/i,
+      "direct writes on the change history are not revoked from PUBLIC, anon and authenticated"
     );
     assert.ok(
       !/GRANT SELECT, INSERT/i.test(sql) &&
+        !/GRANT [^;]*\bINSERT\b[^;]*ON public\.ruleset_changes/i.test(sql) &&
+        !/GRANT ALL[^;]*ON public\.ruleset_changes/i.test(sql) &&
         !/CREATE POLICY "ruleset_changes_(insert|update|delete)_creator"/i.test(
           sql
         ),
@@ -131,8 +138,12 @@ describe("ruleset changes migration (#320)", () => {
   it("refuses a stale updated_at with the agreed message and sets updated_at itself", () => {
     const sql = text();
     assert.ok(
-      /the ruleset changed; try again/i.test(sql),
-      "a stale updated_at is not refused with 'the ruleset changed; try again'"
+      /the ruleset changed; try again'\s+USING ERRCODE = '23514'/i.test(sql),
+      "a stale updated_at is not refused with 'the ruleset changed; try again' under a normal refusal code (23514, never 40001: the gateway turns serialization_failure into a 504 and the message never reaches the caller)"
+    );
+    assert.ok(
+      !/USING ERRCODE = '40001'/i.test(sql),
+      "the stale refusal uses ERRCODE 40001, which the gateway masks as an upstream timeout"
     );
     assert.ok(
       /IS DISTINCT FROM p_expected_updated_at/i.test(sql),

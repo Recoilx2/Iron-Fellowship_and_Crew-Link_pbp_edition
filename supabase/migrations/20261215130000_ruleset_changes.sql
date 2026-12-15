@@ -25,9 +25,8 @@
 -- It runs after the rulesets catalogue, after the broadcast trigger
 -- whose update it makes, and after the builder conversations migration
 -- (#315, 20261215120000) whose `builder_messages` proposals it marks
--- applied: filename order is the run order, and every call that does
--- not name a proposal message still runs when only this file is present
--- (the message lookup happens only for a call that names one).
+-- applied and whose `private.is_ruleset_creator` helper its read
+-- policy reuses: filename order is the run order.
 --
 -- Conventions: see supabase/migrations/README.md. This file runs once in
 -- filename order; its CREATE / DROP guards keep it safe to re-run by
@@ -53,21 +52,16 @@ CREATE INDEX IF NOT EXISTS ruleset_changes_by_ruleset
 
 ALTER TABLE public.ruleset_changes ENABLE ROW LEVEL SECURITY;
 
--- The ruleset's creator, and nobody else, reads its change history.
--- The check names the row's own ruleset (plus the creator lookup on
--- the rulesets table), never re-querying this table. There are no
--- write policies and no write grants: signed-in users cannot insert,
--- update or delete a history row directly, so a row can neither be
--- forged nor marked undone outside the apply function below.
+-- The ruleset's creator, and nobody else, reads its change history,
+-- through #315's shared creator helper. The check names the row's own
+-- ruleset, never re-querying this table. There are no write policies
+-- and no write grants: signed-in users cannot insert, update or delete
+-- a history row directly, so a row can neither be forged nor marked
+-- undone outside the apply function below.
 DROP POLICY IF EXISTS "ruleset_changes_select_creator" ON public.ruleset_changes;
 CREATE POLICY "ruleset_changes_select_creator" ON public.ruleset_changes
   FOR SELECT TO authenticated USING (
-    EXISTS (
-      SELECT 1 FROM public.rulesets AS r
-      WHERE r.id = ruleset_changes.ruleset_id
-        AND r.source = 'user'
-        AND r.creator = (select auth.uid())
-    )
+    private.is_ruleset_creator(ruleset_id)
   );
 
 DROP POLICY IF EXISTS "ruleset_changes_insert_creator" ON public.ruleset_changes;
@@ -126,10 +120,13 @@ BEGIN
 
   -- The caller computed the new content from a row at
   -- p_expected_updated_at; if the row has moved since, applying would
-  -- silently overwrite the newer state.
+  -- silently overwrite the newer state. The refusal uses 23514 like
+  -- every other refusal here, never 40001 (serialization_failure):
+  -- the gateway masks that code as a 504 upstream timeout, so the
+  -- caller would never see this message (#320 review round 1).
   IF v_updated_at IS DISTINCT FROM p_expected_updated_at THEN
     RAISE EXCEPTION 'the ruleset changed; try again'
-      USING ERRCODE = '40001';
+      USING ERRCODE = '23514';
   END IF;
 
   IF p_change IS NULL OR jsonb_typeof(p_change) <> 'object' THEN
