@@ -104,8 +104,9 @@ test.describe("ruleset copy and builder", () => {
     expect(JSON.stringify(copy.content.moves)).toContain("face_danger");
 
     // The creator's copy offers Open builder, onto the three areas.
+    // It navigates, so it is a link styled as a button, not a button.
     await page
-      .getByRole("button", { name: "Open builder for Copy of Starforged" })
+      .getByRole("link", { name: "Open builder for Copy of Starforged" })
       .first()
       .click();
     await expect(page).toHaveURL(
