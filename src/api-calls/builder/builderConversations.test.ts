@@ -9,6 +9,7 @@ import { createBuilderConversation } from "api-calls/builder/createBuilderConver
 import { listBuilderConversations } from "api-calls/builder/listBuilderConversations";
 import { fetchBuilderConversation } from "api-calls/builder/fetchBuilderConversation";
 import { saveBuilderProposalState } from "api-calls/builder/saveBuilderProposalState";
+import { deleteBuilderConversation } from "api-calls/builder/deleteBuilderConversation";
 import {
   fetchBuilderSettings,
   saveBuilderSettings,
@@ -40,6 +41,7 @@ const state = {
   messageRows: [] as Array<Record<string, unknown>>,
   settingsRow: null as Record<string, unknown> | null,
   updateResult: [{ id: "message-1" }] as Array<{ id: string }>,
+  deleteResult: [{ id: "conversation-1" }] as Array<{ id: string }>,
 };
 
 function chain(table: string) {
@@ -80,6 +82,7 @@ beforeEach(() => {
   state.messageRows = [];
   state.settingsRow = null;
   state.updateResult = [{ id: "message-1" }];
+  state.deleteResult = [{ id: "conversation-1" }];
   mockedGetSupabaseClient.mockReturnValue({
     auth: {
       getSession: () =>
@@ -102,6 +105,15 @@ beforeEach(() => {
         state.upserted.push({ table, row, onConflict: options?.onConflict });
         return { data: null, error: null };
       },
+      delete: () => ({
+        eq: (column: string, value: unknown) => {
+          state.filters.push(`${table}.${column}=${String(value)}`);
+          return {
+            select: () =>
+              Promise.resolve({ data: state.deleteResult, error: null }),
+          };
+        },
+      }),
       update: (columns: Record<string, unknown>) => {
         state.updated.push({ table, columns });
         return {
@@ -276,6 +288,22 @@ describe("builder conversations client", () => {
     expect(
       state.filters.some((filter) => filter.startsWith("builder_messages."))
     ).toBe(false);
+  });
+
+  it("deletes a conversation by id, its messages following by cascade", async () => {
+    await deleteBuilderConversation({ conversationId: "conversation-1" });
+
+    expect(state.filters).toContain(
+      "builder_conversations.id=conversation-1"
+    );
+  });
+
+  it("reads a delete matching no row as not found", async () => {
+    state.deleteResult = [];
+
+    await expect(
+      deleteBuilderConversation({ conversationId: "conversation-9" })
+    ).rejects.toThrow(/not found/i);
   });
 
   it("saves a proposal as applied or dismissed on its message", async () => {
