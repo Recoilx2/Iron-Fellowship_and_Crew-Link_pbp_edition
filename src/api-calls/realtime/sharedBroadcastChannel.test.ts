@@ -51,17 +51,27 @@ function makeClient() {
         statuses: [],
         failed: false,
         closed: false,
-        on(_type, _filter, cb) {
-          if (this.statuses.length > 0) {
-            throw new Error("cannot add a broadcast handler after subscribe()");
+        on(type, _filter, cb) {
+          // realtime-js throws only for presence/postgres_changes handlers
+          // added after subscribe(); broadcast handlers are always allowed.
+          if (
+            this.statuses.length > 0 &&
+            (type === "presence" || type === "postgres_changes")
+          ) {
+            throw new Error(`cannot add a ${type} handler after subscribe()`);
           }
           this.messages.push(cb);
           return this;
         },
         subscribe(cb) {
-          // A channel that already failed never emits another status, and
-          // a closed one cannot be re-subscribed.
-          if (!this.failed && !this.closed) this.statuses.push(cb);
+          // realtime-js subscribe() is a no-op unless the channel is closed:
+          // a second subscribe while joining/joined (or after a failure)
+          // never registers its callback. A closed (torn-down) channel
+          // object is not reused by the code under test, so registering
+          // only the first callback is the faithful-enough contract.
+          if (this.statuses.length === 0 && !this.failed && !this.closed) {
+            this.statuses.push(cb);
+          }
           return this;
         },
       };
@@ -204,6 +214,59 @@ describe("shared broadcast channels", () => {
     fire(created[0], "TIMED_OUT");
     stop();
     await vi.advanceTimersByTimeAsync(60_000);
+    expect(created).toHaveLength(1);
+    expect(removeChannel).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejoins on a fresh channel when resubscribing while the old removal is pending", async () => {
+    const { client, created, settleRemovals } = makeClient();
+    const first = makeSubscriber();
+    const second = makeSubscriber();
+    const stopFirst = subscribeBroadcast(
+      client,
+      "campaign-shared:1:locations",
+      first.subscriber
+    );
+    fire(created[0], "SUBSCRIBED");
+    stopFirst();
+
+    // The old channel is still the one client.channel() returns until its
+    // removal settles (realtime-js reuse by topic). The resubscriber must
+    // not attach to that dying channel: its subscribe() would be a no-op
+    // and no status would ever arrive.
+    subscribeBroadcast(client, "campaign-shared:1:locations", second.subscriber);
+    settleRemovals();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(created).toHaveLength(2);
+    fire(created[1], "SUBSCRIBED");
+    expect(second.statuses.map((entry) => entry.status)).toEqual(["SUBSCRIBED"]);
+    for (const cb of created[1].messages) {
+      cb({ event: "refresh", payload: { kind: "refresh" } });
+    }
+    expect(second.subscriber.onMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates no channel when the resubscriber also leaves before removal settles", async () => {
+    const { client, created, removeChannel, settleRemovals } = makeClient();
+    const first = makeSubscriber();
+    const second = makeSubscriber();
+    const stopFirst = subscribeBroadcast(
+      client,
+      "campaign-shared:1:locations",
+      first.subscriber
+    );
+    fire(created[0], "SUBSCRIBED");
+    stopFirst();
+    const stopSecond = subscribeBroadcast(
+      client,
+      "campaign-shared:1:locations",
+      second.subscriber
+    );
+    stopSecond();
+    settleRemovals();
+    await vi.advanceTimersByTimeAsync(60_000);
+
     expect(created).toHaveLength(1);
     expect(removeChannel).toHaveBeenCalledTimes(1);
   });
