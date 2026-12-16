@@ -35,6 +35,22 @@ export interface TokensSliceActions {
     row: number,
     col: number
   ) => Promise<Token>;
+  /**
+   * Puts the campaign's one party token on this cell of this location:
+   * places it when the campaign has none, and moves it there (by cell
+   * and location) when it already stands on another location. GMs
+   * only; the database enforces that and the one-per-campaign rule.
+   */
+  placePartyToken: (
+    campaignId: string,
+    locationId: string,
+    row: number,
+    col: number
+  ) => Promise<Token>;
+  /**
+   * Moves a token within its location. Moving the party token to
+   * another location goes through `placePartyToken` above.
+   */
   moveToken: (
     campaignId: string,
     locationId: string,

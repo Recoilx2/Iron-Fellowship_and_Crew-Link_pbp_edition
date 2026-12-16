@@ -63,6 +63,7 @@ describe("removed campaign members keep no private access migration (#117)", () 
       "20261216000000_npc_token_visibility.sql",
       "20261217000000_token_broadcasts.sql",
       "20261218000000_token_player_policies.sql",
+      "20261219000000_party_token.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) => /^\d{14}_.*\.sql$/.test(f) && f !== mine && !landedLater.has(f)

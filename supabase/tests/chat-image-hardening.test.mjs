@@ -63,6 +63,7 @@ describe("chat image hardening migration (#118 points 1-3)", () => {
       "20261216000000_npc_token_visibility.sql",
       "20261217000000_token_broadcasts.sql",
       "20261218000000_token_player_policies.sql",
+      "20261219000000_party_token.sql",
     ]);
     const others = readdirSync(migrationsDir).filter(
       (f) => /^\d{14}_/.test(f) && f !== hardeningFile() && !landedLater.has(f)

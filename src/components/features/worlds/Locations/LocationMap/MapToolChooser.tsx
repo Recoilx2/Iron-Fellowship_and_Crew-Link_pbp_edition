@@ -44,6 +44,8 @@ export interface MapToolChooserProps {
   canPlaceTokens?: boolean;
   tokenCharacters?: TokenCharacterOption[];
   tokenNpcs?: TokenNpcOption[];
+  /** The picker offers the party token too (campaign GMs only). */
+  canPlacePartyToken?: boolean;
 }
 
 export function MapToolChooser(props: MapToolChooserProps) {
@@ -55,6 +57,7 @@ export function MapToolChooser(props: MapToolChooserProps) {
     canPlaceTokens,
     tokenCharacters = [],
     tokenNpcs = [],
+    canPlacePartyToken,
   } = props;
 
   const [addMoveLocationChooserOpen, setAddMoveLocationChooserOpen] =
@@ -324,6 +327,17 @@ export function MapToolChooser(props: MapToolChooserProps) {
           });
           setPlaceTokenChooserOpen(false);
         }}
+        onPartySelected={
+          canPlacePartyToken
+            ? () => {
+                setCurrentTool({
+                  type: MapTools.PlaceToken,
+                  party: true,
+                });
+                setPlaceTokenChooserOpen(false);
+              }
+            : undefined
+        }
       />
       <AddMoveLocationChooserDialog
         open={addMoveLocationChooserOpen}

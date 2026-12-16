@@ -61,20 +61,40 @@ function setUpClient() {
       eq: () => ({ order: () => ({ order: () => terminal }) }),
     }),
   };
-  const channel = {
-    on: (type: string, _filter: unknown, cb: (payload: unknown) => void) => {
-      if (type === "broadcast") broadcastCbs.push(cb);
-      return channel;
-    },
-    subscribe: (cb: StatusCallback) => {
-      subscribeCbs.push(cb);
-      return channel;
-    },
+  // realtime-js returns the same channel object by topic until its removal
+  // settles (teardown), and a fresh object afterwards.
+  let removed = false;
+  let channel: {
+    on: (type: string, _filter: unknown, cb: (payload: unknown) => void) => unknown;
+    subscribe: (cb: StatusCallback) => unknown;
   };
+  const makeChannel = () => {
+    const fresh = {
+      on: (type: string, _filter: unknown, cb: (payload: unknown) => void) => {
+        if (type === "broadcast") broadcastCbs.push(cb);
+        return fresh;
+      },
+      subscribe: (cb: StatusCallback) => {
+        subscribeCbs.push(cb);
+        return fresh;
+      },
+    };
+    return fresh;
+  };
+  channel = makeChannel();
   mockedClient.mockReturnValue({
-    channel: () => channel,
+    channel: () => {
+      if (removed) {
+        removed = false;
+        channel = makeChannel();
+      }
+      return channel;
+    },
     from: () => chained,
-    removeChannel: () => Promise.resolve("ok"),
+    removeChannel: () => {
+      removed = true;
+      return Promise.resolve("ok");
+    },
   } as never);
   return {
     seenLimits,
@@ -126,6 +146,9 @@ describe("chat post window", () => {
     stopPage1();
     client.setRows(newestFirst(61));
     const stopPage2 = listenToChannelPosts("channel-1", 60, handler, onError);
+    // The resubscribe reopens on a fresh channel once the old removal
+    // settles (a microtask); its subscribe callback registers then.
+    await vi.advanceTimersByTimeAsync(0);
     client.fireSubscribed();
     await vi.advanceTimersByTimeAsync(0);
     expect(client.seenLimits).toContain(61);

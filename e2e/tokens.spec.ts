@@ -13,7 +13,8 @@ import {
 } from "./fixtures";
 
 /**
- * Tokens on a location's hex map (tickets #335, #343, #353, #337, #338): a
+ * Tokens on a location's hex map (tickets #335, #343, #353, #337, #338,
+ * #339): a
  * campaign GM places two character tokens from the campaign page's
  * Locations tab, moves one to another cell with the same tool and
  * reloads to see it there, removes it, and reloads to still see the
@@ -24,13 +25,17 @@ import {
  * users, a GM's move and removal also reach a player whose map is
  * already open, with no reload (#337), and a player places and moves
  * their own character's token while the GM's open map follows live,
- * with no way to move the GM's NPC token (#338).
+ * with no way to move the GM's NPC token (#338). The GM also places,
+ * moves and removes the campaign's party token — within a location
+ * and to another location — while a player's open map follows live
+ * and the player's picker offers no party token (#339).
  *
  * Nothing here may skip: setup throws without a running stack copy, so a
  * misconfigured run fails instead of passing silently.
  */
 
 const LOCATION_NAME = "E2E Token Location";
+const SECOND_LOCATION_NAME = "E2E Second Token Location";
 const ALDA = "E2E Alda Tokenhero";
 const BORIN = "E2E Borin Tokenhero";
 const NPC_NAME = "E2E Mira Tokenkeeper";
@@ -43,6 +48,7 @@ test.describe("tokens on a location map", () => {
   let campaignId: string;
   let worldId: string;
   let aldaId: string;
+  let secondLocationId: string;
   const campaignName = `E2E Tokens ${Date.now()}`;
 
   test.beforeAll(async () => {
@@ -83,6 +89,21 @@ test.describe("tokens on a location map", () => {
     if (locationError) {
       throw new Error(
         `e2e: could not create location: ${locationError.message}`
+      );
+    }
+    secondLocationId = crypto.randomUUID();
+    const { error: secondLocationError } = await gm.client
+      .from("world_locations")
+      .insert({
+        id: secondLocationId,
+        world_id: worldId,
+        name: SECOND_LOCATION_NAME,
+        shared_with_players: true,
+        show_map: true,
+      });
+    if (secondLocationError) {
+      throw new Error(
+        `e2e: could not create second location: ${secondLocationError.message}`
       );
     }
     // Two campaign characters, one per owner: a player holds at most one
@@ -206,13 +227,13 @@ test.describe("tokens on a location map", () => {
       .toBe(true);
   }
 
-  async function openLocationMap(page: Page) {
+  async function openLocationMap(page: Page, locationName = LOCATION_NAME) {
     const sections = page.getByRole("tablist", {
       name: "Campaign sections",
     });
     await sections.getByRole("tab", { name: "Locations" }).click();
-    await expect(page.getByText(LOCATION_NAME).first()).toBeVisible();
-    await page.getByText(LOCATION_NAME).first().click();
+    await expect(page.getByText(locationName).first()).toBeVisible();
+    await page.getByText(locationName).first().click();
     await expect(page.locator("polygon.hexagon").first()).toBeVisible();
   }
 
@@ -414,6 +435,114 @@ test.describe("tokens on a location map", () => {
       await expect(tokenOnMap(gmPage, ALDA)).toHaveCount(0);
       await clickHexWithTokenTool(gmPage, NPC_NAME, 7);
       await expect(tokenOnMap(gmPage, NPC_NAME)).toHaveCount(0);
+    } finally {
+      await playerContext.close().catch(() => {});
+      await gmContext.close().catch(() => {});
+    }
+  });
+
+  test("a GM places and moves the party token and a player sees it move live, then the GM moves it to another location", async ({
+    browser,
+  }) => {
+    const gmContext = await browser.newContext();
+    const playerContext = await browser.newContext();
+    const gmPage = await gmContext.newPage();
+    const playerPage = await playerContext.newPage();
+    try {
+      // The GM places the campaign's party token from the picker,
+      // beside the characters and NPCs.
+      await signInAs(gmPage, config, gm, campaignUrl(campaignId));
+      await openLocationMap(gmPage);
+      await clickHexWithTokenTool(gmPage, "Party", 5);
+      await expectTokenInHex(gmPage, "Party", 5);
+      await expect(tokenOnMap(gmPage, "Party")).toHaveCount(1);
+
+      // The player opens the same shared map and sees it there; their
+      // listener is live from here on.
+      await signInAs(playerPage, config, player, campaignUrl(campaignId));
+      await openLocationMap(playerPage);
+      await expectTokenInHex(playerPage, "Party", 5);
+      // Seeing the placed token means the player's listener has
+      // subscribed and fetched; its 10 s reconcile tick runs from
+      // there, so the elapsed assertions below keep the live legs
+      // honest against that tick (as in the #337 tests).
+      const playerSawPartyAt = Date.now();
+
+      // The player's token picker offers no party token: only GMs
+      // place or move it, until a later ticket hands it over.
+      await playerPage.getByRole("button", { name: "Place Token" }).click();
+      const dialog = playerPage.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Party" })
+      ).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toBeHidden();
+
+      // The GM moves the party token to another cell; the player's
+      // open map follows without a reload.
+      await clickHexWithTokenTool(gmPage, "Party", 6);
+      await expectTokenInHex(gmPage, "Party", 6);
+      await expect(tokenOnMap(gmPage, "Party")).toHaveCount(1);
+      await expectTokenInHexSoon(playerPage, "Party", 6);
+      expect(Date.now() - playerSawPartyAt).toBeLessThan(10_000);
+
+      // The GM opens the world's other shared location and puts the
+      // party token on a cell there: it moves between locations, so
+      // the player's map of the first location drops it live. The
+      // wait pins this location's first token fetch: until it lands
+      // the map holds no token bucket for the location and a token
+      // click is dropped, so clicking on the bare hexagon appearing
+      // would race the listener.
+      const secondLocationTokens = gmPage.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" &&
+          response.url().includes("/rest/v1/tokens") &&
+          response.url().includes(`location_id=eq.${secondLocationId}`),
+        { timeout: 10_000 }
+      );
+      await openLocationMap(gmPage, SECOND_LOCATION_NAME);
+      await secondLocationTokens;
+      await expect(tokenOnMap(gmPage, "Party")).toHaveCount(0);
+      const crossLocationAt = Date.now();
+      await clickHexWithTokenTool(gmPage, "Party", 0);
+      await expectTokenInHex(gmPage, "Party", 0);
+      await expect(tokenOnMap(gmPage, "Party")).toHaveCount(1);
+      await expect(tokenOnMap(playerPage, "Party")).toHaveCount(0, {
+        timeout: 6_000,
+      });
+      expect(Date.now() - crossLocationAt).toBeLessThan(10_000);
+
+      // The player opens the second location and sees the party
+      // token standing there; still exactly one in the campaign.
+      await openLocationMap(playerPage, SECOND_LOCATION_NAME);
+      await expectTokenInHex(playerPage, "Party", 0);
+
+      // Seeing it there only proves this location's listener fetched:
+      // listenToRows also fetches on a failed channel join, before
+      // the subscription is live, so a removal broadcast in that gap
+      // is missed until the 10 s reconcile tick (review round 1: the
+      // removal leg timed out at 6 s). The GM therefore moves the
+      // token to another cell first; the player's map following
+      // within the same 6 s bound proves the new listener is live,
+      // so the removal leg below is a live assertion, not a race
+      // against the join.
+      const secondLocationLiveAt = Date.now();
+      await clickHexWithTokenTool(gmPage, "Party", 1);
+      await expectTokenInHex(gmPage, "Party", 1);
+      await expect(tokenOnMap(gmPage, "Party")).toHaveCount(1);
+      await expectTokenInHexSoon(playerPage, "Party", 1);
+      expect(Date.now() - secondLocationLiveAt).toBeLessThan(10_000);
+
+      // Clicking the cell it stands on removes it for the GM, and the
+      // player's open map follows with no reload.
+      const removalAt = Date.now();
+      await clickHexWithTokenTool(gmPage, "Party", 1);
+      await expect(tokenOnMap(gmPage, "Party")).toHaveCount(0);
+      await expect(tokenOnMap(playerPage, "Party")).toHaveCount(0, {
+        timeout: 6_000,
+      });
+      expect(Date.now() - removalAt).toBeLessThan(10_000);
     } finally {
       await playerContext.close().catch(() => {});
       await gmContext.close().catch(() => {});

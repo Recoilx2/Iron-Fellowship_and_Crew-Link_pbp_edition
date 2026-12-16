@@ -21,7 +21,7 @@ export interface PlaceTokenParams {
  * enforces both, and refuses a token whose location is outside the
  * campaign's world, whose character is not in the campaign, or whose
  * NPC is not of the campaign's world. An NPC has at most one token per
- * location in a campaign.
+ * location in a campaign, and a campaign has at most one party token.
  */
 export const placeToken = createApiFunction<PlaceTokenParams, Token>(
   async (params) => {
