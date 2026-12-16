@@ -16,7 +16,8 @@
 --
 -- Sharing itself is not a token change, so a second trigger refreshes
 -- the shared locations topic when a location or NPC starts or stops
--- being shared with players. Token listeners re-fetch through row
+-- being shared with players, and when one is deleted (its tokens
+-- cascade away). Token listeners re-fetch through row
 -- level security on that refresh: a player drops the tokens they can
 -- no longer read (and regains them when sharing returns), a GM's
 -- re-fetch still returns every token, and a member removed from the
@@ -134,24 +135,33 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+  changed_row record;
   wid uuid;
   cid uuid;
   scope jsonb;
 BEGIN
-  IF OLD.shared_with_players IS NOT DISTINCT FROM NEW.shared_with_players THEN
-    RETURN NEW;
+  IF TG_OP = 'DELETE' THEN
+    -- Deleting the parent cascades its tokens away; refresh so a
+    -- listening player drops them at once instead of on reconcile.
+    changed_row := OLD;
+  ELSE
+    IF OLD.shared_with_players IS NOT DISTINCT FROM NEW.shared_with_players THEN
+      RETURN NEW;
+    END IF;
+    changed_row := NEW;
   END IF;
-  wid := NEW.world_id;
+  wid := changed_row.world_id;
   FOR cid IN SELECT id FROM public.campaigns WHERE world_id = wid LOOP
     IF TG_TABLE_NAME = 'world_locations' THEN
-      scope := jsonb_build_object('campaign_id', cid, 'location_id', NEW.id);
+      scope := jsonb_build_object('campaign_id', cid, 'location_id', changed_row.id);
     ELSE
-      scope := jsonb_build_object('campaign_id', cid, 'npc_id', NEW.id);
+      scope := jsonb_build_object('campaign_id', cid, 'npc_id', changed_row.id);
     END IF;
     PERFORM private.broadcast_realtime_refresh(
       'campaign-shared:' || cid || ':locations', scope
     );
   END LOOP;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
 END;
 $$;
@@ -163,12 +173,12 @@ CREATE TRIGGER realtime_broadcast_tokens
 
 DROP TRIGGER IF EXISTS realtime_broadcast_token_visibility_on_locations ON public.world_locations;
 CREATE TRIGGER realtime_broadcast_token_visibility_on_locations
-  AFTER UPDATE OF shared_with_players ON public.world_locations
+  AFTER UPDATE OF shared_with_players OR DELETE ON public.world_locations
   FOR EACH ROW EXECUTE FUNCTION private.broadcast_token_visibility_change();
 
 DROP TRIGGER IF EXISTS realtime_broadcast_token_visibility_on_npcs ON public.world_npcs;
 CREATE TRIGGER realtime_broadcast_token_visibility_on_npcs
-  AFTER UPDATE OF shared_with_players ON public.world_npcs
+  AFTER UPDATE OF shared_with_players OR DELETE ON public.world_npcs
   FOR EACH ROW EXECUTE FUNCTION private.broadcast_token_visibility_change();
 
 COMMIT;

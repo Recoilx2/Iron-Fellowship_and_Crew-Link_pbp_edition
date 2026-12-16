@@ -107,13 +107,13 @@ describe("token broadcasts migration (#337)", () => {
   it("refreshes the shared locations topic when a location or NPC starts or stops being shared, so listening players drop or regain its tokens", () => {
     const sql = text();
     assert.ok(
-      /CREATE TRIGGER realtime_broadcast_token_visibility_on_locations\s+AFTER UPDATE OF shared_with_players ON public\.world_locations/i.test(
+      /CREATE TRIGGER realtime_broadcast_token_visibility_on_locations\s+AFTER UPDATE OF shared_with_players OR DELETE ON public\.world_locations/i.test(
         sql
       ),
       "no token visibility trigger on world_locations"
     );
     assert.ok(
-      /CREATE TRIGGER realtime_broadcast_token_visibility_on_npcs\s+AFTER UPDATE OF shared_with_players ON public\.world_npcs/i.test(
+      /CREATE TRIGGER realtime_broadcast_token_visibility_on_npcs\s+AFTER UPDATE OF shared_with_players OR DELETE ON public\.world_npcs/i.test(
         sql
       ),
       "no token visibility trigger on world_npcs"

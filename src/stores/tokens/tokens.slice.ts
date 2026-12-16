@@ -1,7 +1,6 @@
 import type { CreateSliceType } from "stores/store.type";
 import type { TokensSlice } from "./tokens.slice.type";
 import { defaultTokensSlice } from "./tokens.slice.default";
-import { listTokens } from "api-calls/world/tokens/listTokens";
 import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
 import { currentUserIsGm } from "stores/currentUserIsGm";
 import { logError } from "functions/errorReference";
@@ -60,20 +59,6 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (
 
   return {
     ...defaultTokensSlice,
-
-    loadTokens: async (campaignId, locationId) => {
-      const tokens = await listTokens({ campaignId, locationId });
-      set((store) => {
-        const byTokenId: Record<string, Token> = {};
-        for (const token of tokens) {
-          byTokenId[token.id] = token;
-        }
-        store.tokens.tokensByCampaignLocation[campaignId] = {
-          ...store.tokens.tokensByCampaignLocation[campaignId],
-          [locationId]: byTokenId,
-        };
-      });
-    },
 
     subscribeToTokens: (campaignId, locationId) =>
       listenToTokens(

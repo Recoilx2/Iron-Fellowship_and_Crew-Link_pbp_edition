@@ -15,7 +15,6 @@ export interface TokensSliceData {
 }
 
 export interface TokensSliceActions {
-  loadTokens: (campaignId: string, locationId: string) => Promise<void>;
   /**
    * Follows one campaign's tokens on one location live, replacing the
    * location's tokens as readable rows arrive (and emptying them when

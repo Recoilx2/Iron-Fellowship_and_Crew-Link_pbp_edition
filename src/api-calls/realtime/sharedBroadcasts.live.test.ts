@@ -7,11 +7,13 @@ import {
   broadcastRowsBinding,
   listenToRows,
 } from "api-calls/realtime/listenToRows";
+import { getSupabaseClient } from "config/supabase.config";
 import {
-  campaignBroadcastBindings,
   campaignGmTopic,
   campaignSharedTopic,
 } from "api-calls/realtime/sharedTopics";
+import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
+import type { Token } from "api-calls/world/tokens/_token.type";
 
 import {
   adminClient,
@@ -670,44 +672,24 @@ describe.skipIf(!config)("private broadcast topics against the local stack", () 
       expect(error).toBeNull();
     }
 
-    interface TokenRow {
-      id: string;
-      campaign_id: string;
-      location_id: string;
-      npc_id: string | null;
-      cell_row: number;
-      cell_col: number;
-      updated_at: string;
-    }
-    const seen: Array<Array<TokenRow>> = [];
-    // The production token listener's shape: refresh-only broadcasts on
-    // the locations topics, rows re-read through the player's RLS.
-    const stop = listenToRows<TokenRow>({
-      client: player.client,
-      channelName: "campaign-tokens:player-live",
-      bindings: campaignBroadcastBindings<TokenRow>(
-        campaignId,
-        "locations",
-        () =>
-          broadcastRowsBinding<TokenRow>({
-            table: "tokens",
-            getKey: (row) => row.id,
-            refreshOnly: true,
-          })
-      ),
-      fetchRows: async () => {
-        const { data, error } = await player.client
-          .from("tokens")
-          .select("*")
-          .eq("campaign_id", campaignId)
-          .eq("location_id", fx.sharedLocationId);
-        if (error) throw error;
-        return (data ?? []) as unknown as TokenRow[];
-      },
-      getKey: (row) => row.id,
-      getUpdatedAt: (row) => row.updated_at,
-      onRows: (rows) => seen.push(rows),
-    });
+    const seen: Array<Array<Token>> = [];
+    // Drive the production token listener itself, signed in as the
+    // player through the data-layer singleton it reads: a regression
+    // in its refresh-only binding or location filter fails here, not
+    // just in a copy of its shape.
+    const { error: signInError } =
+      await getSupabaseClient().auth.signInWithPassword({
+        email: player.email,
+        password: player.password,
+      });
+    expect(signInError).toBeNull();
+    const stop = listenToTokens(
+      campaignId,
+      fx.sharedLocationId,
+      (tokens) => seen.push(tokens),
+      () => {},
+      false
+    );
     try {
       const hasBoth = () =>
         seen.at(-1)?.some((row) => row.id === characterTokenId) &&
@@ -761,6 +743,9 @@ describe.skipIf(!config)("private broadcast topics against the local stack", () 
       await waitFor(() => (seen.at(-1)?.length === 0 ? seen : null), 6000);
     } finally {
       stop();
+      await getSupabaseClient()
+        .auth.signOut()
+        .catch(() => {});
     }
   });
 });
