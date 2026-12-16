@@ -74,6 +74,8 @@ describe("copied stat roll text", () => {
     const copied = convertRollToClipboard(cancelled);
     expect(copied?.plain).toContain("Action: 0 + 5 = 5");
     expect(copied?.rich).toContain("Action: </em>0 + 5 = 5");
+    // With no modifier/adds the copied action is the scored total alone.
+    expect(extractStatRollContents(roll(6, 0, true)).actionContents).toBe("0");
   });
 
   it("copies the cap-12 total in both clipboard formats", () => {
