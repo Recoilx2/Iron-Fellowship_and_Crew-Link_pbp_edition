@@ -203,12 +203,47 @@ function trackRemoval(
  * without teardown), removal is retried a bounded number of times before
  * the failure is announced, mirroring retry()'s contract.
  */
+/**
+ * Deletes the record from the registry once its removal has settled and
+ * nobody is listening, removing a replacement channel a retry may have
+ * opened in the meantime.
+ */
+function disposeRecord(
+  client: SupabaseClient,
+  record: SharedBroadcastChannel,
+  removedChannel: SharedBroadcastChannel["channel"]
+): void {
+  record.disposed = true;
+  cancelRetry(record);
+  const current = channelsByClient.get(client);
+  if (current?.get(record.topic) === record) {
+    current.delete(record.topic);
+    if (current.size === 0) channelsByClient.delete(client);
+  }
+  if (record.channel !== removedChannel) {
+    void client.removeChannel(record.channel);
+  }
+}
+
 function reopenAfterRemoval(
   client: SupabaseClient,
   record: SharedBroadcastChannel,
   removedChannel: SharedBroadcastChannel["channel"]
 ): void {
-  if (record.disposed || record.subscribers.size === 0) return;
+  // A retry already replaced the channel while removal was pending:
+  // reopening here would double-open its replacement. An empty record is
+  // disposed instead of left registered on the dead channel.
+  if (record.channel !== removedChannel) {
+    if (record.subscribers.size === 0) {
+      disposeRecord(client, record, removedChannel);
+    }
+    return;
+  }
+  if (record.subscribers.size === 0) {
+    disposeRecord(client, record, removedChannel);
+    return;
+  }
+  if (record.disposed) return;
   const fresh = client.channel(record.topic, { config: { private: true } });
   if (fresh === removedChannel) {
     record.attempts += 1;
@@ -232,6 +267,7 @@ function reopenAfterRemoval(
   record.status = null;
   record.error = undefined;
   record.successAnnounced = false;
+  record.failureAnnounced = false;
   record.attempts = 0;
   openChannel(client, record, record.generation);
 }
@@ -359,12 +395,7 @@ export function subscribeBroadcast(
         if (joined.subscribers.size > 0) {
           joined.disposed = false;
         } else {
-          const current = channelsByClient.get(client);
-          if (current?.get(topic) === joined) {
-            current.delete(topic);
-            if (current.size === 0) channelsByClient.delete(client);
-          }
-          void client.removeChannel(joined.channel);
+          disposeRecord(client, joined, removedChannel);
         }
         return;
       }
@@ -373,11 +404,7 @@ export function subscribeBroadcast(
         reopenAfterRemoval(client, joined, removedChannel);
         return;
       }
-      const current = channelsByClient.get(client);
-      if (current?.get(topic) === joined) {
-        current.delete(topic);
-        if (current.size === 0) channelsByClient.delete(client);
-      }
+      disposeRecord(client, joined, removedChannel);
     });
   };
 }

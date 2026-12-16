@@ -30,13 +30,15 @@ function makeClient() {
   // realtime-js keeps returning the same object by topic until teardown
   // resolves. Resolve removals only when the test says so, so an un-awaited
   // `void client.removeChannel(...)` still sees the OLD channel object.
-  const pendingRemovals: Array<() => void> = [];
+  const pendingRemovals: Array<(keepChannel?: boolean) => void> = [];
   const removeChannel = vi.fn(
     (channel: FakeChannel) =>
       new Promise<string>((resolve) => {
-        pendingRemovals.push(() => {
-          channel.closed = true;
-          if (open.get(channel.topic) === channel) open.delete(channel.topic);
+        pendingRemovals.push((keepChannel = false) => {
+          if (!keepChannel) {
+            channel.closed = true;
+            if (open.get(channel.topic) === channel) open.delete(channel.topic);
+          }
           resolve("ok");
         });
       })
@@ -81,8 +83,10 @@ function makeClient() {
     },
     removeChannel,
   } as unknown as SupabaseClient;
-  const settleRemovals = () => {
-    for (const finish of pendingRemovals.splice(0)) finish();
+  // keepChannels models a removal that timed out without teardown: the
+  // promise settles but client.channel() still returns the old object.
+  const settleRemovals = (keepChannels = false) => {
+    for (const finish of pendingRemovals.splice(0)) finish(keepChannels);
   };
   return { client, created, removeChannel, settleRemovals };
 }
@@ -269,6 +273,59 @@ describe("shared broadcast channels", () => {
 
     expect(created).toHaveLength(1);
     expect(removeChannel).toHaveBeenCalledTimes(1);
+  });
+
+  it("announces a failure when removal keeps returning the old channel", async () => {
+    const { client, created, settleRemovals } = makeClient();
+    const first = makeSubscriber();
+    const second = makeSubscriber();
+    const stopFirst = subscribeBroadcast(
+      client,
+      "campaign-shared:1:locations",
+      first.subscriber
+    );
+    fire(created[0], "SUBSCRIBED");
+    stopFirst();
+    subscribeBroadcast(client, "campaign-shared:1:locations", second.subscriber);
+    // Each settle resolves a removal without teardown, so channel() keeps
+    // returning the old object and the reopen retries, bounded.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      settleRemovals(true);
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(created).toHaveLength(1);
+    expect(second.statuses.at(-1)?.status).toBe("CHANNEL_ERROR");
+    expect(second.statuses.at(-1)?.error).toBeInstanceOf(Error);
+  });
+
+  it("deletes the record when the resubscriber leaves during a removal retry", async () => {
+    const { client, created, settleRemovals } = makeClient();
+    const first = makeSubscriber();
+    const second = makeSubscriber();
+    const stopFirst = subscribeBroadcast(
+      client,
+      "campaign-shared:1:locations",
+      first.subscriber
+    );
+    fire(created[0], "SUBSCRIBED");
+    stopFirst();
+    const stopSecond = subscribeBroadcast(
+      client,
+      "campaign-shared:1:locations",
+      second.subscriber
+    );
+    settleRemovals(true);
+    await vi.advanceTimersByTimeAsync(0);
+    stopSecond();
+    settleRemovals(true);
+    await vi.advanceTimersByTimeAsync(0);
+
+    // No stale record may replay the dead channel's SUBSCRIBED to the next
+    // subscriber.
+    const third = makeSubscriber();
+    subscribeBroadcast(client, "campaign-shared:1:locations", third.subscriber);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(third.statuses).toEqual([]);
   });
 
   it("replays SUBSCRIBED once to a late subscriber on a healthy channel", async () => {
