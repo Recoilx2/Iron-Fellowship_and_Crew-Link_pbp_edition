@@ -32,6 +32,7 @@ import PersonIcon from "@mui/icons-material/Person";
 import {
   PlaceTokenChooserDialog,
   TokenCharacterOption,
+  TokenNpcOption,
 } from "./PlaceTokenChooserDialog";
 
 export interface MapToolChooserProps {
@@ -42,6 +43,7 @@ export interface MapToolChooserProps {
   /** Tokens are placed from the campaign page by its GMs only. */
   canPlaceTokens?: boolean;
   tokenCharacters?: TokenCharacterOption[];
+  tokenNpcs?: TokenNpcOption[];
 }
 
 export function MapToolChooser(props: MapToolChooserProps) {
@@ -52,6 +54,7 @@ export function MapToolChooser(props: MapToolChooserProps) {
     currentLocationId,
     canPlaceTokens,
     tokenCharacters = [],
+    tokenNpcs = [],
   } = props;
 
   const [addMoveLocationChooserOpen, setAddMoveLocationChooserOpen] =
@@ -310,6 +313,14 @@ export function MapToolChooser(props: MapToolChooserProps) {
           setCurrentTool({
             type: MapTools.PlaceToken,
             characterId,
+          });
+          setPlaceTokenChooserOpen(false);
+        }}
+        npcs={tokenNpcs}
+        onNpcSelected={(npcId) => {
+          setCurrentTool({
+            type: MapTools.PlaceToken,
+            npcId,
           });
           setPlaceTokenChooserOpen(false);
         }}

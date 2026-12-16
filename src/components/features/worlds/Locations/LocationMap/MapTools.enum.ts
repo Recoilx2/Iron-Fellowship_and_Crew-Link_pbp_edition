@@ -33,7 +33,9 @@ export interface BackgroundEraserTool extends BaseMapTool {
 }
 export interface PlaceTokenTool extends BaseMapTool {
   type: MapTools.PlaceToken;
-  characterId: string;
+  /** Exactly one of these names the token's character or NPC. */
+  characterId?: string;
+  npcId?: string;
 }
 
 export type MapTool =

@@ -3,12 +3,13 @@ import { getColumnCountForRow } from "./mapDimensions";
 
 /**
  * Groups a location's tokens by map cell (`row-col`), naming each with
- * its character's name. A token on a cell a map resize removed (outside
- * the current rows, or past the short odd rows) is not drawn.
+ * its character's or NPC's name from `tokenNames` (keyed by the subject's
+ * id). A token on a cell a map resize removed (outside the current rows,
+ * or past the short odd rows) is not drawn.
  */
 export function groupTokensByCell(
   tokens: Token[],
-  characterNames: Record<string, string>,
+  tokenNames: Record<string, string>,
   rows: number,
   cols: number
 ): Map<string, { tokenId: string; name: string }[]> {
@@ -26,9 +27,8 @@ export function groupTokensByCell(
       continue;
     }
     const key = `${token.row}-${token.col}`;
-    const name = token.characterId
-      ? characterNames[token.characterId] ?? "Token"
-      : "Token";
+    const subjectId = token.characterId ?? token.npcId;
+    const name = subjectId ? tokenNames[subjectId] ?? "Token" : "Token";
     tokensByCell.set(key, [
       ...(tokensByCell.get(key) ?? []),
       { tokenId: token.id, name },

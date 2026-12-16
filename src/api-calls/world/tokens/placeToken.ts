@@ -17,8 +17,9 @@ export interface PlaceTokenParams {
 /**
  * Places a token on a location's map cell for one campaign. Only GMs of
  * the campaign may place tokens; the database enforces it, and refuses a
- * token whose location is outside the campaign's world or whose
- * character is not in the campaign.
+ * token whose location is outside the campaign's world, whose character
+ * is not in the campaign, or whose NPC is not of the campaign's world.
+ * An NPC has at most one token per location in a campaign.
  */
 export const placeToken = createApiFunction<PlaceTokenParams, Token>(
   async (params) => {

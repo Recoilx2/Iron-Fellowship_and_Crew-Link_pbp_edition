@@ -42,6 +42,25 @@ describe("groupTokensByCell", () => {
     expect(grouped.get("0-0")).toEqual([{ tokenId: "c", name: "Borin" }]);
   });
 
+  it("groups an NPC token under its NPC's name", () => {
+    const grouped = groupTokensByCell(
+      [
+        token({
+          kind: TokenKind.Npc,
+          npcId: "npc-1",
+          characterId: undefined,
+        }),
+      ],
+      { "npc-1": "Mira the Ferryman" },
+      3,
+      4
+    );
+
+    expect(grouped.get("0-0")).toEqual([
+      { tokenId: "token-1", name: "Mira the Ferryman" },
+    ]);
+  });
+
   it("does not draw a token on a cell a resize removed", () => {
     const grouped = groupTokensByCell(
       [

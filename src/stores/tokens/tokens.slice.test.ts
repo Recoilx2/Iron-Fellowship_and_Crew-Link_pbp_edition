@@ -106,6 +106,42 @@ describe("tokens slice", () => {
     ).toBe(placed);
   });
 
+  it("places an NPC token and keeps the row the API returned", async () => {
+    const { draft, slice } = setUpSlice();
+    const placed = token({
+      id: "token-3",
+      kind: TokenKind.Npc,
+      npcId: "npc-9",
+      characterId: undefined,
+      row: 0,
+      col: 1,
+    });
+    mockedPlaceToken.mockResolvedValue(placed);
+
+    const result = await slice.placeNpcToken(
+      "campaign-1",
+      "location-1",
+      "npc-9",
+      0,
+      1
+    );
+
+    expect(result).toBe(placed);
+    expect(mockedPlaceToken).toHaveBeenCalledWith({
+      campaignId: "campaign-1",
+      locationId: "location-1",
+      kind: TokenKind.Npc,
+      npcId: "npc-9",
+      row: 0,
+      col: 1,
+    });
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "token-3"
+      ]
+    ).toBe(placed);
+  });
+
   it("moves a token to another cell and keeps the row the API returned", async () => {
     const { draft, slice } = setUpSlice();
     const placed = token();

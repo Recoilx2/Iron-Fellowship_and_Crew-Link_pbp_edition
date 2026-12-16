@@ -16,29 +16,25 @@ function tokensFor(
   return state[campaignId]?.[locationId] ?? {};
 }
 
-export const createTokensSlice: CreateSliceType<TokensSlice> = (set) => ({
-  ...defaultTokensSlice,
+type PlaceTokenSubject =
+  | { kind: TokenKind.Character; characterId: string }
+  | { kind: TokenKind.Npc; npcId: string };
 
-  loadTokens: async (campaignId, locationId) => {
-    const tokens = await listTokens({ campaignId, locationId });
-    set((store) => {
-      const byTokenId: Record<string, Token> = {};
-      for (const token of tokens) {
-        byTokenId[token.id] = token;
-      }
-      store.tokens.tokensByCampaignLocation[campaignId] = {
-        ...store.tokens.tokensByCampaignLocation[campaignId],
-        [locationId]: byTokenId,
-      };
-    });
-  },
-
-  placeCharacterToken: async (campaignId, locationId, characterId, row, col) => {
+export const createTokensSlice: CreateSliceType<TokensSlice> = (set) => {
+  const placeAndStore = async (
+    campaignId: string,
+    locationId: string,
+    subject: PlaceTokenSubject,
+    row: number,
+    col: number
+  ): Promise<Token> => {
     const token = await placeToken({
       campaignId,
       locationId,
-      kind: TokenKind.Character,
-      characterId,
+      kind: subject.kind,
+      ...(subject.kind === TokenKind.Character
+        ? { characterId: subject.characterId }
+        : { npcId: subject.npcId }),
       row,
       col,
     });
@@ -54,38 +50,74 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (set) => ({
       };
     });
     return token;
-  },
+  };
 
-  moveToken: async (campaignId, locationId, tokenId, row, col) => {
-    const token = await moveToken({ tokenId, row, col });
-    set((store) => {
-      const existing = tokensFor(
-        store.tokens.tokensByCampaignLocation,
+  return {
+    ...defaultTokensSlice,
+
+    loadTokens: async (campaignId, locationId) => {
+      const tokens = await listTokens({ campaignId, locationId });
+      set((store) => {
+        const byTokenId: Record<string, Token> = {};
+        for (const token of tokens) {
+          byTokenId[token.id] = token;
+        }
+        store.tokens.tokensByCampaignLocation[campaignId] = {
+          ...store.tokens.tokensByCampaignLocation[campaignId],
+          [locationId]: byTokenId,
+        };
+      });
+    },
+
+    placeCharacterToken: async (campaignId, locationId, characterId, row, col) =>
+      placeAndStore(
         campaignId,
-        locationId
-      );
-      store.tokens.tokensByCampaignLocation[campaignId] = {
-        ...store.tokens.tokensByCampaignLocation[campaignId],
-        [locationId]: { ...existing, [token.id]: token },
-      };
-    });
-    return token;
-  },
+        locationId,
+        { kind: TokenKind.Character, characterId },
+        row,
+        col
+      ),
 
-  removeToken: async (campaignId, locationId, tokenId) => {
-    await removeToken({ tokenId });
-    set((store) => {
-      const byLocation = store.tokens.tokensByCampaignLocation[campaignId];
-      const byTokenId = byLocation?.[locationId];
-      if (byTokenId) {
-        delete byTokenId[tokenId];
-      }
-    });
-  },
+    placeNpcToken: async (campaignId, locationId, npcId, row, col) =>
+      placeAndStore(
+        campaignId,
+        locationId,
+        { kind: TokenKind.Npc, npcId },
+        row,
+        col
+      ),
 
-  resetStore: () => {
-    set((store) => {
-      store.tokens = { ...store.tokens, ...defaultTokensSlice };
-    });
-  },
-});
+    moveToken: async (campaignId, locationId, tokenId, row, col) => {
+      const token = await moveToken({ tokenId, row, col });
+      set((store) => {
+        const existing = tokensFor(
+          store.tokens.tokensByCampaignLocation,
+          campaignId,
+          locationId
+        );
+        store.tokens.tokensByCampaignLocation[campaignId] = {
+          ...store.tokens.tokensByCampaignLocation[campaignId],
+          [locationId]: { ...existing, [token.id]: token },
+        };
+      });
+      return token;
+    },
+
+    removeToken: async (campaignId, locationId, tokenId) => {
+      await removeToken({ tokenId });
+      set((store) => {
+        const byLocation = store.tokens.tokensByCampaignLocation[campaignId];
+        const byTokenId = byLocation?.[locationId];
+        if (byTokenId) {
+          delete byTokenId[tokenId];
+        }
+      });
+    },
+
+    resetStore: () => {
+      set((store) => {
+        store.tokens = { ...store.tokens, ...defaultTokensSlice };
+      });
+    },
+  };
+};
