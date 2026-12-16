@@ -524,6 +524,90 @@ describe.skipIf(!config)("private broadcast topics against the local stack", () 
     expect(await settle(sharedByGm)).toBe("SUBSCRIBED");
     expect(await settle(gmByGm)).toBe("SUBSCRIBED");
 
+    // Token changes publish as refresh signals carrying the token id
+    // (the production listener is refresh-only and re-reads through
+    // RLS); full-record broadcasts never arrived timely in this
+    // stack across three publish mechanisms (#337 ladder). The two
+    // controls below are diagnostic legs of the same run: a client
+    // broadcast on the shared topic, and a database INSERT broadcast
+    // for a world location on the same topic. They are recorded in
+    // the dump thrown if the token leg times out; the assertions
+    // below pin the token routing itself.
+    const isRefreshFor = (
+      message: { event: string; payload: unknown },
+      tokenId: string
+    ): boolean =>
+      payloadId(message) === tokenId &&
+      (message.event === "refresh" ||
+        (message.payload as { kind?: unknown } | null)?.kind === "refresh");
+    const waitUpTo = async <T,>(
+      observe: () => T | null,
+      timeoutMs = 10_000
+    ): Promise<T | null> => {
+      const until = Date.now() + timeoutMs;
+      for (;;) {
+        const value = observe();
+        if (value) return value;
+        if (Date.now() >= until) return null;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    };
+    const refreshCount = (joined: Joined, tokenId: string): number =>
+      joined.messages.filter((message) => isRefreshFor(message, tokenId))
+        .length;
+
+    const controlId = randomCampaignId();
+    void sharedByGm.channel.send({
+      type: "broadcast",
+      event: "INSERT",
+      payload: {
+        operation: "INSERT",
+        table: "tokens",
+        schema: "public",
+        record: { id: controlId },
+        old_record: null,
+      },
+    });
+    const clientControl = await waitUpTo(
+      () =>
+        sharedByPlayer.messages.find(
+          (message) => payloadId(message) === controlId
+        ) ?? null,
+      5000
+    );
+    const controlLocationId = randomCampaignId();
+    const controlInsert = await fx.admin.from("world_locations").insert({
+      id: controlLocationId,
+      world_id: fx.worldId,
+      name: "Token routing control location",
+      shared_with_players: true,
+    });
+    expect(controlInsert.error).toBeNull();
+    const dbControl = await waitUpTo(
+      () =>
+        sharedByPlayer.messages.find(
+          (message) => payloadId(message) === controlLocationId
+        ) ?? null,
+      5000
+    );
+    const controls = {
+      clientInsertBroadcast: Boolean(clientControl),
+      dbLocationInsertBroadcast: Boolean(dbControl),
+    };
+    const dumpState = async (tokenId: string): Promise<string> => {
+      const { data } = await player.client
+        .from("tokens")
+        .select("*")
+        .eq("id", tokenId);
+      return JSON.stringify({
+        controls,
+        playerShared: sharedByPlayer.messages,
+        gmShared: sharedByGm.messages,
+        gmTopic: gmByGm.messages,
+        playerRestToken: data ?? [],
+      });
+    };
+
     const insertToken = async (
       row: Record<string, unknown>
     ): Promise<string> => {
@@ -534,7 +618,8 @@ describe.skipIf(!config)("private broadcast topics against the local stack", () 
     };
 
     // A character token on a shared location is readable by players:
-    // placed, moved and removed on the shared topic, never the GM one.
+    // placed, moved and removed refresh the shared topic, never the
+    // GM one.
     const sharedTokenId = await insertToken({
       campaign_id: campaignId,
       location_id: fx.sharedLocationId,
@@ -543,21 +628,26 @@ describe.skipIf(!config)("private broadcast topics against the local stack", () 
       cell_row: 0,
       cell_col: 0,
     });
-    const placed = await waitFor(
+    const placed = await waitUpTo(
       () =>
-        sharedByPlayer.messages.find(
-          (message) => payloadId(message) === sharedTokenId
+        sharedByPlayer.messages.find((message) =>
+          isRefreshFor(message, sharedTokenId)
         ) ?? null
     );
-    expect(placed.event).toBe("INSERT");
+    if (!placed) {
+      throw new Error(
+        `token refresh never reached the shared topic; dump: ${await dumpState(sharedTokenId)}`
+      );
+    }
+    expect(placed.event).toBe("refresh");
     await waitFor(
       () =>
-        sharedByGm.messages.find(
-          (message) => payloadId(message) === sharedTokenId
+        sharedByGm.messages.find((message) =>
+          isRefreshFor(message, sharedTokenId)
         ) ?? null
     );
 
-    // A token on a hidden location reaches GMs only: the full row is
+    // A token on a hidden location reaches GMs only: its refresh is
     // on the GM topic and neither shared join ever sees its id.
     const hiddenLocationTokenId = await insertToken({
       campaign_id: campaignId,
@@ -569,8 +659,8 @@ describe.skipIf(!config)("private broadcast topics against the local stack", () 
     });
     await waitFor(
       () =>
-        gmByGm.messages.find(
-          (message) => payloadId(message) === hiddenLocationTokenId
+        gmByGm.messages.find((message) =>
+          isRefreshFor(message, hiddenLocationTokenId)
         ) ?? null
     );
     expect(
@@ -596,8 +686,8 @@ describe.skipIf(!config)("private broadcast topics against the local stack", () 
     });
     await waitFor(
       () =>
-        gmByGm.messages.find(
-          (message) => payloadId(message) === hiddenNpcTokenId
+        gmByGm.messages.find((message) =>
+          isRefreshFor(message, hiddenNpcTokenId)
         ) ?? null
     );
     expect(
@@ -606,20 +696,18 @@ describe.skipIf(!config)("private broadcast topics against the local stack", () 
       )
     ).toBe(false);
 
-    // Moving the readable token is an UPDATE on the shared topic.
+    // Moving the readable token refreshes the shared topic again.
+    const refreshesBeforeMove = refreshCount(sharedByPlayer, sharedTokenId);
     const moved = await fx.admin
       .from("tokens")
       .update({ cell_row: 3, cell_col: 4 })
       .eq("id", sharedTokenId);
     expect(moved.error).toBeNull();
-    const seenMove = await waitFor(
-      () =>
-        sharedByPlayer.messages.find(
-          (message) =>
-            payloadId(message) === sharedTokenId && message.event === "UPDATE"
-        ) ?? null
+    await waitFor(() =>
+      refreshCount(sharedByPlayer, sharedTokenId) > refreshesBeforeMove
+        ? sharedByPlayer.messages
+        : null
     );
-    expect(seenMove.event).toBe("UPDATE");
     // The GM topic never carried the readable token.
     expect(
       gmByGm.messages.some(
@@ -627,19 +715,26 @@ describe.skipIf(!config)("private broadcast topics against the local stack", () 
       )
     ).toBe(false);
 
-    // Removing it reaches the shared topic as a DELETE.
+    // Removing it refreshes the shared topic once more.
+    const refreshesBeforeDelete = refreshCount(
+      sharedByPlayer,
+      sharedTokenId
+    );
     const removed = await fx.admin
       .from("tokens")
       .delete()
       .eq("id", sharedTokenId);
     expect(removed.error).toBeNull();
-    await waitFor(
-      () =>
-        sharedByPlayer.messages.find(
-          (message) =>
-            payloadId(message) === sharedTokenId && message.event === "DELETE"
-        ) ?? null
+    await waitFor(() =>
+      refreshCount(sharedByPlayer, sharedTokenId) > refreshesBeforeDelete
+        ? sharedByPlayer.messages
+        : null
     );
+
+    await fx.admin
+      .from("world_locations")
+      .delete()
+      .eq("id", controlLocationId);
   });
 
   it("empties a listening player's tokens within seconds when sharing or membership ends, and restores them when sharing returns", { timeout: 90000 }, async () => {

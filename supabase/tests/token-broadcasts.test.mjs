@@ -104,20 +104,28 @@ describe("token broadcasts migration (#337)", () => {
     );
   });
 
-  it("sends token rows with realtime.send in the broadcast_changes payload shape, because broadcast_changes silently dropped them in CI", () => {
+  it("publishes token changes as refresh signals carrying the token id, because full-record broadcasts never arrived in CI", () => {
     const sql = text();
-    const body = fnBody(sql, "broadcast_token_row");
-    assert.ok(/SECURITY DEFINER/i.test(body), "the send helper is not a definer");
+    const body = fnBody(sql, "broadcast_token_change");
     assert.ok(
-      /realtime\.send\(/i.test(body),
-      "token rows are not sent with realtime.send"
+      /broadcast_realtime_refresh\(\s*'campaign-shared:'[\s\S]{0,160}'id', NEW\.id/i.test(
+        body
+      ),
+      "a readable token never refreshes the shared topic with its id"
     );
-    for (const key of ["'operation'", "'table', 'tokens'", "'record'", "'old_record'"]) {
-      assert.ok(body.includes(key), `the send payload never names ${key}`);
-    }
     assert.ok(
-      !/realtime\.broadcast_changes\(/i.test(sql),
-      "token rows still go through broadcast_changes, which dropped them silently"
+      /broadcast_realtime_refresh\(\s*'campaign-gm:'[\s\S]{0,160}'id', NEW\.id/i.test(
+        body
+      ),
+      "a hidden token never refreshes the GM topic with its id"
+    );
+    assert.ok(
+      !/broadcast_changes\(/i.test(sql),
+      "token changes still go through broadcast_changes, which dropped them silently in CI"
+    );
+    assert.ok(
+      !/realtime\.send\(/i.test(sql),
+      "token changes still send record payloads by hand"
     );
   });
 

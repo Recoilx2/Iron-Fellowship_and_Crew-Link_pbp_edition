@@ -11,8 +11,8 @@
 -- reaches a player. A token that stops being readable (its location
 -- or NPC changed to a hidden one) sends a key-only delete to the
 -- shared topic so listening players drop it, then the full row to the
--- GM topic so GMs keep it. DELETEs of a readable token broadcast the
--- row on the shared topic; hidden DELETEs send just the key to GMs.
+-- GM topic so GMs keep it. DELETEs of a readable token refresh the
+-- shared topic; hidden DELETEs send just the key to GMs.
 --
 -- Sharing itself is not a token change, so a second trigger refreshes
 -- the shared locations topic when a location or NPC starts or stops
@@ -57,39 +57,15 @@ AS $$
   );
 $$;
 
--- Token rows go out as hand-built realtime.send payloads in the
--- broadcast_changes shape ({operation, table, schema, record,
--- old_record} at the operation event). CI showed
--- realtime.broadcast_changes silently dropping token rows — even
--- with REPLICA IDENTITY FULL and supabase_realtime publication
--- membership, the parity every other broadcast_changes table has —
--- while the realtime.send refresh/key-delete helpers on the same
--- topics delivered. This is the same send broadcast_changes itself
--- makes (docs/research/supabase-listeners-and-rules.md).
-CREATE OR REPLACE FUNCTION private.broadcast_token_row(
-  topic text, operation text, new_record jsonb, old_record jsonb
-)
-RETURNS void
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-BEGIN
-  PERFORM realtime.send(
-    jsonb_build_object(
-      'operation', operation,
-      'table', 'tokens',
-      'schema', 'public',
-      'record', new_record,
-      'old_record', old_record
-    ),
-    operation,
-    topic,
-    true
-  );
-END;
-$$;
-
+-- Token changes publish as refresh signals carrying the token id,
+-- never the row: the token listener is refresh-only (it re-reads
+-- through row level security on any accepted signal), and refresh
+-- sends are the proven timely path on these topics in this stack.
+-- CI showed full-record token broadcasts (broadcast_changes, and
+-- hand-built realtime.send record payloads after it) never reaching
+-- subscribers while refresh sends on the same topics delivered
+-- (#337 ladder diagnosis); refresh is also the shipped precedent
+-- for content/ruleset signals whose listeners re-fetch.
 CREATE OR REPLACE FUNCTION private.broadcast_token_change()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -119,9 +95,9 @@ BEGIN
 
   IF TG_OP = 'DELETE' THEN
     IF was_visible THEN
-      PERFORM private.broadcast_token_row(
-        'campaign-shared:' || cid || ':locations', TG_OP,
-        NULL, to_jsonb(OLD)
+      PERFORM private.broadcast_realtime_refresh(
+        'campaign-shared:' || cid || ':locations',
+        jsonb_build_object('id', OLD.id, 'campaign_id', cid)
       );
     END IF;
     -- Key only, GM topic only for a hidden token: even its id stays
@@ -143,14 +119,14 @@ BEGIN
   END IF;
 
   IF is_visible THEN
-    PERFORM private.broadcast_token_row(
-      'campaign-shared:' || cid || ':locations', TG_OP, to_jsonb(NEW),
-      CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END
+    PERFORM private.broadcast_realtime_refresh(
+      'campaign-shared:' || cid || ':locations',
+      jsonb_build_object('id', NEW.id, 'campaign_id', cid)
     );
   ELSE
-    PERFORM private.broadcast_token_row(
-      'campaign-gm:' || cid || ':locations', TG_OP, to_jsonb(NEW),
-      CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END
+    PERFORM private.broadcast_realtime_refresh(
+      'campaign-gm:' || cid || ':locations',
+      jsonb_build_object('id', NEW.id, 'campaign_id', cid)
     );
   END IF;
   RETURN NEW;
