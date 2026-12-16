@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useStore } from "stores/store";
-import { getActiveMomentumTrack } from "data/defaultTracks";
+import { getMomentumTrackFromSettings } from "data/defaultTracks";
 import { scoreStatRoll } from "stores/appState/rollers/scoreStatRoll";
 import {
   burnMomentumResult,
@@ -73,7 +73,7 @@ describe("rules store settings wiring", () => {
       actionTotalCap: 12,
       momentumBurn: { min: -4, max: 8, startingValue: 1 },
     });
-    expect(getActiveMomentumTrack()).toEqual({
+    expect(getMomentumTrackFromSettings()).toEqual({
       min: -4,
       max: 8,
       startingValue: 1,

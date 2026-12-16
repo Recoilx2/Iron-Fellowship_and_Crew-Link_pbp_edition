@@ -15,9 +15,9 @@ import {
  * A lone character picks its ruleset (spec #247, ticket #302): creation
  * with no campaign offers the catalogue's rulesets, the character is
  * stored with the pick, and its sheet builds its rules from it —
- * including on a fresh page load, where the start-up ruleset is
- * Ironsworn. An Ironsworn campaign's add-character dialog then offers
- * an Ironsworn lone character but not the Starforged one.
+ * including on a fresh page load. An Ironsworn campaign's
+ * add-character dialog then offers an Ironsworn lone character but
+ * not the Starforged one.
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
@@ -63,7 +63,7 @@ test.describe("lone character ruleset", () => {
   }) => {
     await signInAs(page, config, gm, "/characters/create");
     // A fresh document load of the create page, then an explicit reload:
-    // the start-up ruleset must not leak into the picker's form.
+    // a previously loaded ruleset must not leak into the picker's form.
     await page.reload();
     await expect(
       page.getByRole("heading", { name: "Create your Character" })
@@ -120,8 +120,7 @@ test.describe("lone character ruleset", () => {
     createdCharacterIds.push(starforgedCharacterId);
 
     // A fresh load of its sheet builds Starforged's rules: the stats are
-    // shown and its impacts tab takes Starforged's name, even though the
-    // start-up ruleset is Ironsworn.
+    // shown and its impacts tab takes Starforged's name.
     await page.goto(`/characters/${starforgedCharacterId}`);
     await expect(
       page.getByRole("heading", { name: starforgedCharacterName })

@@ -6,7 +6,7 @@ import { useStore } from "stores/store";
 
 afterEach(async () => {
   useStore.setState((store) => {
-    store.rules.activeRulesetId = "";
+    store.rules.loadedRulesetId = "";
   });
   vi.stubGlobal(
     "fetch",
@@ -20,7 +20,6 @@ describe("branding selection", () => {
   it("uses the default site branding with no site config", () => {
     expect(getAppBranding()).toMatchObject({
       appName: "Iron Fellowship",
-      title: "Iron Fellowship",
       faviconPath: "/theme/sunset.svg",
       openGraphPath: "/assets/opengraph-default.png",
       theme: Themes.Sunset,
@@ -52,12 +51,11 @@ describe("branding selection", () => {
     // The store's current id is the last campaign opened, which branding
     // must ignore (#297).
     useStore.setState((store) => {
-      store.rules.activeRulesetId = "starforged";
+      store.rules.loadedRulesetId = "starforged";
     });
 
     expect(getAppBranding()).toMatchObject({
       appName: "Iron Fellowship",
-      title: "Iron Fellowship",
       faviconPath: "/theme/sunset.svg",
       theme: Themes.Sunset,
     });

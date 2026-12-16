@@ -17,7 +17,7 @@ const theme = createTheme({
 
 const state = {
   rules: {
-    activeRulesetId: undefined as string | undefined,
+    loadedRulesetId: undefined as string | undefined,
     baseRuleset: undefined as { _id: string; title: string } | undefined,
     rulesetSettings: {} as Record<string, unknown>,
   },
@@ -59,14 +59,14 @@ describe("character card stat roll total", () => {
     document.body.innerHTML = "";
     root = undefined;
     container = undefined;
-    state.rules.activeRulesetId = undefined;
+    state.rules.loadedRulesetId = undefined;
     state.rules.baseRuleset = undefined;
     state.rules.rulesetSettings = {};
     vi.clearAllMocks();
   });
 
   function setRulesetCap(cap: number) {
-    state.rules.activeRulesetId = `cap-${cap}-ruleset`;
+    state.rules.loadedRulesetId = `cap-${cap}-ruleset`;
     state.rules.baseRuleset = { _id: `cap-${cap}-ruleset`, title: `Cap ${cap}` };
     state.rules.rulesetSettings = { actionTotalCap: cap };
   }

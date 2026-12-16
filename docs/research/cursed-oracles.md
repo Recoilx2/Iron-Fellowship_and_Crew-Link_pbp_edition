@@ -109,7 +109,8 @@ Yes, as an optional Starforged expansion; nothing curse- or playset-aware.
 - Operator rulesets from config files: `src/data/mountedRulesets.ts` (`MOUNTED_RULESETS_PATH = "/config/rulesets"`,
   `manifest.json`, AJV validation against `datasworn.schema.json`, `x-branding` / `x-mechanics` extension keys)
   and `registerMountedPackages()` in `src/data/rulesets.ts`, called from `src/data/bootstrapRules.ts`.
-  Mounted expansions are filed under the active ruleset id. Commits: d492c45a "Ticket #218: replace the base
+  Mounted expansions are filed under the ruleset named by their own Datasworn `ruleset` field.
+  Commits: d492c45a "Ticket #218: replace the base
   ruleset from mounted config", 5ce62567 follow-up.
 - Per-campaign/character selection: `expansionIds` -> DB `expansion_ids text[]`
   (`supabase/migrations/20261112134000_campaigns.sql:40`, `..._characters.sql:40`), UI

@@ -40,7 +40,7 @@ const state = {
   },
   gameLog: { updateRoll: vi.fn() },
   rules: {
-    activeRulesetId: undefined as string | undefined,
+    loadedRulesetId: undefined as string | undefined,
     baseRuleset: undefined as { _id: string; title: string } | undefined,
     rulesetSettings: {} as Record<string, unknown>,
     oracleMaps: { oracleRollableMap: {} },
@@ -76,14 +76,14 @@ describe("DieRerollDialog scoring", () => {
     root = undefined;
     container = undefined;
     state.characters.currentCharacter.currentCharacter = { momentum: 2 };
-    state.rules.activeRulesetId = undefined;
+    state.rules.loadedRulesetId = undefined;
     state.rules.baseRuleset = undefined;
     state.rules.rulesetSettings = {};
     vi.clearAllMocks();
   });
 
   function setRulesetCap(cap: number) {
-    state.rules.activeRulesetId = `cap-${cap}-ruleset`;
+    state.rules.loadedRulesetId = `cap-${cap}-ruleset`;
     state.rules.baseRuleset = { _id: `cap-${cap}-ruleset`, title: `Cap ${cap}` };
     state.rules.rulesetSettings = { actionTotalCap: cap };
   }

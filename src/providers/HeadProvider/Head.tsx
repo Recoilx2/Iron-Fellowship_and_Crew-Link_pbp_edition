@@ -12,7 +12,7 @@ export function Head(props: HeadProps) {
   const { title, description, openGraphImageSrc } = props;
 
   const details = getAppBranding();
-  const pageTitle = getPageTitle(title, details.title);
+  const pageTitle = getPageTitle(title, details.appName);
 
   return (
     <Helmet>

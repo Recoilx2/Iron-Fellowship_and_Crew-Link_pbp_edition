@@ -23,7 +23,7 @@ import { logError } from "functions/errorReference";
 export function useHomebrewCollectionRuleset(
   collectionRulesetId: string | undefined,
 ) {
-  const loadedRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
   const setRuleset = useStore((store) => store.rules.setRuleset);
   const [failedRulesetId, setFailedRulesetId] = useState<string>();
   const [loadAttempt, setLoadAttempt] = useState(0);

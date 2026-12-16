@@ -125,12 +125,13 @@ oracles only). No tag is read anywhere in `src` for filtering (`grep tags src` h
 empty `tags: {}` in `convertHomebrewToRules.ts`).
 
 Packages:
-- Base ruleset is **per deployment, not per campaign**: `src/data/activeRuleset.ts` (`getActiveRulesetId()`
-  = configured game system or mounted `replacesBase`). Campaigns can't mix base rulesets.
+- Base ruleset is **per campaign/character, not per deployment**: `src/data/rulesetCatalogue.ts`
+  loads the ruleset the campaign or character names. Campaigns can mix base rulesets.
 - Expansion registry: `src/data/rulesets.ts` - `includedRulesets` (classic, starforged), `includedExpansions`
   keyed by parent ruleset (classic: delve, lodestar, classic giveaways, ironsmith; starforged: sundered_isles,
   SF giveaways, starsmith; fe_runners commented out), lazy loaders, `defaultExpansions` /
-  `thirdPartyExpansions` maps, `registerMountedPackages()` (mounted expansions filed under active ruleset).
+  `thirdPartyExpansions` maps, `registerMountedPackages()` (mounted expansions filed under the
+  ruleset named by their own Datasworn `ruleset` field).
 - Operator-mounted packages: `src/data/mountedRulesets.ts` (`/config/rulesets/manifest.json`, AJV against
   core schema).
 - Per-campaign selection: `CampaignDocument.expansionIds` (`src/api-calls/campaign/_campaign.type.ts`),
@@ -140,7 +141,7 @@ Packages:
   `src/pages/Campaign/CampaignPage/hooks/useSyncStore.ts`; both call `useListenToHomebrewContent(expansionIds)`.
 - UI: `src/components/features/charactersAndCampaigns/ExpansionSelector/ExpansionSelector.tsx` +
   `ExpansionSelectorDialog.tsx` - three groups: official, third-party (mounted), homebrew expansions
-  (filtered to homebrew whose `base.rulesetId` = active ruleset).
+  (filtered to homebrew whose `base.rulesetId` matches the loaded ruleset).
 - Assembly: `src/stores/rules/rules.slice.ts` `setExpansionIds` -> `rebuildRules()` (l.123): starts from base
   ruleset, for each id takes default -> third-party -> homebrew expansion, merges oracle/move/asset maps
   (honouring `replaces`/`enhances`), merges stats/meters/special tracks/impacts/truths. Output in

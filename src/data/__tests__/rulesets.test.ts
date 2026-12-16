@@ -1,18 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-import {
-  defaultExpansions,
-  findIncludedExpansionConfig,
-  includedExpansions,
-  includedRulesets,
-  loadIncludedExpansion,
-  registerMountedPackages,
-  resetMountedPackagesRegistration,
-  thirdPartyExpansions,
-} from "../rulesets";
-import { getAppBranding } from "config/branding.config";
-import { settingFor } from "config/rulesetSettings";
-import { load as loadRuleset } from "data/rulesetCatalogue";
+
+type RulesetsModule = typeof import("../rulesets");
+type BrandingModule = typeof import("config/branding.config");
+type SettingsModule = typeof import("config/rulesetSettings");
+type CatalogueModule = typeof import("data/rulesetCatalogue");
+
+// The modules under test are imported fresh in beforeEach (after
+// vi.resetModules()) so each test starts with a clean mounted-packages
+// registration; no test-only reset is exported from production code.
+let defaultExpansions: RulesetsModule["defaultExpansions"];
+let findIncludedExpansionConfig: RulesetsModule["findIncludedExpansionConfig"];
+let includedExpansions: RulesetsModule["includedExpansions"];
+let includedRulesets: RulesetsModule["includedRulesets"];
+let loadIncludedExpansion: RulesetsModule["loadIncludedExpansion"];
+let registerMountedPackages: RulesetsModule["registerMountedPackages"];
+let thirdPartyExpansions: RulesetsModule["thirdPartyExpansions"];
+let getAppBranding: BrandingModule["getAppBranding"];
+let settingFor: SettingsModule["settingFor"];
+let loadRuleset: CatalogueModule["load"];
 
 const fixture = (name: string) =>
   JSON.parse(
@@ -23,8 +29,19 @@ const fixture = (name: string) =>
   );
 
 describe("ruleset lazy loaders", () => {
-  beforeEach(() => {
-    resetMountedPackagesRegistration();
+  beforeEach(async () => {
+    vi.resetModules();
+    const rulesets = await import("../rulesets");
+    defaultExpansions = rulesets.defaultExpansions;
+    findIncludedExpansionConfig = rulesets.findIncludedExpansionConfig;
+    includedExpansions = rulesets.includedExpansions;
+    includedRulesets = rulesets.includedRulesets;
+    loadIncludedExpansion = rulesets.loadIncludedExpansion;
+    registerMountedPackages = rulesets.registerMountedPackages;
+    thirdPartyExpansions = rulesets.thirdPartyExpansions;
+    getAppBranding = (await import("config/branding.config")).getAppBranding;
+    settingFor = (await import("config/rulesetSettings")).settingFor;
+    loadRuleset = (await import("data/rulesetCatalogue")).load;
   });
 
   afterEach(() => {
@@ -201,7 +218,7 @@ describe("ruleset lazy loaders", () => {
     expect(includedRulesets.frontier?.name).toBe("Frontier Ruleset");
     // A config-file ruleset joins the catalogue; it does not become the
     // site's base, so the shipped branding stays.
-    expect(getAppBranding().title).toBe("Iron Fellowship");
+    expect(getAppBranding().appName).toBe("Iron Fellowship");
 
     // The mounted ruleset's x-mechanics arrive as settings through the
     // catalogue load the store performs, not a global at registration.

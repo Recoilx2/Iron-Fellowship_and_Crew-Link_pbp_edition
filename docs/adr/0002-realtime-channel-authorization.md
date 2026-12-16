@@ -31,7 +31,7 @@ listeners. The sections below record the design as shipped, not a proposal.
 
 ### Topic families and membership checks
 
-Three private topic families carry shared data. Their `SELECT` and `INSERT`
+Four private topic families carry shared data. Their `SELECT` and `INSERT`
 (presence) policies live in `supabase/realtime-auth/` and reuse the app's own
 access rules instead of inventing a second set:
 
@@ -40,13 +40,14 @@ access rules instead of inventing a second set:
 | `campaign-shared:<campaignId>:<family>` | `private.is_campaign_member` |
 | `campaign-gm:<campaignId>:<family>` | `private.is_campaign_gm` |
 | `channel-shared:<channelId>` | `private.can_read_channel` |
+| `ruleset:<rulesetId>` | any signed-in user (below) |
 
 `<family>` is one of `notes`, `world`, `locations`, `npcs`, `lore`, `chat`,
 `assistant`. Regex guards fail closed on malformed topics. The 13 older
 prefixes (`character%`, `campaign:%`, `world%`, ...) remain for owner-only
 listeners; none of them matches the three membership-checked families.
 
-A fourth family carries ruleset changes (#290, decision #276):
+The fourth family carries ruleset changes (#290, decision #276):
 `ruleset:<rulesetId>`, joined by any signed-in user. A trigger on ruleset
 updates publishes a refresh signal carrying only the ruleset id there
 (the shipped `private.broadcast_realtime_refresh` helper); open campaigns

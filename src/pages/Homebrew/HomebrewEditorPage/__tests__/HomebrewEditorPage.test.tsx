@@ -72,7 +72,7 @@ type TestState = {
   };
   auth: { user?: { uid: string } };
   rules: {
-    activeRulesetId: string;
+    loadedRulesetId: string;
     rulesetLoadError?: string;
     setRuleset: typeof setRuleset;
   };
@@ -95,7 +95,7 @@ const state: TestState = {
   },
   auth: { user: { uid: "user-1" } },
   rules: {
-    activeRulesetId: "classic",
+    loadedRulesetId: "classic",
     setRuleset,
   },
 };
@@ -115,7 +115,7 @@ describe("HomebrewEditorPage (#304)", () => {
   beforeEach(() => {
     setRuleset.mockResolvedValue(undefined);
     state.rules.rulesetLoadError = undefined;
-    state.rules.activeRulesetId = "classic";
+    state.rules.loadedRulesetId = "classic";
     state.homebrew.collections["collection-1"]!.base!.rulesetId = "starforged";
   });
 
@@ -169,7 +169,7 @@ describe("HomebrewEditorPage (#304)", () => {
     // Like the real store, a failed load clears the loaded id, so the
     // differs check alone would retry each render without the guard.
     setRuleset.mockImplementation(async () => {
-      state.rules.activeRulesetId = "";
+      state.rules.loadedRulesetId = "";
       throw new Error("Unknown ruleset: starforged");
     });
 
@@ -201,7 +201,7 @@ describe("HomebrewEditorPage (#304)", () => {
 
   it("shows its collection's ruleset load error instead of its sections when the load fails", async () => {
     setRuleset.mockImplementation(async () => {
-      state.rules.activeRulesetId = "";
+      state.rules.loadedRulesetId = "";
       state.rules.rulesetLoadError =
         "Ruleset starforged cannot be loaded: this ruleset's file is missing on the server";
       throw new Error("Unknown ruleset: starforged");
@@ -225,11 +225,11 @@ describe("HomebrewEditorPage (#304)", () => {
     setRuleset.mockImplementation(async () => {
       calls += 1;
       if (calls === 1) {
-        state.rules.activeRulesetId = "";
+        state.rules.loadedRulesetId = "";
         state.rules.rulesetLoadError = "Unknown ruleset: starforged";
         throw new Error("Unknown ruleset: starforged");
       }
-      state.rules.activeRulesetId = "starforged";
+      state.rules.loadedRulesetId = "starforged";
       state.rules.rulesetLoadError = undefined;
     });
 
@@ -253,7 +253,7 @@ describe("HomebrewEditorPage (#304)", () => {
   });
 
   it("does not reload when its collection's ruleset is already loaded", () => {
-    state.rules.activeRulesetId = "starforged";
+    state.rules.loadedRulesetId = "starforged";
 
     renderPage();
 
