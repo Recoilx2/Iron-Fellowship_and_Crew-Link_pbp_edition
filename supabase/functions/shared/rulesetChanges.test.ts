@@ -1636,6 +1636,151 @@ describe("undoChange (#322)", () => {
     expect(result.content).toEqual(content);
   });
 
+  it("puts a removed object back at its original position for every kind", () => {
+    const cases: Array<{
+      name: string;
+      setup: () => {
+        content: RulesetContent;
+        settings: RulesetSettings;
+        change: RulesetChange;
+        keys: (result: {
+          content: RulesetContent;
+          settings: RulesetSettings;
+        }) => string[];
+      };
+    }> = [
+      {
+        name: "oracle table",
+        setup: () => {
+          const content = fixture();
+          const contents = contentsAt(content, "oracles", "action");
+          contents.search = {
+            _id: "oracle_rollable:invented/action/search",
+            type: "oracle_rollable",
+            oracle_type: "table_text",
+            name: "Search",
+            dice: "1d6",
+            rows: [],
+          };
+          contents.escape = newOracle;
+          return {
+            content,
+            settings: {},
+            change: {
+              kind: "oracle-table",
+              operation: "remove",
+              targetId: "oracle_rollable:invented/action/search",
+              parentId: "oracle_collection:invented/action",
+            },
+            keys: (result) =>
+              Object.keys(contentsAt(result.content, "oracles", "action")),
+          };
+        },
+      },
+      {
+        name: "asset",
+        setup: () => {
+          const content = fixture();
+          const contents = contentsAt(content, "assets", "companions");
+          contents.dog = newAsset;
+          contents.bird = {
+            _id: "asset:invented/companions/bird",
+            type: "asset",
+            name: "Bird",
+          };
+          return {
+            content,
+            settings: {},
+            change: {
+              kind: "asset",
+              operation: "remove",
+              targetId: "asset:invented/companions/dog",
+              parentId: "asset_collection:invented/companions",
+            },
+            keys: (result) =>
+              Object.keys(contentsAt(result.content, "assets", "companions")),
+          };
+        },
+      },
+      {
+        name: "stat",
+        setup: () => {
+          const content = fixture();
+          const stats = rulesAt(content, "stats");
+          stats.grit = newStat;
+          stats.focus = { label: "Focus", description: "Attention." };
+          return {
+            content,
+            settings: {},
+            change: { kind: "stat", operation: "remove", targetId: "grit" },
+            keys: (result) =>
+              Object.keys(rulesAt(result.content, "stats")),
+          };
+        },
+      },
+      {
+        name: "condition meter",
+        setup: () => {
+          const content = fixture();
+          const meters = rulesAt(content, "condition_meters");
+          meters.supply = newMeter;
+          meters.morale = { ...newMeter, label: "Morale" };
+          return {
+            content,
+            settings: {},
+            change: {
+              kind: "meter",
+              operation: "remove",
+              targetId: "supply",
+            },
+            keys: (result) =>
+              Object.keys(rulesAt(result.content, "condition_meters")),
+          };
+        },
+      },
+      {
+        name: "setting",
+        setup: () => ({
+          content: fixture(),
+          settings: {
+            actionTotalCap: 12,
+            progressTracks: ["Oath", "Trail"],
+            oracleThresholds: {},
+          },
+          change: {
+            kind: "setting",
+            operation: "remove",
+            targetId: "progressTracks",
+          } as RulesetChange,
+          keys: (result) => Object.keys(result.settings),
+        }),
+      },
+    ];
+
+    for (const { name, setup } of cases) {
+      const { content, settings, change, keys } = setup();
+      const originalKeys = keys({ content, settings });
+      expect(originalKeys[1], name).toBeDefined();
+
+      const removed = applied(
+        applyChange({ content, settings }, change, alwaysValid),
+      );
+      expect(removed.beforeIndex, name).toBe(1);
+      const recorded = recordedChange(change, removed.beforeIndex);
+      const result = undone(
+        undoChange(
+          { content: removed.content, settings: removed.settings },
+          { change: recorded, before: removed.before, after: removed.after },
+          alwaysValid,
+        ),
+      );
+
+      expect(keys(result), name).toEqual(originalKeys);
+      expect(result.content, name).toEqual(content);
+      expect(result.settings, name).toEqual(settings);
+    }
+  });
+
   it("inserts an added object at the change's index", () => {
     const result = applied(
       applyTo(
@@ -1836,6 +1981,71 @@ describe("undoChange (#322)", () => {
         value: 7,
       }),
       targetText: "actionTotalCap",
+    },
+    {
+      name: "an asset edited again after it was edited",
+      first: {
+        kind: "asset",
+        operation: "edit",
+        targetId: "asset:invented/companions/cat",
+        parentId: "asset_collection:invented/companions",
+        object: {
+          _id: "asset:invented/companions/cat",
+          type: "asset",
+          name: "Cat (old)",
+        },
+      },
+      later: () => ({
+        kind: "asset",
+        operation: "edit",
+        targetId: "asset:invented/companions/cat",
+        parentId: "asset_collection:invented/companions",
+        object: {
+          _id: "asset:invented/companions/cat",
+          type: "asset",
+          name: "Cat (newer)",
+        },
+      }),
+      targetText: "asset:invented/companions/cat",
+    },
+    {
+      name: "an added move removed by a later change",
+      first: {
+        kind: "move",
+        operation: "add",
+        targetId: newMove._id,
+        parentId: "move_category:invented/combat/advanced",
+        object: newMove,
+      },
+      later: () => ({
+        kind: "move",
+        operation: "remove",
+        targetId: newMove._id,
+        parentId: "move_category:invented/combat/advanced",
+      }),
+      targetText: newMove._id,
+    },
+    {
+      name: "an edited move removed by a later change",
+      first: {
+        kind: "move",
+        operation: "edit",
+        targetId: "move:invented/combat/strike",
+        parentId: "move_category:invented/combat",
+        object: {
+          _id: "move:invented/combat/strike",
+          type: "move",
+          name: "Strike Hard",
+          text: "Hit it harder.",
+        },
+      },
+      later: () => ({
+        kind: "move",
+        operation: "remove",
+        targetId: "move:invented/combat/strike",
+        parentId: "move_category:invented/combat",
+      }),
+      targetText: "move:invented/combat/strike",
     },
   ];
 

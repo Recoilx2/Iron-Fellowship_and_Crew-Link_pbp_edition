@@ -199,6 +199,11 @@ describe("BuilderRulesetViewArea (#322)", () => {
       }) => void;
       changes?: AppliedRulesetChange[];
       listError?: Error;
+      refreshRulesetSnapshot?: () => Promise<{
+        content: RulesetContent;
+        settings: RulesetSettings;
+        updatedAt: string;
+      } | null>;
     } = {}
   ) {
     if (overrides.listError) {
@@ -221,6 +226,7 @@ describe("BuilderRulesetViewArea (#322)", () => {
             settings={overrides.settings ?? fixtureSettings}
             updatedAt={"2026-12-15T12:00:00.000Z"}
             onRulesetApplied={overrides.onRulesetApplied}
+            refreshRulesetSnapshot={overrides.refreshRulesetSnapshot}
           />
         </ThemeProvider>
       );
@@ -267,6 +273,18 @@ describe("BuilderRulesetViewArea (#322)", () => {
     expect(view.textContent).toContain("8");
     expect(view.textContent).toContain("progressTracks");
     expect(view.textContent).toContain("Oath");
+  });
+
+  it("lists the effective settings, defaults included, when no values are stored", async () => {
+    const view = await renderView({ settings: {} });
+
+    // A copy stores only the settings that differ; the rest stand at
+    // their registered defaults, and the view shows them as they stand.
+    expect(view.textContent).toContain("actionTotalCap: 10");
+    expect(view.textContent).toContain("momentumBurn");
+    expect(view.textContent).toContain("progressTracks");
+    expect(view.textContent).toContain("Journey");
+    expect(view.textContent).toContain("oracleThresholds");
   });
 
   it("lists the applied changes newest first, with Undo only on a live change and an undone note on an undone one", async () => {
@@ -343,6 +361,35 @@ describe("BuilderRulesetViewArea (#322)", () => {
 
     const changes = sectionByLabel(view, "Applied changes");
     expect(changes.textContent).toContain("has changed since");
+    expect(onRulesetApplied).not.toHaveBeenCalled();
+    expect(buttonByLabel(view, "Undo Sneak")).toBeTruthy();
+  });
+
+  it("refreshes the snapshot after a stale refusal so a retry does not resend the stale timestamp", async () => {
+    const onRulesetApplied = vi.fn();
+    const refreshRulesetSnapshot = vi.fn().mockResolvedValue({
+      content: fixtureContent(),
+      settings: fixtureSettings,
+      updatedAt: "2026-12-15T16:00:00.000Z",
+    });
+    undoRulesetChange.mockRejectedValue({
+      message: "the ruleset changed; try again",
+    });
+
+    const view = await renderView({
+      onRulesetApplied,
+      refreshRulesetSnapshot,
+    });
+    act(() => {
+      buttonByLabel(view, "Undo Sneak").click();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(refreshRulesetSnapshot).toHaveBeenCalledTimes(1);
+    const changes = sectionByLabel(view, "Applied changes");
+    expect(changes.textContent).toContain("the ruleset changed; try again");
     expect(onRulesetApplied).not.toHaveBeenCalled();
     expect(buttonByLabel(view, "Undo Sneak")).toBeTruthy();
   });

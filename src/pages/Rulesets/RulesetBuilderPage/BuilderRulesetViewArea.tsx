@@ -14,12 +14,17 @@ import {
 import { undoRulesetChange } from "api-calls/rulesets/undoRulesetChange";
 import { dataswornPackageProblem } from "data/mountedRulesets";
 import { logError } from "functions/errorReference";
+import {
+  RULESET_SETTINGS,
+  settingFor,
+} from "config/rulesetSettings";
 import type {
   RulesetContent,
   RulesetSettings,
 } from "../../../../supabase/functions/shared/rulesetChanges";
 import { asRecord } from "./asRecord";
 import { KIND_LABELS } from "./changeKindLabels";
+import { formatValue, textOf } from "./previewText";
 import {
   refusalText,
   type AppliedRulesetSnapshot,
@@ -40,10 +45,6 @@ import {
  * moves (`updatedAt`), so a change applied or undone in the
  * conversation lands here without a reload.
  */
-
-function textOf(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
 
 /** The names in a collection section, nested collections included. */
 function collectionNames(section: unknown): string[] {
@@ -82,12 +83,6 @@ function rulesNames(entries: unknown): string[] {
   );
 }
 
-function formatSettingValue(value: unknown): string {
-  if (typeof value === "string") return value;
-  if (value === null || value === undefined) return "(not set)";
-  return JSON.stringify(value) ?? String(value);
-}
-
 interface ContentSection {
   heading: string;
   items: string[];
@@ -107,9 +102,21 @@ function contentSections(
     { heading: "Condition meters", items: rulesNames(rules?.condition_meters) },
     {
       heading: "Settings",
-      items: Object.entries(settings).map(
-        ([name, value]) => `${name}: ${formatSettingValue(value)}`
-      ),
+      // The settings as they stand: a stored row carries only the
+      // values that differ, so each registered setting reads through
+      // the accessor, defaults included.
+      items: RULESET_SETTINGS.map((definition) => {
+        const source = {
+          package: {
+            _id: textOf(content._id) ?? "",
+            title: textOf(content.title) ?? "",
+          },
+          settings,
+        };
+        return `${definition.name}: ${formatValue(
+          settingFor(source, definition.name)
+        )}`;
+      }),
     },
   ];
 }
@@ -135,6 +142,13 @@ export function BuilderRulesetViewArea(props: {
   updatedAt: string;
   /** Called after an undo lands, with the snapshot it leaves. */
   onRulesetApplied?: (applied: AppliedRulesetSnapshot) => void;
+  /**
+   * Re-reads the ruleset row and hands the page's refreshed snapshot
+   * back, or null when the refresh fails or cannot be trusted. Called
+   * after a refused undo so a retry runs against the ruleset as it
+   * now stands instead of resending the stale timestamp (#322 review).
+   */
+  refreshRulesetSnapshot?: () => Promise<AppliedRulesetSnapshot | null>;
 }) {
   const {
     rulesetName,
@@ -143,6 +157,7 @@ export function BuilderRulesetViewArea(props: {
     settings,
     updatedAt,
     onRulesetApplied,
+    refreshRulesetSnapshot,
   } = props;
   const [changes, setChanges] = useState<AppliedRulesetChange[]>([]);
   const [historyFailed, setHistoryFailed] = useState(false);
@@ -205,9 +220,22 @@ export function BuilderRulesetViewArea(props: {
         updatedAt: result.updatedAt,
       });
     } catch (error) {
+      const text = refusalText(error);
+      // A refusal may mean the ruleset changed under this page (the
+      // database refused this snapshot's updated_at). Refresh the
+      // page-owned snapshot — as a refused proposal apply does
+      // (#321) — so a retry undoes against the ruleset as it now
+      // stands instead of resending the stale timestamp forever.
+      // The refresh is best-effort: its result only moves the page's
+      // snapshot, and this refusal still shows on the entry.
+      try {
+        await refreshRulesetSnapshot?.();
+      } catch {
+        // A failed refresh leaves this refusal showing, as above.
+      }
       setUndoProblems((previous) => ({
         ...previous,
-        [recorded.id]: refusalText(error),
+        [recorded.id]: text,
       }));
     } finally {
       undoBusyRef.current.delete(recorded.id);

@@ -232,6 +232,7 @@ export function RulesetBuilderPage() {
               settings={pageState.rulesetSettings}
               updatedAt={pageState.rulesetUpdatedAt}
               onRulesetApplied={handleRulesetApplied}
+              refreshRulesetSnapshot={refreshRulesetSnapshot}
             />
           </Box>
         )}
