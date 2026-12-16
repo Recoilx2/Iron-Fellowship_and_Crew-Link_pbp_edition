@@ -32,7 +32,10 @@ type TestState = {
   characters: {
     currentCharacter: { currentCharacter?: { rulesetId?: string } };
   };
-  rules: { baseRuleset?: { _id: string; title: string } };
+  rules: {
+    activeRulesetId?: string;
+    baseRuleset?: { _id: string; title: string };
+  };
 };
 
 function createTestState(): TestState {
@@ -82,6 +85,7 @@ describe("createWorld", () => {
     };
     // The classic campaign's setting wins even when another ruleset is
     // the one currently loaded.
+    state.rules.activeRulesetId = "starforged";
     state.rules.baseRuleset = { _id: "starforged", title: "Starforged" };
 
     await state.worlds.createWorld();
@@ -92,10 +96,31 @@ describe("createWorld", () => {
     });
   });
 
+  it("takes the Starforged setting key from a campaign under a copied Starforged ruleset", async () => {
+    const state = createTestState();
+    // A user copy's catalogue id is not its package's Datasworn id:
+    // the campaign carries the copy's id, the loaded package carries
+    // "starforged".
+    const copyId = "f47ac10b-58cc-4372-a567-0e02b2c3d479";
+    state.campaigns.currentCampaign.currentCampaign = {
+      rulesetId: copyId,
+    };
+    state.rules.activeRulesetId = copyId;
+    state.rules.baseRuleset = { _id: "starforged", title: "Starforged" };
+
+    await state.worlds.createWorld();
+
+    expect(createWorldMock).toHaveBeenCalledWith({
+      name: "New World",
+      settingKey: "the_forge",
+    });
+  });
+
   it("takes the classic setting key with no campaign or character, not the loaded ruleset's", async () => {
     const state = createTestState();
     // The worlds list page has neither context (decision #297's fixed
     // rule): the setting is classic even when Starforged is loaded.
+    state.rules.activeRulesetId = "starforged";
     state.rules.baseRuleset = { _id: "starforged", title: "Starforged" };
 
     await state.worlds.createWorld();
