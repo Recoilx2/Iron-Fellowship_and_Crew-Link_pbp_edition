@@ -61,6 +61,16 @@
         "opencode-go/deepseek-v4.1-flash#high"
       ],
       "agent_file": ".opencode/agents/reviewer.md"
+    },
+    "reviewer2": {
+      "harness": "OpenCode",
+      "model": "opencode-go/subq-savant-1.4-free",
+      "effort": "high",
+      "model_args": [
+        "--model",
+        "opencode-go/subq-savant-1.4-free#high"
+      ],
+      "agent_file": ".opencode/agents/reviewer2.md"
     }
   },
   "extras": {
