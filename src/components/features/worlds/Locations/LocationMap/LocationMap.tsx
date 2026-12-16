@@ -29,7 +29,7 @@ import { LocationWithGMProperties } from "stores/world/currentWorld/locations/lo
 import { useIsOnCampaignPage } from "hooks/useIsOnCampaignPage";
 import { currentUserIsGm } from "stores/currentUserIsGm";
 import { TokenKind } from "api-calls/world/tokens/_token.type";
-import { groupTokensByCell } from "./tokensByCell";
+import { effectivePartyHolderId, groupTokensByCell } from "./tokensByCell";
 import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { locationConfigs } from "config/locations.config";
 import { useRoller } from "stores/appState/useRoller";
@@ -181,11 +181,9 @@ export function LocationMap(props: LocationMapProps) {
     : undefined;
   // A holder who is no longer a member counts as unassigned, here as in
   // the database: only a current member's hold is shown or honoured.
-  const partyHolderId =
-    partyTokenOnLocation?.holderId &&
-    campaignUsers?.includes(partyTokenOnLocation.holderId)
-      ? partyTokenOnLocation.holderId
-      : undefined;
+  const partyHolderId = partyTokenOnLocation
+    ? effectivePartyHolderId(partyTokenOnLocation, campaignUsers)
+    : undefined;
   const isPartyHolder = !!uid && partyHolderId === uid;
   const memberName = (userId: string): string =>
     userMap[userId]?.doc?.displayName ??
@@ -516,9 +514,13 @@ export function LocationMap(props: LocationMapProps) {
               </Button>
             )}
           </Box>
+          {/* A holder can move the token only on a location shared
+              with players (the database requires it), so the GM
+              assigns it where the holder can actually move it. */}
           {isOnCampaignPage &&
             isCampaignGm &&
             campaignId &&
+            currentLocation?.sharedWithPlayers &&
             partyTokenOnLocation && (
               <FormControl
                 size={"small"}

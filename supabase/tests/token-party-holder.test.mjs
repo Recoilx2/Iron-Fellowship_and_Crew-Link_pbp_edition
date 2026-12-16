@@ -71,8 +71,20 @@ describe("token party holder migration (#344)", () => {
     );
   });
 
-  it("keeps the cell-only guard for a player moving the held party token, so the holder column and location never change", () => {
-    const body = fnBody(text(), "enforce_token_player_cell_only");
+  it("leaves the holder's move cell-only through the #338 guard, so the holder column and location never change", () => {
+    // This migration restates no cell guard: the #338 guard already
+    // refuses a non-GM update changing anything but the cell, and the
+    // holder policy above pins the holder to the caller in both
+    // USING and WITH CHECK, so the holder cannot hand the token on
+    // or take it back either.
+    const guardFile = readdirSync(dir).find((f) =>
+      f.endsWith("_token_player_policies.sql")
+    );
+    assert.ok(guardFile, "no *_token_player_policies.sql migration");
+    const body = fnBody(
+      readFileSync(join(dir, guardFile), "utf8"),
+      "enforce_token_player_cell_only"
+    );
     for (const column of ["location_id", "holder_id"]) {
       assert.ok(
         new RegExp(

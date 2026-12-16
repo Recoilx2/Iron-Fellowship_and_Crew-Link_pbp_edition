@@ -90,43 +90,12 @@ BEGIN
 END;
 $$;
 
--- The cell-only guard from #338, restated for the held party token:
--- a non-GM update may change only the cell (and the updated_at the
--- #335 trigger stamps), never the campaign, location, kind, character,
--- NPC, holder, id or creation time — so the holder cannot hand the
--- token on, take it back or move it to another location, and no player
--- can rewrite the holder column at all. A caller who is a GM of both
--- the old and the new campaign keeps the #335 GM move (assigning and
--- taking back included); service-key work is not blocked, as before.
-CREATE OR REPLACE FUNCTION private.enforce_token_player_cell_only()
-RETURNS trigger
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-BEGIN
-  IF TG_OP <> 'UPDATE' THEN
-    RETURN NEW;
-  END IF;
-  IF (select auth.uid()) IS NULL THEN
-    RETURN NEW;
-  END IF;
-  IF private.is_campaign_gm(OLD.campaign_id)
-     AND private.is_campaign_gm(NEW.campaign_id) THEN
-    RETURN NEW;
-  END IF;
-  IF NEW.id IS DISTINCT FROM OLD.id
-     OR NEW.campaign_id IS DISTINCT FROM OLD.campaign_id
-     OR NEW.location_id IS DISTINCT FROM OLD.location_id
-     OR NEW.kind IS DISTINCT FROM OLD.kind
-     OR NEW.character_id IS DISTINCT FROM OLD.character_id
-     OR NEW.npc_id IS DISTINCT FROM OLD.npc_id
-     OR NEW.holder_id IS DISTINCT FROM OLD.holder_id
-     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
-    RAISE EXCEPTION 'players can only move a token by changing its cell' USING ERRCODE = '42501';
-  END IF;
-  RETURN NEW;
-END;
-$$;
+-- No new cell guard is needed: the guard from #338
+-- (private.enforce_token_player_cell_only) already refuses any non-GM
+-- update that changes anything but the cell — location and holder
+-- included — so the holder cannot hand the token on, take it back or
+-- move it to another location, and no player can rewrite the holder
+-- column at all. A GM assigning or taking back passes that guard's
+-- GM-of-both-campaigns bypass unchanged.
 
 COMMIT;

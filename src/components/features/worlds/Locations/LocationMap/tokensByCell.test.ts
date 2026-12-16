@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TokenKind, type Token } from "api-calls/world/tokens/_token.type";
-import { groupTokensByCell } from "./tokensByCell";
+import { effectivePartyHolderId, groupTokensByCell } from "./tokensByCell";
 
 function token(overrides: Partial<Token> = {}): Token {
   return {
@@ -115,6 +115,31 @@ describe("groupTokensByCell", () => {
     expect(unheld.get("0-0")).toEqual([
       { tokenId: "token-1", name: "Party" },
     ]);
+  });
+
+  it("counts a party holder as effective only while they are still a campaign member", () => {
+    const held = token({
+      kind: TokenKind.Party,
+      characterId: undefined,
+      holderId: "player-2",
+    });
+
+    expect(effectivePartyHolderId(held, ["gm-1", "player-2"])).toBe(
+      "player-2"
+    );
+    // Left the campaign (or the roster is not loaded yet): unassigned.
+    expect(effectivePartyHolderId(held, ["gm-1"])).toBeUndefined();
+    expect(effectivePartyHolderId(held, undefined)).toBeUndefined();
+    // No holder, or not the party token: nobody effective.
+    expect(
+      effectivePartyHolderId(
+        token({ kind: TokenKind.Party, characterId: undefined }),
+        ["player-2"]
+      )
+    ).toBeUndefined();
+    expect(
+      effectivePartyHolderId(token({ holderId: "player-2" }), ["player-2"])
+    ).toBeUndefined();
   });
 
   it("does not draw a token on a cell a resize removed", () => {
