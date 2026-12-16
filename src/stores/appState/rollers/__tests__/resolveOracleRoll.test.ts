@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { Datasworn } from "@datasworn-community/core";
+import { IdParser, type Datasworn } from "@datasworn-community/core";
+import { classic } from "@datasworn-community/ironsworn-classic";
 import { ROLL_TYPE } from "types/DieRolls.type";
 import {
   lookupRollableOracle,
@@ -155,7 +156,20 @@ describe("resolveOracleRoll", () => {
 });
 
 describe("lookupRollableOracle", () => {
+  beforeEach(() => {
+    IdParser.tree = { [classic._id]: classic };
+  });
+
+  afterEach(() => {
+    IdParser.tree = {};
+  });
+
   it("rolls nothing for an unknown table", () => {
+    // A known table resolves against the loaded tree, so the unknown one
+    // below is a miss in a consulted tree, not a missing tree.
+    expect(
+      lookupRollableOracle("oracle_rollable:classic/action_and_theme/action"),
+    ).toBeDefined();
     expect(lookupRollableOracle("oracle_rollable:no/such_table")).toBeUndefined();
   });
 });
