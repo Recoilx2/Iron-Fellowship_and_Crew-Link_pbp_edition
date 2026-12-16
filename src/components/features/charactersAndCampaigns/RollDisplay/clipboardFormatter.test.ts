@@ -16,11 +16,16 @@ describe("copied stat roll text", () => {
     settings: { actionTotalCap: 12 },
   };
 
-  function roll(action: number, modifier: number): StatRoll {
+  function roll(
+    action: number,
+    modifier: number,
+    matchedNegativeMomentum = false,
+  ): StatRoll {
     return {
       type: ROLL_TYPE.STAT,
       action,
       modifier,
+      matchedNegativeMomentum,
       challenge1: 3,
       challenge2: 8,
       result: ROLL_RESULT.HIT,
@@ -60,6 +65,15 @@ describe("copied stat roll text", () => {
     expect(extractStatRollContents(roll(8, 4)).actionContents).toBe(
       "8 + 4 = 12",
     );
+  });
+
+  it("excludes a momentum-cancelled action die from the copied total", () => {
+    const cancelled = roll(6, 5, true);
+
+    expect(extractStatRollContents(cancelled).actionContents).toBe("0 + 5 = 5");
+    const copied = convertRollToClipboard(cancelled);
+    expect(copied?.plain).toContain("Action: 0 + 5 = 5");
+    expect(copied?.rich).toContain("Action: </em>0 + 5 = 5");
   });
 
   it("copies the cap-12 total in both clipboard formats", () => {

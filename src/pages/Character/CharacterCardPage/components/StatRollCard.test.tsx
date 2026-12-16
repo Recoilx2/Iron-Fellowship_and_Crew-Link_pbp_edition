@@ -32,13 +32,14 @@ vi.mock("stores/store", () => ({
 // character's own ruleset the card page loads -- the same cap the sheet's
 // roll card shows. A total of 12 (action 6 + modifier 3 + adds 3) reads
 // against caps below.
-function statRoll(): StatRoll {
+function statRoll(overrides: Partial<StatRoll> = {}): StatRoll {
   return {
     type: ROLL_TYPE.STAT,
     rollLabel: "Edge",
     action: 6,
     modifier: 3,
     adds: 3,
+    ...overrides,
     challenge1: 7,
     challenge2: 9,
     result: ROLL_RESULT.WEAK_HIT,
@@ -71,14 +72,14 @@ describe("character card stat roll total", () => {
     state.rules.rulesetSettings = { actionTotalCap: cap };
   }
 
-  function render() {
+  function render(roll: StatRoll = statRoll()) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <StatRollCard roll={statRoll()} />
+          <StatRollCard roll={roll} />
         </ThemeProvider>,
       );
     });
@@ -100,6 +101,15 @@ describe("character card stat roll total", () => {
     const view = render();
 
     expect(view.textContent).toContain("8 (Max)");
+    expect(view.textContent).not.toContain("12");
+  });
+
+  it("excludes a momentum-cancelled action die from the total", () => {
+    // Action 6 cancelled, so the total is 0 + 3 + 3 = 6, not 12 capped at 10.
+    const view = render(statRoll({ matchedNegativeMomentum: true }));
+
+    expect(view.textContent).toContain("6");
+    expect(view.textContent).not.toContain("10 (Max)");
     expect(view.textContent).not.toContain("12");
   });
 
