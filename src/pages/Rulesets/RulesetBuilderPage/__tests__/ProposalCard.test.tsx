@@ -11,6 +11,7 @@ import {
   type RulesetContent,
 } from "../../../../../supabase/functions/shared/rulesetChanges";
 import { ProposalCard, type ProposalCardProps } from "../ProposalCard";
+import { asRecord } from "../asRecord";
 
 // Seam under test: the proposal card against the real change module and
 // the browser's Datasworn validator. The fixture is the shipped
@@ -29,12 +30,6 @@ import { ProposalCard, type ProposalCardProps } from "../ProposalCard";
 const theme = createTheme();
 
 type Rec = Record<string, unknown>;
-
-function asRecord(value: unknown): Rec | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Rec)
-    : undefined;
-}
 
 function cloneValue<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -748,6 +743,38 @@ describe("ProposalCard", () => {
     );
     expect(hasButton(view, "Apply")).toBe(false);
     expect(hasButton(view, "Dismiss")).toBe(false);
+  });
+
+  it("shows a host refusal beside the computed refusal on a pending card that no longer applies", () => {
+    const f = fixture();
+    const added = reIded(f.move.object, "added");
+    delete added.name;
+    const view = renderCard({
+      change: {
+        kind: "move",
+        operation: "add",
+        targetId: String(added._id),
+        parentId: f.move.parentId,
+        object: added,
+      } satisfies RulesetChange,
+      content: f.content,
+      settings: {},
+      state: {
+        status: "pending",
+        problem: "The builder request failed.",
+      },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    // Both refusals are on the card: why the change no longer
+    // applies, and why the host's latest attempt failed (#321).
+    expect(view.textContent).toContain(
+      "should have required property 'name'"
+    );
+    expect(view.textContent).toContain("The builder request failed.");
+    expect(hasButton(view, "Apply")).toBe(false);
+    expect(hasButton(view, "Dismiss")).toBe(true);
   });
 
   it("shows an applied move's preview and no buttons once the change is in", () => {

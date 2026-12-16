@@ -1,5 +1,5 @@
 import { Alert, Box, Stack, Typography } from "@mui/material";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   approximateTokensForChars,
   fetchBuilderModels,
@@ -17,7 +17,20 @@ import { listBuilderConversations } from "api-calls/builder/listBuilderConversat
 import type {
   BuilderConversationWithId,
   BuilderMessageWithId,
+  BuilderProposalState,
 } from "api-calls/builder/_builder.type";
+import type {
+  RulesetContent,
+  RulesetSettings,
+} from "../../../../supabase/functions/shared/rulesetChanges";
+import { ProposalCard } from "./ProposalCard";
+import {
+  useProposalActions,
+  savedProposalOf,
+  type AppliedRulesetSnapshot,
+} from "./useProposalActions";
+
+export type { AppliedRulesetSnapshot };
 import { ConversationModelPicker } from "components/shared/Conversation/ConversationModelPicker";
 import { ConversationThread } from "components/shared/Conversation/ConversationThread";
 import {
@@ -91,12 +104,54 @@ function rememberLastConversationId(rulesetId: string, id: string | null): void 
  * showing. When the model list cannot be loaded there is no picker
  * and the conversation works as before: the server's own answer to a
  * send carries any not-set-up or upstream failure.
+ *
+ * A reply carrying a proposal (#319) hosts its proposal card (#329,
+ * ticket #321), computed against the ruleset snapshot the page read
+ * (content, settings and the `updated_at` it computed from). Apply
+ * runs the change module on that snapshot and calls the creator-only
+ * apply function (#320) with the snapshot's `updated_at` and the
+ * proposal's message id, so the change and the card's applied state
+ * save together (decision #330); the page owns the snapshot, so a
+ * successful apply hands the new one back through
+ * `onRulesetApplied` and later cards compute against it. Dismiss
+ * saves the dismissed state. Either way the card shows its saved
+ * state at once. A refusal -- the change no longer applies, or the
+ * ruleset changed meanwhile -- shows on the card and saves nothing,
+ * leaving the proposal pending. A refused apply asks the page to
+ * refresh its snapshot (`refreshRulesetSnapshot`), so the card's
+ * retry runs against the ruleset as it now stands instead of
+ * resending the stale `updated_at` the database just refused.
+ * Because a card's state is the saved message's, it survives a
+ * reload.
  */
 export function BuilderConversationArea(props: {
   uid: string;
   rulesetId: string;
+  /** The ruleset's current content, as the page read it. */
+  rulesetContent: RulesetContent;
+  /** The ruleset's current settings, beside the content. */
+  rulesetSettings: RulesetSettings;
+  /** The `updated_at` the content and settings were read at. */
+  rulesetUpdatedAt: string;
+  /** Called after an apply lands, with the snapshot it leaves. */
+  onRulesetApplied?: (applied: AppliedRulesetSnapshot) => void;
+  /**
+   * Re-reads the ruleset row and hands the page's refreshed snapshot
+   * back, or null when the refresh fails or cannot be trusted. Called
+   * after a refused apply so a retry computes against current
+   * content rather than the stale snapshot the database refused.
+   */
+  refreshRulesetSnapshot?: () => Promise<AppliedRulesetSnapshot | null>;
 }) {
-  const { uid, rulesetId } = props;
+  const {
+    uid,
+    rulesetId,
+    rulesetContent,
+    rulesetSettings,
+    rulesetUpdatedAt,
+    onRulesetApplied,
+    refreshRulesetSnapshot,
+  } = props;
   const [conversations, setConversations] = useState<
     BuilderConversationWithId[]
   >([]);
@@ -343,6 +398,65 @@ export function BuilderConversationArea(props: {
     estimateTokens: approximateTokensForChars,
   });
 
+  // A landed outcome shows on the card at once, ahead of any
+  // read-back: the saved state is already in the database (the apply
+  // function wrote it in the same step, #330), so only the on-screen
+  // copy moves.
+  const showProposalState = (
+    messageId: string,
+    state: BuilderProposalState
+  ): void => {
+    applyMessages(
+      messagesRef.current.map((message) =>
+        message.id === messageId ? { ...message, proposalState: state } : message
+      )
+    );
+  };
+
+  // The proposal-card actions (#321): apply/dismiss, their refusals
+  // and the snapshot refresh on a refused apply live in their own
+  // hook; this area only hosts the cards and shows landed outcomes.
+  const { proposalProblems, applyProposal, dismissProposal } =
+    useProposalActions({
+      rulesetId,
+      rulesetContent,
+      rulesetSettings,
+      rulesetUpdatedAt,
+      onRulesetApplied,
+      refreshRulesetSnapshot,
+      showProposalState,
+    });
+
+  const renderMessageExtra = (
+    message: BuilderMessageWithId
+  ): ReactNode => {
+    if (message.role !== "assistant" || message.proposalState === null) {
+      return null;
+    }
+    const saved = savedProposalOf(message);
+    if (!saved) {
+      return null;
+    }
+    const pending = message.proposalState === "pending";
+    const hostProblem = pending ? proposalProblems[message.id] : undefined;
+    const problem = hostProblem ?? saved.problem;
+    return (
+      <ProposalCard
+        change={saved.change}
+        content={rulesetContent}
+        settings={rulesetSettings}
+        state={{
+          status: message.proposalState,
+          ...(problem ? { problem } : {}),
+        }}
+        onApply={pending ? () => void applyProposal(message) : undefined}
+        onDismiss={
+          pending ? () => void dismissProposal(message) : undefined
+        }
+      />
+    );
+  };
+
   // Picking a model shows it at once and saves it to the creator's
   // builder settings; a failed save puts the previous pick back and
   // shows the failure, so the pick showing is always one the server
@@ -451,6 +565,7 @@ export function BuilderConversationArea(props: {
           emptyConversationMessage={
             "Ask the builder about this ruleset to get started."
           }
+          renderMessageExtra={renderMessageExtra}
         />
       </Box>
     </Box>

@@ -89,6 +89,7 @@ function ownCopyRow(overrides: Record<string, unknown> = {}) {
     content: { _id: "starforged", type: "ruleset" },
     settings: {},
     copied_from: "starforged",
+    updated_at: "2026-12-15T12:00:00.000Z",
     ...overrides,
   };
 }
@@ -158,6 +159,21 @@ describe("RulesetBuilderPage", () => {
 
   it("shows the error state when the row read fails, with no areas", async () => {
     getRulesetRow.mockRejectedValue(new Error("rulesets request failed: boom"));
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("Error loading this ruleset.");
+    expect(view.textContent).not.toContain("Conversation");
+    expect(view.textContent).not.toContain(
+      "Only this ruleset's creator can open its builder."
+    );
+  });
+
+  it("treats a row without updated_at as an incomplete read, with no areas", async () => {
+    // The builder page applies proposals against the row's
+    // updated_at (#321); a row read that lacks it (a listing row, say)
+    // must not be handed to the apply function as an empty timestamp.
+    getRulesetRow.mockResolvedValue(ownCopyRow({ updated_at: undefined }));
 
     const view = await renderPage();
 

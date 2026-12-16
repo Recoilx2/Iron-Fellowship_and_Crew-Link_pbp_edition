@@ -1,12 +1,18 @@
 /** @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
 import type {
   BuilderConversationWithId,
   BuilderMessageWithId,
 } from "api-calls/builder/_builder.type";
+import { classic } from "@datasworn-community/ironsworn-classic";
+import type {
+  RulesetChange,
+  RulesetContent,
+  RulesetSettings,
+} from "../../../../../supabase/functions/shared/rulesetChanges";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -20,6 +26,8 @@ const streamBuilderChat = vi.hoisted(() => vi.fn());
 const fetchBuilderModels = vi.hoisted(() => vi.fn());
 const fetchBuilderSettings = vi.hoisted(() => vi.fn());
 const saveBuilderSettings = vi.hoisted(() => vi.fn());
+const applyRulesetChange = vi.hoisted(() => vi.fn());
+const saveBuilderProposalState = vi.hoisted(() => vi.fn());
 
 // The builder data calls are the boundary this suite mocks; the shared
 // conversation thread and stream hook stay real, as do the builder
@@ -49,8 +57,18 @@ vi.mock("api-calls/builder/builderSettings", () => ({
   fetchBuilderSettings,
   saveBuilderSettings,
 }));
+vi.mock("api-calls/rulesets/applyRulesetChange", () => ({
+  applyRulesetChange,
+}));
+vi.mock("api-calls/builder/saveBuilderProposalState", () => ({
+  saveBuilderProposalState,
+}));
 
-import { BuilderConversationArea } from "../BuilderConversationArea";
+import {
+  BuilderConversationArea,
+  type AppliedRulesetSnapshot,
+} from "../BuilderConversationArea";
+import { asRecord as asRec } from "../asRecord";
 
 const theme = createTheme();
 
@@ -90,6 +108,65 @@ function savedMessage(
   };
 }
 
+type Rec = Record<string, unknown>;
+
+function cloneJson<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+/**
+ * The shipped Ironsworn package as the ruleset snapshot, with one
+ * proposed added move cloned from a real action-roll move under a new
+ * `_id`, so the saved proposal is schema-shaped by construction and
+ * the card's real Datasworn check accepts its result.
+ */
+function proposalFixture(
+  name = "Added builder move",
+  suffix = "added321"
+): { content: RulesetContent; change: RulesetChange } {
+  const content = cloneJson(classic) as unknown as Rec;
+  const moves = asRec(content.moves) ?? {};
+  for (const node of Object.values(moves)) {
+    const nodeRec = asRec(node);
+    const contents = asRec(nodeRec?.contents);
+    const parentId = nodeRec?._id;
+    if (!contents || typeof parentId !== "string") continue;
+    for (const entry of Object.values(contents)) {
+      const object = asRec(entry);
+      if (!object || object.type !== "move") continue;
+      if (object.roll_type !== "action_roll") continue;
+      const added = cloneJson(object);
+      added._id = `${String(object._id)}_${suffix}`;
+      added.name = name;
+      return {
+        content: content as RulesetContent,
+        change: {
+          kind: "move",
+          operation: "add",
+          targetId: String(added._id),
+          parentId,
+          object: added,
+        },
+      };
+    }
+  }
+  throw new Error("fixture move not found");
+}
+
+function proposalMessage(
+  proposal: unknown,
+  proposalState: BuilderMessageWithId["proposalState"]
+): BuilderMessageWithId {
+  return savedMessage({
+    id: "message-2",
+    role: "assistant",
+    content: "Here is a move.",
+    proposal,
+    proposalState,
+    createdAt: "2026-12-15T12:00:40.000Z",
+  });
+}
+
 // Seam under test: the builder page's conversation area against the
 // shared conversation thread. Sending streams the builder's reply in
 // with Stop; stopping keeps the part received (saved by the server as
@@ -97,7 +174,12 @@ function savedMessage(
 // sending with no conversation open starts one. The model picker lists
 // the server's allowed models, shows the creator's saved pick (else
 // the first allowed model), saves a new pick to their builder
-// settings, and sends each message with the pick showing.
+// settings, and sends each message with the pick showing. Proposal
+// messages (ticket #321) host a proposal card: Apply computes the
+// change over the ruleset snapshot the page passed in and calls the
+// apply function with that snapshot's updated_at and the proposal's
+// message id, showing a refusal on the card (staying pending) when
+// the function refuses; Dismiss saves the dismissed state.
 describe("BuilderConversationArea", () => {
   let root: Root | undefined;
   let container: HTMLDivElement | undefined;
@@ -142,14 +224,34 @@ describe("BuilderConversationArea", () => {
     );
   }
 
-  async function renderArea() {
+  async function renderArea(
+    snapshot: {
+      content?: RulesetContent;
+      settings?: RulesetSettings;
+      updatedAt?: string;
+      onRulesetApplied?: (applied: {
+        content: RulesetContent;
+        settings: RulesetSettings;
+        updatedAt: string;
+      }) => void;
+    } = {}
+  ) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <BuilderConversationArea uid={"me"} rulesetId={"ruleset-1"} />
+          <BuilderConversationArea
+            uid={"me"}
+            rulesetId={"ruleset-1"}
+            rulesetContent={snapshot.content ?? {}}
+            rulesetSettings={snapshot.settings ?? {}}
+            rulesetUpdatedAt={
+              snapshot.updatedAt ?? "2026-12-15T12:00:00.000Z"
+            }
+            onRulesetApplied={snapshot.onRulesetApplied}
+          />
         </ThemeProvider>
       );
     });
@@ -391,7 +493,13 @@ describe("BuilderConversationArea", () => {
       act(() => {
         root?.render(
           <ThemeProvider theme={theme}>
-            <BuilderConversationArea uid={"me"} rulesetId={"ruleset-1"} />
+            <BuilderConversationArea
+              uid={"me"}
+              rulesetId={"ruleset-1"}
+              rulesetContent={{}}
+              rulesetSettings={{}}
+              rulesetUpdatedAt={""}
+            />
           </ThemeProvider>
         );
       });
@@ -461,7 +569,13 @@ describe("BuilderConversationArea", () => {
       act(() => {
         root?.render(
           <ThemeProvider theme={theme}>
-            <BuilderConversationArea uid={"me"} rulesetId={"ruleset-1"} />
+            <BuilderConversationArea
+              uid={"me"}
+              rulesetId={"ruleset-1"}
+              rulesetContent={{}}
+              rulesetSettings={{}}
+              rulesetUpdatedAt={""}
+            />
           </ThemeProvider>
         );
       });
@@ -659,5 +773,408 @@ describe("BuilderConversationArea", () => {
 
     expect(modelPicker(view)).toBeNull();
     expect(view.textContent).toContain("Add a move.");
+  });
+
+  it("hosts a pending proposal card and applies it through the apply function", async () => {
+    const fixture = proposalFixture();
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Add a move." }),
+      proposalMessage({ change: fixture.change }, "pending"),
+    ];
+    stubServerReads([conversationRow()]);
+    applyRulesetChange.mockResolvedValue({
+      changeId: "change-1",
+      updatedAt: "2026-12-15T13:00:00.000Z",
+    });
+    const onRulesetApplied = vi.fn();
+
+    const view = await renderArea({
+      content: fixture.content,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+      onRulesetApplied,
+    });
+
+    expect(view.textContent).toContain("Added builder move");
+    expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
+
+    click(view, "Apply proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Applied");
+    });
+    expect(applyRulesetChange).toHaveBeenCalledTimes(1);
+    expect(applyRulesetChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rulesetId: "ruleset-1",
+        expectedUpdatedAt: "2026-12-15T12:00:00.000Z",
+        proposalMessageId: "message-2",
+        change: fixture.change,
+        before: null,
+      })
+    );
+    const appliedArg = applyRulesetChange.mock.calls[0]?.[0] as {
+      content: RulesetContent;
+      settings: RulesetSettings;
+      after: unknown;
+    };
+    expect(JSON.stringify(appliedArg.content)).toContain(
+      "Added builder move"
+    );
+    expect(appliedArg.after).toMatchObject({ name: "Added builder move" });
+    expect(onRulesetApplied).toHaveBeenCalledWith({
+      content: appliedArg.content,
+      settings: {},
+      updatedAt: "2026-12-15T13:00:00.000Z",
+    });
+    // The apply function marks the proposal applied itself (#330);
+    // no separate state save rides along.
+    expect(saveBuilderProposalState).not.toHaveBeenCalled();
+    expect(
+      view.querySelectorAll('button[aria-label="Apply proposal"]')
+    ).toHaveLength(0);
+  });
+
+  it("shows a stale-ruleset refusal on the card and keeps the proposal pending", async () => {
+    const fixture = proposalFixture();
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Add a move." }),
+      proposalMessage({ change: fixture.change }, "pending"),
+    ];
+    stubServerReads([conversationRow()]);
+    // The shape the database error arrives in (#320): a plain object
+    // carrying the refusal message.
+    applyRulesetChange.mockRejectedValue({
+      message: "the ruleset changed; try again",
+    });
+    const onRulesetApplied = vi.fn();
+
+    const view = await renderArea({
+      content: fixture.content,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+      onRulesetApplied,
+    });
+
+    click(view, "Apply proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("the ruleset changed; try again");
+    });
+    // Nothing was saved as applied: the card stays pending (Apply is
+    // still offered, no Applied mark), the snapshot does not move,
+    // and no separate proposal-state save happened.
+    expect(view.textContent).not.toContain("Applied");
+    expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
+    expect(onRulesetApplied).not.toHaveBeenCalled();
+    expect(saveBuilderProposalState).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the snapshot after a stale refusal so a retry applies against the refreshed snapshot", async () => {
+    const fixture = proposalFixture();
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Add a move." }),
+      proposalMessage({ change: fixture.change }, "pending"),
+    ];
+    stubServerReads([conversationRow()]);
+    applyRulesetChange
+      .mockRejectedValueOnce({ message: "the ruleset changed; try again" })
+      .mockResolvedValueOnce({
+        changeId: "change-retry",
+        updatedAt: "2026-12-15T14:00:00.000Z",
+      });
+    const staleAt = "2026-12-15T12:00:00.000Z";
+    const freshAt = "2026-12-15T13:00:00.000Z";
+    const freshSnapshot: AppliedRulesetSnapshot = {
+      content: fixture.content,
+      settings: {},
+      updatedAt: freshAt,
+    };
+    const refreshRulesetSnapshot = vi.fn(async () => freshSnapshot);
+    const onRulesetApplied = vi.fn();
+
+    // The harness plays the page's role (RulesetBuilderPage): it owns
+    // the snapshot, feeds an applied or refreshed snapshot back as
+    // props, and its refresh reads the ruleset's current row.
+    function SnapshotHarness() {
+      const [snapshot, setSnapshot] = useState<AppliedRulesetSnapshot>({
+        content: fixture.content,
+        settings: {},
+        updatedAt: staleAt,
+      });
+      return (
+        <BuilderConversationArea
+          uid={"me"}
+          rulesetId={"ruleset-1"}
+          rulesetContent={snapshot.content}
+          rulesetSettings={snapshot.settings}
+          rulesetUpdatedAt={snapshot.updatedAt}
+          onRulesetApplied={(applied) => {
+            setSnapshot(applied);
+            onRulesetApplied(applied);
+          }}
+          refreshRulesetSnapshot={async () => {
+            const fresh = await refreshRulesetSnapshot();
+            if (fresh) {
+              setSnapshot(fresh);
+            }
+            return fresh;
+          }}
+        />
+      );
+    }
+
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <SnapshotHarness />
+        </ThemeProvider>
+      );
+    });
+    await flush();
+    const view = container;
+
+    click(view, "Apply proposal");
+
+    // The stale refusal shows and the card stays pending, but the
+    // area first asked the page to refresh its snapshot, so the
+    // retry below no longer sends the stale timestamp.
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("the ruleset changed; try again");
+      expect(refreshRulesetSnapshot).toHaveBeenCalledTimes(1);
+    });
+    expect(view.textContent).not.toContain("Applied");
+    expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
+
+    click(view, "Apply proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Applied");
+    });
+    expect(applyRulesetChange).toHaveBeenCalledTimes(2);
+    const retryArg = applyRulesetChange.mock.calls[1]?.[0] as {
+      expectedUpdatedAt: string;
+      proposalMessageId: string;
+    };
+    expect(retryArg.expectedUpdatedAt).toBe(freshAt);
+    expect(retryArg.proposalMessageId).toBe("message-2");
+    expect(onRulesetApplied).toHaveBeenCalledWith(
+      expect.objectContaining({ updatedAt: "2026-12-15T14:00:00.000Z" })
+    );
+  });
+
+  it("dismisses a pending proposal, saves the dismissed state, and shows it dismissed", async () => {
+    const fixture = proposalFixture();
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Add a move." }),
+      proposalMessage({ change: fixture.change }, "pending"),
+    ];
+    stubServerReads([conversationRow()]);
+    saveBuilderProposalState.mockResolvedValue(undefined);
+
+    const view = await renderArea({
+      content: fixture.content,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+    });
+
+    click(view, "Dismiss proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Dismissed");
+    });
+    expect(saveBuilderProposalState).toHaveBeenCalledWith({
+      messageId: "message-2",
+      state: "dismissed",
+    });
+    expect(applyRulesetChange).not.toHaveBeenCalled();
+    expect(
+      view.querySelectorAll('button[aria-label="Dismiss proposal"]')
+    ).toHaveLength(0);
+  });
+
+  it("shows the failure reference on the card when dismissing fails and keeps the proposal pending", async () => {
+    const fixture = proposalFixture();
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Add a move." }),
+      proposalMessage({ change: fixture.change }, "pending"),
+    ];
+    stubServerReads([conversationRow()]);
+    saveBuilderProposalState.mockRejectedValue(
+      new Error("row-level security policy violated")
+    );
+
+    const view = await renderArea({
+      content: fixture.content,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+    });
+
+    click(view, "Dismiss proposal");
+
+    // The card's inline failure carries the same reference shape the
+    // conversation surface's snackbar uses (`message (ref: …)`), and
+    // the raw error wording never reaches the screen.
+    await vi.waitFor(() => {
+      expect(view.textContent).toMatch(
+        /The builder request failed\. \(ref: [A-Z0-9]{6}\)/
+      );
+    });
+    expect(view.textContent).not.toContain("row-level security");
+    expect(view.textContent).not.toContain("Dismissed");
+    expect(buttonByLabel(view, "Dismiss proposal")).toBeTruthy();
+    expect(applyRulesetChange).not.toHaveBeenCalled();
+  });
+
+  it("applies a second proposal against the snapshot the first apply handed back, clearing the first card's old refusal", async () => {
+    const first = proposalFixture("First builder move", "first321");
+    const second = proposalFixture("Second builder move", "second321");
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Add two moves." }),
+      proposalMessage({ change: first.change }, "pending"),
+      savedMessage({
+        id: "message-3",
+        role: "assistant",
+        content: "Here is another move.",
+        proposal: { change: second.change },
+        proposalState: "pending",
+        createdAt: "2026-12-15T12:00:50.000Z",
+      }),
+    ];
+    stubServerReads([conversationRow()]);
+    // The first card's first attempt is refused as stale; the
+    // second card applies, and the first card's retry then applies
+    // against the snapshot that apply handed back.
+    applyRulesetChange
+      .mockRejectedValueOnce({ message: "the ruleset changed; try again" })
+      .mockResolvedValueOnce({
+        changeId: "change-second",
+        updatedAt: "2026-12-15T13:00:00.000Z",
+      })
+      .mockResolvedValueOnce({
+        changeId: "change-first-retry",
+        updatedAt: "2026-12-15T14:00:00.000Z",
+      });
+    let handedBack:
+      | {
+          content: RulesetContent;
+          settings: RulesetSettings;
+          updatedAt: string;
+        }
+      | undefined;
+    const onRulesetApplied = vi.fn(
+      (applied: {
+        content: RulesetContent;
+        settings: RulesetSettings;
+        updatedAt: string;
+      }) => {
+        handedBack = applied;
+      }
+    );
+
+    const view = await renderArea({
+      content: first.content,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+      onRulesetApplied,
+    });
+
+    const applyButtons = () =>
+      Array.from(
+        view.querySelectorAll('button[aria-label="Apply proposal"]')
+      ) as HTMLButtonElement[];
+    const clickApply = (index: number) => {
+      const button = applyButtons()[index];
+      if (!button) {
+        throw new Error(`no Apply button at ${index}`);
+      }
+      act(() => {
+        button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+    };
+
+    // First card refused as stale, second card applied.
+    clickApply(0);
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("the ruleset changed; try again");
+    });
+    clickApply(1);
+    await vi.waitFor(() => {
+      expect(onRulesetApplied).toHaveBeenCalledTimes(1);
+    });
+    if (!handedBack) {
+      throw new Error("no snapshot handed back");
+    }
+
+    // The page feeds the handed-back snapshot back as props (the
+    // wiring RulesetBuilderPage owns); the first card's stale
+    // refusal, written against the old snapshot, is gone.
+    const nextSnapshot = handedBack;
+    await act(async () => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <BuilderConversationArea
+            uid={"me"}
+            rulesetId={"ruleset-1"}
+            rulesetContent={nextSnapshot.content}
+            rulesetSettings={nextSnapshot.settings}
+            rulesetUpdatedAt={nextSnapshot.updatedAt}
+            onRulesetApplied={onRulesetApplied}
+          />
+        </ThemeProvider>
+      );
+    });
+    expect(view.textContent).not.toContain(
+      "the ruleset changed; try again"
+    );
+
+    // Retrying the first card computes over the new snapshot: it
+    // expects the handed-back updated_at and its content already
+    // holds the second card's move.
+    clickApply(0);
+    await vi.waitFor(() => {
+      expect(applyRulesetChange).toHaveBeenCalledTimes(3);
+    });
+    const retryArg = applyRulesetChange.mock.calls[2]?.[0] as {
+      content: RulesetContent;
+      expectedUpdatedAt: string;
+      proposalMessageId: string;
+    };
+    expect(retryArg.expectedUpdatedAt).toBe("2026-12-15T13:00:00.000Z");
+    expect(retryArg.proposalMessageId).toBe("message-2");
+    expect(JSON.stringify(retryArg.content)).toContain("Second builder move");
+  });
+
+  it("hosts an invalid proposal as an error card with no Apply or Dismiss", async () => {
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Add an oracle." }),
+      proposalMessage(
+        {
+          change: { kind: "oracle-table", operation: "add" },
+          problem: "oracle collection missing was not found",
+        },
+        "invalid"
+      ),
+    ];
+    stubServerReads([conversationRow()]);
+
+    const view = await renderArea({
+      content: proposalFixture().content,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+    });
+
+    expect(view.textContent).toContain(
+      "oracle collection missing was not found"
+    );
+    expect(
+      view.querySelectorAll('button[aria-label="Apply proposal"]')
+    ).toHaveLength(0);
+    expect(
+      view.querySelectorAll('button[aria-label="Dismiss proposal"]')
+    ).toHaveLength(0);
   });
 });

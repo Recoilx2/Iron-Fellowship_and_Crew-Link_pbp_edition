@@ -10,6 +10,7 @@ import {
   type RulesetContent,
   type RulesetSettings,
 } from "../../../../supabase/functions/shared/rulesetChanges";
+import { asRecord } from "./asRecord";
 
 /**
  * The preview card for one builder proposal (#329): given the proposed
@@ -26,7 +27,12 @@ import {
  */
 export interface ProposalCardState {
   status: BuilderProposalState;
-  /** For an invalid proposal: the problem the server's check named. */
+  /**
+   * For an invalid proposal: the problem the server's check named.
+   * For a pending one: the host's refusal from its latest Apply (or
+   * Dismiss) attempt -- the database refusing a stale apply, say --
+   * shown on the card while the proposal stays pending (#321).
+   */
   problem?: string;
 }
 
@@ -48,12 +54,6 @@ export interface ProposalCardProps {
 }
 
 type Rec = Record<string, unknown>;
-
-function asRecord(value: unknown): Rec | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Rec)
-    : undefined;
-}
 
 function textOf(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
@@ -366,6 +366,11 @@ export function ProposalCard(props: ProposalCardProps) {
         <Alert severity={"error"} sx={{ mt: 1 }}>
           {result.refused}
         </Alert>
+        {state.problem?.trim() && state.problem !== result.refused && (
+          <Alert severity={"error"} sx={{ mt: 1 }}>
+            {state.problem}
+          </Alert>
+        )}
         {onDismiss && (
           <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
             <Button
@@ -430,6 +435,11 @@ export function ProposalCard(props: ProposalCardProps) {
       <Typography variant={"subtitle1"} sx={{ mt: 0.5 }}>
         {objectName(parsed.kind, afterObject ?? beforeObject, parsed.targetId)}
       </Typography>
+      {state.status === "pending" && state.problem?.trim() && (
+        <Alert severity={"error"} sx={{ mt: 1 }}>
+          {state.problem}
+        </Alert>
+      )}
       <Stack
         direction={"row"}
         spacing={2}

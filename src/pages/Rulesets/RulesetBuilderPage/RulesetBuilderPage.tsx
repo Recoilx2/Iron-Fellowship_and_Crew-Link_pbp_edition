@@ -1,5 +1,5 @@
 import { Alert, Box, LinearProgress, Typography } from "@mui/material";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
@@ -7,15 +7,58 @@ import { PageHeader } from "components/shared/Layout/PageHeader";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
-import { BuilderConversationArea } from "./BuilderConversationArea";
+import type {
+  RulesetContent,
+  RulesetSettings,
+} from "../../../../supabase/functions/shared/rulesetChanges";
+import {
+  BuilderConversationArea,
+  type AppliedRulesetSnapshot,
+} from "./BuilderConversationArea";
 import { BuilderDocumentsArea } from "./BuilderDocumentsArea";
 import { BuilderRulesetViewArea } from "./BuilderRulesetViewArea";
+import { asRecord } from "./asRecord";
 
 type BuilderPageState =
   | { status: "loading" }
   | { status: "refused" }
   | { status: "failed" }
-  | { status: "ready"; rulesetName: string; rulesetId: string };
+  | {
+      status: "ready";
+      rulesetName: string;
+      rulesetId: string;
+      /**
+       * The ruleset snapshot the page read on open: the content and
+       * settings the conversation area hosts proposal cards against,
+       * and the `updated_at` they were read at. An applied proposal
+       * replaces it (ticket #321), so the next card computes against
+       * the ruleset as it then stands.
+       */
+      rulesetContent: RulesetContent;
+      rulesetSettings: RulesetSettings;
+      rulesetUpdatedAt: string;
+    };
+
+/**
+ * The snapshot one ruleset row carries for the proposal cards, or
+ * null when the row lacks the `updated_at` the apply function checks
+ * (#320): a listing row, say, which never selects it. Such a read is
+ * incomplete for this page -- never an empty timestamp to send.
+ */
+function snapshotFromRow(row: {
+  content: unknown;
+  settings: unknown;
+  updated_at?: string;
+}): AppliedRulesetSnapshot | null {
+  if (!row.updated_at) {
+    return null;
+  }
+  return {
+    content: asRecord(row.content) ?? {},
+    settings: asRecord(row.settings) ?? {},
+    updatedAt: row.updated_at,
+  };
+}
 
 /**
  * The builder page for one ruleset (#314), laid out in three areas --
@@ -45,10 +88,18 @@ export function RulesetBuilderPage() {
           setPageState({ status: "refused" });
           return;
         }
+        const snapshot = snapshotFromRow(row);
+        if (!snapshot) {
+          setPageState({ status: "failed" });
+          return;
+        }
         setPageState({
           status: "ready",
           rulesetName: row.name,
           rulesetId,
+          rulesetContent: snapshot.content,
+          rulesetSettings: snapshot.settings,
+          rulesetUpdatedAt: snapshot.updatedAt,
         });
       })
       .catch((e) => {
@@ -61,6 +112,42 @@ export function RulesetBuilderPage() {
       cancelled = true;
     };
   }, [rulesetId, uid]);
+
+  // A refused apply may mean the ruleset changed under this page:
+  // re-read its row and move the ready snapshot to what stands now,
+  // so the card's retry computes and applies against current
+  // content. A failed, foreign or timestamp-less read hands back
+  // null and leaves the snapshot (and the card's refusal) alone.
+  const refreshRulesetSnapshot =
+    useCallback(async (): Promise<AppliedRulesetSnapshot | null> => {
+      if (!rulesetId) {
+        return null;
+      }
+      try {
+        const row = await getRulesetRow({ rulesetId });
+        if (!row || row.creator === null || row.creator !== uid) {
+          return null;
+        }
+        const snapshot = snapshotFromRow(row);
+        if (!snapshot) {
+          return null;
+        }
+        setPageState((previous) =>
+          previous.status === "ready"
+            ? {
+                ...previous,
+                rulesetContent: snapshot.content,
+                rulesetSettings: snapshot.settings,
+                rulesetUpdatedAt: snapshot.updatedAt,
+              }
+            : previous
+        );
+        return snapshot;
+      } catch (e) {
+        logError("RulesetBuilderPage", e);
+        return null;
+      }
+    }, [rulesetId, uid]);
 
   if (pageState.status === "loading") {
     return (
@@ -106,6 +193,22 @@ export function RulesetBuilderPage() {
             <BuilderConversationArea
               uid={uid}
               rulesetId={pageState.rulesetId}
+              rulesetContent={pageState.rulesetContent}
+              rulesetSettings={pageState.rulesetSettings}
+              rulesetUpdatedAt={pageState.rulesetUpdatedAt}
+              onRulesetApplied={(applied: AppliedRulesetSnapshot) =>
+                setPageState((previous) =>
+                  previous.status === "ready"
+                    ? {
+                        ...previous,
+                        rulesetContent: applied.content,
+                        rulesetSettings: applied.settings,
+                        rulesetUpdatedAt: applied.updatedAt,
+                      }
+                    : previous
+                )
+              }
+              refreshRulesetSnapshot={refreshRulesetSnapshot}
             />
             <BuilderDocumentsArea
               uid={uid}
