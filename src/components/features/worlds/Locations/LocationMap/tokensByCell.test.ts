@@ -61,6 +61,24 @@ describe("groupTokensByCell", () => {
     ]);
   });
 
+  it("names a party token Party, with no character or NPC behind it", () => {
+    const grouped = groupTokensByCell(
+      [
+        token({
+          kind: TokenKind.Party,
+          characterId: undefined,
+        }),
+      ],
+      {},
+      3,
+      4
+    );
+
+    expect(grouped.get("0-0")).toEqual([
+      { tokenId: "token-1", name: "Party" },
+    ]);
+  });
+
   it("does not draw a token on a cell a resize removed", () => {
     const grouped = groupTokensByCell(
       [

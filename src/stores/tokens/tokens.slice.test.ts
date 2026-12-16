@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { getPartyToken } from "api-calls/world/tokens/getPartyToken";
 import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
 import { moveToken } from "api-calls/world/tokens/moveToken";
 import { placeToken } from "api-calls/world/tokens/placeToken";
@@ -12,11 +13,13 @@ import type {
   TokensSliceData,
 } from "stores/tokens/tokens.slice.type";
 
+vi.mock("api-calls/world/tokens/getPartyToken");
 vi.mock("api-calls/world/tokens/listenToTokens");
 vi.mock("api-calls/world/tokens/moveToken");
 vi.mock("api-calls/world/tokens/placeToken");
 vi.mock("api-calls/world/tokens/removeToken");
 
+const mockedGetPartyToken = vi.mocked(getPartyToken);
 const mockedListenToTokens = vi.mocked(listenToTokens);
 const mockedMoveToken = vi.mocked(moveToken);
 const mockedPlaceToken = vi.mocked(placeToken);
@@ -124,6 +127,178 @@ describe("tokens slice", () => {
         "token-3"
       ]
     ).toBe(placed);
+  });
+
+  it("places the party token when the campaign has none", async () => {
+    const { draft, slice } = setUpSlice();
+    const placed = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      row: 1,
+      col: 2,
+    });
+    mockedGetPartyToken.mockResolvedValue(null);
+    mockedPlaceToken.mockResolvedValue(placed);
+
+    const result = await slice.placePartyToken(
+      "campaign-1",
+      "location-1",
+      1,
+      2
+    );
+
+    expect(result).toBe(placed);
+    expect(mockedGetPartyToken).toHaveBeenCalledWith({
+      campaignId: "campaign-1",
+    });
+    expect(mockedPlaceToken).toHaveBeenCalledWith({
+      campaignId: "campaign-1",
+      locationId: "location-1",
+      kind: TokenKind.Party,
+      row: 1,
+      col: 2,
+    });
+    expect(mockedMoveToken).not.toHaveBeenCalled();
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "party-1"
+      ]
+    ).toBe(placed);
+  });
+
+  it("moves the party token to this location when it stands on another one the slice already holds", async () => {
+    const { draft, slice } = setUpSlice();
+    const standing = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      locationId: "location-2",
+      row: 0,
+      col: 0,
+    });
+    const moved = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      locationId: "location-1",
+      row: 3,
+      col: 4,
+    });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-2": { "party-1": standing } },
+    };
+    mockedMoveToken.mockResolvedValue(moved);
+
+    const result = await slice.placePartyToken(
+      "campaign-1",
+      "location-1",
+      3,
+      4
+    );
+
+    expect(result).toBe(moved);
+    expect(mockedMoveToken).toHaveBeenCalledWith({
+      tokenId: "party-1",
+      row: 3,
+      col: 4,
+      locationId: "location-1",
+    });
+    expect(mockedPlaceToken).not.toHaveBeenCalled();
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-2"]
+    ).toEqual({});
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "party-1"
+      ]
+    ).toBe(moved);
+  });
+
+  it("moves the party token to this location when the slice does not hold it yet", async () => {
+    const { draft, slice } = setUpSlice();
+    const standing = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      locationId: "location-2",
+      row: 0,
+      col: 0,
+    });
+    const moved = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      locationId: "location-1",
+      row: 3,
+      col: 4,
+    });
+    mockedGetPartyToken.mockResolvedValue(standing);
+    mockedMoveToken.mockResolvedValue(moved);
+
+    const result = await slice.placePartyToken(
+      "campaign-1",
+      "location-1",
+      3,
+      4
+    );
+
+    expect(result).toBe(moved);
+    expect(mockedGetPartyToken).toHaveBeenCalledWith({
+      campaignId: "campaign-1",
+    });
+    expect(mockedMoveToken).toHaveBeenCalledWith({
+      tokenId: "party-1",
+      row: 3,
+      col: 4,
+      locationId: "location-1",
+    });
+    expect(mockedPlaceToken).not.toHaveBeenCalled();
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "party-1"
+      ]
+    ).toBe(moved);
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-2"]?.[
+        "party-1"
+      ]
+    ).toBeUndefined();
+  });
+
+  it("moves a token to another location and keeps it under its new location", async () => {
+    const { draft, slice } = setUpSlice();
+    const placed = token();
+    const moved = token({ locationId: "location-2", row: 4, col: 5 });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "token-1": placed } },
+    };
+    mockedMoveToken.mockResolvedValue(moved);
+
+    const result = await slice.moveToken(
+      "campaign-1",
+      "location-1",
+      "token-1",
+      4,
+      5,
+      "location-2"
+    );
+
+    expect(result).toBe(moved);
+    expect(mockedMoveToken).toHaveBeenCalledWith({
+      tokenId: "token-1",
+      row: 4,
+      col: 5,
+      locationId: "location-2",
+    });
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]
+    ).toEqual({});
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-2"]?.[
+        "token-1"
+      ]
+    ).toBe(moved);
   });
 
   it("moves a token to another cell and keeps the row the API returned", async () => {

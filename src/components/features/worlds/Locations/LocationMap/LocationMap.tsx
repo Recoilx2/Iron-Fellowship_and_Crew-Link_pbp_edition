@@ -112,8 +112,9 @@ export function LocationMap(props: LocationMapProps) {
 
   // Tokens show only on the campaign page (matched by route, not the
   // store's current campaign, which a character sheet also sets). Its
-  // GMs place any token; a player places and moves only their own
-  // character's token. The database enforces the same rules.
+  // GMs place any token, the party token included; a player places and
+  // moves only their own character's token. The database enforces the
+  // same rules.
   const isOnCampaignPage = useIsOnCampaignPage();
   const isCampaignGm = useStore((store) => currentUserIsGm(store));
   const uid = useStore((store) => store.auth.uid);
@@ -133,6 +134,7 @@ export function LocationMap(props: LocationMapProps) {
     (store) => store.tokens.placeCharacterToken
   );
   const placeNpcToken = useStore((store) => store.tokens.placeNpcToken);
+  const placePartyToken = useStore((store) => store.tokens.placePartyToken);
   const removePlacedToken = useStore((store) => store.tokens.removeToken);
   const movePlacedToken = useStore((store) => store.tokens.moveToken);
   const tokensOnLocation = useStore((store) =>
@@ -151,8 +153,9 @@ export function LocationMap(props: LocationMapProps) {
   }, [isOnCampaignPage, campaignId, locationId, subscribeToTokens, isCampaignGm]);
 
   // The token picker offers a GM every character and NPC in the
-  // campaign, and a player only their own characters (never NPCs or
-  // another player's character).
+  // campaign and the party token, and a player only their own
+  // characters (never NPCs, the party token or another player's
+  // character).
   const ownTokenCharacters = Object.entries(characterMap)
     .filter(([, character]) => character.uid === uid)
     .map(([id, character]) => ({ id, name: character.name }));
@@ -277,9 +280,9 @@ export function LocationMap(props: LocationMapProps) {
       // token already stands on a different cell. A cell outside the
       // map is refused: the tool stays armed so a cell on the map can
       // still be chosen. A player may work only through a tool armed
-      // for their own character, never an NPC or another player's
-      // character; the database enforces the same rule if a tool for
-      // one is ever armed.
+      // for their own character, never an NPC, the party token or
+      // another player's character; the database enforces the same
+      // rule if a tool for one is ever armed.
       const tokenToolIsAllowed =
         isCampaignGm ||
         (mapTool.characterId !== undefined &&
@@ -295,7 +298,8 @@ export function LocationMap(props: LocationMapProps) {
               token.characterId === mapTool.characterId) ||
             (mapTool.npcId !== undefined &&
               token.kind === TokenKind.Npc &&
-              token.npcId === mapTool.npcId)
+              token.npcId === mapTool.npcId) ||
+            (mapTool.party === true && token.kind === TokenKind.Party)
         );
         if (existing && existing.row === row && existing.col === col) {
           // A GM clicking the cell removes the token. A player does
@@ -320,18 +324,30 @@ export function LocationMap(props: LocationMapProps) {
               .catch(() => {});
           }
         } else if (!isCellOutOfBounds(row, col, rows, cols)) {
+          // No matching token stands on this location. For the party
+          // token that may mean it stands on another location of the
+          // campaign: placing puts it on this cell wherever it stood
+          // (the slice moves it there), still GMs only.
           const placed =
-            mapTool.npcId !== undefined
-              ? placeNpcToken(campaignId, locationId, mapTool.npcId, row, col)
-              : mapTool.characterId !== undefined
-                ? placeCharacterToken(
+            mapTool.party === true
+              ? placePartyToken(campaignId, locationId, row, col)
+              : mapTool.npcId !== undefined
+                ? placeNpcToken(
                     campaignId,
                     locationId,
-                    mapTool.characterId,
+                    mapTool.npcId,
                     row,
                     col
                   )
-                : undefined;
+                : mapTool.characterId !== undefined
+                  ? placeCharacterToken(
+                      campaignId,
+                      locationId,
+                      mapTool.characterId,
+                      row,
+                      col
+                    )
+                  : undefined;
           placed
             ?.then(() => setMapTool(undefined))
             .catch(() => {});
@@ -655,6 +671,7 @@ export function LocationMap(props: LocationMapProps) {
           canPlaceTokens={canPlaceTokens}
           tokenCharacters={tokenCharacters}
           tokenNpcs={tokenNpcs}
+          canPlacePartyToken={isCampaignGm}
         />
       </Box>
     </Box>

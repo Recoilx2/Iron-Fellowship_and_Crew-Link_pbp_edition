@@ -25,6 +25,8 @@ export interface PlaceTokenChooserDialogProps {
   onCharacterSelected: (characterId: string) => void;
   npcs?: TokenNpcOption[];
   onNpcSelected?: (npcId: string) => void;
+  /** Offers the campaign's one party token (GMs only; the caller decides). */
+  onPartySelected?: () => void;
 }
 
 export function PlaceTokenChooserDialog(props: PlaceTokenChooserDialogProps) {
@@ -35,6 +37,7 @@ export function PlaceTokenChooserDialog(props: PlaceTokenChooserDialogProps) {
     onCharacterSelected,
     npcs = [],
     onNpcSelected,
+    onPartySelected,
   } = props;
   const npcOptions = onNpcSelected ? npcs : [];
 
@@ -44,7 +47,9 @@ export function PlaceTokenChooserDialog(props: PlaceTokenChooserDialogProps) {
         Place a Token
       </DialogTitleWithCloseButton>
       <DialogContent>
-        {characters.length === 0 && npcOptions.length === 0 ? (
+        {characters.length === 0 &&
+        npcOptions.length === 0 &&
+        !onPartySelected ? (
           <Typography>No characters or NPCs to place yet.</Typography>
         ) : (
           <>
@@ -63,6 +68,15 @@ export function PlaceTokenChooserDialog(props: PlaceTokenChooserDialogProps) {
                 <TokenOptionList
                   options={npcOptions}
                   onSelected={onNpcSelected}
+                />
+              </>
+            )}
+            {onPartySelected && (
+              <>
+                <Typography variant={"subtitle1"}>Party</Typography>
+                <TokenOptionList
+                  options={[{ id: "party", name: "Party" }]}
+                  onSelected={() => onPartySelected()}
                 />
               </>
             )}

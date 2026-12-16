@@ -1,11 +1,12 @@
-import type { Token } from "api-calls/world/tokens/_token.type";
+import { TokenKind, type Token } from "api-calls/world/tokens/_token.type";
 import { getColumnCountForRow } from "./mapDimensions";
 
 /**
  * Groups a location's tokens by map cell (`row-col`), naming each with
  * its character's or NPC's name from `tokenNames` (keyed by the subject's
- * id). A token on a cell a map resize removed (outside the current rows,
- * or past the short odd rows) is not drawn.
+ * id); a party token, which stands for the whole group, is named
+ * "Party". A token on a cell a map resize removed (outside the current
+ * rows, or past the short odd rows) is not drawn.
  */
 export function groupTokensByCell(
   tokens: Token[],
@@ -28,7 +29,12 @@ export function groupTokensByCell(
     }
     const key = `${token.row}-${token.col}`;
     const subjectId = token.characterId ?? token.npcId;
-    const name = subjectId ? tokenNames[subjectId] ?? "Token" : "Token";
+    const name =
+      token.kind === TokenKind.Party
+        ? "Party"
+        : subjectId
+          ? tokenNames[subjectId] ?? "Token"
+          : "Token";
     tokensByCell.set(key, [
       ...(tokensByCell.get(key) ?? []),
       { tokenId: token.id, name },

@@ -4,6 +4,7 @@ import { defaultTokensSlice } from "./tokens.slice.default";
 import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
 import { currentUserIsGm } from "stores/currentUserIsGm";
 import { logError } from "functions/errorReference";
+import { getPartyToken } from "api-calls/world/tokens/getPartyToken";
 import { moveToken } from "api-calls/world/tokens/moveToken";
 import { placeToken } from "api-calls/world/tokens/placeToken";
 import { removeToken } from "api-calls/world/tokens/removeToken";
@@ -20,12 +21,40 @@ function tokensFor(
 
 type PlaceTokenSubject =
   | { kind: TokenKind.Character; characterId: string }
-  | { kind: TokenKind.Npc; npcId: string };
+  | { kind: TokenKind.Npc; npcId: string }
+  | { kind: TokenKind.Party };
 
 export const createTokensSlice: CreateSliceType<TokensSlice> = (
   set,
   getState
 ) => {
+  // Holds the row the API returned under its own location, dropping it
+  // from `fromLocationId` when a move carried it to another location.
+  const keepToken = (
+    campaignId: string,
+    token: Token,
+    fromLocationId?: string
+  ) => {
+    set((store) => {
+      if (fromLocationId && fromLocationId !== token.locationId) {
+        const fromBucket =
+          store.tokens.tokensByCampaignLocation[campaignId]?.[fromLocationId];
+        if (fromBucket) {
+          delete fromBucket[token.id];
+        }
+      }
+      const existing = tokensFor(
+        store.tokens.tokensByCampaignLocation,
+        campaignId,
+        token.locationId
+      );
+      store.tokens.tokensByCampaignLocation[campaignId] = {
+        ...store.tokens.tokensByCampaignLocation[campaignId],
+        [token.locationId]: { ...existing, [token.id]: token },
+      };
+    });
+  };
+
   const placeAndStore = async (
     campaignId: string,
     locationId: string,
@@ -39,21 +68,13 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (
       kind: subject.kind,
       ...(subject.kind === TokenKind.Character
         ? { characterId: subject.characterId }
-        : { npcId: subject.npcId }),
+        : subject.kind === TokenKind.Npc
+          ? { npcId: subject.npcId }
+          : {}),
       row,
       col,
     });
-    set((store) => {
-      const existing = tokensFor(
-        store.tokens.tokensByCampaignLocation,
-        campaignId,
-        locationId
-      );
-      store.tokens.tokensByCampaignLocation[campaignId] = {
-        ...store.tokens.tokensByCampaignLocation[campaignId],
-        [locationId]: { ...existing, [token.id]: token },
-      };
-    });
+    keepToken(campaignId, token);
     return token;
   };
 
@@ -100,19 +121,53 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (
         col
       ),
 
-    moveToken: async (campaignId, locationId, tokenId, row, col) => {
-      const token = await moveToken({ tokenId, row, col });
-      set((store) => {
-        const existing = tokensFor(
-          store.tokens.tokensByCampaignLocation,
+    placePartyToken: async (campaignId, locationId, row, col) => {
+      // The campaign's one party token may already stand on another
+      // location this slice holds (or, failing that, one only the
+      // database knows): putting it on this cell then moves it here
+      // instead of placing a second one, which the database refuses.
+      const byLocation =
+        getState().tokens.tokensByCampaignLocation[campaignId] ?? {};
+      const known = Object.values(byLocation)
+        .flatMap((byTokenId) => Object.values(byTokenId))
+        .find((token) => token.kind === TokenKind.Party);
+      const existing = known ?? (await getPartyToken({ campaignId }));
+      if (!existing) {
+        return placeAndStore(
           campaignId,
-          locationId
+          locationId,
+          { kind: TokenKind.Party },
+          row,
+          col
         );
-        store.tokens.tokensByCampaignLocation[campaignId] = {
-          ...store.tokens.tokensByCampaignLocation[campaignId],
-          [locationId]: { ...existing, [token.id]: token },
-        };
+      }
+      if (
+        existing.locationId === locationId &&
+        existing.row === row &&
+        existing.col === col
+      ) {
+        return existing;
+      }
+      const token = await moveToken({
+        tokenId: existing.id,
+        row,
+        col,
+        ...(existing.locationId !== locationId ? { locationId } : {}),
       });
+      keepToken(campaignId, token, existing.locationId);
+      return token;
+    },
+
+    moveToken: async (campaignId, locationId, tokenId, row, col, newLocationId) => {
+      const token = await moveToken({
+        tokenId,
+        row,
+        col,
+        ...(newLocationId && newLocationId !== locationId
+          ? { locationId: newLocationId }
+          : {}),
+      });
+      keepToken(campaignId, token, locationId);
       return token;
     },
 
