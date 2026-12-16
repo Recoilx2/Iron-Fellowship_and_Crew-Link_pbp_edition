@@ -252,7 +252,10 @@ describe("ruleset settings", () => {
   });
 
   it("reads the current ruleset when a reader has no ruleset passed", () => {
-    const ruleset = loaded({ actionTotalCap: 12 });
+    const ruleset = loaded({
+      actionTotalCap: 12,
+      momentumBurn: { min: -4, max: 8, startingValue: 1 },
+    });
     registerCurrentRulesetReader(() => ruleset);
 
     expect(
@@ -260,10 +263,12 @@ describe("ruleset settings", () => {
         .total,
     ).toBe(12);
     expect(isMomentumBurnUseful(miss, 7)).toBe(true);
+    // The track differs from the default (-6/10/2), so this only passes
+    // when the current-ruleset reader is actually consulted.
     expect(getMomentumTrackFromSettings()).toEqual({
-      min: -6,
-      max: 10,
-      startingValue: 2,
+      min: -4,
+      max: 8,
+      startingValue: 1,
     });
   });
 });
