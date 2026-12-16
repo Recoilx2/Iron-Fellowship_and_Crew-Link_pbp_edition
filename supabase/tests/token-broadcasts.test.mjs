@@ -104,6 +104,22 @@ describe("token broadcasts migration (#337)", () => {
     );
   });
 
+  it("puts tokens in the realtime publication with full replica identity, like every other broadcast_changes table", () => {
+    const sql = text();
+    assert.ok(
+      /ALTER TABLE public\.tokens REPLICA IDENTITY FULL/i.test(sql),
+      "tokens do not carry REPLICA IDENTITY FULL"
+    );
+    assert.ok(
+      /ALTER PUBLICATION supabase_realtime ADD TABLE public\.tokens/i.test(sql),
+      "tokens are not added to the supabase_realtime publication"
+    );
+    assert.ok(
+      /pg_publication_tables[\s\S]{0,200}tablename = 'tokens'/i.test(sql),
+      "the publication add is not guarded against adding tokens twice"
+    );
+  });
+
   it("refreshes the shared locations topic when a location or NPC starts or stops being shared, so listening players drop or regain its tokens", () => {
     const sql = text();
     assert.ok(

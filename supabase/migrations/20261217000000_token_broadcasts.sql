@@ -181,4 +181,28 @@ CREATE TRIGGER realtime_broadcast_token_visibility_on_npcs
   AFTER UPDATE OF shared_with_players OR DELETE ON public.world_npcs
   FOR EACH ROW EXECUTE FUNCTION private.broadcast_token_visibility_change();
 
+-- Like every other table fed through realtime.broadcast_changes
+-- (campaign_notes, worlds, chat, assistant), tokens need the full
+-- replica identity and a place in the supabase_realtime publication
+-- or broadcast_changes silently drops their rows: CI's direct shared
+-- join never saw a token INSERT while the realtime.send refresh path
+-- worked (#337 diagnosis). The publication may not exist yet when
+-- migrate runs, so create it when missing and never add twice.
+ALTER TABLE public.tokens REPLICA IDENTITY FULL;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    CREATE PUBLICATION supabase_realtime;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'tokens'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.tokens;
+  END IF;
+END $$;
+
 COMMIT;
