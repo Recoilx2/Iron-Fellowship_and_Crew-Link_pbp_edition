@@ -121,10 +121,14 @@ export function LocationMap(props: LocationMapProps) {
   const characterMap = useStore(
     (store) => store.campaigns.currentCampaign.characters.characterMap
   );
+  const npcMap = useStore(
+    (store) => store.worlds.currentWorld.currentWorldNPCs.npcMap
+  );
   const loadTokens = useStore((store) => store.tokens.loadTokens);
   const placeCharacterToken = useStore(
     (store) => store.tokens.placeCharacterToken
   );
+  const placeNpcToken = useStore((store) => store.tokens.placeNpcToken);
   const removePlacedToken = useStore((store) => store.tokens.removeToken);
   const movePlacedToken = useStore((store) => store.tokens.moveToken);
   const tokensOnLocation = useStore((store) =>
@@ -145,12 +149,13 @@ export function LocationMap(props: LocationMapProps) {
     isOnCampaignPage && tokensOnLocation
       ? groupTokensByCell(
           Object.values(tokensOnLocation),
-          Object.fromEntries(
-            Object.entries(characterMap).map(([id, character]) => [
+          Object.fromEntries([
+            ...Object.entries(characterMap).map(([id, character]) => [
               id,
               character.name,
-            ])
-          ),
+            ]),
+            ...Object.entries(npcMap).map(([id, npc]) => [id, npc.name]),
+          ]),
           rows,
           cols
         )
@@ -242,16 +247,20 @@ export function LocationMap(props: LocationMapProps) {
         });
       }
     } else if (mapTool?.type === MapTools.PlaceToken) {
-      // Clicking the cell a character's token stands on removes it;
-      // clicking another cell places it, or moves it there when the
-      // character's token already stands on a different cell. A cell
-      // outside the map is refused: the tool stays armed so a cell on
-      // the map can still be chosen.
+      // Clicking the cell the chosen token stands on removes it;
+      // clicking another cell places it, or moves it there when its
+      // token already stands on a different cell. A cell outside the
+      // map is refused: the tool stays armed so a cell on the map can
+      // still be chosen.
       if (campaignId && tokensOnLocation) {
         const existing = Object.values(tokensOnLocation).find(
           (token) =>
-            token.kind === TokenKind.Character &&
-            token.characterId === mapTool.characterId
+            (mapTool.characterId !== undefined &&
+              token.kind === TokenKind.Character &&
+              token.characterId === mapTool.characterId) ||
+            (mapTool.npcId !== undefined &&
+              token.kind === TokenKind.Npc &&
+              token.npcId === mapTool.npcId)
         );
         if (existing && existing.row === row && existing.col === col) {
           removePlacedToken(campaignId, locationId, existing.id).catch(
@@ -271,14 +280,20 @@ export function LocationMap(props: LocationMapProps) {
               .catch(() => {});
           }
         } else if (!isCellOutOfBounds(row, col, rows, cols)) {
-          placeCharacterToken(
-            campaignId,
-            locationId,
-            mapTool.characterId,
-            row,
-            col
-          )
-            .then(() => setMapTool(undefined))
+          const placed =
+            mapTool.npcId !== undefined
+              ? placeNpcToken(campaignId, locationId, mapTool.npcId, row, col)
+              : mapTool.characterId !== undefined
+                ? placeCharacterToken(
+                    campaignId,
+                    locationId,
+                    mapTool.characterId,
+                    row,
+                    col
+                  )
+                : undefined;
+          placed
+            ?.then(() => setMapTool(undefined))
             .catch(() => {});
         }
       }
@@ -601,6 +616,10 @@ export function LocationMap(props: LocationMapProps) {
           tokenCharacters={Object.entries(characterMap).map(
             ([id, character]) => ({ id, name: character.name })
           )}
+          tokenNpcs={Object.entries(npcMap).map(([id, npc]) => ({
+            id,
+            name: npc.name,
+          }))}
         />
       </Box>
     </Box>

@@ -30,9 +30,10 @@ async function signOut(): Promise<void> {
 }
 
 /**
- * Token rules end to end (tickets #335, #353): tokens belong to a
+ * Token rules end to end (tickets #335, #343, #353): tokens belong to a
  * campaign, so only that campaign's GMs place, move and remove them;
- * its players read them on locations shared with players, and a GM of
+ * its players read them on locations shared with players, and an NPC
+ * token only when its NPC is shared with players too, and a GM of
  * another campaign linked to the same world gets nothing. Fixtures are
  * inserted with the service key; the code under test acts as each
  * person through the tokens API.
@@ -79,6 +80,8 @@ describe.skipIf(!config)("tokens end to end", () => {
     const foreignLocationId = crypto.randomUUID();
     const characterId = crypto.randomUUID();
     const secondCharacterId = crypto.randomUUID();
+    const sharedNpcId = crypto.randomUUID();
+    const hiddenNpcId = crypto.randomUUID();
 
     const insert = async (
       table: string,
@@ -159,6 +162,18 @@ describe.skipIf(!config)("tokens end to end", () => {
       campaign_id: campaignId,
       name: "Token two",
     });
+    await insert("world_npcs", {
+      id: sharedNpcId,
+      world_id: worldId,
+      name: "Shared NPC",
+      shared_with_players: true,
+    });
+    await insert("world_npcs", {
+      id: hiddenNpcId,
+      world_id: worldId,
+      name: "Hidden NPC",
+      shared_with_players: false,
+    });
 
     return {
       gm,
@@ -173,6 +188,8 @@ describe.skipIf(!config)("tokens end to end", () => {
       foreignLocationId,
       characterId,
       secondCharacterId,
+      sharedNpcId,
+      hiddenNpcId,
     };
   }
 
@@ -407,5 +424,179 @@ describe.skipIf(!config)("tokens end to end", () => {
       })
     );
     expect(outsiderShared).toEqual([]);
+  });
+
+  it("lets a campaign GM place, move and remove NPC tokens; a player and a non-member can do none of these", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    const placed = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Npc,
+        npcId: setup.sharedNpcId,
+        row: 1,
+        col: 2,
+      })
+    );
+    expect(placed.npcId).toBe(setup.sharedNpcId);
+    expect({ row: placed.row, col: placed.col }).toEqual({ row: 1, col: 2 });
+
+    // An NPC stands on one location of a campaign at most once.
+    await actAs(setup.gm, () =>
+      expect(
+        placeToken({
+          campaignId: setup.campaignId,
+          locationId: setup.sharedLocationId,
+          kind: TokenKind.Npc,
+          npcId: setup.sharedNpcId,
+          row: 0,
+          col: 0,
+        })
+      ).rejects.toBeTruthy()
+    );
+
+    // The same NPC may still stand on another location.
+    const elsewhere = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.hiddenLocationId,
+        kind: TokenKind.Npc,
+        npcId: setup.sharedNpcId,
+        row: 0,
+        col: 0,
+      })
+    );
+    await actAs(setup.gm, () => removeToken({ tokenId: elsewhere.id }));
+
+    for (const person of [setup.player, setup.outsider]) {
+      await actAs(person, async () => {
+        await expect(
+          placeToken({
+            campaignId: setup.campaignId,
+            locationId: setup.sharedLocationId,
+            kind: TokenKind.Npc,
+            npcId: setup.hiddenNpcId,
+            row: 0,
+            col: 1,
+          })
+        ).rejects.toBeTruthy();
+        await expect(removeToken({ tokenId: placed.id })).rejects.toBeTruthy();
+        // Moving the GM's NPC token is refused too: the update matches no
+        // writable row, so the move call fails.
+        await expect(
+          moveToken({ tokenId: placed.id, row: 5, col: 5 })
+        ).rejects.toBeTruthy();
+      });
+    }
+
+    // The GM's token survives every attempt on its original cell.
+    const stillThere = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      })
+    );
+    expect(stillThere.map((token) => token.id)).toEqual([placed.id]);
+    expect({ row: stillThere[0].row, col: stillThere[0].col }).toEqual({
+      row: 1,
+      col: 2,
+    });
+
+    // The GM moves the NPC token to another cell of the same location.
+    const movedToken = await actAs(setup.gm, () =>
+      moveToken({ tokenId: placed.id, row: 3, col: 4 })
+    );
+    expect(movedToken.id).toBe(placed.id);
+    expect({ row: movedToken.row, col: movedToken.col }).toEqual({
+      row: 3,
+      col: 4,
+    });
+
+    // The GM removes it for good.
+    await actAs(setup.gm, () => removeToken({ tokenId: placed.id }));
+    const afterRemoval = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      })
+    );
+    expect(afterRemoval).toEqual([]);
+  });
+
+  it("shows a player an NPC token only when the location and the NPC are both shared with players", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    const sharedNpcToken = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Npc,
+        npcId: setup.sharedNpcId,
+        row: 0,
+        col: 0,
+      })
+    );
+    const hiddenNpcToken = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Npc,
+        npcId: setup.hiddenNpcId,
+        row: 0,
+        col: 1,
+      })
+    );
+    const hiddenLocationToken = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.hiddenLocationId,
+        kind: TokenKind.Npc,
+        npcId: setup.sharedNpcId,
+        row: 0,
+        col: 0,
+      })
+    );
+
+    // The GM reads every NPC token, hidden NPC and hidden location alike.
+    const gmShared = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      })
+    );
+    expect(gmShared.map((token) => token.id)).toEqual([
+      sharedNpcToken.id,
+      hiddenNpcToken.id,
+    ]);
+
+    // The player on the shared location sees the shared NPC's token and
+    // never the hidden NPC's, though it stands on the same shared map.
+    const playerShared = await actAs(setup.player, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      })
+    );
+    expect(playerShared.map((token) => token.id)).toEqual([sharedNpcToken.id]);
+
+    // A shared NPC on a hidden location is hidden from players too.
+    const playerHidden = await actAs(setup.player, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.hiddenLocationId,
+      })
+    );
+    expect(playerHidden).toEqual([]);
+
+    const gmHidden = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.hiddenLocationId,
+      })
+    );
+    expect(gmHidden.map((token) => token.id)).toEqual([
+      hiddenLocationToken.id,
+    ]);
   });
 });
