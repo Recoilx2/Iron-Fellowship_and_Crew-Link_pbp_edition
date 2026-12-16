@@ -48,17 +48,15 @@ export interface TokensSliceActions {
     col: number
   ) => Promise<Token>;
   /**
-   * Moves a token within its location, or to `newLocationId` when
-   * given (the party token's move between locations, GMs only): the
-   * token is then held under its new location.
+   * Moves a token within its location. Moving the party token to
+   * another location goes through `placePartyToken` above.
    */
   moveToken: (
     campaignId: string,
     locationId: string,
     tokenId: string,
     row: number,
-    col: number,
-    newLocationId?: string
+    col: number
   ) => Promise<Token>;
   removeToken: (
     campaignId: string,

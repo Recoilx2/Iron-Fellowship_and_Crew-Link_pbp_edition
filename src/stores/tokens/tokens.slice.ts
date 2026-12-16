@@ -158,15 +158,8 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (
       return token;
     },
 
-    moveToken: async (campaignId, locationId, tokenId, row, col, newLocationId) => {
-      const token = await moveToken({
-        tokenId,
-        row,
-        col,
-        ...(newLocationId && newLocationId !== locationId
-          ? { locationId: newLocationId }
-          : {}),
-      });
+    moveToken: async (campaignId, locationId, tokenId, row, col) => {
+      const token = await moveToken({ tokenId, row, col });
       keepToken(campaignId, token, locationId);
       return token;
     },

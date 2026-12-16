@@ -266,41 +266,6 @@ describe("tokens slice", () => {
     ).toBeUndefined();
   });
 
-  it("moves a token to another location and keeps it under its new location", async () => {
-    const { draft, slice } = setUpSlice();
-    const placed = token();
-    const moved = token({ locationId: "location-2", row: 4, col: 5 });
-    draft.tokens.tokensByCampaignLocation = {
-      "campaign-1": { "location-1": { "token-1": placed } },
-    };
-    mockedMoveToken.mockResolvedValue(moved);
-
-    const result = await slice.moveToken(
-      "campaign-1",
-      "location-1",
-      "token-1",
-      4,
-      5,
-      "location-2"
-    );
-
-    expect(result).toBe(moved);
-    expect(mockedMoveToken).toHaveBeenCalledWith({
-      tokenId: "token-1",
-      row: 4,
-      col: 5,
-      locationId: "location-2",
-    });
-    expect(
-      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]
-    ).toEqual({});
-    expect(
-      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-2"]?.[
-        "token-1"
-      ]
-    ).toBe(moved);
-  });
-
   it("moves a token to another cell and keeps the row the API returned", async () => {
     const { draft, slice } = setUpSlice();
     const placed = token();

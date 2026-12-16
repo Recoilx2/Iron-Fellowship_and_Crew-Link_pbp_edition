@@ -48,6 +48,7 @@ test.describe("tokens on a location map", () => {
   let campaignId: string;
   let worldId: string;
   let aldaId: string;
+  let secondLocationId: string;
   const campaignName = `E2E Tokens ${Date.now()}`;
 
   test.beforeAll(async () => {
@@ -90,10 +91,11 @@ test.describe("tokens on a location map", () => {
         `e2e: could not create location: ${locationError.message}`
       );
     }
+    secondLocationId = crypto.randomUUID();
     const { error: secondLocationError } = await gm.client
       .from("world_locations")
       .insert({
-        id: crypto.randomUUID(),
+        id: secondLocationId,
         world_id: worldId,
         name: SECOND_LOCATION_NAME,
         shared_with_players: true,
@@ -487,8 +489,20 @@ test.describe("tokens on a location map", () => {
 
       // The GM opens the world's other shared location and puts the
       // party token on a cell there: it moves between locations, so
-      // the player's map of the first location drops it live.
+      // the player's map of the first location drops it live. The
+      // wait pins this location's first token fetch: until it lands
+      // the map holds no token bucket for the location and a token
+      // click is dropped, so clicking on the bare hexagon appearing
+      // would race the listener.
+      const secondLocationTokens = gmPage.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" &&
+          response.url().includes("/rest/v1/tokens") &&
+          response.url().includes(`location_id=eq.${secondLocationId}`),
+        { timeout: 10_000 }
+      );
       await openLocationMap(gmPage, SECOND_LOCATION_NAME);
+      await secondLocationTokens;
       await expect(tokenOnMap(gmPage, "Party")).toHaveCount(0);
       const crossLocationAt = Date.now();
       await clickHexWithTokenTool(gmPage, "Party", 0);
