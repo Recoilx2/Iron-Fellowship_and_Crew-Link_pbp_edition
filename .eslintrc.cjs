@@ -147,13 +147,15 @@ module.exports = {
       },
     },
     {
-      // The quoted-JSON-key ban above applies to test files too (they are
-      // exempt from the console bans, not from this): a mocked test asserting
+      // The quoted-JSON-key ban above applies to the files the console bans
+      // exempt too (tests and the log helpers): a mocked test asserting
       // the quoted form would pass while the query matches no row (PR #514).
       files: [
         "src/**/*.test.{ts,tsx}",
         "src/**/__tests__/**/*.{ts,tsx}",
+        "src/functions/errorReference.ts",
         "supabase/functions/**/*.test.ts",
+        "supabase/functions/gm-assistant/log.ts",
       ],
       rules: {
         "no-restricted-syntax": ["error", ...quotedJsonPathKeySyntax],
