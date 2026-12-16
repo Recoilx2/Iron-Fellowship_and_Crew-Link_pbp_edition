@@ -518,10 +518,26 @@ test.describe("tokens on a location map", () => {
       await openLocationMap(playerPage, SECOND_LOCATION_NAME);
       await expectTokenInHex(playerPage, "Party", 0);
 
+      // Seeing it there only proves this location's listener fetched:
+      // listenToRows also fetches on a failed channel join, before
+      // the subscription is live, so a removal broadcast in that gap
+      // is missed until the 10 s reconcile tick (review round 1: the
+      // removal leg timed out at 6 s). The GM therefore moves the
+      // token to another cell first; the player's map following
+      // within the same 6 s bound proves the new listener is live,
+      // so the removal leg below is a live assertion, not a race
+      // against the join.
+      const secondLocationLiveAt = Date.now();
+      await clickHexWithTokenTool(gmPage, "Party", 1);
+      await expectTokenInHex(gmPage, "Party", 1);
+      await expect(tokenOnMap(gmPage, "Party")).toHaveCount(1);
+      await expectTokenInHexSoon(playerPage, "Party", 1);
+      expect(Date.now() - secondLocationLiveAt).toBeLessThan(10_000);
+
       // Clicking the cell it stands on removes it for the GM, and the
       // player's open map follows with no reload.
       const removalAt = Date.now();
-      await clickHexWithTokenTool(gmPage, "Party", 0);
+      await clickHexWithTokenTool(gmPage, "Party", 1);
       await expect(tokenOnMap(gmPage, "Party")).toHaveCount(0);
       await expect(tokenOnMap(playerPage, "Party")).toHaveCount(0, {
         timeout: 6_000,
