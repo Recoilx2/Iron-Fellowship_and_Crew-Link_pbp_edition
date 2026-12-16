@@ -80,6 +80,34 @@ describe("CreateCampaignDialog", () => {
     expect(createButton()?.disabled).toBe(true);
   });
 
+  it("disables Create until the ruleset catalogue settles, then enables it", async () => {
+    let resolveList: (entries: unknown[]) => void = () => {};
+    listRulesets.mockReturnValue(
+      new Promise((resolve) => {
+        resolveList = resolve as (entries: unknown[]) => void;
+      })
+    );
+
+    await renderDialog();
+
+    expect(createButton()?.disabled).toBe(true);
+
+    await act(async () => {
+      resolveList([
+        {
+          id: "classic",
+          name: "Ironsworn",
+          source: "built-in",
+          hasRow: true,
+          creator: null,
+        },
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(createButton()?.disabled).toBe(false);
+  });
+
   it("offers the catalogue rulesets and an enabled Create when the read succeeds", async () => {
     listRulesets.mockResolvedValue([
       {

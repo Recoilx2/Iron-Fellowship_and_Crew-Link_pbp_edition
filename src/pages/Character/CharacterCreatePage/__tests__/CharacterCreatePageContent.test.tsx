@@ -230,6 +230,21 @@ describe("CharacterCreatePageContent", () => {
     expect(view.textContent).toContain("Create Character");
   });
 
+  it("enables Create Character for a campaign character once the campaign's ruleset loads, with no catalogue read", async () => {
+    const view = renderPage();
+    await settle();
+
+    state.rules.activeRulesetId = "starforged";
+    renderPage();
+    await settle();
+
+    expect(listRulesets).not.toHaveBeenCalled();
+    const createButton = Array.from(view.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Create Character")
+    ) as HTMLButtonElement | undefined;
+    expect(createButton?.disabled).toBe(false);
+  });
+
   it("shows a failure and a retry when the campaign's ruleset load fails", async () => {
     setRuleset.mockRejectedValueOnce(new Error("ruleset load failed"));
 
@@ -335,6 +350,39 @@ describe("CharacterCreatePageContent", () => {
 
     expect(view.textContent).toContain("stats-form");
     expect(view.textContent).toContain("Starforged");
+  });
+
+  it("disables Create Character until the ruleset catalogue settles, then enables it", async () => {
+    searchParams.current = "";
+    let resolveList: (entries: unknown[]) => void = () => {};
+    listRulesets.mockReturnValue(
+      new Promise((resolve) => {
+        resolveList = resolve as (entries: unknown[]) => void;
+      })
+    );
+
+    const view = renderPage();
+    await settle();
+
+    const createButton = Array.from(view.querySelectorAll("button")).find(
+      (button) => button.textContent?.includes("Create Character")
+    ) as HTMLButtonElement | undefined;
+    expect(createButton?.disabled).toBe(true);
+
+    await act(async () => {
+      resolveList([
+        {
+          id: "classic",
+          name: "Ironsworn",
+          source: "built-in",
+          hasRow: true,
+          creator: null,
+        },
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(createButton?.disabled).toBe(false);
   });
 
   it("shows an error and disables Create for a lone character when the catalogue read fails (#302)", async () => {
