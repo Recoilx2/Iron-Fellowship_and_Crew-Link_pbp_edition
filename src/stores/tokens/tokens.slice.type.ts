@@ -27,6 +27,13 @@ export interface TokensSliceActions {
     locationId: string,
     tokenId: string
   ) => Promise<void>;
+  moveToken: (
+    campaignId: string,
+    locationId: string,
+    tokenId: string,
+    row: number,
+    col: number
+  ) => Promise<Token>;
   resetStore: () => void;
 }
 

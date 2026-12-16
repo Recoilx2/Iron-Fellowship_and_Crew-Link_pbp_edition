@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listTokens } from "api-calls/world/tokens/listTokens";
+import { moveToken } from "api-calls/world/tokens/moveToken";
 import { placeToken } from "api-calls/world/tokens/placeToken";
 import { removeToken } from "api-calls/world/tokens/removeToken";
 import { TokenKind, type Token } from "api-calls/world/tokens/_token.type";
@@ -12,10 +13,12 @@ import type {
 } from "stores/tokens/tokens.slice.type";
 
 vi.mock("api-calls/world/tokens/listTokens");
+vi.mock("api-calls/world/tokens/moveToken");
 vi.mock("api-calls/world/tokens/placeToken");
 vi.mock("api-calls/world/tokens/removeToken");
 
 const mockedListTokens = vi.mocked(listTokens);
+const mockedMoveToken = vi.mocked(moveToken);
 const mockedPlaceToken = vi.mocked(placeToken);
 const mockedRemoveToken = vi.mocked(removeToken);
 
@@ -35,9 +38,9 @@ function token(overrides: Partial<Token> = {}): Token {
 }
 
 // Seam under test: the tokens slice holds one campaign's tokens for one
-// location. Placement and removal go to the database through the tokens
-// API (stubbed here; the live tests cover the rules), and the slice
-// reflects exactly what the API returned.
+// location. Placement, movement and removal go to the database through
+// the tokens API (stubbed here; the live tests cover the rules), and the
+// slice reflects exactly what the API returned.
 function setUpSlice() {
   const draft: { tokens: TokensSliceData } = {
     tokens: { ...defaultTokensSlice, tokensByCampaignLocation: {} },
@@ -99,6 +102,54 @@ describe("tokens slice", () => {
     expect(
       draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
         "token-2"
+      ]
+    ).toBe(placed);
+  });
+
+  it("moves a token to another cell and keeps the row the API returned", async () => {
+    const { draft, slice } = setUpSlice();
+    const placed = token();
+    const moved = token({ row: 4, col: 5 });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "token-1": placed } },
+    };
+    mockedMoveToken.mockResolvedValue(moved);
+
+    const result = await slice.moveToken(
+      "campaign-1",
+      "location-1",
+      "token-1",
+      4,
+      5
+    );
+
+    expect(result).toBe(moved);
+    expect(mockedMoveToken).toHaveBeenCalledWith({
+      tokenId: "token-1",
+      row: 4,
+      col: 5,
+    });
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "token-1"
+      ]
+    ).toBe(moved);
+  });
+
+  it("keeps the token on its cell when the move fails", async () => {
+    const { draft, slice } = setUpSlice();
+    const placed = token();
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "token-1": placed } },
+    };
+    mockedMoveToken.mockRejectedValue(new Error("denied"));
+
+    await expect(
+      slice.moveToken("campaign-1", "location-1", "token-1", 4, 5)
+    ).rejects.toThrow("denied");
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "token-1"
       ]
     ).toBe(placed);
   });
