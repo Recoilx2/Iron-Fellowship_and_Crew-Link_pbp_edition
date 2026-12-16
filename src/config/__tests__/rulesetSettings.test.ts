@@ -60,6 +60,7 @@ describe("ruleset settings", () => {
       "momentumBurn",
       "progressTracks",
       "oracleThresholds",
+      "journeyPrompt",
     ]);
     for (const setting of RULESET_SETTINGS) {
       const expected =
@@ -95,6 +96,8 @@ describe("ruleset settings", () => {
       "Scene Challenge",
     ]);
     expect(settingFor(loaded(), "oracleThresholds")).toEqual({});
+    // The journey prompt is off until a ruleset sets it (#341).
+    expect(settingFor(loaded(), "journeyPrompt")).toBeNull();
   });
 
   it("computes a default from the loaded ruleset's content", () => {
@@ -122,6 +125,10 @@ describe("ruleset settings", () => {
       actionTotalCap: 12,
       momentumBurn: { liftOnTie: true },
       progressTracks: ["Oath", "Trail"],
+      journeyPrompt: {
+        hexes: 3,
+        moveId: "move:classic/adventure/reach_your_destination",
+      },
     });
 
     expect(settingFor(ruleset, "actionTotalCap")).toBe(12);
@@ -135,6 +142,10 @@ describe("ruleset settings", () => {
       negativeMomentumCancels: true,
     });
     expect(settingFor(ruleset, "progressTracks")).toEqual(["Oath", "Trail"]);
+    expect(settingFor(ruleset, "journeyPrompt")).toEqual({
+      hexes: 3,
+      moveId: "move:classic/adventure/reach_your_destination",
+    });
   });
 
   it("falls back to the default for a malformed stored value", () => {
@@ -169,6 +180,21 @@ describe("ruleset settings", () => {
         "oracleThresholds",
       ),
     ).toEqual({});
+
+    // A journey prompt without a positive hex count and a move id is
+    // off, not half-on.
+    for (const journeyPrompt of [
+      { hexes: 0, moveId: "move:frontier/fate" },
+      { hexes: 3, moveId: "" },
+      { hexes: 3 },
+      { moveId: "move:frontier/fate" },
+      "every 3 hexes",
+    ]) {
+      expect(
+        settingFor(loaded({ journeyPrompt }), "journeyPrompt"),
+        JSON.stringify(journeyPrompt),
+      ).toBeNull();
+    }
   });
 
   it("lets a config file's x-mechanics win over the default", () => {

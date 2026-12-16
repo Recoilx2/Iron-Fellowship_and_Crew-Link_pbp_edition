@@ -11,6 +11,17 @@ export interface MomentumBurnSettings {
   negativeMomentumCancels: boolean;
 }
 
+/**
+ * The journey prompt (#341): every `hexes` hexes the party token
+ * travels within a location, prompt the party to roll the move named
+ * by `moveId`. Posting that prompt is a later ticket (#346); this
+ * setting only counts the travel.
+ */
+export interface JourneyPromptSetting {
+  hexes: number;
+  moveId: string;
+}
+
 /** Every value a ruleset setting can hold, keyed by the setting's name. */
 export interface RulesetSettingsValues {
   actionTotalCap: number;
@@ -18,6 +29,8 @@ export interface RulesetSettingsValues {
   progressTracks: string[];
   /** Ask-the-oracle odds to Datasworn oracle table ids. */
   oracleThresholds: Partial<Record<AskTheOracle, string>>;
+  /** The journey prompt, or null when the ruleset turns it off. */
+  journeyPrompt: JourneyPromptSetting | null;
 }
 
 export type RulesetSettingName = keyof RulesetSettingsValues;
@@ -134,6 +147,26 @@ function normalizeOracleThresholds(
   return thresholds;
 }
 
+function normalizeJourneyPrompt(
+  stored: unknown,
+  fallback: JourneyPromptSetting | null,
+): JourneyPromptSetting | null {
+  if (!isRecord(stored)) {
+    return fallback;
+  }
+  const { hexes, moveId } = stored;
+  if (
+    typeof hexes !== "number" ||
+    !Number.isInteger(hexes) ||
+    hexes <= 0 ||
+    typeof moveId !== "string" ||
+    moveId.trim().length === 0
+  ) {
+    return fallback;
+  }
+  return { hexes, moveId };
+}
+
 /**
  * The registry of ruleset settings (#274): today's `x-mechanics` knobs as
  * named settings with defaults. A stored ruleset's `settings` (a database
@@ -188,6 +221,14 @@ export const RULESET_SETTINGS: readonly AnyRulesetSettingDefinition[] = [
       "Ask-the-oracle odds overridden to Datasworn oracle table ids, merged over the shipped ids.",
     default: {},
     normalize: normalizeOracleThresholds,
+  },
+  {
+    name: "journeyPrompt",
+    type: "object",
+    description:
+      "Every N hexes the party token travels, prompt the party to roll this move. Off until a ruleset sets both.",
+    default: null,
+    normalize: normalizeJourneyPrompt,
   },
 ];
 

@@ -4,6 +4,7 @@ import { defaultTokensSlice } from "./tokens.slice.default";
 import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
 import { currentUserIsGm } from "stores/currentUserIsGm";
 import { logError } from "functions/errorReference";
+import { advanceJourneyCounter } from "api-calls/world/tokens/advanceJourneyCounter";
 import { assignPartyTokenHolder } from "api-calls/world/tokens/assignPartyTokenHolder";
 import { getPartyToken } from "api-calls/world/tokens/getPartyToken";
 import { moveToken } from "api-calls/world/tokens/moveToken";
@@ -11,6 +12,8 @@ import { placeToken } from "api-calls/world/tokens/placeToken";
 import { removeToken } from "api-calls/world/tokens/removeToken";
 import { TokenKind } from "api-calls/world/tokens/_token.type";
 import type { Token } from "api-calls/world/tokens/_token.type";
+import { getCurrentRuleset, settingFor } from "config/rulesetSettings";
+import { hexStepsBetween, type HexCell } from "functions/journeyCounter";
 
 function tokensFor(
   state: Record<string, Record<string, Record<string, Token>>>,
@@ -77,6 +80,37 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (
     });
     keepToken(campaignId, token);
     return token;
+  };
+
+  // The mover's client advances the campaign's journey counter for a
+  // party-token move within one location (#341): the hex steps come
+  // from the token's old and new cells, and the database adds them to
+  // the counter and resets it at the setting's N. A failed advance
+  // never unmoves the token — the move already stands — so it is
+  // logged, not thrown. The "prompt now" signal it returns is
+  // consumed by the prompt posting (#346).
+  const advanceJourney = async (
+    campaignId: string,
+    from: HexCell,
+    to: Token
+  ) => {
+    const journeyPrompt = settingFor(getCurrentRuleset(), "journeyPrompt");
+    if (!journeyPrompt) {
+      return;
+    }
+    const steps = hexStepsBetween(from, to);
+    if (steps <= 0) {
+      return;
+    }
+    try {
+      await advanceJourneyCounter({
+        campaignId,
+        steps,
+        hexes: journeyPrompt.hexes,
+      });
+    } catch (error) {
+      logError("tokens.slice", error);
+    }
   };
 
   return {
@@ -156,12 +190,29 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (
         ...(existing.locationId !== locationId ? { locationId } : {}),
       });
       keepToken(campaignId, token, existing.locationId);
+      // A move within the location counts toward the journey; putting
+      // the token on another location adds nothing.
+      if (existing.locationId === locationId) {
+        await advanceJourney(campaignId, existing, token);
+      }
       return token;
     },
 
     moveToken: async (campaignId, locationId, tokenId, row, col) => {
+      const before =
+        tokensFor(
+          getState().tokens.tokensByCampaignLocation,
+          campaignId,
+          locationId
+        )[tokenId];
       const token = await moveToken({ tokenId, row, col });
       keepToken(campaignId, token, locationId);
+      // Only a party token's move counts toward the journey, and
+      // only from a cell this slice held it on: character and NPC
+      // moves never advance the counter.
+      if (before && token.kind === TokenKind.Party) {
+        await advanceJourney(campaignId, before, token);
+      }
       return token;
     },
 

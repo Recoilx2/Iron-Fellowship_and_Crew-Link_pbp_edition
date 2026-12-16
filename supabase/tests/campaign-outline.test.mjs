@@ -52,6 +52,7 @@ describe("campaign outline migration (#131)", () => {
       "20261219000000_party_token.sql",
       "20261220000000_token_party_holder.sql",
       "20261221000000_token_movement_switch.sql",
+      "20261222000000_journey_counter.sql",
     ]);
     // Later migrations (the search trigram index among them) sort after the
     // outline, so they are excluded here. Each new migration re-adds this

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { advanceJourneyCounter } from "api-calls/world/tokens/advanceJourneyCounter";
 import { assignPartyTokenHolder } from "api-calls/world/tokens/assignPartyTokenHolder";
 import { getPartyToken } from "api-calls/world/tokens/getPartyToken";
 import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
@@ -7,6 +8,7 @@ import { moveToken } from "api-calls/world/tokens/moveToken";
 import { placeToken } from "api-calls/world/tokens/placeToken";
 import { removeToken } from "api-calls/world/tokens/removeToken";
 import { TokenKind, type Token } from "api-calls/world/tokens/_token.type";
+import { registerCurrentRulesetReader } from "config/rulesetSettings";
 import { createTokensSlice } from "stores/tokens/tokens.slice";
 import { defaultTokensSlice } from "stores/tokens/tokens.slice.default";
 import type {
@@ -14,6 +16,7 @@ import type {
   TokensSliceData,
 } from "stores/tokens/tokens.slice.type";
 
+vi.mock("api-calls/world/tokens/advanceJourneyCounter");
 vi.mock("api-calls/world/tokens/assignPartyTokenHolder");
 vi.mock("api-calls/world/tokens/getPartyToken");
 vi.mock("api-calls/world/tokens/listenToTokens");
@@ -21,6 +24,7 @@ vi.mock("api-calls/world/tokens/moveToken");
 vi.mock("api-calls/world/tokens/placeToken");
 vi.mock("api-calls/world/tokens/removeToken");
 
+const mockedAdvanceJourneyCounter = vi.mocked(advanceJourneyCounter);
 const mockedAssignPartyTokenHolder = vi.mocked(assignPartyTokenHolder);
 const mockedGetPartyToken = vi.mocked(getPartyToken);
 const mockedListenToTokens = vi.mocked(listenToTokens);
@@ -65,7 +69,23 @@ function setUpSlice() {
 describe("tokens slice", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // No ruleset loaded: the journey prompt reads off unless a test
+    // registers one below.
+    registerCurrentRulesetReader(() => undefined);
+    mockedAdvanceJourneyCounter.mockResolvedValue(null);
   });
+
+  /** The current ruleset carries a journey prompt of every 3 hexes. */
+  function journeyPromptOn() {
+    registerCurrentRulesetReader(() => ({
+      settings: {
+        journeyPrompt: {
+          hexes: 3,
+          moveId: "move:classic/adventure/reach_your_destination",
+        },
+      },
+    }));
+  }
 
   it("places a character token and keeps the row the API returned", async () => {
     const { draft, slice } = setUpSlice();
@@ -455,5 +475,187 @@ describe("tokens slice", () => {
 
     unsubscribe();
     expect(unsubscribed).toBe(true);
+  });
+
+  // The journey counter (#341): only the mover's client advances it,
+  // only for a party-token move within one location, and only while
+  // the ruleset's journey prompt setting is on. Posting the prompt
+  // itself is #346; here the database call is stubbed.
+  it("advances the journey counter by the hex steps when the party token moves within its location", async () => {
+    journeyPromptOn();
+    const { draft, slice } = setUpSlice();
+    const placed = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      row: 2,
+      col: 2,
+    });
+    const moved = token({ ...placed, row: 2, col: 4 });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "party-1": placed } },
+    };
+    mockedMoveToken.mockResolvedValue(moved);
+
+    const result = await slice.moveToken(
+      "campaign-1",
+      "location-1",
+      "party-1",
+      2,
+      4
+    );
+
+    expect(result).toBe(moved);
+    expect(mockedAdvanceJourneyCounter).toHaveBeenCalledWith({
+      campaignId: "campaign-1",
+      steps: 2,
+      hexes: 3,
+    });
+  });
+
+  it("advances the journey counter when placePartyToken moves the party token within its location", async () => {
+    journeyPromptOn();
+    const { draft, slice } = setUpSlice();
+    const standing = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      row: 2,
+      col: 2,
+    });
+    const moved = token({ ...standing, row: 3, col: 2 });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "party-1": standing } },
+    };
+    mockedMoveToken.mockResolvedValue(moved);
+
+    await slice.placePartyToken("campaign-1", "location-1", 3, 2);
+
+    expect(mockedAdvanceJourneyCounter).toHaveBeenCalledWith({
+      campaignId: "campaign-1",
+      steps: 1,
+      hexes: 3,
+    });
+  });
+
+  it("advances nothing for character or NPC token moves", async () => {
+    journeyPromptOn();
+    const { draft, slice } = setUpSlice();
+    const characterToken = token({ row: 2, col: 2 });
+    const npcToken = token({
+      id: "token-2",
+      kind: TokenKind.Npc,
+      npcId: "npc-1",
+      characterId: undefined,
+      row: 2,
+      col: 3,
+    });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": {
+        "location-1": { "token-1": characterToken, "token-2": npcToken },
+      },
+    };
+    mockedMoveToken
+      .mockResolvedValueOnce(token({ row: 2, col: 5 }))
+      .mockResolvedValueOnce(token({ ...npcToken, row: 2, col: 6 }));
+
+    await slice.moveToken("campaign-1", "location-1", "token-1", 2, 5);
+    await slice.moveToken("campaign-1", "location-1", "token-2", 2, 6);
+
+    expect(mockedAdvanceJourneyCounter).not.toHaveBeenCalled();
+  });
+
+  it("advances nothing for placing the party token, removing it, or moving it to another location", async () => {
+    journeyPromptOn();
+    const { draft, slice } = setUpSlice();
+    const placed = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      row: 1,
+      col: 2,
+    });
+    mockedGetPartyToken.mockResolvedValue(null);
+    mockedPlaceToken.mockResolvedValue(placed);
+
+    await slice.placePartyToken("campaign-1", "location-1", 1, 2);
+    expect(mockedAdvanceJourneyCounter).not.toHaveBeenCalled();
+
+    // Moving it to another location through placePartyToken adds
+    // nothing either.
+    const standingElsewhere = token({
+      ...placed,
+      locationId: "location-2",
+      row: 0,
+      col: 0,
+    });
+    const movedElsewhere = token({
+      ...standingElsewhere,
+      locationId: "location-1",
+      row: 4,
+      col: 4,
+    });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-2": { "party-1": standingElsewhere } },
+    };
+    mockedMoveToken.mockResolvedValue(movedElsewhere);
+    await slice.placePartyToken("campaign-1", "location-1", 4, 4);
+    expect(mockedAdvanceJourneyCounter).not.toHaveBeenCalled();
+
+    mockedRemoveToken.mockResolvedValue(undefined);
+    await slice.removeToken("campaign-1", "location-1", "party-1");
+    expect(mockedAdvanceJourneyCounter).not.toHaveBeenCalled();
+  });
+
+  it("advances nothing for a party token move while the journey prompt setting is off", async () => {
+    const { draft, slice } = setUpSlice();
+    const placed = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      row: 2,
+      col: 2,
+    });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "party-1": placed } },
+    };
+    mockedMoveToken.mockResolvedValue(token({ ...placed, row: 2, col: 6 }));
+
+    await slice.moveToken("campaign-1", "location-1", "party-1", 2, 6);
+
+    expect(mockedAdvanceJourneyCounter).not.toHaveBeenCalled();
+  });
+
+  it("still keeps the moved party token when advancing the journey counter fails", async () => {
+    journeyPromptOn();
+    const { draft, slice } = setUpSlice();
+    const placed = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      row: 2,
+      col: 2,
+    });
+    const moved = token({ ...placed, row: 2, col: 4 });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "party-1": placed } },
+    };
+    mockedMoveToken.mockResolvedValue(moved);
+    mockedAdvanceJourneyCounter.mockRejectedValue(new Error("denied"));
+
+    const result = await slice.moveToken(
+      "campaign-1",
+      "location-1",
+      "party-1",
+      2,
+      4
+    );
+
+    expect(result).toBe(moved);
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "party-1"
+      ]
+    ).toBe(moved);
   });
 });
