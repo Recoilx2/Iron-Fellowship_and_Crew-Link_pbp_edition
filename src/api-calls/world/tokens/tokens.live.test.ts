@@ -34,8 +34,8 @@ async function signOut(): Promise<void> {
  * campaign, so only that campaign's GMs place, move and remove them;
  * its players read them on locations shared with players, and a GM of
  * another campaign linked to the same world gets nothing. Fixtures are
- * inserted with the service
- * key; the code under test acts as each person through the tokens API.
+ * inserted with the service key; the code under test acts as each
+ * person through the tokens API.
  */
 describe.skipIf(!config)("tokens end to end", () => {
   const cfg = config as LiveStackConfig;
@@ -227,7 +227,7 @@ describe.skipIf(!config)("tokens end to end", () => {
       });
     }
 
-    // The GM's token survives both attempts on its original cell.
+    // The GM's token survives every attempt on its original cell.
     const stillThere = await actAs(setup.gm, () =>
       listTokens({
         campaignId: setup.campaignId,

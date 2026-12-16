@@ -22,11 +22,6 @@ export interface TokensSliceActions {
     row: number,
     col: number
   ) => Promise<Token>;
-  removeToken: (
-    campaignId: string,
-    locationId: string,
-    tokenId: string
-  ) => Promise<void>;
   moveToken: (
     campaignId: string,
     locationId: string,
@@ -34,6 +29,11 @@ export interface TokensSliceActions {
     row: number,
     col: number
   ) => Promise<Token>;
+  removeToken: (
+    campaignId: string,
+    locationId: string,
+    tokenId: string
+  ) => Promise<void>;
   resetStore: () => void;
 }
 

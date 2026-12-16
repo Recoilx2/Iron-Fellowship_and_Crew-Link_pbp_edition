@@ -270,7 +270,7 @@ export function LocationMap(props: LocationMapProps) {
               .then(() => setMapTool(undefined))
               .catch(() => {});
           }
-        } else {
+        } else if (!isCellOutOfBounds(row, col, rows, cols)) {
           placeCharacterToken(
             campaignId,
             locationId,
