@@ -17,7 +17,9 @@ import {
  * a location's map on the campaign page shows the panel beside the
  * map, with the same characters and highlights as the sidebar panel;
  * the same map on a world's own page, or on the world tab of a
- * character sheet in the campaign, shows no panel at all.
+ * character sheet in the campaign, shows no panel at all. Below md
+ * the beside-map panel is hidden with the sidebar (#356), so a
+ * phone's map keeps its full width.
  *
  * Nothing here may skip: setup throws without a running stack copy, so
  * a misconfigured run fails instead of passing silently.
@@ -213,5 +215,37 @@ test.describe("party panel next to an open location map", () => {
     await page.getByText(LOCATION_NAME).first().click();
     await expect(page.locator("polygon.hexagon").first()).toBeVisible();
     await expect(panels(page)).toHaveCount(0);
+  });
+
+  test("hides beside the map on a phone, with the sidebar (#356)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInAs(page, config, gm, campaignUrl(campaignId));
+
+    // Phones reach Locations from the bottom bar's World screen
+    // (the my-notes.spec.ts pattern): the campaign tabs are hidden.
+    const worldAction = page.getByRole("button", {
+      name: "World",
+      exact: true,
+    });
+    await expect(worldAction).toBeVisible();
+    await worldAction.click();
+    const sections = page.getByRole("tablist", {
+      name: "World sections",
+    });
+    await sections.getByRole("tab", { name: "Locations" }).click();
+    await expect(page.getByText(LOCATION_NAME).first()).toBeVisible();
+    await page.getByText(LOCATION_NAME).first().click();
+    await expect(page.locator("polygon.hexagon").first()).toBeVisible();
+
+    // Below md no party panel shows beside the (full-width) map --
+    // hidden with the sidebar, per #356. The sidebar panel's DOM
+    // node is still there, hidden by SectionWithSidebar; the
+    // beside-map one is not mounted at all.
+    const all = panels(page);
+    for (let i = 0; i < (await all.count()); i++) {
+      await expect(all.nth(i)).toBeHidden();
+    }
   });
 });

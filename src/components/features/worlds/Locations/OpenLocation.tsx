@@ -10,6 +10,8 @@ import {
   Tabs,
   TextField,
   Tooltip,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 import DeleteIcon from "@mui/icons-material/Delete";
 import { useConfirm } from "material-ui-confirm";
@@ -77,8 +79,11 @@ export function OpenLocation(props: OpenLocationProps) {
   // The party panel shows beside an open map only on the campaign
   // page, matched by route (#335's hook): a character sheet sets the
   // same current campaign in the store, so the store cannot tell a
-  // campaign's world tab from a sheet's.
+  // campaign's world tab from a sheet's. Below md it is hidden with
+  // the sidebar (#356), so a phone's map keeps its full width.
   const isOnCampaignPage = useIsOnCampaignPage();
+  const theme = useTheme();
+  const isAtLeastMd = useMediaQuery(theme.breakpoints.up("md"));
 
   // Todo - replace with world type from datasworn once released
   const settingId = useRulesetProfile().world.locationConfigKey;
@@ -298,8 +303,10 @@ export function OpenLocation(props: OpenLocationProps) {
                   panel component itself (#345), composed a second
                   time here on the campaign page only; the map slot
                   shrinks (and its existing sideways scroll takes
-                  over) rather than the panel giving up its width. */}
-              {isOnCampaignPage && <PartyPanel />}
+                  over) rather than the panel giving up its width.
+                  Below md the panel is hidden with the sidebar
+                  (#356), leaving the phone's map its full width. */}
+              {isOnCampaignPage && isAtLeastMd && <PartyPanel />}
             </Box>
           )}
 
