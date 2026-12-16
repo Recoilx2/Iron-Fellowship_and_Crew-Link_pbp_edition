@@ -124,7 +124,9 @@ export function LocationMap(props: LocationMapProps) {
   const npcMap = useStore(
     (store) => store.worlds.currentWorld.currentWorldNPCs.npcMap
   );
-  const loadTokens = useStore((store) => store.tokens.loadTokens);
+  const subscribeToTokens = useStore(
+    (store) => store.tokens.subscribeToTokens
+  );
   const placeCharacterToken = useStore(
     (store) => store.tokens.placeCharacterToken
   );
@@ -137,11 +139,14 @@ export function LocationMap(props: LocationMapProps) {
       : undefined
   );
 
+  // Tokens follow the map live while it is open on the campaign page:
+  // the listener's first fetch loads them, and placements, moves,
+  // removals and sharing changes arrive without a reload.
   useEffect(() => {
     if (isOnCampaignPage && campaignId) {
-      loadTokens(campaignId, locationId).catch(() => {});
+      return subscribeToTokens(campaignId, locationId);
     }
-  }, [isOnCampaignPage, campaignId, locationId, loadTokens]);
+  }, [isOnCampaignPage, campaignId, locationId, subscribeToTokens, isCampaignGm]);
 
   const canPlaceTokens = isOnCampaignPage && isCampaignGm;
 

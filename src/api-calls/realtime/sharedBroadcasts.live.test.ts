@@ -8,6 +8,7 @@ import {
   listenToRows,
 } from "api-calls/realtime/listenToRows";
 import {
+  campaignBroadcastBindings,
   campaignGmTopic,
   campaignSharedTopic,
 } from "api-calls/realtime/sharedTopics";
@@ -110,6 +111,84 @@ describe.skipIf(!config)("private broadcast topics against the local stack", () 
     await ensureCampaign(cfg, campaignId);
     await grantMembership(cfg, campaignId, gm.userId, "gm");
     await grantMembership(cfg, campaignId, player.userId, "player");
+  }
+
+  // A world linked to the roster campaign, with a shared and a hidden
+  // location, a character per person, and a shared and a hidden NPC:
+  // the fixtures token routing (#337) decides between.
+  async function setUpTokenWorld() {
+    const admin = adminClient(cfg);
+    const worldId = randomCampaignId();
+    const sharedLocationId = randomCampaignId();
+    const hiddenLocationId = randomCampaignId();
+    const characterId = randomCampaignId();
+    const secondCharacterId = randomCampaignId();
+    const sharedNpcId = randomCampaignId();
+    const hiddenNpcId = randomCampaignId();
+    const insert = async (
+      table: string,
+      row: Record<string, unknown>
+    ): Promise<void> => {
+      const { error } = await admin.from(table).insert(row);
+      expect(error).toBeNull();
+    };
+    await insert("worlds", {
+      id: worldId,
+      name: "Token broadcast world",
+      setting_key: "ironlands",
+      owner_ids: [gm.userId],
+    });
+    const linked = await admin
+      .from("campaigns")
+      .update({ world_id: worldId })
+      .eq("id", campaignId);
+    expect(linked.error).toBeNull();
+    await insert("world_locations", {
+      id: sharedLocationId,
+      world_id: worldId,
+      name: "Shared token location",
+      shared_with_players: true,
+    });
+    await insert("world_locations", {
+      id: hiddenLocationId,
+      world_id: worldId,
+      name: "Hidden token location",
+      shared_with_players: false,
+    });
+    await insert("characters", {
+      id: characterId,
+      owner_id: player.userId,
+      campaign_id: campaignId,
+      name: "Token broadcast character",
+    });
+    await insert("characters", {
+      id: secondCharacterId,
+      owner_id: gm.userId,
+      campaign_id: campaignId,
+      name: "Second token broadcast character",
+    });
+    await insert("world_npcs", {
+      id: sharedNpcId,
+      world_id: worldId,
+      name: "Shared token NPC",
+      shared_with_players: true,
+    });
+    await insert("world_npcs", {
+      id: hiddenNpcId,
+      world_id: worldId,
+      name: "Hidden token NPC",
+      shared_with_players: false,
+    });
+    return {
+      admin,
+      worldId,
+      sharedLocationId,
+      hiddenLocationId,
+      characterId,
+      secondCharacterId,
+      sharedNpcId,
+      hiddenNpcId,
+    };
   }
 
   it("lets a GM join campaign-gm but refuses a player", { timeout: 90000 }, async () => {
@@ -422,6 +501,264 @@ describe.skipIf(!config)("private broadcast topics against the local stack", () 
       // still fails if this relies on the 10 s reconcile tick alone.
       await waitFor(() => (seen.at(-1)?.length === 0 ? seen : null), 6000);
       expect(Date.now() - started).toBeLessThan(10_000);
+    } finally {
+      stop();
+    }
+  });
+
+  it("routes a token change to the shared topic only when the token is readable, and to the GM topic otherwise", { timeout: 90000 }, async () => {
+    await setUpRoster();
+    const fx = await setUpTokenWorld();
+    const sharedByPlayer = track(
+      join(player.client, campaignSharedTopic(campaignId, "locations"), "*")
+    );
+    const sharedByGm = track(
+      join(gm.client, campaignSharedTopic(campaignId, "locations"), "*")
+    );
+    const gmByGm = track(
+      join(gm.client, campaignGmTopic(campaignId, "locations"), "*")
+    );
+    expect(await settle(sharedByPlayer)).toBe("SUBSCRIBED");
+    expect(await settle(sharedByGm)).toBe("SUBSCRIBED");
+    expect(await settle(gmByGm)).toBe("SUBSCRIBED");
+
+    const insertToken = async (
+      row: Record<string, unknown>
+    ): Promise<string> => {
+      const id = randomCampaignId();
+      const { error } = await fx.admin.from("tokens").insert({ id, ...row });
+      expect(error).toBeNull();
+      return id;
+    };
+
+    // A character token on a shared location is readable by players:
+    // placed, moved and removed on the shared topic, never the GM one.
+    const sharedTokenId = await insertToken({
+      campaign_id: campaignId,
+      location_id: fx.sharedLocationId,
+      kind: "character",
+      character_id: fx.characterId,
+      cell_row: 0,
+      cell_col: 0,
+    });
+    const placed = await waitFor(
+      () =>
+        sharedByPlayer.messages.find(
+          (message) => payloadId(message) === sharedTokenId
+        ) ?? null
+    );
+    expect(placed.event).toBe("INSERT");
+    await waitFor(
+      () =>
+        sharedByGm.messages.find(
+          (message) => payloadId(message) === sharedTokenId
+        ) ?? null
+    );
+
+    // A token on a hidden location reaches GMs only: the full row is
+    // on the GM topic and neither shared join ever sees its id.
+    const hiddenLocationTokenId = await insertToken({
+      campaign_id: campaignId,
+      location_id: fx.hiddenLocationId,
+      kind: "character",
+      character_id: fx.secondCharacterId,
+      cell_row: 1,
+      cell_col: 1,
+    });
+    await waitFor(
+      () =>
+        gmByGm.messages.find(
+          (message) => payloadId(message) === hiddenLocationTokenId
+        ) ?? null
+    );
+    expect(
+      sharedByPlayer.messages.some(
+        (message) => payloadId(message) === hiddenLocationTokenId
+      )
+    ).toBe(false);
+    expect(
+      sharedByGm.messages.some(
+        (message) => payloadId(message) === hiddenLocationTokenId
+      )
+    ).toBe(false);
+
+    // An NPC token on a shared location whose NPC is hidden is hidden
+    // too: GM topic only, exactly like the hidden location.
+    const hiddenNpcTokenId = await insertToken({
+      campaign_id: campaignId,
+      location_id: fx.sharedLocationId,
+      kind: "npc",
+      npc_id: fx.hiddenNpcId,
+      cell_row: 2,
+      cell_col: 2,
+    });
+    await waitFor(
+      () =>
+        gmByGm.messages.find(
+          (message) => payloadId(message) === hiddenNpcTokenId
+        ) ?? null
+    );
+    expect(
+      sharedByPlayer.messages.some(
+        (message) => payloadId(message) === hiddenNpcTokenId
+      )
+    ).toBe(false);
+
+    // Moving the readable token is an UPDATE on the shared topic.
+    const moved = await fx.admin
+      .from("tokens")
+      .update({ cell_row: 3, cell_col: 4 })
+      .eq("id", sharedTokenId);
+    expect(moved.error).toBeNull();
+    const seenMove = await waitFor(
+      () =>
+        sharedByPlayer.messages.find(
+          (message) =>
+            payloadId(message) === sharedTokenId && message.event === "UPDATE"
+        ) ?? null
+    );
+    expect(seenMove.event).toBe("UPDATE");
+    // The GM topic never carried the readable token.
+    expect(
+      gmByGm.messages.some(
+        (message) => payloadId(message) === sharedTokenId
+      )
+    ).toBe(false);
+
+    // Removing it reaches the shared topic as a DELETE.
+    const removed = await fx.admin
+      .from("tokens")
+      .delete()
+      .eq("id", sharedTokenId);
+    expect(removed.error).toBeNull();
+    await waitFor(
+      () =>
+        sharedByPlayer.messages.find(
+          (message) =>
+            payloadId(message) === sharedTokenId && message.event === "DELETE"
+        ) ?? null
+    );
+  });
+
+  it("empties a listening player's tokens within seconds when sharing or membership ends, and restores them when sharing returns", { timeout: 90000 }, async () => {
+    await setUpRoster();
+    const fx = await setUpTokenWorld();
+    const characterTokenId = randomCampaignId();
+    const npcTokenId = randomCampaignId();
+    const tokenRows: Array<Record<string, unknown>> = [
+      {
+        id: characterTokenId,
+        campaign_id: campaignId,
+        location_id: fx.sharedLocationId,
+        kind: "character",
+        character_id: fx.characterId,
+        cell_row: 0,
+        cell_col: 0,
+      },
+      {
+        id: npcTokenId,
+        campaign_id: campaignId,
+        location_id: fx.sharedLocationId,
+        kind: "npc",
+        npc_id: fx.sharedNpcId,
+        cell_row: 1,
+        cell_col: 1,
+      },
+    ];
+    for (const row of tokenRows) {
+      const { error } = await fx.admin.from("tokens").insert(row);
+      expect(error).toBeNull();
+    }
+
+    interface TokenRow {
+      id: string;
+      campaign_id: string;
+      location_id: string;
+      npc_id: string | null;
+      cell_row: number;
+      cell_col: number;
+      updated_at: string;
+    }
+    const seen: Array<Array<TokenRow>> = [];
+    // The production token listener's shape: refresh-only broadcasts on
+    // the locations topics, rows re-read through the player's RLS.
+    const stop = listenToRows<TokenRow>({
+      client: player.client,
+      channelName: "campaign-tokens:player-live",
+      bindings: campaignBroadcastBindings<TokenRow>(
+        campaignId,
+        "locations",
+        () =>
+          broadcastRowsBinding<TokenRow>({
+            table: "tokens",
+            getKey: (row) => row.id,
+            refreshOnly: true,
+          })
+      ),
+      fetchRows: async () => {
+        const { data, error } = await player.client
+          .from("tokens")
+          .select("*")
+          .eq("campaign_id", campaignId)
+          .eq("location_id", fx.sharedLocationId);
+        if (error) throw error;
+        return (data ?? []) as unknown as TokenRow[];
+      },
+      getKey: (row) => row.id,
+      getUpdatedAt: (row) => row.updated_at,
+      onRows: (rows) => seen.push(rows),
+    });
+    try {
+      const hasBoth = () =>
+        seen.at(-1)?.some((row) => row.id === characterTokenId) &&
+        seen.at(-1)?.some((row) => row.id === npcTokenId)
+          ? seen
+          : null;
+      await waitFor(hasBoth);
+
+      // Unsharing the location drops every token on it, in seconds:
+      // a 6 s bound fails if this relies on the 10 s reconcile tick.
+      const unsharedAt = Date.now();
+      const unshared = await fx.admin
+        .from("world_locations")
+        .update({ shared_with_players: false })
+        .eq("id", fx.sharedLocationId);
+      expect(unshared.error).toBeNull();
+      await waitFor(() => (seen.at(-1)?.length === 0 ? seen : null), 6000);
+      expect(Date.now() - unsharedAt).toBeLessThan(10_000);
+
+      // Sharing it again brings the tokens back without a reload.
+      const reshared = await fx.admin
+        .from("world_locations")
+        .update({ shared_with_players: true })
+        .eq("id", fx.sharedLocationId);
+      expect(reshared.error).toBeNull();
+      await waitFor(hasBoth, 6000);
+
+      // Unsharing the NPC drops only that NPC's token; the character
+      // token on the same shared location stays.
+      const npcUnshared = await fx.admin
+        .from("world_npcs")
+        .update({ shared_with_players: false })
+        .eq("id", fx.sharedNpcId);
+      expect(npcUnshared.error).toBeNull();
+      await waitFor(
+        () =>
+          seen.at(-1)?.some((row) => row.id === characterTokenId) &&
+          !seen.at(-1)?.some((row) => row.id === npcTokenId)
+            ? seen
+            : null,
+        6000
+      );
+
+      // Losing campaign membership empties the listener alike.
+      const revoked = await fx.admin
+        .from("campaign_members")
+        .delete()
+        .eq("campaign_id", campaignId)
+        .eq("user_id", player.userId);
+      expect(revoked.error).toBeNull();
+      await waitFor(() => (seen.at(-1)?.length === 0 ? seen : null), 6000);
     } finally {
       stop();
     }

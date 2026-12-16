@@ -13,14 +13,16 @@ import {
 } from "./fixtures";
 
 /**
- * Tokens on a location's hex map (tickets #335, #343, #353): a
+ * Tokens on a location's hex map (tickets #335, #343, #353, #337): a
  * campaign GM places two character tokens from the campaign page's
  * Locations tab, moves one to another cell with the same tool and
  * reloads to see it there, removes it, and reloads to still see the
  * other; the same map on a character sheet's world side shows no
  * tokens, because tokens belong to the campaign page alone. An NPC
  * token is placed the same way from the NPC picker, moved to another
- * cell, and still seen there after a reload.
+ * cell, and still seen there after a reload. With two signed-in
+ * users, a GM's move and removal also reach a player whose map is
+ * already open, with no reload (#337).
  *
  * Nothing here may skip: setup throws without a running stack copy, so a
  * misconfigured run fails instead of passing silently.
@@ -266,5 +268,63 @@ test.describe("tokens on a location map", () => {
     // armed for her, removes it.
     await clickHexWithTokenTool(page, NPC_NAME, 4);
     await expect(tokenOnMap(page, NPC_NAME)).toHaveCount(0);
+  });
+
+  test("a GM moves a token and a player with the map open sees it move without a reload", async ({
+    browser,
+  }) => {
+    const gmContext = await browser.newContext();
+    const playerContext = await browser.newContext();
+    const gmPage = await gmContext.newPage();
+    const playerPage = await playerContext.newPage();
+    try {
+      await signInAs(gmPage, config, gm, campaignUrl(campaignId));
+      await openLocationMap(gmPage);
+      await clickHexWithTokenTool(gmPage, ALDA, 5);
+      await expectTokenInHex(gmPage, ALDA, 5);
+
+      // The player opens the same shared location and sees the token
+      // where it stands; their listener is live from here on.
+      await signInAs(playerPage, config, player, campaignUrl(campaignId));
+      await openLocationMap(playerPage);
+      await expectTokenInHex(playerPage, ALDA, 5);
+
+      // The GM moves the token to another cell; the player's open map
+      // follows without a reload.
+      await clickHexWithTokenTool(gmPage, ALDA, 6);
+      await expectTokenInHex(gmPage, ALDA, 6);
+      await expect
+        .poll(
+          async () => {
+            const hexBox = await playerPage
+              .locator("polygon.hexagon")
+              .nth(6)
+              .boundingBox();
+            const tokenBox = await tokenOnMap(playerPage, ALDA).boundingBox();
+            if (!hexBox || !tokenBox) return false;
+            const centerX = tokenBox.x + tokenBox.width / 2;
+            const centerY = tokenBox.y + tokenBox.height / 2;
+            return (
+              centerX >= hexBox.x &&
+              centerX <= hexBox.x + hexBox.width &&
+              centerY >= hexBox.y &&
+              centerY <= hexBox.y + hexBox.height
+            );
+          },
+          { timeout: 15_000 }
+        )
+        .toBe(true);
+
+      // Clicking the cell it now stands on removes it for the player
+      // too, again with no reload on either side.
+      await clickHexWithTokenTool(gmPage, ALDA, 6);
+      await expect(tokenOnMap(gmPage, ALDA)).toHaveCount(0);
+      await expect(tokenOnMap(playerPage, ALDA)).toHaveCount(0, {
+        timeout: 15_000,
+      });
+    } finally {
+      await playerContext.close().catch(() => {});
+      await gmContext.close().catch(() => {});
+    }
   });
 });

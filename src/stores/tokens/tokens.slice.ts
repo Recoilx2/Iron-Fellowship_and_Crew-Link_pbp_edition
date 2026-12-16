@@ -2,6 +2,9 @@ import type { CreateSliceType } from "stores/store.type";
 import type { TokensSlice } from "./tokens.slice.type";
 import { defaultTokensSlice } from "./tokens.slice.default";
 import { listTokens } from "api-calls/world/tokens/listTokens";
+import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
+import { currentUserIsGm } from "stores/currentUserIsGm";
+import { logError } from "functions/errorReference";
 import { moveToken } from "api-calls/world/tokens/moveToken";
 import { placeToken } from "api-calls/world/tokens/placeToken";
 import { removeToken } from "api-calls/world/tokens/removeToken";
@@ -20,7 +23,10 @@ type PlaceTokenSubject =
   | { kind: TokenKind.Character; characterId: string }
   | { kind: TokenKind.Npc; npcId: string };
 
-export const createTokensSlice: CreateSliceType<TokensSlice> = (set) => {
+export const createTokensSlice: CreateSliceType<TokensSlice> = (
+  set,
+  getState
+) => {
   const placeAndStore = async (
     campaignId: string,
     locationId: string,
@@ -68,6 +74,28 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (set) => {
         };
       });
     },
+
+    subscribeToTokens: (campaignId, locationId) =>
+      listenToTokens(
+        campaignId,
+        locationId,
+        (tokens) => {
+          set((store) => {
+            const byTokenId: Record<string, Token> = {};
+            for (const token of tokens) {
+              byTokenId[token.id] = token;
+            }
+            store.tokens.tokensByCampaignLocation[campaignId] = {
+              ...store.tokens.tokensByCampaignLocation[campaignId],
+              [locationId]: byTokenId,
+            };
+          });
+        },
+        (error) => {
+          logError("tokens.slice", error);
+        },
+        currentUserIsGm(getState())
+      ),
 
     placeCharacterToken: async (campaignId, locationId, characterId, row, col) =>
       placeAndStore(
