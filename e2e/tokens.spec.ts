@@ -28,7 +28,10 @@ import {
  * with no way to move the GM's NPC token (#338). The GM also places,
  * moves and removes the campaign's party token — within a location
  * and to another location — while a player's open map follows live
- * and the player's picker offers no party token (#339).
+ * and the player's picker offers no party token (#339). The GM then
+ * assigns the party token to a player, who moves it live; hands it to
+ * a second player, who alone can move it and whose name the map shows
+ * as holder; and takes it back (#344).
  *
  * Nothing here may skip: setup throws without a running stack copy, so a
  * misconfigured run fails instead of passing silently.
@@ -39,11 +42,13 @@ const SECOND_LOCATION_NAME = "E2E Second Token Location";
 const ALDA = "E2E Alda Tokenhero";
 const BORIN = "E2E Borin Tokenhero";
 const NPC_NAME = "E2E Mira Tokenkeeper";
+const CORA = "E2E Cora Tokenhero";
 
 test.describe("tokens on a location map", () => {
   let config: StackConfig;
   let gm: E2EPerson;
   let player: E2EPerson;
+  let player2: E2EPerson;
   let people: E2EPerson[] = [];
   let campaignId: string;
   let worldId: string;
@@ -55,10 +60,12 @@ test.describe("tokens on a location map", () => {
     config = stackConfig();
     gm = await createPerson(config, "e2e-tokens-gm");
     player = await createPerson(config, "e2e-tokens-player");
-    people = [gm, player];
+    player2 = await createPerson(config, "e2e-tokens-player2");
+    people = [gm, player, player2];
     // Co-op makes the founder a GM of the campaign.
     campaignId = await createCampaignAs(gm, campaignName, "co-op");
     await joinCampaignAs(player, campaignId);
+    await joinCampaignAs(player2, campaignId);
 
     worldId = crypto.randomUUID();
     const { error: worldError } = await gm.client.from("worlds").insert({
@@ -135,6 +142,20 @@ test.describe("tokens on a location map", () => {
     if (borinError) {
       throw new Error(
         `e2e: could not create GM character: ${borinError.message}`
+      );
+    }
+    const { error: coraError } = await player2.client
+      .from("characters")
+      .insert({
+        id: crypto.randomUUID(),
+        owner_id: player2.userId,
+        campaign_id: campaignId,
+        world_id: worldId,
+        name: CORA,
+      });
+    if (coraError) {
+      throw new Error(
+        `e2e: could not create second player character: ${coraError.message}`
       );
     }
     const { error: npcError } = await gm.client.from("world_npcs").insert({
@@ -544,6 +565,136 @@ test.describe("tokens on a location map", () => {
       });
       expect(Date.now() - removalAt).toBeLessThan(10_000);
     } finally {
+      await playerContext.close().catch(() => {});
+      await gmContext.close().catch(() => {});
+    }
+  });
+
+  test("a GM assigns the party token to a player who moves it live, hands it to a second player, then takes it back", async ({
+    browser,
+  }) => {
+    const gmContext = await browser.newContext();
+    const playerContext = await browser.newContext();
+    const player2Context = await browser.newContext();
+    const gmPage = await gmContext.newPage();
+    const playerPage = await playerContext.newPage();
+    const player2Page = await player2Context.newPage();
+    try {
+      // The GM places the party token; nobody holds it yet, so its
+      // label is plain "Party" on every open map.
+      await signInAs(gmPage, config, gm, campaignUrl(campaignId));
+      await openLocationMap(gmPage);
+      await clickHexWithTokenTool(gmPage, "Party", 5);
+      await expectTokenInHex(gmPage, "Party", 5);
+
+      await signInAs(playerPage, config, player, campaignUrl(campaignId));
+      await openLocationMap(playerPage);
+      await expectTokenInHex(playerPage, "Party", 5);
+      await signInAs(player2Page, config, player2, campaignUrl(campaignId));
+      await openLocationMap(player2Page);
+      await expectTokenInHex(player2Page, "Party", 5);
+      // Both players' listeners are live from here: waiting out a
+      // holder move on each open map proves it within the 6 s bound.
+      const assignHolder = async (holderTag: string) => {
+        await gmPage
+          .getByRole("combobox", { name: "Party token holder" })
+          .click();
+        // Exact: the two player tags are prefixes of each other, so a
+        // substring role name matches both options.
+        await gmPage
+          .getByRole("option", { name: holderTag, exact: true })
+          .click();
+      };
+      const armPartyTool = async (page: Page) => {
+        await page.getByRole("button", { name: "Place Token" }).click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole("button", { name: "Party" }).click();
+        await expect(dialog).toBeHidden();
+      };
+
+      // The GM assigns the party token to the first player; the maps
+      // show the first player's name as holder, live.
+      await assignHolder(player.tag);
+      await expect(
+        tokenOnMap(gmPage, `Party (${player.tag})`)
+      ).toBeVisible({ timeout: 6_000 });
+      await expect(
+        tokenOnMap(playerPage, `Party (${player.tag})`)
+      ).toBeVisible({ timeout: 6_000 });
+      await expect(
+        tokenOnMap(player2Page, `Party (${player.tag})`)
+      ).toBeVisible({ timeout: 6_000 });
+
+      // The holder moves it with the party tool; the GM's and the
+      // second player's open maps follow live, still naming the
+      // first player as holder.
+      await clickHexWithTokenTool(playerPage, "Party", 6);
+      await expectTokenInHex(playerPage, "Party", 6);
+      await expectTokenInHexSoon(gmPage, "Party", 6);
+      await expectTokenInHexSoon(player2Page, "Party", 6);
+      await expect(
+        tokenOnMap(gmPage, `Party (${player.tag})`)
+      ).toBeVisible({ timeout: 6_000 });
+
+      // Arm the first player's party tool again, then the GM hands
+      // the token to the second player: with the tool still armed,
+      // the first player's drag is refused and it stays put, while
+      // every map now names the second player as holder.
+      await armPartyTool(playerPage);
+      await assignHolder(player2.tag);
+      await expect(
+        tokenOnMap(gmPage, `Party (${player2.tag})`)
+      ).toBeVisible({ timeout: 6_000 });
+      await playerPage.locator("polygon.hexagon").nth(7).click();
+      await expectTokenInHex(playerPage, "Party", 6);
+      await expectTokenInHex(gmPage, "Party", 6);
+      // Disarm: the Place Token toggle is still selected, so clicking
+      // it again clears the tool (exclusive group passes null) and no
+      // chooser opens.
+      await playerPage.getByRole("button", { name: "Place Token" }).click();
+
+      // The second player moves it; the GM sees it live and the map
+      // shows the second player's name as holder.
+      await clickHexWithTokenTool(player2Page, "Party", 7);
+      await expectTokenInHex(player2Page, "Party", 7);
+      await expectTokenInHex(player2Page, `Party (${player2.tag})`, 7);
+      await expectTokenInHexSoon(gmPage, "Party", 7);
+      await expectTokenInHexSoon(playerPage, "Party", 7);
+      await expect(
+        tokenOnMap(gmPage, `Party (${player2.tag})`)
+      ).toBeVisible({ timeout: 6_000 });
+
+      // Arm the second player's party tool, then the GM takes the
+      // token back: the second player's drag is refused again, and
+      // no holder is named.
+      await armPartyTool(player2Page);
+      await gmPage
+        .getByRole("combobox", { name: "Party token holder" })
+        .click();
+      await gmPage
+        .getByRole("option", { name: "No player (GM moves it)" })
+        .click();
+      await expect(tokenOnMap(gmPage, `Party (${player2.tag})`)).toHaveCount(
+        0,
+        { timeout: 6_000 }
+      );
+      await player2Page.locator("polygon.hexagon").nth(8).click();
+      await expectTokenInHex(player2Page, "Party", 7);
+      await expectTokenInHex(gmPage, "Party", 7);
+      await player2Page.getByRole("button", { name: "Place Token" }).click();
+
+      // Cleanup: the GM removes the party token.
+      await clickHexWithTokenTool(gmPage, "Party", 7);
+      await expect(tokenOnMap(gmPage, "Party")).toHaveCount(0);
+      await expect(tokenOnMap(playerPage, "Party")).toHaveCount(0, {
+        timeout: 6_000,
+      });
+      await expect(tokenOnMap(player2Page, "Party")).toHaveCount(0, {
+        timeout: 6_000,
+      });
+    } finally {
+      await player2Context.close().catch(() => {});
       await playerContext.close().catch(() => {});
       await gmContext.close().catch(() => {});
     }

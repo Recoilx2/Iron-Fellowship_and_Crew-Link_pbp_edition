@@ -44,7 +44,7 @@ export interface MapToolChooserProps {
   canPlaceTokens?: boolean;
   tokenCharacters?: TokenCharacterOption[];
   tokenNpcs?: TokenNpcOption[];
-  /** The picker offers the party token too (campaign GMs only). */
+  /** The picker offers the party token too (campaign GMs, and the player who holds it). */
   canPlacePartyToken?: boolean;
 }
 

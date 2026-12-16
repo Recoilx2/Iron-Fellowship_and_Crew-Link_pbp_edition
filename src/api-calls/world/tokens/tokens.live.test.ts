@@ -9,6 +9,7 @@ import {
   type LivePerson,
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
+import { assignPartyTokenHolder } from "api-calls/world/tokens/assignPartyTokenHolder";
 import { listTokens } from "api-calls/world/tokens/listTokens";
 import { moveToken } from "api-calls/world/tokens/moveToken";
 import { placeToken } from "api-calls/world/tokens/placeToken";
@@ -36,9 +37,10 @@ async function signOut(): Promise<void> {
  * character's token, by its cell alone, on a location shared with
  * players, and removes none. The party token is the GM's alone until
  * it is handed to a player (#344): a campaign holds at most one, a GM
- * moves it by cell and by location, and a player can place, move or
- * delete none of it. Players read tokens on locations shared with
- * players, and an NPC token only when its NPC is shared with players
+ * moves it by cell and by location, and while it has no holder a
+ * player can place, move or delete none of it; the holder moves it by
+ * cell alone and nobody but a GM changes its holder. Players read
+ * tokens on locations shared with players, and an NPC token only when its NPC is shared with players
  * too, and a GM of another campaign linked to the same world gets
  * nothing. Fixtures are inserted with the service key; the code under
  * test acts as each person through the tokens API.
@@ -72,8 +74,9 @@ describe.skipIf(!config)("tokens end to end", () => {
     const gm = await createPerson(cfg, "token-gm");
     const otherGm = await createPerson(cfg, "token-other-gm");
     const player = await createPerson(cfg, "token-player");
+    const player2 = await createPerson(cfg, "token-player2");
     const outsider = await createPerson(cfg, "token-outsider");
-    people.push(gm, otherGm, player, outsider);
+    people.push(gm, otherGm, player, player2, outsider);
 
     const admin = adminClient(cfg);
     const worldId = crypto.randomUUID();
@@ -130,6 +133,11 @@ describe.skipIf(!config)("tokens end to end", () => {
     await insert("campaign_members", {
       campaign_id: campaignId,
       user_id: player.userId,
+      role: "player",
+    });
+    await insert("campaign_members", {
+      campaign_id: campaignId,
+      user_id: player2.userId,
       role: "player",
     });
     await insert("campaign_members", {
@@ -201,6 +209,7 @@ describe.skipIf(!config)("tokens end to end", () => {
       gm,
       otherGm,
       player,
+      player2,
       outsider,
       admin,
       worldId,
@@ -764,19 +773,32 @@ describe.skipIf(!config)("tokens end to end", () => {
       col: 5,
     });
 
-    // The player cannot move or delete the GM's character, NPC or
-    // party tokens, and cannot delete their own token either.
+    // The player cannot move or delete the GM's character or NPC
+    // tokens, and cannot delete their own token either. The party
+    // token above names this player as its holder, so the holder
+    // rule from #344 lets them move it by cell — but still not
+    // delete it.
     await actAs(setup.player, async () => {
-      for (const token of [gmCharacterToken, npcToken, partyToken]) {
+      for (const token of [gmCharacterToken, npcToken]) {
         await expect(
           moveToken({ tokenId: token.id, row: 6, col: 6 })
         ).rejects.toBeTruthy();
         await expect(removeToken({ tokenId: token.id })).rejects.toBeTruthy();
       }
+      const holderMovedParty = await moveToken({
+        tokenId: partyToken.id,
+        row: 6,
+        col: 6,
+      });
+      expect({ row: holderMovedParty.row, col: holderMovedParty.col }).toEqual(
+        { row: 6, col: 6 }
+      );
+      await expect(removeToken({ tokenId: partyToken.id })).rejects.toBeTruthy();
       await expect(removeToken({ tokenId: ownToken.id })).rejects.toBeTruthy();
     });
 
-    // Every token survives those attempts where it stood.
+    // Every token survives those attempts where it stood, except the
+    // party token, which its holder moved to its new cell above.
     const afterAttempts = await actAs(setup.gm, () =>
       listTokens({
         campaignId: setup.campaignId,
@@ -792,7 +814,7 @@ describe.skipIf(!config)("tokens end to end", () => {
     ).toEqual([
       { id: gmCharacterToken.id, row: 0, col: 1 },
       { id: npcToken.id, row: 1, col: 2 },
-      { id: partyToken.id, row: 0, col: 4 },
+      { id: partyToken.id, row: 6, col: 6 },
       { id: ownToken.id, row: 4, col: 5 },
     ]);
   });
@@ -968,9 +990,9 @@ describe.skipIf(!config)("tokens end to end", () => {
       ).rejects.toBeTruthy()
     );
 
-    // Until it is handed to a player (#344), a player can place, move
-    // (by cell or by location) or delete none of it, holder or not:
-    // this token has no holder, and the player is not its holder.
+    // With no holder, a player can place, move (by cell or by
+    // location) or delete none of it: handing it over is #344 below,
+    // and this token has no holder yet.
     await actAs(setup.player, async () => {
       await expect(
         placeToken({
@@ -1088,5 +1110,186 @@ describe.skipIf(!config)("tokens end to end", () => {
       })
     );
     expect(afterRemoval).toEqual([]);
+  });
+
+  it("lets a GM assign the party token to a player who moves it by cell only, hand it to another player, and take it back; a player never changes the holder or the location", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    const placed = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Party,
+        row: 0,
+        col: 0,
+      })
+    );
+    expect(placed.holderId).toBeUndefined();
+
+    // Assigning a non-member is refused, and a player can neither
+    // move the unheld token nor assign it to anyone.
+    await actAs(setup.gm, () =>
+      expect(
+        assignPartyTokenHolder({
+          tokenId: placed.id,
+          holderId: setup.outsider.userId,
+        })
+      ).rejects.toBeTruthy()
+    );
+    await actAs(setup.player, async () => {
+      await expect(moveToken({ tokenId: placed.id, row: 1, col: 1 })).rejects.toBeTruthy();
+      await expect(
+        assignPartyTokenHolder({
+          tokenId: placed.id,
+          holderId: setup.player.userId,
+        })
+      ).rejects.toBeTruthy();
+    });
+
+    // The GM assigns it to the first player; only they (besides GMs)
+    // can move it now, and only by its cell.
+    const assigned = await actAs(setup.gm, () =>
+      assignPartyTokenHolder({
+        tokenId: placed.id,
+        holderId: setup.player.userId,
+      })
+    );
+    expect(assigned.holderId).toBe(setup.player.userId);
+    expect({ row: assigned.row, col: assigned.col }).toEqual({
+      row: 0,
+      col: 0,
+    });
+
+    await actAs(setup.player2, () =>
+      expect(
+        moveToken({ tokenId: placed.id, row: 5, col: 5 })
+      ).rejects.toBeTruthy()
+    );
+
+    const holderMoved = await actAs(setup.player, () =>
+      moveToken({ tokenId: placed.id, row: 1, col: 2 })
+    );
+    expect({ row: holderMoved.row, col: holderMoved.col }).toEqual({
+      row: 1,
+      col: 2,
+    });
+    expect(holderMoved.holderId).toBe(setup.player.userId);
+    expect(holderMoved.locationId).toBe(setup.sharedLocationId);
+
+    // The holder changes only its cell: not its location, not the
+    // holder column (not even to themself out or null), by the API or
+    // by a raw row update either.
+    await actAs(setup.player, async () => {
+      await expect(
+        moveToken({
+          tokenId: placed.id,
+          row: 6,
+          col: 6,
+          locationId: setup.secondSharedLocationId,
+        })
+      ).rejects.toBeTruthy();
+      await expect(
+        assignPartyTokenHolder({
+          tokenId: placed.id,
+          holderId: setup.player2.userId,
+        })
+      ).rejects.toBeTruthy();
+      await expect(
+        assignPartyTokenHolder({ tokenId: placed.id })
+      ).rejects.toBeTruthy();
+      const client = getSupabaseClient();
+      const changeHolder = await client
+        .from("tokens")
+        .update({ holder_id: setup.player2.userId })
+        .eq("id", placed.id);
+      expect(changeHolder.error).not.toBeNull();
+      const changeLocation = await client
+        .from("tokens")
+        .update({ location_id: setup.secondSharedLocationId })
+        .eq("id", placed.id);
+      expect(changeLocation.error).not.toBeNull();
+    });
+
+    const stillHeld = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      })
+    );
+    expect(stillHeld.map((token) => token.id)).toEqual([placed.id]);
+    expect({ row: stillHeld[0].row, col: stillHeld[0].col }).toEqual({
+      row: 1,
+      col: 2,
+    });
+    expect(stillHeld[0].holderId).toBe(setup.player.userId);
+
+    // The GM hands it to the second player: the first can no longer
+    // move it, the new holder can, by cell alone.
+    const handed = await actAs(setup.gm, () =>
+      assignPartyTokenHolder({
+        tokenId: placed.id,
+        holderId: setup.player2.userId,
+      })
+    );
+    expect(handed.holderId).toBe(setup.player2.userId);
+    await actAs(setup.player, () =>
+      expect(
+        moveToken({ tokenId: placed.id, row: 7, col: 7 })
+      ).rejects.toBeTruthy()
+    );
+    const secondHolderMoved = await actAs(setup.player2, () =>
+      moveToken({ tokenId: placed.id, row: 2, col: 3 })
+    );
+    expect({ row: secondHolderMoved.row, col: secondHolderMoved.col }).toEqual({
+      row: 2,
+      col: 3,
+    });
+
+    // The GM takes it back: only GMs move it again.
+    const takenBack = await actAs(setup.gm, () =>
+      assignPartyTokenHolder({ tokenId: placed.id })
+    );
+    expect(takenBack.holderId).toBeUndefined();
+    await actAs(setup.player2, () =>
+      expect(
+        moveToken({ tokenId: placed.id, row: 8, col: 8 })
+      ).rejects.toBeTruthy()
+    );
+    const gmMoved = await actAs(setup.gm, () =>
+      moveToken({ tokenId: placed.id, row: 3, col: 4 })
+    );
+    expect({ row: gmMoved.row, col: gmMoved.col }).toEqual({
+      row: 3,
+      col: 4,
+    });
+
+    // A holder who is no longer a campaign member counts as
+    // unassigned: their moves stop at once, but the stale holder on
+    // the row does not wedge the token — a GM move that leaves the
+    // holder column untouched still goes through.
+    await actAs(setup.gm, () =>
+      assignPartyTokenHolder({
+        tokenId: placed.id,
+        holderId: setup.player.userId,
+      })
+    );
+    const removed = await setup.admin
+      .from("campaign_members")
+      .delete()
+      .eq("campaign_id", setup.campaignId)
+      .eq("user_id", setup.player.userId);
+    expect(removed.error).toBeNull();
+    await actAs(setup.player, () =>
+      expect(
+        moveToken({ tokenId: placed.id, row: 9, col: 9 })
+      ).rejects.toBeTruthy()
+    );
+    const gmMovedAfterRemoval = await actAs(setup.gm, () =>
+      moveToken({ tokenId: placed.id, row: 9, col: 9 })
+    );
+    expect({
+      row: gmMovedAfterRemoval.row,
+      col: gmMovedAfterRemoval.col,
+    }).toEqual({ row: 9, col: 9 });
   });
 });

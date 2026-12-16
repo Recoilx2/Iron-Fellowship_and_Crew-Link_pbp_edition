@@ -1,11 +1,15 @@
 import {
   Box,
   Button,
+  FormControl,
+  InputLabel,
   ListItem,
   ListItemAvatar,
   ListItemButton,
   ListItemText,
   Menu,
+  MenuItem,
+  Select,
 } from "@mui/material";
 import { LocationHexagon, LocationHexagonProps } from "./LocationHexagon";
 import {
@@ -25,7 +29,7 @@ import { LocationWithGMProperties } from "stores/world/currentWorld/locations/lo
 import { useIsOnCampaignPage } from "hooks/useIsOnCampaignPage";
 import { currentUserIsGm } from "stores/currentUserIsGm";
 import { TokenKind } from "api-calls/world/tokens/_token.type";
-import { groupTokensByCell } from "./tokensByCell";
+import { effectivePartyHolderId, groupTokensByCell } from "./tokensByCell";
 import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { locationConfigs } from "config/locations.config";
 import { useRoller } from "stores/appState/useRoller";
@@ -112,9 +116,10 @@ export function LocationMap(props: LocationMapProps) {
 
   // Tokens show only on the campaign page (matched by route, not the
   // store's current campaign, which a character sheet also sets). Its
-  // GMs place any token, the party token included; a player places and
-  // moves only their own character's token. The database enforces the
-  // same rules.
+  // GMs place any token, the party token included, and assign it to a
+  // player; a player places and moves only their own character's token,
+  // and moves the party token by its cell only while they hold it. The
+  // database enforces the same rules.
   const isOnCampaignPage = useIsOnCampaignPage();
   const isCampaignGm = useStore((store) => currentUserIsGm(store));
   const uid = useStore((store) => store.auth.uid);
@@ -137,6 +142,16 @@ export function LocationMap(props: LocationMapProps) {
   const placePartyToken = useStore((store) => store.tokens.placePartyToken);
   const removePlacedToken = useStore((store) => store.tokens.removeToken);
   const movePlacedToken = useStore((store) => store.tokens.moveToken);
+  const assignPartyHolder = useStore(
+    (store) => store.tokens.assignPartyTokenHolder
+  );
+  const campaignUsers = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.users
+  );
+  const campaignGmIds = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.gmIds
+  );
+  const userMap = useStore((store) => store.users.userMap);
   const tokensOnLocation = useStore((store) =>
     campaignId
       ? store.tokens.tokensByCampaignLocation[campaignId]?.[locationId]
@@ -151,6 +166,33 @@ export function LocationMap(props: LocationMapProps) {
       return subscribeToTokens(campaignId, locationId);
     }
   }, [isOnCampaignPage, campaignId, locationId, subscribeToTokens, isCampaignGm]);
+
+  // Member names for the party token holder picker and label come
+  // from the roster preload the current-campaign slice already runs
+  // whenever the campaign is set or updated.
+  const partyTokenOnLocation = tokensOnLocation
+    ? Object.values(tokensOnLocation).find(
+        (token) => token.kind === TokenKind.Party
+      )
+    : undefined;
+  // A holder who is no longer a member counts as unassigned, here as in
+  // the database: only a current member's hold is shown or honoured.
+  const partyHolderId = partyTokenOnLocation
+    ? effectivePartyHolderId(partyTokenOnLocation, campaignUsers)
+    : undefined;
+  const isPartyHolder = !!uid && partyHolderId === uid;
+  // The holder is a player, not a GM (GMs move the token anyway, and
+  // the empty option already reads "No player (GM moves it)"), so
+  // GMs are not offered — except a GM already holding it from before
+  // this filter, who stays listed so the GM can hand it on or back.
+  const partyHolderOptions = (campaignUsers ?? []).filter(
+    (userId) => userId === partyHolderId || !campaignGmIds?.includes(userId)
+  );
+  const memberName = (userId: string): string =>
+    userMap[userId]?.doc?.displayName ??
+    Object.values(characterMap).find((character) => character.uid === userId)
+      ?.name ??
+    "Player";
 
   // The token picker offers a GM every character and NPC in the
   // campaign and the party token, and a player only their own
@@ -170,7 +212,8 @@ export function LocationMap(props: LocationMapProps) {
     : [];
 
   const canPlaceTokens =
-    isOnCampaignPage && (isCampaignGm || ownTokenCharacters.length > 0);
+    isOnCampaignPage &&
+    (isCampaignGm || ownTokenCharacters.length > 0 || isPartyHolder);
 
   const tokensByCell =
     isOnCampaignPage && tokensOnLocation
@@ -182,6 +225,11 @@ export function LocationMap(props: LocationMapProps) {
               character.name,
             ]),
             ...Object.entries(npcMap).map(([id, npc]) => [id, npc.name]),
+            // The party token's holder is named by user id, only while
+            // they are still a campaign member.
+            ...(partyHolderId
+              ? [[partyHolderId, memberName(partyHolderId)]]
+              : []),
           ]),
           rows,
           cols
@@ -280,13 +328,16 @@ export function LocationMap(props: LocationMapProps) {
       // token already stands on a different cell. A cell outside the
       // map is refused: the tool stays armed so a cell on the map can
       // still be chosen. A player may work only through a tool armed
-      // for their own character, never an NPC, the party token or
-      // another player's character; the database enforces the same
-      // rule if a tool for one is ever armed.
+      // for their own character, or for the party token while they
+      // hold it on this location (moving it by cell only, below);
+      // never an NPC, another player's character or a party token
+      // they do not hold. The database enforces the same rule if a
+      // tool for one is ever armed.
       const tokenToolIsAllowed =
         isCampaignGm ||
         (mapTool.characterId !== undefined &&
-          characterMap[mapTool.characterId]?.uid === uid);
+          characterMap[mapTool.characterId]?.uid === uid) ||
+        (mapTool.party === true && isPartyHolder);
       if (!tokenToolIsAllowed) {
         return;
       }
@@ -466,6 +517,51 @@ export function LocationMap(props: LocationMapProps) {
               </Button>
             )}
           </Box>
+          {/* A holder can move the token only on a location shared
+              with players (the database requires it), so the GM
+              assigns it where the holder can actually move it. */}
+          {isOnCampaignPage &&
+            isCampaignGm &&
+            campaignId &&
+            currentLocation?.sharedWithPlayers &&
+            partyTokenOnLocation && (
+              <FormControl
+                size={"small"}
+                sx={{
+                  minWidth: 220,
+                  "& .MuiInputLabel-root, & .MuiSelect-icon": {
+                    color: "#fff",
+                  },
+                  "& .MuiOutlinedInput-notchedOutline": {
+                    borderColor: "#fff",
+                  },
+                }}
+              >
+                <InputLabel id={"party-token-holder-label"}>
+                  Party token holder
+                </InputLabel>
+                <Select
+                  labelId={"party-token-holder-label"}
+                  label={"Party token holder"}
+                  value={partyHolderId ?? ""}
+                  onChange={(event) => {
+                    assignPartyHolder(
+                      campaignId,
+                      partyTokenOnLocation.id,
+                      event.target.value || undefined
+                    ).catch(() => {});
+                  }}
+                  sx={{ color: "#fff" }}
+                >
+                  <MenuItem value={""}>No player (GM moves it)</MenuItem>
+                  {partyHolderOptions.map((userId) => (
+                    <MenuItem key={userId} value={userId}>
+                      {memberName(userId)}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
           <MapOverflowOptionsMenu
             locationId={locationId}
             hasBackgroundImage={!!backgroundImageUrl}
@@ -671,7 +767,7 @@ export function LocationMap(props: LocationMapProps) {
           canPlaceTokens={canPlaceTokens}
           tokenCharacters={tokenCharacters}
           tokenNpcs={tokenNpcs}
-          canPlacePartyToken={isCampaignGm}
+          canPlacePartyToken={isCampaignGm || isPartyHolder}
         />
       </Box>
     </Box>

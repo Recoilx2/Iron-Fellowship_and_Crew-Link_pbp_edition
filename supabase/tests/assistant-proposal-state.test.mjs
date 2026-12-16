@@ -44,6 +44,7 @@ describe("assistant proposal state migration (#148)", () => {
       "20261217000000_token_broadcasts.sql",
       "20261218000000_token_player_policies.sql",
       "20261219000000_party_token.sql",
+      "20261220000000_token_party_holder.sql",
     ]);
     for (const other of readdirSync(dir).filter(
       (f) => /^\d{14}_/.test(f) && f !== stateFile() && !landedLater.has(f)

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TokenKind, type Token } from "api-calls/world/tokens/_token.type";
-import { groupTokensByCell } from "./tokensByCell";
+import { effectivePartyHolderId, groupTokensByCell } from "./tokensByCell";
 
 function token(overrides: Partial<Token> = {}): Token {
   return {
@@ -77,6 +77,69 @@ describe("groupTokensByCell", () => {
     expect(grouped.get("0-0")).toEqual([
       { tokenId: "token-1", name: "Party" },
     ]);
+  });
+
+  it("names a held party token with its holder's name, and a holder with no known name stays plain Party", () => {
+    const grouped = groupTokensByCell(
+      [
+        token({
+          kind: TokenKind.Party,
+          characterId: undefined,
+          holderId: "player-2",
+        }),
+      ],
+      { "player-2": "Rae the Second" },
+      3,
+      4
+    );
+
+    expect(grouped.get("0-0")).toEqual([
+      { tokenId: "token-1", name: "Party (Rae the Second)" },
+    ]);
+
+    const unheld = groupTokensByCell(
+      [
+        token({
+          kind: TokenKind.Party,
+          characterId: undefined,
+          // A holder who is no longer a campaign member is unassigned:
+          // the caller passes no name for them, so no holder is shown.
+          holderId: "former-member",
+        }),
+      ],
+      {},
+      3,
+      4
+    );
+
+    expect(unheld.get("0-0")).toEqual([
+      { tokenId: "token-1", name: "Party" },
+    ]);
+  });
+
+  it("counts a party holder as effective only while they are still a campaign member", () => {
+    const held = token({
+      kind: TokenKind.Party,
+      characterId: undefined,
+      holderId: "player-2",
+    });
+
+    expect(effectivePartyHolderId(held, ["gm-1", "player-2"])).toBe(
+      "player-2"
+    );
+    // Left the campaign (or the roster is not loaded yet): unassigned.
+    expect(effectivePartyHolderId(held, ["gm-1"])).toBeUndefined();
+    expect(effectivePartyHolderId(held, undefined)).toBeUndefined();
+    // No holder, or not the party token: nobody effective.
+    expect(
+      effectivePartyHolderId(
+        token({ kind: TokenKind.Party, characterId: undefined }),
+        ["player-2"]
+      )
+    ).toBeUndefined();
+    expect(
+      effectivePartyHolderId(token({ holderId: "player-2" }), ["player-2"])
+    ).toBeUndefined();
   });
 
   it("does not draw a token on a cell a resize removed", () => {

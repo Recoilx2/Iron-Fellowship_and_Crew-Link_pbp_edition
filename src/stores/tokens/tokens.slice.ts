@@ -4,6 +4,7 @@ import { defaultTokensSlice } from "./tokens.slice.default";
 import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
 import { currentUserIsGm } from "stores/currentUserIsGm";
 import { logError } from "functions/errorReference";
+import { assignPartyTokenHolder } from "api-calls/world/tokens/assignPartyTokenHolder";
 import { getPartyToken } from "api-calls/world/tokens/getPartyToken";
 import { moveToken } from "api-calls/world/tokens/moveToken";
 import { placeToken } from "api-calls/world/tokens/placeToken";
@@ -161,6 +162,15 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (
     moveToken: async (campaignId, locationId, tokenId, row, col) => {
       const token = await moveToken({ tokenId, row, col });
       keepToken(campaignId, token, locationId);
+      return token;
+    },
+
+    assignPartyTokenHolder: async (campaignId, tokenId, holderId) => {
+      const token = await assignPartyTokenHolder({
+        tokenId,
+        ...(holderId ? { holderId } : {}),
+      });
+      keepToken(campaignId, token);
       return token;
     },
 
