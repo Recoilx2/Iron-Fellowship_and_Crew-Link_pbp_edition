@@ -16,13 +16,15 @@
 --
 -- Sharing itself is not a token change, so a second trigger refreshes
 -- the shared locations topic when a location or NPC starts or stops
--- being shared with players, and when one is deleted (its tokens
--- cascade away). Token listeners re-fetch through row
--- level security on that refresh: a player drops the tokens they can
--- no longer read (and regains them when sharing returns), a GM's
--- re-fetch still returns every token, and a member removed from the
--- campaign re-fetches to nothing (the membership trigger already
--- refreshes the locations family, which this file reuses).
+-- being shared with players, and when a shared one is deleted (its
+-- tokens cascade away); a hidden row's delete never reaches the
+-- shared topic at all, not even its id (ADR 0002). The refresh is
+-- id-free: token listeners ignore the payload and re-fetch through
+-- row level security on it, dropping the tokens they can no longer
+-- read (and regaining them when sharing returns); a GM's re-fetch
+-- still returns every token, and a member removed from the campaign
+-- re-fetches to nothing (the membership trigger already refreshes
+-- the locations family, which this file reuses).
 --
 -- Conventions: see supabase/migrations/README.md. This file runs once
 -- against a database that already has the #335 tokens table. Never
@@ -56,6 +58,20 @@ AS $$
     )
   );
 $$;
+
+-- The tokens select policy calls the same helper, so routing and
+-- row-level security read one rule and cannot drift apart. GMs of
+-- the token's campaign read every token; other members read only
+-- tokens the helper calls shared.
+DROP POLICY IF EXISTS "tokens_select_gm_or_shared_member" ON public.tokens;
+CREATE POLICY "tokens_select_gm_or_shared_member" ON public.tokens
+  FOR SELECT TO authenticated USING (
+    private.is_campaign_gm(campaign_id)
+    OR (
+      private.is_campaign_member(campaign_id)
+      AND private.is_token_shared_with_players(campaign_id, location_id, npc_id)
+    )
+  );
 
 -- Token changes publish as refresh signals carrying the token id,
 -- never the row: the token listener is refresh-only (it re-reads
@@ -144,30 +160,26 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  changed_row record;
   wid uuid;
   cid uuid;
-  scope jsonb;
 BEGIN
   IF TG_OP = 'DELETE' THEN
-    -- Deleting the parent cascades its tokens away; refresh so a
-    -- listening player drops them at once instead of on reconcile.
-    changed_row := OLD;
+    -- Cascaded tokens drop at once instead of on reconcile, but a
+    -- hidden row never refreshes the shared topic (ADR 0002).
+    IF NOT OLD.shared_with_players THEN
+      RETURN OLD;
+    END IF;
+    wid := OLD.world_id;
   ELSE
     IF OLD.shared_with_players IS NOT DISTINCT FROM NEW.shared_with_players THEN
       RETURN NEW;
     END IF;
-    changed_row := NEW;
+    wid := NEW.world_id;
   END IF;
-  wid := changed_row.world_id;
   FOR cid IN SELECT id FROM public.campaigns WHERE world_id = wid LOOP
-    IF TG_TABLE_NAME = 'world_locations' THEN
-      scope := jsonb_build_object('campaign_id', cid, 'location_id', changed_row.id);
-    ELSE
-      scope := jsonb_build_object('campaign_id', cid, 'npc_id', changed_row.id);
-    END IF;
     PERFORM private.broadcast_realtime_refresh(
-      'campaign-shared:' || cid || ':locations', scope
+      'campaign-shared:' || cid || ':locations',
+      jsonb_build_object('campaign_id', cid)
     );
   END LOOP;
   IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;

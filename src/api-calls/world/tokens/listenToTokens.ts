@@ -6,6 +6,7 @@ import {
 } from "api-calls/realtime/listenToRows";
 import { campaignBroadcastBindings } from "api-calls/realtime/sharedTopics";
 import type { Token } from "./_token.type";
+import { fetchTokenRows } from "./listTokens";
 import {
   TOKENS_TABLE,
   constructTokensChannelName,
@@ -47,18 +48,7 @@ export function listenToTokens(
         }),
       isGM
     ),
-    fetchRows: async () => {
-      const { data, error } = await client
-        .from(TOKENS_TABLE)
-        .select("*")
-        .eq("campaign_id", campaignId)
-        .eq("location_id", locationId)
-        .order("created_at", { ascending: true });
-      if (error) {
-        throw error;
-      }
-      return (data ?? []) as unknown as TokenRow[];
-    },
+    fetchRows: () => fetchTokenRows(campaignId, locationId),
     getKey: (row: TokenRow) => row.id,
     getUpdatedAt: (row: TokenRow) => row.updated_at,
     onRows: (rows: TokenRow[]) => {

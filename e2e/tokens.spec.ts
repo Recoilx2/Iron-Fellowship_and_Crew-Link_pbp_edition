@@ -290,7 +290,10 @@ test.describe("tokens on a location map", () => {
       await expectTokenInHex(playerPage, ALDA, 5);
 
       // The GM moves the token to another cell; the player's open map
-      // follows without a reload.
+      // follows without a reload. Both waits below bound at 6 s, well
+      // under the listener's 10 s reconcile tick (RECONCILE_INTERVAL_MS,
+      // listenToRows.ts): a longer window could pass on that backstop
+      // alone even with live broadcasts broken (PR #562 review round 1).
       await clickHexWithTokenTool(gmPage, ALDA, 6);
       await expectTokenInHex(gmPage, ALDA, 6);
       await expect
@@ -311,7 +314,7 @@ test.describe("tokens on a location map", () => {
               centerY <= hexBox.y + hexBox.height
             );
           },
-          { timeout: 15_000 }
+          { timeout: 6_000 }
         )
         .toBe(true);
 
@@ -320,7 +323,7 @@ test.describe("tokens on a location map", () => {
       await clickHexWithTokenTool(gmPage, ALDA, 6);
       await expect(tokenOnMap(gmPage, ALDA)).toHaveCount(0);
       await expect(tokenOnMap(playerPage, ALDA)).toHaveCount(0, {
-        timeout: 15_000,
+        timeout: 6_000,
       });
     } finally {
       await playerContext.close().catch(() => {});

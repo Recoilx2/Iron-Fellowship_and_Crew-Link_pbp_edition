@@ -129,6 +129,32 @@ describe("token broadcasts migration (#337)", () => {
     );
   });
 
+  it("never publishes a hidden location's or NPC's id on the shared topic when it is deleted, and refreshes id-free", () => {
+    const body = fnBody(text(), "broadcast_token_visibility_change");
+    assert.ok(
+      /TG_OP = 'DELETE'[\s\S]{0,300}NOT OLD\.shared_with_players/.test(body),
+      "deleting a hidden location or NPC still refreshes the shared topic"
+    );
+    assert.ok(
+      !body.includes("'location_id'") && !body.includes("'npc_id'"),
+      "the visibility refresh still carries a location or NPC id on the shared topic"
+    );
+    assert.ok(
+      !body.includes("changed_row.id"),
+      "the visibility refresh still names the changed row's id"
+    );
+  });
+
+  it("makes the tokens select policy call the same helper the routing uses, so the read rule cannot drift", () => {
+    const sql = text();
+    assert.ok(
+      /CREATE POLICY "tokens_select_gm_or_shared_member" ON public\.tokens[\s\S]*?private\.is_token_shared_with_players\(campaign_id, location_id, npc_id\)/i.test(
+        sql
+      ),
+      "the tokens select policy does not call is_token_shared_with_players"
+    );
+  });
+
   it("refreshes the shared locations topic when a location or NPC starts or stops being shared, so listening players drop or regain its tokens", () => {
     const sql = text();
     assert.ok(
