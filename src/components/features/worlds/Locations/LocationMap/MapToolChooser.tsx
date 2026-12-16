@@ -40,7 +40,7 @@ export interface MapToolChooserProps {
   setCurrentTool: (tool?: MapTool) => void;
   locations: Record<string, LocationWithGMProperties>;
   currentLocationId: string;
-  /** Tokens are placed from the campaign page by its GMs only. */
+  /** Tokens are placed from the campaign page: by its GMs for anyone, or by a player for their own character only (the caller filters the options). */
   canPlaceTokens?: boolean;
   tokenCharacters?: TokenCharacterOption[];
   tokenNpcs?: TokenNpcOption[];

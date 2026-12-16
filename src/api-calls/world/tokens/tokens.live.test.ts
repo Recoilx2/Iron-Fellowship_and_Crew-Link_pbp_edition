@@ -30,10 +30,12 @@ async function signOut(): Promise<void> {
 }
 
 /**
- * Token rules end to end (tickets #335, #343, #353): tokens belong to a
- * campaign, so only that campaign's GMs place, move and remove them;
- * its players read them on locations shared with players, and an NPC
- * token only when its NPC is shared with players too, and a GM of
+ * Token rules end to end (tickets #335, #343, #353, #338): tokens belong
+ * to a campaign, so only that campaign's GMs place, move and remove any
+ * of them; a player places and moves only their own character's token,
+ * by its cell alone, on a location shared with players, and removes
+ * none. Players read tokens on locations shared with players, and an
+ * NPC token only when its NPC is shared with players too, and a GM of
  * another campaign linked to the same world gets nothing. Fixtures are
  * inserted with the service key; the code under test acts as each
  * person through the tokens API.
@@ -76,10 +78,12 @@ describe.skipIf(!config)("tokens end to end", () => {
     const campaignId = crypto.randomUUID();
     const otherCampaignId = crypto.randomUUID();
     const sharedLocationId = crypto.randomUUID();
+    const secondSharedLocationId = crypto.randomUUID();
     const hiddenLocationId = crypto.randomUUID();
     const foreignLocationId = crypto.randomUUID();
     const characterId = crypto.randomUUID();
     const secondCharacterId = crypto.randomUUID();
+    const retiredCharacterId = crypto.randomUUID();
     const sharedNpcId = crypto.randomUUID();
     const hiddenNpcId = crypto.randomUUID();
 
@@ -137,6 +141,12 @@ describe.skipIf(!config)("tokens end to end", () => {
       shared_with_players: true,
     });
     await insert("world_locations", {
+      id: secondSharedLocationId,
+      world_id: worldId,
+      name: "Second shared location",
+      shared_with_players: true,
+    });
+    await insert("world_locations", {
       id: hiddenLocationId,
       world_id: worldId,
       name: "Hidden location",
@@ -162,6 +172,15 @@ describe.skipIf(!config)("tokens end to end", () => {
       campaign_id: campaignId,
       name: "Token two",
     });
+    // The player's retired character: still theirs in this campaign,
+    // but not their active one, so the one-active rule allows it.
+    await insert("characters", {
+      id: retiredCharacterId,
+      owner_id: player.userId,
+      campaign_id: campaignId,
+      name: "Token retired",
+      is_active: false,
+    });
     await insert("world_npcs", {
       id: sharedNpcId,
       world_id: worldId,
@@ -184,16 +203,18 @@ describe.skipIf(!config)("tokens end to end", () => {
       worldId,
       campaignId,
       sharedLocationId,
+      secondSharedLocationId,
       hiddenLocationId,
       foreignLocationId,
       characterId,
       secondCharacterId,
+      retiredCharacterId,
       sharedNpcId,
       hiddenNpcId,
     };
   }
 
-  it("lets a campaign GM place, move and remove character tokens; a player and a non-member can do none of these", { timeout: 90000 }, async () => {
+  it("lets a campaign GM place, move and remove character tokens; the owner player moves their own but cannot place or remove another's, and a non-member can do none of these", { timeout: 90000 }, async () => {
     const setup = await setUp();
 
     const placed = await actAs(setup.gm, () =>
@@ -223,26 +244,51 @@ describe.skipIf(!config)("tokens end to end", () => {
       ).rejects.toBeTruthy()
     );
 
-    for (const person of [setup.player, setup.outsider]) {
-      await actAs(person, async () => {
-        await expect(
-          placeToken({
-            campaignId: setup.campaignId,
-            locationId: setup.sharedLocationId,
-            kind: TokenKind.Character,
-            characterId: setup.secondCharacterId,
-            row: 0,
-            col: 1,
-          })
-        ).rejects.toBeTruthy();
-        await expect(removeToken({ tokenId: placed.id })).rejects.toBeTruthy();
-        // Moving the GM's token is refused too: the update matches no
-        // writable row, so the move call fails.
-        await expect(
-          moveToken({ tokenId: placed.id, row: 5, col: 5 })
-        ).rejects.toBeTruthy();
+    // The character's owner is a player in this campaign (#338): they
+    // cannot place the GM's character's token or remove their own
+    // (GMs remove tokens), but moving their own token's cell succeeds.
+    // It moves back to its placed cell so the checks below start there.
+    await actAs(setup.player, async () => {
+      await expect(
+        placeToken({
+          campaignId: setup.campaignId,
+          locationId: setup.sharedLocationId,
+          kind: TokenKind.Character,
+          characterId: setup.secondCharacterId,
+          row: 0,
+          col: 1,
+        })
+      ).rejects.toBeTruthy();
+      await expect(removeToken({ tokenId: placed.id })).rejects.toBeTruthy();
+      const movedAway = await moveToken({ tokenId: placed.id, row: 5, col: 5 });
+      expect({ row: movedAway.row, col: movedAway.col }).toEqual({
+        row: 5,
+        col: 5,
       });
-    }
+      const movedBack = await moveToken({ tokenId: placed.id, row: 2, col: 3 });
+      expect({ row: movedBack.row, col: movedBack.col }).toEqual({
+        row: 2,
+        col: 3,
+      });
+    });
+
+    // A non-member can place, move or remove none of these.
+    await actAs(setup.outsider, async () => {
+      await expect(
+        placeToken({
+          campaignId: setup.campaignId,
+          locationId: setup.sharedLocationId,
+          kind: TokenKind.Character,
+          characterId: setup.secondCharacterId,
+          row: 0,
+          col: 1,
+        })
+      ).rejects.toBeTruthy();
+      await expect(removeToken({ tokenId: placed.id })).rejects.toBeTruthy();
+      await expect(
+        moveToken({ tokenId: placed.id, row: 5, col: 5 })
+      ).rejects.toBeTruthy();
+    });
 
     // The GM's token survives every attempt on its original cell.
     const stillThere = await actAs(setup.gm, () =>
@@ -598,5 +644,292 @@ describe.skipIf(!config)("tokens end to end", () => {
     expect(gmHidden.map((token) => token.id)).toEqual([
       hiddenLocationToken.id,
     ]);
+  });
+
+  it("lets a player place and move their own character's token on a shared location, and no other token", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    // Before any of these tokens exist, the player cannot place the
+    // GM's character's token, an NPC token or a party token.
+    await actAs(setup.player, async () => {
+      await expect(
+        placeToken({
+          campaignId: setup.campaignId,
+          locationId: setup.sharedLocationId,
+          kind: TokenKind.Character,
+          characterId: setup.secondCharacterId,
+          row: 0,
+          col: 0,
+        })
+      ).rejects.toBeTruthy();
+      await expect(
+        placeToken({
+          campaignId: setup.campaignId,
+          locationId: setup.sharedLocationId,
+          kind: TokenKind.Npc,
+          npcId: setup.hiddenNpcId,
+          row: 0,
+          col: 1,
+        })
+      ).rejects.toBeTruthy();
+      await expect(
+        placeToken({
+          campaignId: setup.campaignId,
+          locationId: setup.sharedLocationId,
+          kind: TokenKind.Party,
+          holderId: setup.player.userId,
+          row: 0,
+          col: 4,
+        })
+      ).rejects.toBeTruthy();
+    });
+
+    const gmCharacterToken = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Character,
+        characterId: setup.secondCharacterId,
+        row: 0,
+        col: 1,
+      })
+    );
+    const npcToken = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Npc,
+        npcId: setup.sharedNpcId,
+        row: 1,
+        col: 2,
+      })
+    );
+    const partyToken = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Party,
+        holderId: setup.player.userId,
+        row: 0,
+        col: 4,
+      })
+    );
+
+    // The player places a token for their own character when it has
+    // none in this campaign, then moves it to another cell.
+    const ownToken = await actAs(setup.player, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Character,
+        characterId: setup.characterId,
+        row: 2,
+        col: 3,
+      })
+    );
+    expect(ownToken.characterId).toBe(setup.characterId);
+    expect({ row: ownToken.row, col: ownToken.col }).toEqual({
+      row: 2,
+      col: 3,
+    });
+
+    const movedOwnToken = await actAs(setup.player, () =>
+      moveToken({ tokenId: ownToken.id, row: 4, col: 5 })
+    );
+    expect(movedOwnToken.id).toBe(ownToken.id);
+    expect({ row: movedOwnToken.row, col: movedOwnToken.col }).toEqual({
+      row: 4,
+      col: 5,
+    });
+
+    // The GM sees the player's token on its new cell.
+    const gmSeen = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      })
+    );
+    expect(gmSeen.map((token) => token.id)).toEqual([
+      gmCharacterToken.id,
+      npcToken.id,
+      partyToken.id,
+      ownToken.id,
+    ]);
+    const gmSeenOwn = gmSeen.find((token) => token.id === ownToken.id);
+    expect(gmSeenOwn && { row: gmSeenOwn.row, col: gmSeenOwn.col }).toEqual({
+      row: 4,
+      col: 5,
+    });
+
+    // The player cannot move or delete the GM's character, NPC or
+    // party tokens, and cannot delete their own token either.
+    await actAs(setup.player, async () => {
+      for (const token of [gmCharacterToken, npcToken, partyToken]) {
+        await expect(
+          moveToken({ tokenId: token.id, row: 6, col: 6 })
+        ).rejects.toBeTruthy();
+        await expect(removeToken({ tokenId: token.id })).rejects.toBeTruthy();
+      }
+      await expect(removeToken({ tokenId: ownToken.id })).rejects.toBeTruthy();
+    });
+
+    // Every token survives those attempts where it stood.
+    const afterAttempts = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      })
+    );
+    expect(
+      afterAttempts.map((token) => ({
+        id: token.id,
+        row: token.row,
+        col: token.col,
+      }))
+    ).toEqual([
+      { id: gmCharacterToken.id, row: 0, col: 1 },
+      { id: npcToken.id, row: 1, col: 2 },
+      { id: partyToken.id, row: 0, col: 4 },
+      { id: ownToken.id, row: 4, col: 5 },
+    ]);
+  });
+
+  it("refuses a player placing their own token on a location not shared with players", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    await actAs(setup.player, () =>
+      expect(
+        placeToken({
+          campaignId: setup.campaignId,
+          locationId: setup.hiddenLocationId,
+          kind: TokenKind.Character,
+          characterId: setup.characterId,
+          row: 0,
+          col: 0,
+        })
+      ).rejects.toBeTruthy()
+    );
+
+    // No token was placed there: the GM, who reads hidden locations,
+    // sees none.
+    const gmHidden = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.hiddenLocationId,
+      })
+    );
+    expect(gmHidden).toEqual([]);
+
+    // Nor can the player move their own token once the GM has placed
+    // it on a hidden location: the update policy requires sharing
+    // too, so the move matches no writable row.
+    const hiddenToken = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.hiddenLocationId,
+        kind: TokenKind.Character,
+        characterId: setup.characterId,
+        row: 0,
+        col: 0,
+      })
+    );
+    await actAs(setup.player, () =>
+      expect(
+        moveToken({ tokenId: hiddenToken.id, row: 1, col: 1 })
+      ).rejects.toBeTruthy()
+    );
+    const gmHiddenAfter = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.hiddenLocationId,
+      })
+    );
+    expect(gmHiddenAfter.map((token) => token.id)).toEqual([hiddenToken.id]);
+    expect({ row: gmHiddenAfter[0].row, col: gmHiddenAfter[0].col }).toEqual({
+      row: 0,
+      col: 0,
+    });
+  });
+
+  it("refuses a player's update to their own token that changes its location, character or kind", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    const ownToken = await actAs(setup.player, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Character,
+        characterId: setup.characterId,
+        row: 2,
+        col: 3,
+      })
+    );
+
+    // Direct updates as the player: moving to another shared
+    // location, onto their retired character (still theirs, in the
+    // same campaign) or turning the token into an NPC token each
+    // change more than the cell, so the database refuses them all.
+    await actAs(setup.player, async () => {
+      const client = getSupabaseClient();
+      const toSecondLocation = await client
+        .from("tokens")
+        .update({ location_id: setup.secondSharedLocationId })
+        .eq("id", ownToken.id)
+        .select("*");
+      expect(toSecondLocation.error).not.toBeNull();
+
+      const toRetiredCharacter = await client
+        .from("tokens")
+        .update({ character_id: setup.retiredCharacterId })
+        .eq("id", ownToken.id)
+        .select("*");
+      expect(toRetiredCharacter.error).not.toBeNull();
+
+      const toNpcKind = await client
+        .from("tokens")
+        .update({
+          kind: TokenKind.Npc,
+          npc_id: setup.sharedNpcId,
+          character_id: null,
+        })
+        .eq("id", ownToken.id)
+        .select("*");
+      expect(toNpcKind.error).not.toBeNull();
+
+      // Changing only the cell is the one update a player may make.
+      const cellOnly = await client
+        .from("tokens")
+        .update({ cell_row: 6, cell_col: 7 })
+        .eq("id", ownToken.id)
+        .select("*");
+      expect(cellOnly.error).toBeNull();
+      expect((cellOnly.data ?? []).map((row) => row.id)).toEqual([
+        ownToken.id,
+      ]);
+    });
+
+    // The token kept its location, character and kind through the
+    // refused updates, and stands on its new cell.
+    const gmSeen = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+      })
+    );
+    expect(gmSeen.map((token) => token.id)).toEqual([ownToken.id]);
+    expect(gmSeen[0].locationId).toBe(setup.sharedLocationId);
+    expect(gmSeen[0].characterId).toBe(setup.characterId);
+    expect(gmSeen[0].kind).toBe(TokenKind.Character);
+    expect({ row: gmSeen[0].row, col: gmSeen[0].col }).toEqual({
+      row: 6,
+      col: 7,
+    });
+    const gmSecondShared = await actAs(setup.gm, () =>
+      listTokens({
+        campaignId: setup.campaignId,
+        locationId: setup.secondSharedLocationId,
+      })
+    );
+    expect(gmSecondShared).toEqual([]);
   });
 });

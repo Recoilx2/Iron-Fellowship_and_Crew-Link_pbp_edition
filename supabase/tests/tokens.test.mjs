@@ -31,6 +31,7 @@ describe("tokens migration (#335)", () => {
       "20261128000002_realtime_shared_broadcasts.sql",
       "20261216000000_npc_token_visibility.sql",
       "20261217000000_token_broadcasts.sql",
+      "20261218000000_token_player_policies.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) =>

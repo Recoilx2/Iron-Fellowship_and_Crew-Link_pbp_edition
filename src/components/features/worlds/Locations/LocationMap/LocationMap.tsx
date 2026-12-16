@@ -111,10 +111,12 @@ export function LocationMap(props: LocationMapProps) {
   );
 
   // Tokens show only on the campaign page (matched by route, not the
-  // store's current campaign, which a character sheet also sets), and
-  // only its GMs place them. The database enforces the same rules.
+  // store's current campaign, which a character sheet also sets). Its
+  // GMs place any token; a player places and moves only their own
+  // character's token. The database enforces the same rules.
   const isOnCampaignPage = useIsOnCampaignPage();
   const isCampaignGm = useStore((store) => currentUserIsGm(store));
+  const uid = useStore((store) => store.auth.uid);
   const campaignId = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaignId
   );
@@ -148,7 +150,24 @@ export function LocationMap(props: LocationMapProps) {
     }
   }, [isOnCampaignPage, campaignId, locationId, subscribeToTokens, isCampaignGm]);
 
-  const canPlaceTokens = isOnCampaignPage && isCampaignGm;
+  // The token picker offers a GM every character and NPC in the
+  // campaign, and a player only their own characters (never NPCs or
+  // another player's character).
+  const ownTokenCharacters = Object.entries(characterMap)
+    .filter(([, character]) => character.uid === uid)
+    .map(([id, character]) => ({ id, name: character.name }));
+  const tokenCharacters = isCampaignGm
+    ? Object.entries(characterMap).map(([id, character]) => ({
+        id,
+        name: character.name,
+      }))
+    : ownTokenCharacters;
+  const tokenNpcs = isCampaignGm
+    ? Object.entries(npcMap).map(([id, npc]) => ({ id, name: npc.name }))
+    : [];
+
+  const canPlaceTokens =
+    isOnCampaignPage && (isCampaignGm || ownTokenCharacters.length > 0);
 
   const tokensByCell =
     isOnCampaignPage && tokensOnLocation
@@ -252,11 +271,22 @@ export function LocationMap(props: LocationMapProps) {
         });
       }
     } else if (mapTool?.type === MapTools.PlaceToken) {
-      // Clicking the cell the chosen token stands on removes it;
+      // Clicking the cell the chosen token stands on removes it (GMs
+      // only: a player never removes a token, not even their own);
       // clicking another cell places it, or moves it there when its
       // token already stands on a different cell. A cell outside the
       // map is refused: the tool stays armed so a cell on the map can
-      // still be chosen.
+      // still be chosen. A player may work only through a tool armed
+      // for their own character, never an NPC or another player's
+      // character; the database enforces the same rule if a tool for
+      // one is ever armed.
+      const tokenToolIsAllowed =
+        isCampaignGm ||
+        (mapTool.characterId !== undefined &&
+          characterMap[mapTool.characterId]?.uid === uid);
+      if (!tokenToolIsAllowed) {
+        return;
+      }
       if (campaignId && tokensOnLocation) {
         const existing = Object.values(tokensOnLocation).find(
           (token) =>
@@ -268,10 +298,15 @@ export function LocationMap(props: LocationMapProps) {
               token.npcId === mapTool.npcId)
         );
         if (existing && existing.row === row && existing.col === col) {
-          removePlacedToken(campaignId, locationId, existing.id).catch(
-            () => {}
-          );
-          setMapTool(undefined);
+          // A GM clicking the cell removes the token. A player does
+          // not remove tokens, so their own token stays standing and
+          // the tool stays armed for another cell.
+          if (isCampaignGm) {
+            removePlacedToken(campaignId, locationId, existing.id).catch(
+              () => {}
+            );
+            setMapTool(undefined);
+          }
         } else if (existing) {
           if (!isCellOutOfBounds(row, col, rows, cols)) {
             movePlacedToken(
@@ -618,13 +653,8 @@ export function LocationMap(props: LocationMapProps) {
           locations={locationMap}
           currentLocationId={locationId}
           canPlaceTokens={canPlaceTokens}
-          tokenCharacters={Object.entries(characterMap).map(
-            ([id, character]) => ({ id, name: character.name })
-          )}
-          tokenNpcs={Object.entries(npcMap).map(([id, npc]) => ({
-            id,
-            name: npc.name,
-          }))}
+          tokenCharacters={tokenCharacters}
+          tokenNpcs={tokenNpcs}
         />
       </Box>
     </Box>

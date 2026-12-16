@@ -56,6 +56,7 @@ describe("chat momentum burn GM-only pin (#125 follow-up)", () => {
       "20261215000000_tokens.sql",
       "20261216000000_npc_token_visibility.sql",
       "20261217000000_token_broadcasts.sql",
+      "20261218000000_token_player_policies.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) =>
