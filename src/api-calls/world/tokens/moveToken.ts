@@ -4,10 +4,11 @@ import { TOKENS_TABLE, tokenRowToDocument, type TokenRow } from "./_getRef";
 import type { Token } from "./_token.type";
 
 /**
- * Moves a placed token to another cell of its location's map. Only GMs
- * of the token's campaign may move tokens; the database enforces it,
- * and an update matching no writable row fails here instead of passing
- * silently.
+ * Moves a placed token to another cell of its location's map. GMs of
+ * the token's campaign may move any token; a player may move only
+ * their own character's token, changing only its cell. The database
+ * enforces both, and an update matching no writable row fails here
+ * instead of passing silently.
  */
 export const moveToken = createApiFunction<
   { tokenId: string; row: number; col: number },

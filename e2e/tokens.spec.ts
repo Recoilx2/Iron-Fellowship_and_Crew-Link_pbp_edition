@@ -13,7 +13,7 @@ import {
 } from "./fixtures";
 
 /**
- * Tokens on a location's hex map (tickets #335, #343, #353, #337): a
+ * Tokens on a location's hex map (tickets #335, #343, #353, #337, #338): a
  * campaign GM places two character tokens from the campaign page's
  * Locations tab, moves one to another cell with the same tool and
  * reloads to see it there, removes it, and reloads to still see the
@@ -22,7 +22,9 @@ import {
  * token is placed the same way from the NPC picker, moved to another
  * cell, and still seen there after a reload. With two signed-in
  * users, a GM's move and removal also reach a player whose map is
- * already open, with no reload (#337).
+ * already open, with no reload (#337), and a player places and moves
+ * their own character's token while the GM's open map follows live,
+ * with no way to move the GM's NPC token (#338).
  *
  * Nothing here may skip: setup throws without a running stack copy, so a
  * misconfigured run fails instead of passing silently.
@@ -173,6 +175,37 @@ test.describe("tokens on a location map", () => {
     expect(tokenCenterY).toBeLessThanOrEqual(hexBox.y + hexBox.height);
   }
 
+  // The token reaches this page's open map live: the wait bounds at
+  // 6 s, well under the listener's 10 s reconcile tick, so a pass
+  // cannot rest on that backstop alone (the #337 live tests).
+  async function expectTokenInHexSoon(
+    page: Page,
+    tokenName: string,
+    hexIndex: number
+  ) {
+    await expect
+      .poll(
+        async () => {
+          const hexBox = await page
+            .locator("polygon.hexagon")
+            .nth(hexIndex)
+            .boundingBox();
+          const tokenBox = await tokenOnMap(page, tokenName).boundingBox();
+          if (!hexBox || !tokenBox) return false;
+          const centerX = tokenBox.x + tokenBox.width / 2;
+          const centerY = tokenBox.y + tokenBox.height / 2;
+          return (
+            centerX >= hexBox.x &&
+            centerX <= hexBox.x + hexBox.width &&
+            centerY >= hexBox.y &&
+            centerY <= hexBox.y + hexBox.height
+          );
+        },
+        { timeout: 6_000 }
+      )
+      .toBe(true);
+  }
+
   async function openLocationMap(page: Page) {
     const sections = page.getByRole("tablist", {
       name: "Campaign sections",
@@ -301,27 +334,7 @@ test.describe("tokens on a location map", () => {
       // alone even with live broadcasts broken (PR #562 review round 1).
       await clickHexWithTokenTool(gmPage, ALDA, 6);
       await expectTokenInHex(gmPage, ALDA, 6);
-      await expect
-        .poll(
-          async () => {
-            const hexBox = await playerPage
-              .locator("polygon.hexagon")
-              .nth(6)
-              .boundingBox();
-            const tokenBox = await tokenOnMap(playerPage, ALDA).boundingBox();
-            if (!hexBox || !tokenBox) return false;
-            const centerX = tokenBox.x + tokenBox.width / 2;
-            const centerY = tokenBox.y + tokenBox.height / 2;
-            return (
-              centerX >= hexBox.x &&
-              centerX <= hexBox.x + hexBox.width &&
-              centerY >= hexBox.y &&
-              centerY <= hexBox.y + hexBox.height
-            );
-          },
-          { timeout: 6_000 }
-        )
-        .toBe(true);
+      await expectTokenInHexSoon(playerPage, ALDA, 6);
       expect(Date.now() - playerSawTokenAt).toBeLessThan(10_000);
 
       // Clicking the cell it now stands on removes it for the player
@@ -333,6 +346,74 @@ test.describe("tokens on a location map", () => {
         timeout: 6_000,
       });
       expect(Date.now() - removalAt).toBeLessThan(10_000);
+    } finally {
+      await playerContext.close().catch(() => {});
+      await gmContext.close().catch(() => {});
+    }
+  });
+
+  test("a player places and moves their own token and the GM sees it live; the player cannot move the GM's NPC token", async ({
+    browser,
+  }) => {
+    const gmContext = await browser.newContext();
+    const playerContext = await browser.newContext();
+    const gmPage = await gmContext.newPage();
+    const playerPage = await playerContext.newPage();
+    try {
+      // The GM places an NPC token the player must not be able to move.
+      await signInAs(gmPage, config, gm, campaignUrl(campaignId));
+      await openLocationMap(gmPage);
+      await clickHexWithTokenTool(gmPage, NPC_NAME, 7);
+      await expectTokenInHex(gmPage, NPC_NAME, 7);
+
+      // The player opens the same shared map and sees the NPC token.
+      await signInAs(playerPage, config, player, campaignUrl(campaignId));
+      await openLocationMap(playerPage);
+      await expectTokenInHex(playerPage, NPC_NAME, 7);
+
+      // The player's token picker offers only their own character:
+      // no NPC and no other player's character can be armed there, so
+      // no tool can move the GM's NPC token. Clicking its hex with
+      // the plain cursor moves nothing either.
+      await playerPage.getByRole("button", { name: "Place Token" }).click();
+      const dialog = playerPage.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("button", { name: ALDA })).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: NPC_NAME })
+      ).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: BORIN })).toHaveCount(
+        0
+      );
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toBeHidden();
+      await playerPage.locator("polygon.hexagon").nth(7).click();
+      await expectTokenInHex(playerPage, NPC_NAME, 7);
+
+      // The player places their own character's token, which has none
+      // in this campaign, and the GM's already-open map sees it live.
+      await clickHexWithTokenTool(playerPage, ALDA, 8);
+      await expectTokenInHex(playerPage, ALDA, 8);
+      await expectTokenInHexSoon(gmPage, ALDA, 8);
+
+      // The player moves it to another cell with the same tool; the
+      // GM follows live again, and the NPC token never moved.
+      await clickHexWithTokenTool(playerPage, ALDA, 9);
+      await expectTokenInHex(playerPage, ALDA, 9);
+      await expectTokenInHexSoon(gmPage, ALDA, 9);
+      await expectTokenInHex(gmPage, NPC_NAME, 7);
+
+      // Clicking the cell their own token stands on does not remove
+      // it for a player: GMs remove tokens.
+      await clickHexWithTokenTool(playerPage, ALDA, 9);
+      await expectTokenInHex(playerPage, ALDA, 9);
+      await expectTokenInHex(gmPage, ALDA, 9);
+
+      // Cleanup: the GM removes both tokens.
+      await clickHexWithTokenTool(gmPage, ALDA, 9);
+      await expect(tokenOnMap(gmPage, ALDA)).toHaveCount(0);
+      await clickHexWithTokenTool(gmPage, NPC_NAME, 7);
+      await expect(tokenOnMap(gmPage, NPC_NAME)).toHaveCount(0);
     } finally {
       await playerContext.close().catch(() => {});
       await gmContext.close().catch(() => {});
