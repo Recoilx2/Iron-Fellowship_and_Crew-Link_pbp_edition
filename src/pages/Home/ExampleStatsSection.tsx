@@ -13,24 +13,37 @@ export function ExampleStatsSection() {
   const nameOracles = profile.oracles.characterNames;
   const joinOracles = profile.oracles.joinCharacterNames;
 
+  const [name, setName] = useState("");
+
   const setRuleset = useStore((store) => store.rules.setRuleset);
-  const classicLoadRef = useRef<Promise<void> | undefined>(undefined);
+  const setExpansionIds = useStore((store) => store.rules.setExpansionIds);
+  const classicLoadRef = useRef<Promise<boolean> | undefined>(undefined);
 
   // The home page stands outside any campaign or sheet, so no start-up
   // load puts a ruleset in the store for its oracle to read (#522):
-  // load the classic ruleset the example shows, and make every roll
-  // wait for that load, so a fresh page can never clear the name field
-  // for want of a tree to look the oracle up in.
-  const ensureClassicRulesetLoaded = useCallback(() => {
+  // load the classic ruleset the example shows (with no expansions, as
+  // on the Rules page), and make every roll wait for that load, so a
+  // fresh page can never clear the name field for want of a tree to
+  // look the oracle up in. A failed load reports false instead of
+  // resolving into a roll with no tree, so the roll can leave the
+  // field as it is rather than clearing it.
+  const ensureClassicRulesetLoaded = useCallback((): Promise<boolean> => {
     if (useStore.getState().rules.activeRulesetId === "classic") {
-      return Promise.resolve();
+      return Promise.resolve(true);
     }
-    classicLoadRef.current ??= setRuleset("classic").catch((e) => {
-      classicLoadRef.current = undefined;
-      logError("ExampleStatsSection", e);
-    });
+    classicLoadRef.current ??= (async () => {
+      setExpansionIds([]);
+      try {
+        await setRuleset("classic");
+        return true;
+      } catch (e) {
+        classicLoadRef.current = undefined;
+        logError("ExampleStatsSection", e);
+        return false;
+      }
+    })();
     return classicLoadRef.current;
-  }, [setRuleset]);
+  }, [setExpansionIds, setRuleset]);
 
   useEffect(() => {
     void ensureClassicRulesetLoaded();
@@ -38,7 +51,9 @@ export function ExampleStatsSection() {
 
   const { rollOracleTable } = useRoller();
   const handleOracleRoll = useCallback(async () => {
-    await ensureClassicRulesetLoaded();
+    if (!(await ensureClassicRulesetLoaded())) {
+      return name;
+    }
     if (joinOracles) {
       const names: string[] = [];
       for (const id of nameOracles) {
@@ -51,9 +66,13 @@ export function ExampleStatsSection() {
 
       return (await rollOracleTable(nameOracles[oracleIndex], false))?.result;
     }
-  }, [rollOracleTable, nameOracles, joinOracles, ensureClassicRulesetLoaded]);
-
-  const [name, setName] = useState("");
+  }, [
+    rollOracleTable,
+    nameOracles,
+    joinOracles,
+    ensureClassicRulesetLoaded,
+    name,
+  ]);
 
   return (
     <TryItOut>

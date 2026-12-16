@@ -13,6 +13,7 @@ import { useInitiativeStatusText } from "components/features/characters/Initiati
 import { InitiativeStatus } from "api-calls/character/_character.type";
 import { logError } from "functions/errorReference";
 import { usePlayContextRules } from "hooks/usePlayContextRules";
+import { useStore } from "stores/store";
 
 export function CharacterCardPage() {
   const [params] = useSearchParams();
@@ -21,10 +22,20 @@ export function CharacterCardPage() {
   const campaignId = character?.campaignId;
 
   // This overlay stands outside any campaign or sheet, so nothing else
-  // loads a ruleset for it: load the character's own ruleset (and its
-  // expansions) here, as its sheet does, so the initiative labels and
-  // the stat roll cap read that ruleset on a fresh load (#522).
-  usePlayContextRules(character?.rulesetId, character?.expansionIds);
+  // loads a ruleset for it: load the character's own ruleset here, as
+  // its sheet does, so the initiative labels and the stat roll cap read
+  // that ruleset on a fresh load (#522). In a campaign the expansions
+  // are the campaign's, on its own the character's (#287, as on the
+  // sheet); the Router-level campaign list fills the campaign's in.
+  const campaignExpansionIds = useStore((store) =>
+    campaignId
+      ? store.campaigns.campaignMap[campaignId]?.expansionIds
+      : undefined
+  );
+  usePlayContextRules(
+    character?.rulesetId,
+    campaignId ? campaignExpansionIds : character?.expansionIds
+  );
 
   const rollContainerRef = useRef<HTMLDivElement>(null);
 
