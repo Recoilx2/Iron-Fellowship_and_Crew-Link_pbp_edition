@@ -57,6 +57,39 @@ AS $$
   );
 $$;
 
+-- Token rows go out as hand-built realtime.send payloads in the
+-- broadcast_changes shape ({operation, table, schema, record,
+-- old_record} at the operation event). CI showed
+-- realtime.broadcast_changes silently dropping token rows — even
+-- with REPLICA IDENTITY FULL and supabase_realtime publication
+-- membership, the parity every other broadcast_changes table has —
+-- while the realtime.send refresh/key-delete helpers on the same
+-- topics delivered. This is the same send broadcast_changes itself
+-- makes (docs/research/supabase-listeners-and-rules.md).
+CREATE OR REPLACE FUNCTION private.broadcast_token_row(
+  topic text, operation text, new_record jsonb, old_record jsonb
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM realtime.send(
+    jsonb_build_object(
+      'operation', operation,
+      'table', 'tokens',
+      'schema', 'public',
+      'record', new_record,
+      'old_record', old_record
+    ),
+    operation,
+    topic,
+    true
+  );
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION private.broadcast_token_change()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -86,9 +119,9 @@ BEGIN
 
   IF TG_OP = 'DELETE' THEN
     IF was_visible THEN
-      PERFORM realtime.broadcast_changes(
-        'campaign-shared:' || cid || ':locations', TG_OP, TG_OP,
-        TG_TABLE_NAME, TG_TABLE_SCHEMA, NEW, OLD, TG_LEVEL
+      PERFORM private.broadcast_token_row(
+        'campaign-shared:' || cid || ':locations', TG_OP,
+        NULL, to_jsonb(OLD)
       );
     END IF;
     -- Key only, GM topic only for a hidden token: even its id stays
@@ -110,14 +143,14 @@ BEGIN
   END IF;
 
   IF is_visible THEN
-    PERFORM realtime.broadcast_changes(
-      'campaign-shared:' || cid || ':locations', TG_OP, TG_OP,
-      TG_TABLE_NAME, TG_TABLE_SCHEMA, NEW, OLD, TG_LEVEL
+    PERFORM private.broadcast_token_row(
+      'campaign-shared:' || cid || ':locations', TG_OP, to_jsonb(NEW),
+      CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END
     );
   ELSE
-    PERFORM realtime.broadcast_changes(
-      'campaign-gm:' || cid || ':locations', TG_OP, TG_OP,
-      TG_TABLE_NAME, TG_TABLE_SCHEMA, NEW, OLD, TG_LEVEL
+    PERFORM private.broadcast_token_row(
+      'campaign-gm:' || cid || ':locations', TG_OP, to_jsonb(NEW),
+      CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END
     );
   END IF;
   RETURN NEW;
@@ -180,29 +213,5 @@ DROP TRIGGER IF EXISTS realtime_broadcast_token_visibility_on_npcs ON public.wor
 CREATE TRIGGER realtime_broadcast_token_visibility_on_npcs
   AFTER UPDATE OF shared_with_players OR DELETE ON public.world_npcs
   FOR EACH ROW EXECUTE FUNCTION private.broadcast_token_visibility_change();
-
--- Like every other table fed through realtime.broadcast_changes
--- (campaign_notes, worlds, chat, assistant), tokens need the full
--- replica identity and a place in the supabase_realtime publication
--- or broadcast_changes silently drops their rows: CI's direct shared
--- join never saw a token INSERT while the realtime.send refresh path
--- worked (#337 diagnosis). The publication may not exist yet when
--- migrate runs, so create it when missing and never add twice.
-ALTER TABLE public.tokens REPLICA IDENTITY FULL;
-
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
-    CREATE PUBLICATION supabase_realtime;
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime'
-      AND schemaname = 'public'
-      AND tablename = 'tokens'
-  ) THEN
-    ALTER PUBLICATION supabase_realtime ADD TABLE public.tokens;
-  END IF;
-END $$;
 
 COMMIT;

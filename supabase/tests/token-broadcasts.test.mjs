@@ -104,19 +104,20 @@ describe("token broadcasts migration (#337)", () => {
     );
   });
 
-  it("puts tokens in the realtime publication with full replica identity, like every other broadcast_changes table", () => {
+  it("sends token rows with realtime.send in the broadcast_changes payload shape, because broadcast_changes silently dropped them in CI", () => {
     const sql = text();
+    const body = fnBody(sql, "broadcast_token_row");
+    assert.ok(/SECURITY DEFINER/i.test(body), "the send helper is not a definer");
     assert.ok(
-      /ALTER TABLE public\.tokens REPLICA IDENTITY FULL/i.test(sql),
-      "tokens do not carry REPLICA IDENTITY FULL"
+      /realtime\.send\(/i.test(body),
+      "token rows are not sent with realtime.send"
     );
+    for (const key of ["'operation'", "'table', 'tokens'", "'record'", "'old_record'"]) {
+      assert.ok(body.includes(key), `the send payload never names ${key}`);
+    }
     assert.ok(
-      /ALTER PUBLICATION supabase_realtime ADD TABLE public\.tokens/i.test(sql),
-      "tokens are not added to the supabase_realtime publication"
-    );
-    assert.ok(
-      /pg_publication_tables[\s\S]{0,200}tablename = 'tokens'/i.test(sql),
-      "the publication add is not guarded against adding tokens twice"
+      !/realtime\.broadcast_changes\(/i.test(sql),
+      "token rows still go through broadcast_changes, which dropped them silently"
     );
   });
 
