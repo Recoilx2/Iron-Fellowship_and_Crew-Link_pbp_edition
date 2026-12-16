@@ -14,9 +14,9 @@ import { markdownToPlainText } from "functions/rollText";
 import { scoreStatRoll } from "stores/appState/rollers/scoreStatRoll";
 import {
   getCurrentRuleset,
-  settingFor,
   type RulesetSettingsSource,
 } from "config/rulesetSettings";
+import { cappedActionTotal } from "functions/cappedActionTotal";
 
 /**
  * The composer's rolls (spec #9): move, stat, ask-the-oracle, oracle table
@@ -296,12 +296,7 @@ export function getChatRollSummary(
 ): string {
   switch (roll.type) {
     case ROLL_TYPE.STAT: {
-      const total = Math.min(
-        settingFor(ruleset, "actionTotalCap"),
-        (roll.matchedNegativeMomentum ? 0 : roll.action) +
-          (roll.modifier ?? 0) +
-          (roll.adds ?? 0)
-      );
+      const { total } = cappedActionTotal(roll, ruleset);
       return `${getRollResultLabel(roll.result)} · ${total} vs ${roll.challenge1}, ${roll.challenge2}`;
     }
     case ROLL_TYPE.TRACK_PROGRESS:

@@ -4,6 +4,7 @@ import { getRulesetRowByDataswornId } from "api-calls/rulesets/getRulesetRowByDa
 import { listRulesetRows } from "api-calls/rulesets/listRulesetRows";
 import type { RulesetTableRow } from "api-calls/rulesets/_getRef";
 import { logError } from "functions/errorReference";
+import { isRecord } from "functions/isRecord";
 import type { RulesetCatalogueEntry } from "./rulesetCatalogue";
 import {
   MOUNTED_MANIFEST_PATH,
@@ -34,10 +35,6 @@ export interface RulesetLoader {
   loadRulesetRowByDataswornId(
     dataswornId: string,
   ): Promise<RulesetTableRow | undefined>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**

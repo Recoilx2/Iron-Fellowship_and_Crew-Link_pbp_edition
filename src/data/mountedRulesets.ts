@@ -5,6 +5,7 @@ import {
 import Ajv from "ajv";
 import dataswornSchema from "@datasworn-community/core/json/datasworn.schema.json";
 import { logError } from "functions/errorReference";
+import { isRecord } from "functions/isRecord";
 
 /** Where nginx serves a copy's read-only ruleset volume. */
 export const MOUNTED_RULESETS_PATH = "/config/rulesets";
@@ -58,10 +59,6 @@ const EMPTY_MANIFEST: MountedManifest = { version: 1, expansions: [] };
 const ajv = new Ajv({ allErrors: true, logger: false });
 ajv.addFormat("markdown", () => true);
 const isValidDataswornPackage = ajv.compile(dataswornSchema);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);

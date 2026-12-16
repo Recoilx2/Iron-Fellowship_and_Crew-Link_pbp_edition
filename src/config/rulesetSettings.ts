@@ -1,4 +1,5 @@
 import { AskTheOracle } from "config/system.config";
+import { isRecord } from "functions/isRecord";
 
 /** Momentum-burn settings. The defaults are Ironsworn's rules. */
 export interface MomentumBurnSettings {
@@ -78,10 +79,6 @@ function shippedProgressTracks(ruleset: RulesetSettingsSource): string[] {
       ? starforgedProgressTracks
       : ironswornProgressTracks),
   ];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function normalizeMomentumBurn(
