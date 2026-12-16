@@ -36,6 +36,7 @@ import {
   MAX_MAP_DIMENSIONS_PX,
   getColumnCountForRow,
   getMapLayout,
+  isCellOutOfBounds,
 } from "./mapDimensions";
 
 export interface LocationMapProps {
@@ -125,6 +126,7 @@ export function LocationMap(props: LocationMapProps) {
     (store) => store.tokens.placeCharacterToken
   );
   const removePlacedToken = useStore((store) => store.tokens.removeToken);
+  const movePlacedToken = useStore((store) => store.tokens.moveToken);
   const tokensOnLocation = useStore((store) =>
     campaignId
       ? store.tokens.tokensByCampaignLocation[campaignId]?.[locationId]
@@ -241,9 +243,10 @@ export function LocationMap(props: LocationMapProps) {
       }
     } else if (mapTool?.type === MapTools.PlaceToken) {
       // Clicking the cell a character's token stands on removes it;
-      // clicking another cell places it. Moving a placed token to a
-      // different cell is a later ticket, so a token standing elsewhere
-      // is left where it is.
+      // clicking another cell places it, or moves it there when the
+      // character's token already stands on a different cell. A cell
+      // outside the map is refused: the tool stays armed so a cell on
+      // the map can still be chosen.
       if (campaignId && tokensOnLocation) {
         const existing = Object.values(tokensOnLocation).find(
           (token) =>
@@ -255,7 +258,19 @@ export function LocationMap(props: LocationMapProps) {
             () => {}
           );
           setMapTool(undefined);
-        } else if (!existing) {
+        } else if (existing) {
+          if (!isCellOutOfBounds(row, col, rows, cols)) {
+            movePlacedToken(
+              campaignId,
+              locationId,
+              existing.id,
+              row,
+              col
+            )
+              .then(() => setMapTool(undefined))
+              .catch(() => {});
+          }
+        } else if (!isCellOutOfBounds(row, col, rows, cols)) {
           placeCharacterToken(
             campaignId,
             locationId,

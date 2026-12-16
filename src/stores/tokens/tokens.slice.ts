@@ -2,6 +2,7 @@ import type { CreateSliceType } from "stores/store.type";
 import type { TokensSlice } from "./tokens.slice.type";
 import { defaultTokensSlice } from "./tokens.slice.default";
 import { listTokens } from "api-calls/world/tokens/listTokens";
+import { moveToken } from "api-calls/world/tokens/moveToken";
 import { placeToken } from "api-calls/world/tokens/placeToken";
 import { removeToken } from "api-calls/world/tokens/removeToken";
 import { TokenKind } from "api-calls/world/tokens/_token.type";
@@ -41,6 +42,22 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (set) => ({
       row,
       col,
     });
+    set((store) => {
+      const existing = tokensFor(
+        store.tokens.tokensByCampaignLocation,
+        campaignId,
+        locationId
+      );
+      store.tokens.tokensByCampaignLocation[campaignId] = {
+        ...store.tokens.tokensByCampaignLocation[campaignId],
+        [locationId]: { ...existing, [token.id]: token },
+      };
+    });
+    return token;
+  },
+
+  moveToken: async (campaignId, locationId, tokenId, row, col) => {
+    const token = await moveToken({ tokenId, row, col });
     set((store) => {
       const existing = tokensFor(
         store.tokens.tokensByCampaignLocation,

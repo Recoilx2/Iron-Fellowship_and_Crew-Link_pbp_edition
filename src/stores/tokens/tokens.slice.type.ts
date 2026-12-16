@@ -22,6 +22,13 @@ export interface TokensSliceActions {
     row: number,
     col: number
   ) => Promise<Token>;
+  moveToken: (
+    campaignId: string,
+    locationId: string,
+    tokenId: string,
+    row: number,
+    col: number
+  ) => Promise<Token>;
   removeToken: (
     campaignId: string,
     locationId: string,

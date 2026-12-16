@@ -13,11 +13,12 @@ import {
 } from "./fixtures";
 
 /**
- * Character tokens on a location's hex map (ticket #335): a campaign GM
- * places two character tokens from the campaign page's Locations tab,
- * removes one with the same tool, reloads and still sees the other; the
- * same map on a character sheet's world side shows no tokens, because
- * tokens belong to the campaign page alone.
+ * Character tokens on a location's hex map (tickets #335, #353): a
+ * campaign GM places two character tokens from the campaign page's
+ * Locations tab, moves one to another cell with the same tool and
+ * reloads to see it there, removes it, and reloads to still see the
+ * other; the same map on a character sheet's world side shows no
+ * tokens, because tokens belong to the campaign page alone.
  *
  * Nothing here may skip: setup throws without a running stack copy, so a
  * misconfigured run fails instead of passing silently.
@@ -168,7 +169,7 @@ test.describe("character tokens on a location map", () => {
     await expect(page.locator("polygon.hexagon").first()).toBeVisible();
   }
 
-  async function placeOrRemoveToken(
+  async function clickHexWithTokenTool(
     page: Page,
     characterName: string,
     hexIndex: number
@@ -180,21 +181,34 @@ test.describe("character tokens on a location map", () => {
     await page.locator("polygon.hexagon").nth(hexIndex).click();
   }
 
-  test("a GM places two tokens, removes one, reloads to see the other; a character sheet shows none", async ({
+  test("a GM places two tokens, moves one, removes it, reloads to see the other; a character sheet shows none", async ({
     page,
   }) => {
     await signInAs(page, config, gm, campaignUrl(campaignId));
     await openLocationMap(page);
 
-    await placeOrRemoveToken(page, ALDA, 0);
+    await clickHexWithTokenTool(page, ALDA, 0);
     await expectTokenInHex(page, ALDA, 0);
 
-    await placeOrRemoveToken(page, BORIN, 1);
+    await clickHexWithTokenTool(page, BORIN, 1);
+    await expectTokenInHex(page, BORIN, 1);
+
+    // With Alda's token tool armed, clicking another cell moves her
+    // placed token there instead of leaving it where it stands.
+    await clickHexWithTokenTool(page, ALDA, 2);
+    await expectTokenInHex(page, ALDA, 2);
+    await expect(tokenOnMap(page, ALDA)).toHaveCount(1);
+    await expectTokenInHex(page, BORIN, 1);
+
+    // The move persists: after a reload Alda stands on her new cell.
+    await page.reload();
+    await openLocationMap(page);
+    await expectTokenInHex(page, ALDA, 2);
     await expectTokenInHex(page, BORIN, 1);
 
     // Clicking the cell a character's token stands on, with the token
     // tool armed for that character, removes it.
-    await placeOrRemoveToken(page, ALDA, 0);
+    await clickHexWithTokenTool(page, ALDA, 2);
     await expect(tokenOnMap(page, ALDA)).toHaveCount(0);
     await expect(tokenOnMap(page, BORIN)).toBeVisible();
 
