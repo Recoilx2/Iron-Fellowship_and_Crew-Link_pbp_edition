@@ -43,7 +43,7 @@ export function hexStepsBetween(from: HexCell, to: HexCell): number {
  * function `advance_journey_counter` applies the same arithmetic to
  * the stored counter in one statement; this is its specification.
  */
-export function advanceJourneyCounter(
+export function nextJourneyCounter(
   counter: number,
   steps: number,
   journeyPrompt: JourneyPromptSetting | null | undefined

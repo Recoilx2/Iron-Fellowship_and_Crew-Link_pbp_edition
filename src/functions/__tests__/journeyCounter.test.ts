@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  advanceJourneyCounter,
+  nextJourneyCounter,
   hexStepsBetween,
 } from "functions/journeyCounter";
 
@@ -63,44 +63,44 @@ describe("journey counter", () => {
   const setting = { hexes: 3, moveId: "move:classic/adventure/reach_your_destination" };
 
   it("adds steps and signals a prompt at N, resetting to zero", () => {
-    expect(advanceJourneyCounter(0, 1, setting)).toEqual({
+    expect(nextJourneyCounter(0, 1, setting)).toEqual({
       counter: 1,
       promptNow: false,
     });
-    expect(advanceJourneyCounter(1, 1, setting)).toEqual({
+    expect(nextJourneyCounter(1, 1, setting)).toEqual({
       counter: 2,
       promptNow: false,
     });
-    expect(advanceJourneyCounter(2, 1, setting)).toEqual({
+    expect(nextJourneyCounter(2, 1, setting)).toEqual({
       counter: 0,
       promptNow: true,
     });
   });
 
   it("resets to zero when a move overshoots N", () => {
-    expect(advanceJourneyCounter(2, 2, setting)).toEqual({
+    expect(nextJourneyCounter(2, 2, setting)).toEqual({
       counter: 0,
       promptNow: true,
     });
-    expect(advanceJourneyCounter(0, 5, setting)).toEqual({
+    expect(nextJourneyCounter(0, 5, setting)).toEqual({
       counter: 0,
       promptNow: true,
     });
   });
 
   it("does nothing when the setting is off", () => {
-    expect(advanceJourneyCounter(2, 3, null)).toEqual({
+    expect(nextJourneyCounter(2, 3, null)).toEqual({
       counter: 2,
       promptNow: false,
     });
-    expect(advanceJourneyCounter(2, 3, undefined)).toEqual({
+    expect(nextJourneyCounter(2, 3, undefined)).toEqual({
       counter: 2,
       promptNow: false,
     });
   });
 
   it("does nothing for a move of no steps", () => {
-    expect(advanceJourneyCounter(2, 0, setting)).toEqual({
+    expect(nextJourneyCounter(2, 0, setting)).toEqual({
       counter: 2,
       promptNow: false,
     });

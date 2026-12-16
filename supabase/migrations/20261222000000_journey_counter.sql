@@ -109,7 +109,7 @@ BEGIN
 
   UPDATE public.campaigns
   SET journey_counter = CASE
-    WHEN journey_counter + p_steps >= p_hexes THEN 0
+    WHEN p_steps > 0 AND journey_counter + p_steps >= p_hexes THEN 0
     ELSE journey_counter + p_steps
   END
   WHERE id = p_campaign_id

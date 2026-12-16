@@ -68,7 +68,7 @@ describe("journey counter migration (#341)", () => {
   it("resets to zero and signals 'prompt now' at N in one update", () => {
     const sql = text();
     assert.ok(
-      /UPDATE public\.campaigns[\s\S]*?WHEN journey_counter \+ p_steps >= p_hexes THEN 0[\s\S]*?RETURN 'prompt now'/i.test(
+      /UPDATE public\.campaigns[\s\S]*?WHEN p_steps > 0 AND journey_counter \+ p_steps >= p_hexes THEN 0[\s\S]*?RETURN 'prompt now'/i.test(
         sql
       ),
       "reaching N does not reset the counter and signal in the one statement"
