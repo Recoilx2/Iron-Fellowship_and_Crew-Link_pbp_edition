@@ -12,12 +12,19 @@ import { useSearchParams } from "react-router-dom";
 import { useInitiativeStatusText } from "components/features/characters/InitiativeStatusChip/useInitiativeStatusText";
 import { InitiativeStatus } from "api-calls/character/_character.type";
 import { logError } from "functions/errorReference";
+import { usePlayContextRules } from "hooks/usePlayContextRules";
 
 export function CharacterCardPage() {
   const [params] = useSearchParams();
   const isReversed = params.get("reverse") === "true";
   const { characterId, character } = useListenToCharacter();
   const campaignId = character?.campaignId;
+
+  // This overlay stands outside any campaign or sheet, so nothing else
+  // loads a ruleset for it: load the character's own ruleset (and its
+  // expansions) here, as its sheet does, so the initiative labels and
+  // the stat roll cap read that ruleset on a fresh load (#522).
+  usePlayContextRules(character?.rulesetId, character?.expansionIds);
 
   const rollContainerRef = useRef<HTMLDivElement>(null);
 

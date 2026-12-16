@@ -1,18 +1,44 @@
 import { Box } from "@mui/material";
 import { StatComponent } from "components/features/characters/StatComponent";
 import { TryItOut } from "./TryItOut";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useClassicRulesetProfile } from "hooks/useRulesetProfile";
 import { useRoller } from "stores/appState/useRoller";
 import { TextFieldWithOracle } from "components/shared/TextFieldWithOracle/TextFieldWithOracle";
+import { useStore } from "stores/store";
+import { logError } from "functions/errorReference";
 
 export function ExampleStatsSection() {
   const profile = useClassicRulesetProfile();
   const nameOracles = profile.oracles.characterNames;
   const joinOracles = profile.oracles.joinCharacterNames;
 
+  const setRuleset = useStore((store) => store.rules.setRuleset);
+  const classicLoadRef = useRef<Promise<void> | undefined>(undefined);
+
+  // The home page stands outside any campaign or sheet, so no start-up
+  // load puts a ruleset in the store for its oracle to read (#522):
+  // load the classic ruleset the example shows, and make every roll
+  // wait for that load, so a fresh page can never clear the name field
+  // for want of a tree to look the oracle up in.
+  const ensureClassicRulesetLoaded = useCallback(() => {
+    if (useStore.getState().rules.activeRulesetId === "classic") {
+      return Promise.resolve();
+    }
+    classicLoadRef.current ??= setRuleset("classic").catch((e) => {
+      classicLoadRef.current = undefined;
+      logError("ExampleStatsSection", e);
+    });
+    return classicLoadRef.current;
+  }, [setRuleset]);
+
+  useEffect(() => {
+    void ensureClassicRulesetLoaded();
+  }, [ensureClassicRulesetLoaded]);
+
   const { rollOracleTable } = useRoller();
   const handleOracleRoll = useCallback(async () => {
+    await ensureClassicRulesetLoaded();
     if (joinOracles) {
       const names: string[] = [];
       for (const id of nameOracles) {
@@ -25,7 +51,7 @@ export function ExampleStatsSection() {
 
       return (await rollOracleTable(nameOracles[oracleIndex], false))?.result;
     }
-  }, [rollOracleTable, nameOracles, joinOracles]);
+  }, [rollOracleTable, nameOracles, joinOracles, ensureClassicRulesetLoaded]);
 
   const [name, setName] = useState("");
 
