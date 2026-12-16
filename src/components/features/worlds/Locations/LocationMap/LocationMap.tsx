@@ -10,6 +10,7 @@ import {
   Menu,
   MenuItem,
   Select,
+  Typography,
 } from "@mui/material";
 import { LocationHexagon, LocationHexagonProps } from "./LocationHexagon";
 import {
@@ -151,6 +152,19 @@ export function LocationMap(props: LocationMapProps) {
   const campaignGmIds = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign?.gmIds
   );
+  // The GM token movement switch (#387), on by default: while off,
+  // players place and move no token (the database refuses too) and
+  // see the locked note; GMs move every token either way.
+  const playersMoveTokens = useStore(
+    (store) =>
+      store.campaigns.currentCampaign.currentCampaign?.playersMoveTokens
+  );
+  const playersCanMoveTokens = playersMoveTokens !== false;
+  const tokenMovementLocked =
+    isOnCampaignPage && !isCampaignGm && !playersCanMoveTokens;
+  const updateCampaign = useStore(
+    (store) => store.campaigns.currentCampaign.updateCampaign
+  );
   const userMap = useStore((store) => store.users.userMap);
   const tokensOnLocation = useStore((store) =>
     campaignId
@@ -213,7 +227,9 @@ export function LocationMap(props: LocationMapProps) {
 
   const canPlaceTokens =
     isOnCampaignPage &&
-    (isCampaignGm || ownTokenCharacters.length > 0 || isPartyHolder);
+    (isCampaignGm ||
+      (playersCanMoveTokens &&
+        (ownTokenCharacters.length > 0 || isPartyHolder)));
 
   const tokensByCell =
     isOnCampaignPage && tokensOnLocation
@@ -335,9 +351,10 @@ export function LocationMap(props: LocationMapProps) {
       // tool for one is ever armed.
       const tokenToolIsAllowed =
         isCampaignGm ||
-        (mapTool.characterId !== undefined &&
-          characterMap[mapTool.characterId]?.uid === uid) ||
-        (mapTool.party === true && isPartyHolder);
+        (playersCanMoveTokens &&
+          ((mapTool.characterId !== undefined &&
+            characterMap[mapTool.characterId]?.uid === uid) ||
+            (mapTool.party === true && isPartyHolder)));
       if (!tokenToolIsAllowed) {
         return;
       }
@@ -759,6 +776,13 @@ export function LocationMap(props: LocationMapProps) {
             );
           })}
         </Menu>
+        {tokenMovementLocked && (
+          <Box display={"flex"} justifyContent={"center"} mt={2}>
+            <Typography color={"grey.300"}>
+              Token movement locked by the GM
+            </Typography>
+          </Box>
+        )}
         <MapToolChooser
           currentTool={mapTool}
           setCurrentTool={setMapTool}
@@ -767,7 +791,18 @@ export function LocationMap(props: LocationMapProps) {
           canPlaceTokens={canPlaceTokens}
           tokenCharacters={tokenCharacters}
           tokenNpcs={tokenNpcs}
-          canPlacePartyToken={isCampaignGm || isPartyHolder}
+          canPlacePartyToken={
+            isCampaignGm || (playersCanMoveTokens && isPartyHolder)
+          }
+          playersCanMoveTokens={playersCanMoveTokens}
+          onPlayersCanMoveTokensChange={
+            isOnCampaignPage && isCampaignGm && campaignId
+              ? (enabled) =>
+                  updateCampaign({ playersMoveTokens: enabled }).catch(
+                    () => {}
+                  )
+              : undefined
+          }
         />
       </Box>
     </Box>
