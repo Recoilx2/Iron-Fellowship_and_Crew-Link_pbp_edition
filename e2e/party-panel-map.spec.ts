@@ -244,6 +244,7 @@ test.describe("party panel next to an open location map", () => {
     // node is still there, hidden by SectionWithSidebar; the
     // beside-map one is not mounted at all.
     const all = panels(page);
+    await expect(all).toHaveCount(1);
     for (let i = 0; i < (await all.count()); i++) {
       await expect(all.nth(i)).toBeHidden();
     }
