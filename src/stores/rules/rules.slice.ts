@@ -62,7 +62,7 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
         return;
       }
       set((store) => {
-        store.rules.activeRulesetId = id;
+        store.rules.loadedRulesetId = id;
         store.rules.baseRuleset = loaded.package;
         store.rules.rulesetSettings = { ...loaded.settings };
         store.rules.rulesetLoadError = undefined;

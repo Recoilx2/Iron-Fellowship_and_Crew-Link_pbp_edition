@@ -28,7 +28,7 @@ export function ExampleStatsSection() {
   // resolving into a roll with no tree, so the roll can leave the
   // field as it is rather than clearing it.
   const ensureClassicRulesetLoaded = useCallback((): Promise<boolean> => {
-    if (useStore.getState().rules.activeRulesetId === "classic") {
+    if (useStore.getState().rules.loadedRulesetId === "classic") {
       return Promise.resolve(true);
     }
     classicLoadRef.current ??= (async () => {

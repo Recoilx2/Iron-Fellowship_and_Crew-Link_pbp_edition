@@ -10,7 +10,7 @@ import { getCharacterPortraitUrl } from "api-calls/character/getCharacterPortrai
 import { createCurrentCharacterSlice } from "./currentCharacter/currentCharacter.slice";
 import { updateCharacterPortrait } from "api-calls/character/updateCharacterPortrait";
 import { rulesetSourceFromRules } from "config/rulesetSettings";
-import { getActiveMomentumTrack } from "data/defaultTracks";
+import { getMomentumTrackFromSettings } from "data/defaultTracks";
 
 export const createCharacterSlice: CreateSliceType<CharacterSlice> = (
   ...params
@@ -40,7 +40,7 @@ export const createCharacterSlice: CreateSliceType<CharacterSlice> = (
                     characterDocument.debilities ?? {}
                   ).filter((debility) => debility).length;
 
-                  let momentumResetValue = getActiveMomentumTrack(
+                  let momentumResetValue = getMomentumTrackFromSettings(
                     rulesetSourceFromRules(store.rules),
                   ).startingValue;
 

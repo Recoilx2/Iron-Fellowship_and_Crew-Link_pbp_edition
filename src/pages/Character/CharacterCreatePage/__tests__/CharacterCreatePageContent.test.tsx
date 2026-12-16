@@ -138,7 +138,7 @@ type TestState = {
   auth: { uid: string };
   rules: {
     stats: Record<string, { label: string }>;
-    activeRulesetId: string;
+    loadedRulesetId: string;
     rulesetLoadError?: string;
     setRuleset: typeof setRuleset;
   };
@@ -152,7 +152,7 @@ const state: TestState = {
   auth: { uid: "me" },
   rules: {
     stats: { edge: { label: "edge" } },
-    activeRulesetId: "classic",
+    loadedRulesetId: "classic",
     setRuleset,
   },
   characters: { createCharacter },
@@ -177,7 +177,7 @@ describe("CharacterCreatePageContent", () => {
     container?.remove();
     root = undefined;
     container = undefined;
-    state.rules.activeRulesetId = "classic";
+    state.rules.loadedRulesetId = "classic";
     state.rules.rulesetLoadError = undefined;
     searchParams.current = "campaignId=campaign-1";
     vi.clearAllMocks();
@@ -206,13 +206,13 @@ describe("CharacterCreatePageContent", () => {
   }
 
   describe("in a campaign", () => {
-  it("does not build the form from the start-up ruleset until the campaign's ruleset load settles", async () => {
+  it("does not build the form from a previously loaded ruleset until the campaign's ruleset load settles", async () => {
     const view = renderPage();
     await settle();
 
     expect(setRuleset).toHaveBeenCalledWith("starforged");
-    // The store still holds the start-up ruleset, so no part of the form
-    // may be built against it yet.
+    // The store still holds a previously loaded ruleset, so no part of
+    // the form may be built against it yet.
     expect(view.textContent).not.toContain("stats-form");
     expect(view.textContent).not.toContain("assets-form");
     expect(view.textContent).not.toContain("details-form");
@@ -221,7 +221,7 @@ describe("CharacterCreatePageContent", () => {
 
     // The load lands in the store: the form now builds, against the
     // campaign's ruleset.
-    state.rules.activeRulesetId = "starforged";
+    state.rules.loadedRulesetId = "starforged";
     renderPage();
     await settle();
 
@@ -234,7 +234,7 @@ describe("CharacterCreatePageContent", () => {
     const view = renderPage();
     await settle();
 
-    state.rules.activeRulesetId = "starforged";
+    state.rules.loadedRulesetId = "starforged";
     renderPage();
     await settle();
 
@@ -344,7 +344,7 @@ describe("CharacterCreatePageContent", () => {
     expect(view.textContent).not.toContain("stats-form");
     expect(view.textContent).toContain("Loading");
 
-    state.rules.activeRulesetId = "starforged";
+    state.rules.loadedRulesetId = "starforged";
     renderPage();
     await settle();
 
@@ -468,7 +468,7 @@ describe("CharacterCreatePageContent", () => {
     expect(view.textContent).not.toContain("stats-form");
     expect(view.textContent).toContain("Loading");
 
-    state.rules.activeRulesetId = "starforged";
+    state.rules.loadedRulesetId = "starforged";
     renderPage();
     await settle();
 
@@ -519,7 +519,7 @@ describe("CharacterCreatePageContent", () => {
 
     // Pick Starforged and choose one of its assets.
     await pickRuleset("Starforged");
-    state.rules.activeRulesetId = "starforged";
+    state.rules.loadedRulesetId = "starforged";
     renderPage();
     await settle();
 
@@ -547,7 +547,7 @@ describe("CharacterCreatePageContent", () => {
     // expansion belong to the previous ruleset, so neither may show
     // nor be submitted with the character.
     await pickRuleset("Ironsworn");
-    state.rules.activeRulesetId = "classic";
+    state.rules.loadedRulesetId = "classic";
     renderPage();
     await settle();
 

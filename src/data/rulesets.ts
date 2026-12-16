@@ -280,11 +280,6 @@ export function registerMountedPackages(): Promise<void> {
   return mountedPackagesRegistration;
 }
 
-/** Clears the cached registration for tests that change the mounted manifest. */
-export function resetMountedPackagesRegistration(): void {
-  mountedPackagesRegistration = undefined;
-}
-
 export async function loadIncludedExpansion(
   expansionId: string
 ): Promise<Datasworn.Expansion | undefined> {

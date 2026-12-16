@@ -65,7 +65,7 @@ export function CharacterCreatePageContent() {
       : undefined
   );
   const setRuleset = useStore((store) => store.rules.setRuleset);
-  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
   const rulesetLoadError = useStore((store) => store.rules.rulesetLoadError);
 
   const [rulesetLoadFailed, setRulesetLoadFailed] = useState(false);
@@ -86,12 +86,13 @@ export function CharacterCreatePageContent() {
   const effectiveRulesetId = campaignId ? campaignRulesetId : loneRulesetId;
 
   // Build the character against that ruleset (#455): on a fresh page
-  // load the store still holds the start-up ruleset, so load the
-  // character's first. This also covers arriving in-app from elsewhere.
+  // load the store may still hold a previously loaded ruleset (or none),
+  // so load the character's first. This also covers arriving in-app
+  // from elsewhere.
   useEffect(() => {
     if (
       effectiveRulesetId &&
-      effectiveRulesetId !== activeRulesetId &&
+      effectiveRulesetId !== loadedRulesetId &&
       !rulesetLoadFailed
     ) {
       setRuleset(effectiveRulesetId).catch((e) => {
@@ -101,19 +102,19 @@ export function CharacterCreatePageContent() {
     }
   }, [
     effectiveRulesetId,
-    activeRulesetId,
+    loadedRulesetId,
     setRuleset,
     rulesetLoadFailed,
     rulesetLoadAttempt,
   ]);
 
-  // Nothing of the form may build against the start-up ruleset while the
-  // character's ruleset (or, in a campaign, the campaign itself) is
-  // still loading: stats, assets and name oracles would come from the
-  // wrong ruleset.
+  // Nothing of the form may build against a previously loaded ruleset
+  // while the character's ruleset (or, in a campaign, the campaign
+  // itself) is still loading: stats, assets and name oracles would
+  // come from the wrong ruleset.
   const awaitingRuleset =
     !rulesetLoadFailed &&
-    (!effectiveRulesetId || activeRulesetId !== effectiveRulesetId);
+    (!effectiveRulesetId || loadedRulesetId !== effectiveRulesetId);
 
   const { control, watch, handleSubmit, setValue } = useForm<Form>({
     disabled: loading,

@@ -56,7 +56,7 @@ type TestState = {
     >;
   };
   rules: {
-    activeRulesetId: string;
+    loadedRulesetId: string;
     rulesetLoadError?: string;
     setRuleset: typeof setRuleset;
   };
@@ -71,7 +71,7 @@ const state: TestState = {
     },
   },
   rules: {
-    activeRulesetId: "classic",
+    loadedRulesetId: "classic",
     setRuleset,
   },
 };
@@ -90,7 +90,7 @@ describe("HomebrewEditorInvitationPage (#304)", () => {
   beforeEach(() => {
     setRuleset.mockResolvedValue(undefined);
     state.rules.rulesetLoadError = undefined;
-    state.rules.activeRulesetId = "classic";
+    state.rules.loadedRulesetId = "classic";
     state.homebrew.collections["collection-1"]!.base!.rulesetId = "starforged";
   });
 
@@ -130,7 +130,7 @@ describe("HomebrewEditorInvitationPage (#304)", () => {
 
   it("offers a retry when its collection's ruleset load fails, without blocking the invitation", async () => {
     setRuleset.mockImplementation(async () => {
-      state.rules.activeRulesetId = "";
+      state.rules.loadedRulesetId = "";
       state.rules.rulesetLoadError = "Unknown ruleset: starforged";
       throw new Error("Unknown ruleset: starforged");
     });
@@ -158,7 +158,7 @@ describe("HomebrewEditorInvitationPage (#304)", () => {
   });
 
   it("does not reload when its collection's ruleset is already loaded", async () => {
-    state.rules.activeRulesetId = "starforged";
+    state.rules.loadedRulesetId = "starforged";
 
     await renderPage();
 

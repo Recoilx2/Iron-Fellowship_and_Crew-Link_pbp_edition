@@ -58,7 +58,7 @@ describe("ExpansionsAndHomebrew (character creation)", () => {
     useStore.setState((store) => {
       store.homebrew.collections = {};
       store.homebrew.sortedHomebrewCollectionIds = [];
-      store.rules.activeRulesetId = "";
+      store.rules.loadedRulesetId = "";
       store.rules.baseRuleset = undefined;
     });
   });
@@ -79,7 +79,7 @@ describe("ExpansionsAndHomebrew (character creation)", () => {
 
   function loadUserCopyOfClassic() {
     useStore.setState((store) => {
-      store.rules.activeRulesetId = "user-copy-1";
+      store.rules.loadedRulesetId = "user-copy-1";
       store.rules.baseRuleset = {
         _id: "classic",
         title: "Ironsworn",

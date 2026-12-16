@@ -269,12 +269,12 @@ export function getCurrentRuleset(): RulesetSettingsSource | undefined {
  * is handed its inputs rather than the slice, passes the same trio.
  */
 export function rulesetSourceFromRules(rules: {
-  activeRulesetId?: string;
+  loadedRulesetId?: string;
   baseRuleset?: RulesetSettingsSource["package"];
   rulesetSettings?: Record<string, unknown> | null;
 }): RulesetSettingsSource {
   return {
-    id: rules.activeRulesetId,
+    id: rules.loadedRulesetId,
     package: rules.baseRuleset,
     settings: rules.rulesetSettings,
   };

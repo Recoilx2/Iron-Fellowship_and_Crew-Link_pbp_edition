@@ -16,10 +16,10 @@ import { useStore } from "stores/store";
 export function useDataswornRulesetId(
   catalogueRulesetId: string | undefined,
 ): string | undefined {
-  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
   const baseRuleset = useStore((store) => store.rules.baseRuleset);
 
-  if (!catalogueRulesetId || activeRulesetId !== catalogueRulesetId) {
+  if (!catalogueRulesetId || loadedRulesetId !== catalogueRulesetId) {
     return undefined;
   }
   return baseRuleset?._id;

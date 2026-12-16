@@ -295,16 +295,17 @@ test.describe("campaign rulesets", () => {
 
     await signInAs(page, config, gm, "/campaigns");
     // A fresh document load of the create page, then an explicit reload:
-    // the start-up ruleset must not leak into the campaign's create page.
+    // a previously loaded ruleset must not leak into the campaign's
+    // create page.
     await page.goto(`/characters/create?campaignId=${campaignId}`);
     await page.reload();
     await expect(
       page.getByRole("heading", { name: "Create your Character" })
     ).toBeVisible();
 
-    // The asset picker offers Starforged assets, not the start-up
-    // ruleset's: the Command Vehicle tab exists only in Starforged, and
-    // the classic Ritual tab is gone.
+    // The asset picker offers Starforged assets, not a previously
+    // loaded ruleset's: the Command Vehicle tab exists only in
+    // Starforged, and the classic Ritual tab is gone.
     await page.getByRole("button", { name: "Add Asset" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();

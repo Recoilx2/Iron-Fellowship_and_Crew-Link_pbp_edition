@@ -4,9 +4,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * One realtime channel per canonical broadcast topic per client (spec #205).
  *
  * Database triggers publish to the exact canonical topic —
- * `campaign-shared:<id>:<family>`, `campaign-gm:<id>:<family>` and
- * `channel-shared:<id>` — with no canonical-to-suffixed fan-out, so a
- * listener must join that exact name. supabase-js `channel()` creates-or-
+ * `campaign-shared:<id>:<family>`, `campaign-gm:<id>:<family>`,
+ * `ruleset:<id>` and `channel-shared:<id>` — with no
+ * canonical-to-suffixed fan-out, so a listener must join that exact
+ * name. supabase-js `channel()` creates-or-
  * reuses by topic, and callers cannot add `.on()` handlers after subscribe,
  * so separate listeners for the same topic share ONE channel here. A single
  * wildcard broadcast handler fans messages out to every subscriber, and

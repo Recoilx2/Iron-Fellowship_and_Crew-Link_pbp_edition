@@ -89,7 +89,7 @@ describe("rules store ruleset selection", () => {
 
     await state.rules.setRuleset("classic");
 
-    expect(state.rules.activeRulesetId).toBe("classic");
+    expect(state.rules.loadedRulesetId).toBe("classic");
     expect(state.rules.stats).toHaveProperty("edge");
     expect(state.rules.moveMaps.moveMap).toHaveProperty(
       "move:classic/combat/strike",
@@ -97,7 +97,7 @@ describe("rules store ruleset selection", () => {
 
     await state.rules.setRuleset("starforged");
 
-    expect(state.rules.activeRulesetId).toBe("starforged");
+    expect(state.rules.loadedRulesetId).toBe("starforged");
     expect(state.rules.stats).toHaveProperty("grit");
     expect(state.rules.stats).not.toHaveProperty("edge");
     expect(state.rules.moveMaps.moveMap).toHaveProperty(
@@ -125,12 +125,12 @@ describe("rules store ruleset selection", () => {
     const classicLoad = state.rules.setRuleset("classic");
     await state.rules.setRuleset("starforged");
 
-    expect(state.rules.activeRulesetId).toBe("starforged");
+    expect(state.rules.loadedRulesetId).toBe("starforged");
 
     resolveClassic(classic);
     await classicLoad;
 
-    expect(state.rules.activeRulesetId).toBe("starforged");
+    expect(state.rules.loadedRulesetId).toBe("starforged");
     expect(state.rules.stats).toHaveProperty("grit");
     expect(state.rules.stats).not.toHaveProperty("edge");
     expect(state.rules.moveMaps.moveMap).toHaveProperty(

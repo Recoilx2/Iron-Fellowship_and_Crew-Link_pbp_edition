@@ -33,7 +33,7 @@ type TestState = {
     currentCharacter: { currentCharacter?: { rulesetId?: string } };
   };
   rules: {
-    activeRulesetId?: string;
+    loadedRulesetId?: string;
     baseRuleset?: { _id: string; title: string };
   };
 };
@@ -85,7 +85,7 @@ describe("createWorld", () => {
     };
     // The classic campaign's setting wins even when another ruleset is
     // the one currently loaded.
-    state.rules.activeRulesetId = "starforged";
+    state.rules.loadedRulesetId = "starforged";
     state.rules.baseRuleset = { _id: "starforged", title: "Starforged" };
 
     await state.worlds.createWorld();
@@ -105,7 +105,7 @@ describe("createWorld", () => {
     state.campaigns.currentCampaign.currentCampaign = {
       rulesetId: copyId,
     };
-    state.rules.activeRulesetId = copyId;
+    state.rules.loadedRulesetId = copyId;
     state.rules.baseRuleset = { _id: "starforged", title: "Starforged" };
 
     await state.worlds.createWorld();
@@ -120,7 +120,7 @@ describe("createWorld", () => {
     const state = createTestState();
     // The worlds list page has neither context (decision #297's fixed
     // rule): the setting is classic even when Starforged is loaded.
-    state.rules.activeRulesetId = "starforged";
+    state.rules.loadedRulesetId = "starforged";
     state.rules.baseRuleset = { _id: "starforged", title: "Starforged" };
 
     await state.worlds.createWorld();

@@ -6,7 +6,7 @@ import {
   settingFor,
   type RulesetSettingsSource,
 } from "../rulesetSettings";
-import { getActiveMomentumTrack } from "data/defaultTracks";
+import { getMomentumTrackFromSettings } from "data/defaultTracks";
 import {
   burnMomentumResult,
   isMomentumBurnUseful,
@@ -241,7 +241,7 @@ describe("ruleset settings", () => {
       },
     });
 
-    expect(getActiveMomentumTrack(ruleset)).toEqual({
+    expect(getMomentumTrackFromSettings(ruleset)).toEqual({
       min: -4,
       max: 8,
       startingValue: 1,
@@ -260,7 +260,7 @@ describe("ruleset settings", () => {
         .total,
     ).toBe(12);
     expect(isMomentumBurnUseful(miss, 7)).toBe(true);
-    expect(getActiveMomentumTrack()).toEqual({
+    expect(getMomentumTrackFromSettings()).toEqual({
       min: -6,
       max: 10,
       startingValue: 2,
