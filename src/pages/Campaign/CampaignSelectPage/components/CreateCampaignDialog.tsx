@@ -35,7 +35,10 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
   // The picker starts on classic (#305) and lists only catalogue entries
   // that have a row in the rulesets table. A failed catalogue read must
   // show as a failure here, not as an empty picker the user cannot tell
-  // apart from having no rulesets (#455).
+  // apart from having no rulesets (#455), and Create stays disabled
+  // until the first read settles, so a click in that window cannot file
+  // the picker's classic default (#523, as in the create-expansion
+  // dialog, #304).
   const {
     entries: rulesets,
     loadFailed,
@@ -111,7 +114,7 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
           loading={loading}
           loadingPosition={"end"}
           variant={"contained"}
-          disabled={loadFailed}
+          disabled={loadFailed || rulesets === null}
           onClick={() => handleCreate()}
         >
           Create

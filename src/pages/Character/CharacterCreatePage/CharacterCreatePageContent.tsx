@@ -247,7 +247,17 @@ export function CharacterCreatePageContent() {
                 variant={"contained"}
                 type={"submit"}
                 onClick={() => {}}
-                disabled={loading || loneCatalogueLoadFailed}
+                // A lone character's Create waits for the catalogue's
+                // first read (#523): until it settles the picker still
+                // holds its classic default unseen. In a campaign there
+                // is no catalogue read (the hook is disabled and its
+                // entries stay null), and the campaign's own ruleset
+                // load above already gates this form.
+                disabled={
+                  loading ||
+                  loneCatalogueLoadFailed ||
+                  (!campaignId && loneRulesets === null)
+                }
               >
                 Create Character
               </Button>
