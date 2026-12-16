@@ -288,6 +288,11 @@ test.describe("tokens on a location map", () => {
       await signInAs(playerPage, config, player, campaignUrl(campaignId));
       await openLocationMap(playerPage);
       await expectTokenInHex(playerPage, ALDA, 5);
+      // Seeing the placed token means the player's listener has
+      // subscribed and fetched; its 10 s reconcile tick runs from
+      // there. The elapsed assertions below (mirroring the live
+      // tests) keep both legs honest against that tick.
+      const playerSawTokenAt = Date.now();
 
       // The GM moves the token to another cell; the player's open map
       // follows without a reload. Both waits below bound at 6 s, well
@@ -317,14 +322,17 @@ test.describe("tokens on a location map", () => {
           { timeout: 6_000 }
         )
         .toBe(true);
+      expect(Date.now() - playerSawTokenAt).toBeLessThan(10_000);
 
       // Clicking the cell it now stands on removes it for the player
       // too, again with no reload on either side.
+      const removalAt = Date.now();
       await clickHexWithTokenTool(gmPage, ALDA, 6);
       await expect(tokenOnMap(gmPage, ALDA)).toHaveCount(0);
       await expect(tokenOnMap(playerPage, ALDA)).toHaveCount(0, {
         timeout: 6_000,
       });
+      expect(Date.now() - removalAt).toBeLessThan(10_000);
     } finally {
       await playerContext.close().catch(() => {});
       await gmContext.close().catch(() => {});
