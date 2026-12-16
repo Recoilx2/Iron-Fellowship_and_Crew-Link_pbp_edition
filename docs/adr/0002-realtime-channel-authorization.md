@@ -31,9 +31,10 @@ listeners. The sections below record the design as shipped, not a proposal.
 
 ### Topic families and membership checks
 
-Four private topic families carry shared data. Their `SELECT` and `INSERT`
-(presence) policies live in `supabase/realtime-auth/` and reuse the app's own
-access rules instead of inventing a second set:
+Four private topic families carry shared data. The first three are
+membership-checked: their `SELECT` and `INSERT` (presence) policies live
+in `supabase/realtime-auth/` and reuse the app's own access rules instead
+of inventing a second set:
 
 | Topic | Join allowed by |
 | --- | --- |

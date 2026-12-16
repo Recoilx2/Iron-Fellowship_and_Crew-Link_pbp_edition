@@ -210,9 +210,6 @@ describe("ruleset lazy loaders", () => {
       }),
     );
 
-    // The shipped manifest also names mounted_e2e, registered by an
-    // earlier test; clear it so this registration starts clean.
-    delete includedExpansions.classic.mounted_e2e;
     await registerMountedPackages();
 
     expect(includedRulesets.frontier?.name).toBe("Frontier Ruleset");
