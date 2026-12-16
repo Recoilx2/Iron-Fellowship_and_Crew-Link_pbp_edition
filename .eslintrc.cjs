@@ -1,3 +1,18 @@
+// A quoted JSON path key (e.g. content->>'_id') is read by PostgREST as
+// part of the key name, so the filter matches no row (incident: PR #514).
+const quotedJsonPathKeyMessage =
+  "Do not quote JSON path keys in database filters (e.g. \"content->>'_id'\"): PostgREST reads the quotes as part of the key name and matches no row; use the unquoted form (e.g. content->>_id) (incident: PR #514).";
+const quotedJsonPathKeySyntax = [
+  {
+    selector: "Literal[value=/->>?'/]",
+    message: quotedJsonPathKeyMessage,
+  },
+  {
+    selector: "TemplateElement[value.cooked=/->>?'/]",
+    message: quotedJsonPathKeyMessage,
+  },
+];
+
 module.exports = {
   root: true,
   env: { browser: true, es2020: true },
@@ -81,6 +96,7 @@ module.exports = {
             message:
               "Do not pass console.error/console.warn/console.log/console.debug/console.info as a callback; use logError/logWarning from functions/errorReference.",
           },
+          ...quotedJsonPathKeySyntax,
         ],
       },
     },
@@ -126,7 +142,21 @@ module.exports = {
             message:
               "Do not pass console.error/console.warn/console.log/console.debug/console.info as a callback; use logServerError from gm-assistant/log.",
           },
+          ...quotedJsonPathKeySyntax,
         ],
+      },
+    },
+    {
+      // The quoted-JSON-key ban above applies to test files too (they are
+      // exempt from the console bans, not from this): a mocked test asserting
+      // the quoted form would pass while the query matches no row (PR #514).
+      files: [
+        "src/**/*.test.{ts,tsx}",
+        "src/**/__tests__/**/*.{ts,tsx}",
+        "supabase/functions/**/*.test.ts",
+      ],
+      rules: {
+        "no-restricted-syntax": ["error", ...quotedJsonPathKeySyntax],
       },
     },
     {
