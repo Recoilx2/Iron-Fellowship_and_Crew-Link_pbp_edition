@@ -835,6 +835,73 @@ describe("BuilderConversationArea", () => {
     ).toHaveLength(0);
   });
 
+  it("records a remove proposal with the removed move's position, so undo restores it there (#322)", async () => {
+    const fixture = proposalFixture();
+    // The move the add fixture cloned, at its place in its category:
+    // removing it must record that place beside the change.
+    let removeChange: RulesetChange | undefined;
+    let expectedIndex = -1;
+    for (const node of Object.values(
+      asRec(fixture.content.moves) ?? {}
+    )) {
+      const nodeRec = asRec(node);
+      const contents = asRec(nodeRec?.contents);
+      const parentId = nodeRec?._id;
+      if (!contents || typeof parentId !== "string") continue;
+      for (const [key, entry] of Object.entries(contents)) {
+        const object = asRec(entry);
+        if (!object || object.type !== "move") continue;
+        if (object.roll_type !== "action_roll") continue;
+        removeChange = {
+          kind: "move",
+          operation: "remove",
+          targetId: String(object._id),
+          parentId,
+        };
+        expectedIndex = Object.keys(contents).indexOf(key);
+        break;
+      }
+      if (removeChange) break;
+    }
+    if (!removeChange || expectedIndex < 0) {
+      throw new Error("fixture move not found");
+    }
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Remove a move." }),
+      proposalMessage({ change: removeChange }, "pending"),
+    ];
+    stubServerReads([conversationRow()]);
+    applyRulesetChange.mockResolvedValue({
+      changeId: "change-1",
+      updatedAt: "2026-12-15T13:00:00.000Z",
+    });
+
+    const view = await renderArea({
+      content: fixture.content,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+    });
+
+    click(view, "Apply proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Applied");
+    });
+    expect(applyRulesetChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        proposalMessageId: "message-2",
+        change: { ...removeChange, index: expectedIndex },
+        after: null,
+      })
+    );
+    const appliedArg = applyRulesetChange.mock.calls[0]?.[0] as {
+      before: unknown;
+    };
+    expect(appliedArg.before).toMatchObject({
+      _id: removeChange.targetId,
+    });
+  });
+
   it("shows a stale-ruleset refusal on the card and keeps the proposal pending", async () => {
     const fixture = proposalFixture();
     serverMessages = [

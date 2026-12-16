@@ -63,8 +63,12 @@ function snapshotFromRow(row: {
 /**
  * The builder page for one ruleset (#314), laid out in three areas --
  * conversation, documents and the ruleset view -- as separate
- * components later builder tickets each fill. Only the ruleset's
- * creator opens it: anyone else sees a plain refusal, and no area.
+ * components. Only the ruleset's creator opens it: anyone else sees
+ * a plain refusal, and no area. The page owns the ruleset snapshot
+ * (content, settings and `updated_at`) both applying areas move: an
+ * applied proposal (#321) or an undo (#322) hands its new snapshot
+ * back through the one handler, and every area then reads the
+ * ruleset as it stands.
  */
 export function RulesetBuilderPage() {
   const { rulesetId } = useParams();
@@ -149,6 +153,24 @@ export function RulesetBuilderPage() {
       }
     }, [rulesetId, uid]);
 
+  // An applied proposal or undo hands back the snapshot it leaves;
+  // the page moves to it, so the conversation cards, the ruleset
+  // view and its history all read the ruleset as it now stands.
+  const handleRulesetApplied = useCallback(
+    (applied: AppliedRulesetSnapshot) =>
+      setPageState((previous) =>
+        previous.status === "ready"
+          ? {
+              ...previous,
+              rulesetContent: applied.content,
+              rulesetSettings: applied.settings,
+              rulesetUpdatedAt: applied.updatedAt,
+            }
+          : previous
+      ),
+    []
+  );
+
   if (pageState.status === "loading") {
     return (
       <LinearProgress
@@ -196,25 +218,22 @@ export function RulesetBuilderPage() {
               rulesetContent={pageState.rulesetContent}
               rulesetSettings={pageState.rulesetSettings}
               rulesetUpdatedAt={pageState.rulesetUpdatedAt}
-              onRulesetApplied={(applied: AppliedRulesetSnapshot) =>
-                setPageState((previous) =>
-                  previous.status === "ready"
-                    ? {
-                        ...previous,
-                        rulesetContent: applied.content,
-                        rulesetSettings: applied.settings,
-                        rulesetUpdatedAt: applied.updatedAt,
-                      }
-                    : previous
-                )
-              }
+              onRulesetApplied={handleRulesetApplied}
               refreshRulesetSnapshot={refreshRulesetSnapshot}
             />
             <BuilderDocumentsArea
               uid={uid}
               rulesetId={pageState.rulesetId}
             />
-            <BuilderRulesetViewArea rulesetName={pageState.rulesetName} />
+            <BuilderRulesetViewArea
+              rulesetName={pageState.rulesetName}
+              rulesetId={pageState.rulesetId}
+              content={pageState.rulesetContent}
+              settings={pageState.rulesetSettings}
+              updatedAt={pageState.rulesetUpdatedAt}
+              onRulesetApplied={handleRulesetApplied}
+              refreshRulesetSnapshot={refreshRulesetSnapshot}
+            />
           </Box>
         )}
       </PageContent>
