@@ -155,6 +155,35 @@ module.exports = {
         ],
       },
     },
+    {
+      // Browser specs import `test` only from the shared fixture
+      // (e2e/test.ts), which fails a test on any page console error
+      // (ticket #532). Type-only imports from @playwright/test stay
+      // allowed; the Firebase ban above still applies to specs.
+      files: ["e2e/*.spec.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              {
+                name: "@playwright/test",
+                importNames: ["test"],
+                message:
+                  "Import test (and expect) from ./test, the shared fixture that fails a test on any page console error (ticket #532), not from @playwright/test directly.",
+              },
+            ],
+            patterns: [
+              {
+                group: ["firebase", "firebase/*"],
+                message:
+                  "Firebase was removed. Use the Supabase-backed data layer (src/api-calls) instead.",
+              },
+            ],
+          },
+        ],
+      },
+    },
   ],
   settings: {
     react: {

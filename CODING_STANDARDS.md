@@ -26,3 +26,4 @@ missed; new rules go in the section below.
 
 <!-- - <rule> (incident: <ticket or PR>, <date>) -->
 - A browser spec that reloads or opens a second page after editing a note first waits for the saved copy with `waitForSavedNoteText` in `e2e/fixtures.ts` (incident: PR #467 review, 2026-12-12).
+- A change that removes a start-up or site-wide source of state names every reader in its PR, with the loader that now feeds each reader and the test that drives it through its route (incident: #296 removed the start-up ruleset load and the home and character card pages of #522 went quietly wrong, 2026-12-16).
