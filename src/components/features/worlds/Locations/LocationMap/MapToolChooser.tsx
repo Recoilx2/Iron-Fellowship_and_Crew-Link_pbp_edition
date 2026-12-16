@@ -5,7 +5,9 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  FormControlLabel,
   Menu,
+  Switch,
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
@@ -46,6 +48,9 @@ export interface MapToolChooserProps {
   tokenNpcs?: TokenNpcOption[];
   /** The picker offers the party token too (campaign GMs, and the player who holds it). */
   canPlacePartyToken?: boolean;
+  /** The GM token movement switch (#387): shown only when the caller allows changing it. */
+  playersCanMoveTokens?: boolean;
+  onPlayersCanMoveTokensChange?: (enabled: boolean) => void;
 }
 
 export function MapToolChooser(props: MapToolChooserProps) {
@@ -58,6 +63,8 @@ export function MapToolChooser(props: MapToolChooserProps) {
     tokenCharacters = [],
     tokenNpcs = [],
     canPlacePartyToken,
+    playersCanMoveTokens,
+    onPlayersCanMoveTokensChange,
   } = props;
 
   const [addMoveLocationChooserOpen, setAddMoveLocationChooserOpen] =
@@ -285,6 +292,20 @@ export function MapToolChooser(props: MapToolChooserProps) {
             </Tooltip>
           )}
         </ToggleButtonGroup>
+        {onPlayersCanMoveTokensChange && (
+          <FormControlLabel
+            control={
+              <Switch
+                checked={playersCanMoveTokens !== false}
+                onChange={(event) =>
+                  onPlayersCanMoveTokensChange(event.target.checked)
+                }
+              />
+            }
+            label={"Players can move tokens"}
+            sx={{ ml: 2, "& .MuiFormControlLabel-label": { color: "#fff" } }}
+          />
+        )}
         <Tooltip
           enterTouchDelay={0}
           title={

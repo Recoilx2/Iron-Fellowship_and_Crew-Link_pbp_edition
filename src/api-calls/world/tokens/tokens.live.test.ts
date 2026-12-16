@@ -39,7 +39,10 @@ async function signOut(): Promise<void> {
  * it is handed to a player (#344): a campaign holds at most one, a GM
  * moves it by cell and by location, and while it has no holder a
  * player can place, move or delete none of it; the holder moves it by
- * cell alone and nobody but a GM changes its holder. Players read
+ * cell alone and nobody but a GM changes its holder. A per-campaign
+ * switch (#387) can stop players placing or moving any token — its
+ * own or the held party token included — while GMs move either way,
+ * and only GMs change the switch. Players read
  * tokens on locations shared with players, and an NPC token only when its NPC is shared with players
  * too, and a GM of another campaign linked to the same world gets
  * nothing. Fixtures are inserted with the service key; the code under
@@ -1291,5 +1294,133 @@ describe.skipIf(!config)("tokens end to end", () => {
       row: gmMovedAfterRemoval.row,
       col: gmMovedAfterRemoval.col,
     }).toEqual({ row: 9, col: 9 });
+  });
+
+  it("stops a player placing or moving their own or the held party token while the GM switch is off, lets GMs move either way, and refuses a player changing the switch", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    const ownToken = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Character,
+        characterId: setup.characterId,
+        row: 0,
+        col: 0,
+      })
+    );
+    const partyToken = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Party,
+        holderId: setup.player.userId,
+        row: 0,
+        col: 2,
+      })
+    );
+
+    const setSwitch = async (enabled: boolean) => {
+      const { error } = await getSupabaseClient()
+        .from("campaigns")
+        .update({ players_move_tokens: enabled })
+        .eq("id", setup.campaignId)
+        .select("id, players_move_tokens")
+        .single();
+      expect(error).toBeNull();
+    };
+    const storedSwitch = async () => {
+      const { data, error } = await setup.admin
+        .from("campaigns")
+        .select("players_move_tokens")
+        .eq("id", setup.campaignId)
+        .single();
+      expect(error).toBeNull();
+      return data?.players_move_tokens;
+    };
+
+    // On by default: the player moves their own token and the party
+    // token they hold, and cannot turn the switch off either.
+    expect(await storedSwitch()).toBe(true);
+    await actAs(setup.player, async () => {
+      const flip = await getSupabaseClient()
+        .from("campaigns")
+        .update({ players_move_tokens: false })
+        .eq("id", setup.campaignId);
+      expect(flip.error).not.toBeNull();
+    });
+    expect(await storedSwitch()).toBe(true);
+    await actAs(setup.player, async () => {
+      const own = await moveToken({ tokenId: ownToken.id, row: 1, col: 1 });
+      expect({ row: own.row, col: own.col }).toEqual({ row: 1, col: 1 });
+      const party = await moveToken({ tokenId: partyToken.id, row: 1, col: 2 });
+      expect({ row: party.row, col: party.col }).toEqual({ row: 1, col: 2 });
+    });
+
+    // The GM turns the switch off.
+    await actAs(setup.gm, () => setSwitch(false));
+    expect(await storedSwitch()).toBe(false);
+
+    // While it is off, the player cannot place their retired
+    // character's token, move their own token, or move the party
+    // token they hold.
+    await actAs(setup.player, async () => {
+      await expect(
+        placeToken({
+          campaignId: setup.campaignId,
+          locationId: setup.sharedLocationId,
+          kind: TokenKind.Character,
+          characterId: setup.retiredCharacterId,
+          row: 2,
+          col: 0,
+        })
+      ).rejects.toBeTruthy();
+      await expect(
+        moveToken({ tokenId: ownToken.id, row: 3, col: 3 })
+      ).rejects.toBeTruthy();
+      await expect(
+        moveToken({ tokenId: partyToken.id, row: 3, col: 4 })
+      ).rejects.toBeTruthy();
+
+      // And a player cannot turn the switch back on.
+      const flip = await getSupabaseClient()
+        .from("campaigns")
+        .update({ players_move_tokens: true })
+        .eq("id", setup.campaignId);
+      expect(flip.error).not.toBeNull();
+    });
+    expect(await storedSwitch()).toBe(false);
+
+    // GMs move any token either way, switch off included, and the
+    // player's refused moves left both tokens where the GM then puts
+    // them.
+    await actAs(setup.gm, async () => {
+      const own = await moveToken({ tokenId: ownToken.id, row: 4, col: 4 });
+      expect({ row: own.row, col: own.col }).toEqual({ row: 4, col: 4 });
+      const party = await moveToken({ tokenId: partyToken.id, row: 4, col: 5 });
+      expect({ row: party.row, col: party.col }).toEqual({ row: 4, col: 5 });
+    });
+
+    // Switch on again: the same player moves work.
+    await actAs(setup.gm, () => setSwitch(true));
+    expect(await storedSwitch()).toBe(true);
+    await actAs(setup.player, async () => {
+      const own = await moveToken({ tokenId: ownToken.id, row: 5, col: 5 });
+      expect({ row: own.row, col: own.col }).toEqual({ row: 5, col: 5 });
+      const party = await moveToken({ tokenId: partyToken.id, row: 5, col: 6 });
+      expect({ row: party.row, col: party.col }).toEqual({ row: 5, col: 6 });
+      const placedRetired = await placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Character,
+        characterId: setup.retiredCharacterId,
+        row: 2,
+        col: 0,
+      });
+      expect({
+        row: placedRetired.row,
+        col: placedRetired.col,
+      }).toEqual({ row: 2, col: 0 });
+    });
   });
 });

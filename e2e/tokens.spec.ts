@@ -31,7 +31,10 @@ import {
  * and the player's picker offers no party token (#339). The GM then
  * assigns the party token to a player, who moves it live; hands it to
  * a second player, who alone can move it and whose name the map shows
- * as holder; and takes it back (#344).
+ * as holder; and takes it back (#344). Finally the GM flips the token
+ * movement switch off and on from the map toolbar: while off, the
+ * player's open map shows the locked note and offers no token tool,
+ * and while on the player moves their token again (#387).
  *
  * Nothing here may skip: setup throws without a running stack copy, so a
  * misconfigured run fails instead of passing silently.
@@ -695,6 +698,92 @@ test.describe("tokens on a location map", () => {
       });
     } finally {
       await player2Context.close().catch(() => {});
+      await playerContext.close().catch(() => {});
+      await gmContext.close().catch(() => {});
+    }
+  });
+
+  test("a GM turns player token movement off and on live: the player sees the locked note and cannot drag while off, and moves again when it is back on", async ({
+    browser,
+  }) => {
+    const gmContext = await browser.newContext();
+    const playerContext = await browser.newContext();
+    const gmPage = await gmContext.newPage();
+    const playerPage = await playerContext.newPage();
+    try {
+      await signInAs(gmPage, config, gm, campaignUrl(campaignId));
+      await openLocationMap(gmPage);
+      await signInAs(playerPage, config, player, campaignUrl(campaignId));
+      await openLocationMap(playerPage);
+
+      // The player places their own token, and the GM's open map sees
+      // it live, so both listeners are proven live before the switch
+      // legs below.
+      await clickHexWithTokenTool(playerPage, ALDA, 10);
+      await expectTokenInHex(playerPage, ALDA, 10);
+      await expectTokenInHexSoon(gmPage, ALDA, 10);
+
+      // The player arms their token tool before the lock, so the
+      // locked leg below also proves an already-armed drag is refused.
+      await playerPage.getByRole("button", { name: "Place Token" }).click();
+      const armDialog = playerPage.getByRole("dialog");
+      await expect(armDialog).toBeVisible();
+      await armDialog.getByRole("button", { name: ALDA }).click();
+      await expect(armDialog).toBeHidden();
+
+      // The GM's switch starts on, and the player has no locked note.
+      const movementSwitch = gmPage.getByRole("checkbox", {
+        name: "Players can move tokens",
+      });
+      await expect(movementSwitch).toBeChecked();
+      await expect(
+        playerPage.getByText("Token movement locked by the GM")
+      ).toHaveCount(0);
+
+      // The GM turns token movement off; the player's already-open
+      // map shows the locked note with no reload, and offers no token
+      // tool to drag with.
+      await movementSwitch.click();
+      await expect(movementSwitch).not.toBeChecked();
+      await expect(
+        playerPage.getByText("Token movement locked by the GM")
+      ).toBeVisible({ timeout: 6_000 });
+      await expect(
+        playerPage.getByRole("button", { name: "Place Token" })
+      ).toHaveCount(0);
+      await expectTokenInHex(playerPage, ALDA, 10);
+
+      // Even with the token tool armed from before the flip, the
+      // player's drag to another cell is refused and it stays put.
+      await playerPage.locator("polygon.hexagon").nth(13).click();
+      await expectTokenInHex(playerPage, ALDA, 10);
+      await expectTokenInHex(gmPage, ALDA, 10);
+
+      // The GM still moves the player's token while movement is
+      // locked for players, and the player's map follows live.
+      await clickHexWithTokenTool(gmPage, ALDA, 11);
+      await expectTokenInHex(gmPage, ALDA, 11);
+      await expectTokenInHexSoon(playerPage, ALDA, 11);
+
+      // The GM turns movement back on; the note goes and the player
+      // drags their token again, seen live by the GM.
+      await movementSwitch.click();
+      await expect(movementSwitch).toBeChecked();
+      await expect(
+        playerPage.getByText("Token movement locked by the GM")
+      ).toHaveCount(0, { timeout: 6_000 });
+      // The tool armed before the lock is still armed, so disarm it
+      // (clicking the selected toggle clears it) before re-arming
+      // through the picker below.
+      await playerPage.getByRole("button", { name: "Place Token" }).click();
+      await clickHexWithTokenTool(playerPage, ALDA, 12);
+      await expectTokenInHex(playerPage, ALDA, 12);
+      await expectTokenInHexSoon(gmPage, ALDA, 12);
+
+      // Cleanup: the GM removes the token.
+      await clickHexWithTokenTool(gmPage, ALDA, 12);
+      await expect(tokenOnMap(gmPage, ALDA)).toHaveCount(0);
+    } finally {
       await playerContext.close().catch(() => {});
       await gmContext.close().catch(() => {});
     }
