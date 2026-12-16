@@ -11,6 +11,7 @@ import {
   type RulesetSettings,
 } from "../../../../supabase/functions/shared/rulesetChanges";
 import { asRecord } from "./asRecord";
+import { KIND_LABELS } from "./changeKindLabels";
 
 /**
  * The preview card for one builder proposal (#329): given the proposed
@@ -58,15 +59,6 @@ type Rec = Record<string, unknown>;
 function textOf(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
-
-const KIND_LABELS: Record<RulesetChangeKind, string> = {
-  move: "Move",
-  "oracle-table": "Oracle table",
-  asset: "Asset",
-  stat: "Stat",
-  meter: "Condition meter",
-  setting: "Setting",
-};
 
 function isKind(value: unknown): value is RulesetChangeKind {
   return (

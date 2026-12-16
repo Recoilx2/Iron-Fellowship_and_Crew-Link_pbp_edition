@@ -18,8 +18,11 @@ import { describe, expect, it } from "vitest";
 import {
   applyChange,
   invertChange,
+  recordedChange,
+  undoChange,
   type RulesetChange,
   type RulesetContent,
+  type RulesetSettings,
 } from "./rulesetChanges";
 
 const alwaysValid = () => "";
@@ -1336,4 +1339,545 @@ describe("invertChange", () => {
       object: null,
     });
   });
+});
+
+/**
+ * Undo at the change-module seam (#322): `undoChange` over a recorded
+ * change (the change as recorded, with its before/after) restores the
+ * original content and settings for every kind, puts a removed object
+ * back at its original position (decision #328), and refuses when the
+ * object has changed since the change was applied (decision #307).
+ */
+describe("undoChange (#322)", () => {
+  const settingsFixture = (): RulesetSettings => ({ actionTotalCap: 12 });
+
+  function undone(result: ReturnType<typeof undoChange>) {
+    if ("refused" in result) throw new Error(result.refused);
+    return result;
+  }
+
+  const undoCases: Array<{
+    name: string;
+    change: RulesetChange;
+    inverseOperation: RulesetChange["operation"];
+  }> = [
+    {
+      name: "an added move",
+      change: {
+        kind: "move",
+        operation: "add",
+        targetId: newMove._id,
+        parentId: "move_category:invented/combat/advanced",
+        object: newMove,
+      },
+      inverseOperation: "remove",
+    },
+    {
+      name: "an edited move",
+      change: {
+        kind: "move",
+        operation: "edit",
+        targetId: "move:invented/combat/strike",
+        parentId: "move_category:invented/combat",
+        object: {
+          _id: "move:invented/combat/strike",
+          type: "move",
+          name: "Strike Hard",
+          text: "Hit it harder.",
+        },
+      },
+      inverseOperation: "edit",
+    },
+    {
+      name: "a removed move",
+      change: {
+        kind: "move",
+        operation: "remove",
+        targetId: "move:invented/combat/strike",
+        parentId: "move_category:invented/combat",
+      },
+      inverseOperation: "add",
+    },
+    {
+      name: "an added oracle table",
+      change: {
+        kind: "oracle-table",
+        operation: "add",
+        targetId: newOracle._id,
+        parentId: "oracle_collection:invented/action",
+        object: newOracle,
+      },
+      inverseOperation: "remove",
+    },
+    {
+      name: "an edited oracle table",
+      change: {
+        kind: "oracle-table",
+        operation: "edit",
+        targetId: "oracle_rollable:invented/action/explore",
+        parentId: "oracle_collection:invented/action",
+        object: {
+          _id: "oracle_rollable:invented/action/explore",
+          type: "oracle_rollable",
+          oracle_type: "table_text",
+          name: "Explore a place",
+          dice: "1d6",
+          rows: [],
+        },
+      },
+      inverseOperation: "edit",
+    },
+    {
+      name: "a removed oracle table",
+      change: {
+        kind: "oracle-table",
+        operation: "remove",
+        targetId: "oracle_rollable:invented/action/explore",
+        parentId: "oracle_collection:invented/action",
+      },
+      inverseOperation: "add",
+    },
+    {
+      name: "an added asset",
+      change: {
+        kind: "asset",
+        operation: "add",
+        targetId: newAsset._id,
+        parentId: "asset_collection:invented/companions",
+        object: newAsset,
+      },
+      inverseOperation: "remove",
+    },
+    {
+      name: "an edited asset",
+      change: {
+        kind: "asset",
+        operation: "edit",
+        targetId: "asset:invented/companions/cat",
+        parentId: "asset_collection:invented/companions",
+        object: {
+          _id: "asset:invented/companions/cat",
+          type: "asset",
+          name: "Cat (old)",
+        },
+      },
+      inverseOperation: "edit",
+    },
+    {
+      name: "a removed asset",
+      change: {
+        kind: "asset",
+        operation: "remove",
+        targetId: "asset:invented/companions/cat",
+        parentId: "asset_collection:invented/companions",
+      },
+      inverseOperation: "add",
+    },
+    {
+      name: "an added stat",
+      change: {
+        kind: "stat",
+        operation: "add",
+        targetId: "grit",
+        object: newStat,
+      },
+      inverseOperation: "remove",
+    },
+    {
+      name: "an edited stat",
+      change: {
+        kind: "stat",
+        operation: "edit",
+        targetId: "edge",
+        object: { label: "Edge (old)", description: "Changed." },
+      },
+      inverseOperation: "edit",
+    },
+    {
+      name: "a removed stat",
+      change: { kind: "stat", operation: "remove", targetId: "edge" },
+      inverseOperation: "add",
+    },
+    {
+      name: "an added condition meter",
+      change: {
+        kind: "meter",
+        operation: "add",
+        targetId: "supply",
+        object: newMeter,
+      },
+      inverseOperation: "remove",
+    },
+    {
+      name: "an edited condition meter",
+      change: {
+        kind: "meter",
+        operation: "edit",
+        targetId: "health",
+        object: { ...newMeter, label: "Health", max: 6 },
+      },
+      inverseOperation: "edit",
+    },
+    {
+      name: "a removed condition meter",
+      change: { kind: "meter", operation: "remove", targetId: "health" },
+      inverseOperation: "add",
+    },
+    {
+      name: "an added setting",
+      change: {
+        kind: "setting",
+        operation: "add",
+        targetId: "progressTracks",
+        value: ["Oath", "Trail"],
+      },
+      inverseOperation: "remove",
+    },
+    {
+      name: "an edited setting",
+      change: {
+        kind: "setting",
+        operation: "edit",
+        targetId: "actionTotalCap",
+        value: 8,
+      },
+      inverseOperation: "edit",
+    },
+    {
+      name: "a removed setting",
+      change: {
+        kind: "setting",
+        operation: "remove",
+        targetId: "actionTotalCap",
+      },
+      inverseOperation: "add",
+    },
+  ];
+
+  for (const { name, change, inverseOperation } of undoCases) {
+    it(`undoes ${name} and gets the original content and settings back`, () => {
+      const content = fixture();
+      const settings = settingsFixture();
+      const appliedChangeResult = applied(
+        applyChange({ content, settings }, change, alwaysValid),
+      );
+      const recorded = recordedChange(change, appliedChangeResult.beforeIndex);
+
+      const result = undone(
+        undoChange(
+          {
+            content: appliedChangeResult.content,
+            settings: appliedChangeResult.settings,
+          },
+          {
+            change: recorded,
+            before: appliedChangeResult.before,
+            after: appliedChangeResult.after,
+          },
+          alwaysValid,
+        ),
+      );
+
+      expect(result.inverse.operation).toBe(inverseOperation);
+      expect(result.inverse.kind).toBe(change.kind);
+      expect(result.inverse.targetId).toBe(change.targetId);
+      expect(result.content).toEqual(content);
+      expect(result.settings).toEqual(settings);
+      // The undo's own before/after are the recorded after/before.
+      expect(result.before).toEqual(appliedChangeResult.after);
+      expect(result.after).toEqual(appliedChangeResult.before);
+    });
+  }
+
+  it("puts a removed move back at its original position in its category", () => {
+    const content = fixture();
+    const combat = asRecord(asRecord(content.moves).combat);
+    const contents = asRecord(combat.contents) as Record<string, unknown>;
+    contents.guard = {
+      _id: "move:invented/combat/guard",
+      type: "move",
+      name: "Guard",
+      text: "Hold.",
+    };
+    contents.parry = {
+      _id: "move:invented/combat/parry",
+      type: "move",
+      name: "Parry",
+      text: "Turn it.",
+    };
+    const originalKeys = Object.keys(contents);
+    expect(originalKeys).toEqual(["strike", "guard", "parry"]);
+
+    const change: RulesetChange = {
+      kind: "move",
+      operation: "remove",
+      targetId: "move:invented/combat/guard",
+      parentId: "move_category:invented/combat",
+    };
+    const removed = applied(applyTo(content, change, alwaysValid));
+    expect(removed.beforeIndex).toBe(1);
+
+    const recorded = recordedChange(change, removed.beforeIndex);
+    expect(recorded.index).toBe(1);
+    const inverse = invertChange(recorded, removed.before, removed.after);
+    expect(inverse.index).toBe(1);
+
+    const result = undone(
+      undoChange(
+        { content: removed.content, settings: {} },
+        { change: recorded, before: removed.before, after: removed.after },
+        alwaysValid,
+      ),
+    );
+
+    expect(Object.keys(contentsAt(result.content, "moves", "combat"))).toEqual(
+      originalKeys,
+    );
+    expect(result.content).toEqual(content);
+  });
+
+  it("inserts an added object at the change's index", () => {
+    const result = applied(
+      applyTo(
+        fixture(),
+        {
+          kind: "move",
+          operation: "add",
+          targetId: "move:invented/combat/sneak",
+          parentId: "move_category:invented/combat",
+          object: {
+            _id: "move:invented/combat/sneak",
+            type: "move",
+            name: "Sneak",
+            text: "Avoid it.",
+          },
+          index: 0,
+        },
+        alwaysValid,
+      ),
+    );
+
+    expect(Object.keys(contentsAt(result.content, "moves", "combat"))).toEqual([
+      "sneak",
+      "strike",
+    ]);
+    expect(result.beforeIndex).toBeNull();
+  });
+
+  it("refuses an add whose index is not a non-negative integer", () => {
+    for (const index of [-1, 1.5]) {
+      const message = refused(
+        applyTo(
+          fixture(),
+          {
+            kind: "move",
+            operation: "add",
+            targetId: "move:invented/combat/sneak",
+            parentId: "move_category:invented/combat",
+            object: {
+              _id: "move:invented/combat/sneak",
+              type: "move",
+              name: "Sneak",
+              text: "Avoid it.",
+            },
+            index,
+          },
+          alwaysValid,
+        ),
+      );
+      expect(message).toContain("index");
+    }
+  });
+
+  it("records no index for a change that is not a remove", () => {
+    const change: RulesetChange = {
+      kind: "move",
+      operation: "add",
+      targetId: newMove._id,
+      parentId: "move_category:invented/combat/advanced",
+      object: newMove,
+    };
+
+    expect(recordedChange(change, 2)).toBe(change);
+    expect(recordedChange(change, null)).toBe(change);
+  });
+
+  const changedSinceCases: Array<{
+    name: string;
+    first: RulesetChange;
+    later: (appliedFirst: ReturnType<typeof applyChange>) => RulesetChange;
+    targetText: string;
+  }> = [
+    {
+      name: "a move edited again after it was edited",
+      first: {
+        kind: "move",
+        operation: "edit",
+        targetId: "move:invented/combat/strike",
+        parentId: "move_category:invented/combat",
+        object: {
+          _id: "move:invented/combat/strike",
+          type: "move",
+          name: "Strike Hard",
+          text: "Hit it harder.",
+        },
+      },
+      later: () => ({
+        kind: "move",
+        operation: "edit",
+        targetId: "move:invented/combat/strike",
+        parentId: "move_category:invented/combat",
+        object: {
+          _id: "move:invented/combat/strike",
+          type: "move",
+          name: "Strike Harder",
+          text: "Hit it hardest.",
+        },
+      }),
+      targetText: "move:invented/combat/strike",
+    },
+    {
+      name: "an added move edited after it was added",
+      first: {
+        kind: "move",
+        operation: "add",
+        targetId: newMove._id,
+        parentId: "move_category:invented/combat/advanced",
+        object: newMove,
+      },
+      later: () => ({
+        kind: "move",
+        operation: "edit",
+        targetId: newMove._id,
+        parentId: "move_category:invented/combat/advanced",
+        object: { ...newMove, name: "Sneak (edited)" },
+      }),
+      targetText: newMove._id,
+    },
+    {
+      name: "a removed oracle table re-added differently",
+      first: {
+        kind: "oracle-table",
+        operation: "remove",
+        targetId: "oracle_rollable:invented/action/explore",
+        parentId: "oracle_collection:invented/action",
+      },
+      later: (appliedFirst) => ({
+        kind: "oracle-table",
+        operation: "add",
+        targetId: "oracle_rollable:invented/action/explore",
+        parentId: "oracle_collection:invented/action",
+        object: {
+          ...(appliedFirst as { before: Record<string, unknown> }).before,
+          name: "Explore somewhere else",
+        },
+      }),
+      targetText: "oracle_rollable:invented/action/explore",
+    },
+    {
+      name: "a stat edited again after it was edited",
+      first: {
+        kind: "stat",
+        operation: "edit",
+        targetId: "edge",
+        object: { label: "Edge (old)", description: "Changed." },
+      },
+      later: () => ({
+        kind: "stat",
+        operation: "edit",
+        targetId: "edge",
+        object: { label: "Edge (newer)", description: "Changed again." },
+      }),
+      targetText: "edge",
+    },
+    {
+      name: "an added condition meter edited after it was added",
+      first: {
+        kind: "meter",
+        operation: "add",
+        targetId: "supply",
+        object: newMeter,
+      },
+      later: () => ({
+        kind: "meter",
+        operation: "edit",
+        targetId: "supply",
+        object: { ...newMeter, max: 9 },
+      }),
+      targetText: "supply",
+    },
+    {
+      name: "a setting changed again after it was changed",
+      first: {
+        kind: "setting",
+        operation: "edit",
+        targetId: "actionTotalCap",
+        value: 8,
+      },
+      later: () => ({
+        kind: "setting",
+        operation: "edit",
+        targetId: "actionTotalCap",
+        value: 9,
+      }),
+      targetText: "actionTotalCap",
+    },
+    {
+      name: "a removed setting re-added differently",
+      first: {
+        kind: "setting",
+        operation: "remove",
+        targetId: "actionTotalCap",
+      },
+      later: () => ({
+        kind: "setting",
+        operation: "add",
+        targetId: "actionTotalCap",
+        value: 7,
+      }),
+      targetText: "actionTotalCap",
+    },
+  ];
+
+  for (const { name, first, later, targetText } of changedSinceCases) {
+    it(`refuses to undo ${name}`, () => {
+      const appliedFirst = applied(
+        applyChange(
+          { content: fixture(), settings: settingsFixture() },
+          first,
+          alwaysValid,
+        ),
+      );
+      const appliedLater = applied(
+        applyChange(
+          {
+            content: appliedFirst.content,
+            settings: appliedFirst.settings,
+          },
+          later(appliedFirst),
+          alwaysValid,
+        ),
+      );
+      const recorded = recordedChange(first, appliedFirst.beforeIndex);
+
+      const result = undoChange(
+        {
+          content: appliedLater.content,
+          settings: appliedLater.settings,
+        },
+        {
+          change: recorded,
+          before: appliedFirst.before,
+          after: appliedFirst.after,
+        },
+        alwaysValid,
+      );
+
+      expect("refused" in result).toBe(true);
+      if ("refused" in result) {
+        expect(result.refused).toContain("has changed since");
+        expect(result.refused).toContain(targetText);
+      }
+    });
+  }
 });

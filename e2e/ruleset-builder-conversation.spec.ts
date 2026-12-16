@@ -36,6 +36,10 @@ import { asRecord as asRec } from "../src/pages/Rulesets/RulesetBuilderPage/asRe
  * applies into the copied ruleset (beside an invalid oracle table
  * whose card offers no Apply), and a move dismissed without a trace
  * in the content -- each checked in the database and after a reload.
+ * The undo test (ticket #322) applies a proposed move, then undoes
+ * it from the ruleset view's applied-changes list and checks the
+ * ruleset is without it again, the change reads undone, and the
+ * proposal card stays applied.
  *
  * The fake OpenAI-compatible server stands in for the model (the same
  * pattern as the GM assistant specs): the spec points the stack's
@@ -544,6 +548,97 @@ test.describe("ruleset builder conversation", () => {
     await expect(reloadedMoveCard).toContainText("Dismissed");
     await expect(
       reloadedMoveCard.getByRole("button", { name: "Dismiss proposal" })
+    ).toHaveCount(0);
+    expect(
+      JSON.stringify((await readCopyRow()).content).includes(
+        moveChange.targetId
+      )
+    ).toBe(false);
+  });
+
+  test("applies a proposed move, undoes it from the ruleset view, and sees the ruleset without it", async ({
+    page,
+  }) => {
+    await copyAndOpenBuilder(page);
+
+    const { content } = await readCopyRow();
+    const moveChange = proposedMove(
+      content,
+      "e2e322undo",
+      "Undoable builder move"
+    );
+    if (!fake) {
+      throw new Error("e2e: stand-in model server is not running");
+    }
+    fake.chunks = ["Here is a move to undo."];
+    fake.toolCalls = [{ index: 0, arguments: moveChange }];
+
+    await page
+      .getByPlaceholder(/Ask the builder/)
+      .fill("propose a move to undo");
+    await page.getByRole("button", { name: "Send to builder" }).click();
+
+    const moveCard = page
+      .getByRole("region", { name: "Builder proposal" })
+      .filter({ hasText: "Undoable builder move" });
+    await expect(moveCard).toBeVisible();
+    await moveCard.getByRole("button", { name: "Apply proposal" }).click();
+    await expect(moveCard).toContainText("Applied");
+    await expect
+      .poll(
+        async () =>
+          JSON.stringify((await readCopyRow()).content).includes(
+            moveChange.targetId
+          ),
+        { timeout: 30_000 }
+      )
+      .toBe(true);
+
+    // The ruleset view lists the applied change with its Undo, and
+    // the move itself among the ruleset as it stands.
+    const rulesetView = page.getByRole("region", { name: "Ruleset view" });
+    await expect(
+      rulesetView.getByRole("button", {
+        name: "Undo Undoable builder move",
+      })
+    ).toBeVisible();
+
+    // Undoing removes the move and marks the change undone, in the
+    // one apply step.
+    await rulesetView
+      .getByRole("button", { name: "Undo Undoable builder move" })
+      .click();
+    await expect(rulesetView).toContainText("Undone");
+    await expect
+      .poll(
+        async () =>
+          JSON.stringify((await readCopyRow()).content).includes(
+            moveChange.targetId
+          ),
+        { timeout: 30_000 }
+      )
+      .toBe(false);
+
+    // After a reload the change still reads undone with no Undo
+    // offered, the ruleset is still without the move, and the
+    // proposal card stays applied (decision #330).
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Conversation", exact: true })
+    ).toBeVisible();
+    const reloadedRulesetView = page.getByRole("region", {
+      name: "Ruleset view",
+    });
+    await expect(reloadedRulesetView).toContainText("Undone");
+    await expect(
+      reloadedRulesetView.getByRole("button", { name: /^Undo / })
+    ).toHaveCount(0);
+    const reloadedMoveCard = page
+      .getByRole("region", { name: "Builder proposal" })
+      .filter({ hasText: "Undoable builder move" });
+    await expect(reloadedMoveCard).toContainText("Applied");
+    await expect(
+      reloadedMoveCard.getByRole("button", { name: "Apply proposal" })
     ).toHaveCount(0);
     expect(
       JSON.stringify((await readCopyRow()).content).includes(

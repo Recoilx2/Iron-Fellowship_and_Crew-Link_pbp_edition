@@ -7,6 +7,12 @@
 
 export const RULESETS_TABLE = "rulesets";
 
+/**
+ * The recorded-change history the apply function writes (#320, read
+ * for undo in #322): one row per applied builder change.
+ */
+export const RULESET_CHANGES_TABLE = "ruleset_changes";
+
 /** A `public.rulesets` row's `source`, as stored in the database (#272). */
 export type RulesetRowSource = "builtin" | "mounted" | "user";
 

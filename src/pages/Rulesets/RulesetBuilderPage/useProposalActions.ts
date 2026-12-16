@@ -8,6 +8,7 @@ import { applyRulesetChange } from "api-calls/rulesets/applyRulesetChange";
 import { dataswornPackageProblem } from "data/mountedRulesets";
 import {
   applyChange,
+  recordedChange,
   type RulesetChange,
   type RulesetContent,
   type RulesetSettings,
@@ -50,9 +51,10 @@ export function savedProposalOf(
  * The wording of an apply refusal for the card: the database error's
  * own message -- naming the stale ruleset, say -- which the apply
  * call carries through for exactly this (#320), or a fixed sentence
- * when the failure carries none.
+ * when the failure carries none. Shared with the ruleset view's undo
+ * refusals (#322), which are worded the same way.
  */
-function refusalText(error: unknown): string {
+export function refusalText(error: unknown): string {
   const message = asRecord(error)?.message;
   if (typeof message === "string" && message.trim().length > 0) {
     return message;
@@ -156,7 +158,10 @@ export function useProposalActions(args: {
         rulesetId,
         content: result.content,
         settings: result.settings,
-        change,
+        // A remove records the position its object occupied, so
+        // undoing it restores the object there (#322, decision #328);
+        // every other change records as proposed.
+        change: recordedChange(change, result.beforeIndex),
         before: result.before,
         after: result.after,
         expectedUpdatedAt: rulesetUpdatedAt,
