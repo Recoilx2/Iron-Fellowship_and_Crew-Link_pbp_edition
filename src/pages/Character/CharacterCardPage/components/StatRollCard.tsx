@@ -4,10 +4,8 @@ import { D6Icon } from "assets/D6Icon";
 import { D10Icon } from "assets/D10Icon";
 import { getRollResultLabel } from "components/features/charactersAndCampaigns/RollDisplay";
 import { formatActionTotal } from "components/features/charactersAndCampaigns/RollDisplay/formatActionTotal";
-import {
-  rulesetSourceFromRules,
-  settingFor,
-} from "config/rulesetSettings";
+import { rulesetSourceFromRules } from "config/rulesetSettings";
+import { cappedActionTotal } from "functions/cappedActionTotal";
 import { useStore } from "stores/store";
 
 export interface StatRollCardProps {
@@ -20,14 +18,15 @@ export function StatRollCard(props: StatRollCardProps) {
   // The displayed total is capped at the loaded ruleset's `actionTotalCap`
   // setting -- the character's own ruleset the card page loads, as on the
   // sheet's roll card (`RollValues`); no loaded ruleset reads the shipped
-  // default cap.
+  // default cap. A momentum-cancelled action die counts as 0, as scored.
   const rules = useStore((store) => store.rules);
   const ruleset = rules.baseRuleset
     ? rulesetSourceFromRules(rules)
     : undefined;
-  const actionTotalCap = settingFor(ruleset, "actionTotalCap");
-  const rollTotal =
-    roll.action + (roll.modifier ?? 0) + (roll.adds ?? 0);
+  const { rawTotal: rollTotal, actionTotalCap } = cappedActionTotal(
+    roll,
+    ruleset,
+  );
   return (
     <Box
       sx={{
