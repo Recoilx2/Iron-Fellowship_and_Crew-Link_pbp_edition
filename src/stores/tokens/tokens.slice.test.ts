@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { assignPartyTokenHolder } from "api-calls/world/tokens/assignPartyTokenHolder";
 import { getPartyToken } from "api-calls/world/tokens/getPartyToken";
 import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
 import { moveToken } from "api-calls/world/tokens/moveToken";
@@ -13,12 +14,14 @@ import type {
   TokensSliceData,
 } from "stores/tokens/tokens.slice.type";
 
+vi.mock("api-calls/world/tokens/assignPartyTokenHolder");
 vi.mock("api-calls/world/tokens/getPartyToken");
 vi.mock("api-calls/world/tokens/listenToTokens");
 vi.mock("api-calls/world/tokens/moveToken");
 vi.mock("api-calls/world/tokens/placeToken");
 vi.mock("api-calls/world/tokens/removeToken");
 
+const mockedAssignPartyTokenHolder = vi.mocked(assignPartyTokenHolder);
 const mockedGetPartyToken = vi.mocked(getPartyToken);
 const mockedListenToTokens = vi.mocked(listenToTokens);
 const mockedMoveToken = vi.mocked(moveToken);
@@ -264,6 +267,70 @@ describe("tokens slice", () => {
         "party-1"
       ]
     ).toBeUndefined();
+  });
+
+  it("assigns the party token holder and then takes it back, keeping the rows the API returned", async () => {
+    const { draft, slice } = setUpSlice();
+    const standing = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      row: 1,
+      col: 2,
+    });
+    const held = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      holderId: "player-1",
+      row: 1,
+      col: 2,
+    });
+    const unheld = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      row: 1,
+      col: 2,
+    });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "party-1": standing } },
+    };
+    mockedAssignPartyTokenHolder
+      .mockResolvedValueOnce(held)
+      .mockResolvedValueOnce(unheld);
+
+    const assigned = await slice.assignPartyTokenHolder(
+      "campaign-1",
+      "party-1",
+      "player-1"
+    );
+
+    expect(assigned).toBe(held);
+    expect(mockedAssignPartyTokenHolder).toHaveBeenCalledWith({
+      tokenId: "party-1",
+      holderId: "player-1",
+    });
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "party-1"
+      ]
+    ).toBe(held);
+
+    const takenBack = await slice.assignPartyTokenHolder(
+      "campaign-1",
+      "party-1"
+    );
+
+    expect(takenBack).toBe(unheld);
+    expect(mockedAssignPartyTokenHolder).toHaveBeenCalledWith({
+      tokenId: "party-1",
+    });
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "party-1"
+      ]
+    ).toBe(unheld);
   });
 
   it("moves a token to another cell and keeps the row the API returned", async () => {

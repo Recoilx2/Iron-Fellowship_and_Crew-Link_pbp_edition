@@ -58,6 +58,16 @@ export interface TokensSliceActions {
     row: number,
     col: number
   ) => Promise<Token>;
+  /**
+   * Hands the party token to a campaign member, or takes it back when
+   * no holder is given. GMs only; the database enforces that and that
+   * a named holder is a campaign member.
+   */
+  assignPartyTokenHolder: (
+    campaignId: string,
+    tokenId: string,
+    holderId?: string
+  ) => Promise<Token>;
   removeToken: (
     campaignId: string,
     locationId: string,

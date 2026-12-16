@@ -79,6 +79,44 @@ describe("groupTokensByCell", () => {
     ]);
   });
 
+  it("names a held party token with its holder's name, and a holder with no known name stays plain Party", () => {
+    const grouped = groupTokensByCell(
+      [
+        token({
+          kind: TokenKind.Party,
+          characterId: undefined,
+          holderId: "player-2",
+        }),
+      ],
+      { "player-2": "Rae the Second" },
+      3,
+      4
+    );
+
+    expect(grouped.get("0-0")).toEqual([
+      { tokenId: "token-1", name: "Party (Rae the Second)" },
+    ]);
+
+    const unheld = groupTokensByCell(
+      [
+        token({
+          kind: TokenKind.Party,
+          characterId: undefined,
+          // A holder who is no longer a campaign member is unassigned:
+          // the caller passes no name for them, so no holder is shown.
+          holderId: "former-member",
+        }),
+      ],
+      {},
+      3,
+      4
+    );
+
+    expect(unheld.get("0-0")).toEqual([
+      { tokenId: "token-1", name: "Party" },
+    ]);
+  });
+
   it("does not draw a token on a cell a resize removed", () => {
     const grouped = groupTokensByCell(
       [

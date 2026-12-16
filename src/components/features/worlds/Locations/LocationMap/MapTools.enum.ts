@@ -35,7 +35,7 @@ export interface PlaceTokenTool extends BaseMapTool {
   type: MapTools.PlaceToken;
   /**
    * Exactly one of these names the token to place or move: its
-   * character, its NPC, or the party token (`party`, GMs only).
+   * character, its NPC, or the party token (`party`, GMs and its holder).
    */
   characterId?: string;
   npcId?: string;
