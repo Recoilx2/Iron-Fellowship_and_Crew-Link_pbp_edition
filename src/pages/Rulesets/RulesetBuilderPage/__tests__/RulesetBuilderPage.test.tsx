@@ -9,6 +9,7 @@ import { ThemeProvider, createTheme } from "@mui/material";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const getRulesetRow = vi.hoisted(() => vi.fn());
+const listRulesetChanges = vi.hoisted(() => vi.fn());
 const listBuilderDocuments = vi.hoisted(() => vi.fn());
 const listBuilderConversations = vi.hoisted(() => vi.fn());
 const fetchBuilderModels = vi.hoisted(() => vi.fn());
@@ -19,6 +20,12 @@ vi.mock("react-router-dom", () => ({
 }));
 vi.mock("api-calls/rulesets/getRulesetRow", () => ({
   getRulesetRow,
+}));
+// The ruleset view reads the recorded-change history on open; this
+// suite proves the page's creator gate, so the read is an empty
+// boundary stub.
+vi.mock("api-calls/rulesets/listRulesetChanges", () => ({
+  listRulesetChanges,
 }));
 // The documents area lists storage on open; this suite proves the page's
 // creator gate, so the listing is an empty boundary stub.
@@ -108,6 +115,7 @@ describe("RulesetBuilderPage", () => {
   });
 
   async function renderPage() {
+    listRulesetChanges.mockResolvedValue([]);
     listBuilderDocuments.mockResolvedValue([]);
     listBuilderConversations.mockResolvedValue([]);
     fetchBuilderModels.mockResolvedValue({ endpointHost: null, models: [] });

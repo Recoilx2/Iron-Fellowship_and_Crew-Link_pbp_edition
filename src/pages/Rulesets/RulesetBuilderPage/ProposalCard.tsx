@@ -11,6 +11,8 @@ import {
   type RulesetSettings,
 } from "../../../../supabase/functions/shared/rulesetChanges";
 import { asRecord } from "./asRecord";
+import { KIND_LABELS } from "./changeKindLabels";
+import { formatValue, textOf } from "./previewText";
 
 /**
  * The preview card for one builder proposal (#329): given the proposed
@@ -55,19 +57,6 @@ export interface ProposalCardProps {
 
 type Rec = Record<string, unknown>;
 
-function textOf(value: unknown): string | undefined {
-  return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-const KIND_LABELS: Record<RulesetChangeKind, string> = {
-  move: "Move",
-  "oracle-table": "Oracle table",
-  asset: "Asset",
-  stat: "Stat",
-  meter: "Condition meter",
-  setting: "Setting",
-};
-
 function isKind(value: unknown): value is RulesetChangeKind {
   return (
     value === "move" ||
@@ -107,12 +96,6 @@ function parseChange(change: unknown): ParsedChange {
       ? Object.prototype.hasOwnProperty.call(record, "value")
       : false,
   };
-}
-
-function formatValue(value: unknown): string {
-  if (value === null || value === undefined) return "(not set)";
-  if (typeof value === "string") return value;
-  return JSON.stringify(value);
 }
 
 /** The name a preview leads with: the object's own, else what it targets. */
