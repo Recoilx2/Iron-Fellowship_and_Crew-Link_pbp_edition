@@ -79,7 +79,7 @@ describe("token player policies migration (#338)", () => {
     );
   });
 
-  it("checks character ownership for the token's own campaign through a SECURITY DEFINER helper", () => {
+  it("checks character ownership for the token's own campaign through a SECURITY DEFINER helper reusing the character owner check", () => {
     const body = fnBody(text(), "is_own_character_in_campaign");
     assert.ok(/SECURITY DEFINER/i.test(body), "the owner helper is not a definer");
     assert.ok(
@@ -87,8 +87,8 @@ describe("token player policies migration (#338)", () => {
       "the owner helper does not pin an empty search_path"
     );
     assert.ok(
-      /owner_id\s*=\s*\(select auth\.uid\(\)\)/i.test(body),
-      "the owner helper does not require the character's owner"
+      /private\.is_character_owner\(p_character_id\)/i.test(body),
+      "the owner helper does not reuse the character owner check"
     );
     assert.ok(
       /campaign_id\s*=\s*p_campaign_id/i.test(body),

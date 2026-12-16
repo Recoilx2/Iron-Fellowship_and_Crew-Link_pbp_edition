@@ -20,9 +20,8 @@
 BEGIN;
 
 -- Whether a character belongs to the signed-in person in one campaign.
--- Security definer like the other campaign helpers, so the token
--- policies read the character's owner and campaign directly instead of
--- depending on what the caller may read from the characters table.
+-- The owner check itself is the characters helper from its own
+-- migration, reused here and tied to the token's campaign.
 CREATE OR REPLACE FUNCTION private.is_own_character_in_campaign(
   p_character_id uuid, p_campaign_id uuid
 )
@@ -32,12 +31,12 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT EXISTS (
-    SELECT 1 FROM public.characters
-    WHERE id = p_character_id
-      AND campaign_id = p_campaign_id
-      AND owner_id = (select auth.uid())
-  );
+  SELECT private.is_character_owner(p_character_id)
+    AND EXISTS (
+      SELECT 1 FROM public.characters
+      WHERE id = p_character_id
+        AND campaign_id = p_campaign_id
+    );
 $$;
 
 -- A member places a token only for a character they own in the token's
