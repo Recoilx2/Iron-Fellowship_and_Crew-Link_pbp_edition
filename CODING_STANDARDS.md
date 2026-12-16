@@ -26,3 +26,4 @@ missed; new rules go in the section below.
 
 <!-- - <rule> (incident: <ticket or PR>, <date>) -->
 - A browser spec that reloads or opens a second page after editing a note first waits for the saved copy with `waitForSavedNoteText` in `e2e/fixtures.ts` (incident: PR #467 review, 2026-12-12).
+- Copying an existing helper or block verbatim (or nearly) is Important, not advisory: cite the original and reuse it (incident: spec #247, #525).
