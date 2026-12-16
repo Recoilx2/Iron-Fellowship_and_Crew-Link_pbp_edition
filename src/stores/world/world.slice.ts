@@ -7,7 +7,8 @@ import { createWorld } from "api-calls/world/createWorld";
 import { createCurrentWorldSlice } from "./currentWorld/currentWorld.slice";
 import { deleteWorld } from "api-calls/world/deleteWorld";
 import { updateWorldGuide } from "api-calls/world/updateWorldGuide";
-import { profileForRulesetId } from "config/rulesetProfile";
+import { profileFor, profileForRulesetId } from "config/rulesetProfile";
+import { rulesetSourceFromRules } from "config/rulesetSettings";
 import { logError } from "functions/errorReference";
 import { currentUserIsGm } from "stores/currentUserIsGm";
 
@@ -95,13 +96,21 @@ export const createWorldSlice: CreateSliceType<WorldSlice> = (...params) => {
       // (the worlds list page) the fixed classic profile decides
       // (decision #297), never whatever ruleset was last loaded, and
       // unknown rulesets reuse the Ironsworn setting through the
-      // generic profile.
+      // generic profile. A copied ruleset's catalogue id is not its
+      // package's Datasworn id, so that id alone would read the generic
+      // profile for a copy of a shipped game: when the loaded ruleset
+      // is this context's ruleset, its package decides instead. A
+      // different loaded ruleset never overrides the context.
       const state = getState();
       const rulesetId =
         state.campaigns.currentCampaign.currentCampaign?.rulesetId ??
         state.characters.currentCharacter.currentCharacter?.rulesetId ??
         "classic";
-      const profile = profileForRulesetId(rulesetId);
+      const loadedSource = rulesetSourceFromRules(state.rules);
+      const profile =
+        loadedSource.package && loadedSource.id === rulesetId
+          ? profileFor(loadedSource.package)
+          : profileForRulesetId(rulesetId);
       return createWorld({
         name: "New World",
         settingKey: profile.world.settingKey,
