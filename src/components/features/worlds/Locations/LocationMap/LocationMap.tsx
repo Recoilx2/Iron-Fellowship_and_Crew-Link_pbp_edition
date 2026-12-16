@@ -148,10 +148,10 @@ export function LocationMap(props: LocationMapProps) {
   const campaignUsers = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign?.users
   );
-  const userMap = useStore((store) => store.users.userMap);
-  const loadUserDocuments = useStore(
-    (store) => store.users.loadUserDocuments
+  const campaignGmIds = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.gmIds
   );
+  const userMap = useStore((store) => store.users.userMap);
   const tokensOnLocation = useStore((store) =>
     campaignId
       ? store.tokens.tokensByCampaignLocation[campaignId]?.[locationId]
@@ -167,13 +167,9 @@ export function LocationMap(props: LocationMapProps) {
     }
   }, [isOnCampaignPage, campaignId, locationId, subscribeToTokens, isCampaignGm]);
 
-  // Member names for the party token holder picker and label.
-  useEffect(() => {
-    if (isOnCampaignPage && campaignUsers && campaignUsers.length > 0) {
-      loadUserDocuments(campaignUsers);
-    }
-  }, [isOnCampaignPage, campaignUsers, loadUserDocuments]);
-
+  // Member names for the party token holder picker and label come
+  // from the roster preload the current-campaign slice already runs
+  // whenever the campaign is set or updated.
   const partyTokenOnLocation = tokensOnLocation
     ? Object.values(tokensOnLocation).find(
         (token) => token.kind === TokenKind.Party
@@ -185,6 +181,13 @@ export function LocationMap(props: LocationMapProps) {
     ? effectivePartyHolderId(partyTokenOnLocation, campaignUsers)
     : undefined;
   const isPartyHolder = !!uid && partyHolderId === uid;
+  // The holder is a player, not a GM (GMs move the token anyway, and
+  // the empty option already reads "No player (GM moves it)"), so
+  // GMs are not offered — except a GM already holding it from before
+  // this filter, who stays listed so the GM can hand it on or back.
+  const partyHolderOptions = (campaignUsers ?? []).filter(
+    (userId) => userId === partyHolderId || !campaignGmIds?.includes(userId)
+  );
   const memberName = (userId: string): string =>
     userMap[userId]?.doc?.displayName ??
     Object.values(characterMap).find((character) => character.uid === userId)
@@ -551,7 +554,7 @@ export function LocationMap(props: LocationMapProps) {
                   sx={{ color: "#fff" }}
                 >
                   <MenuItem value={""}>No player (GM moves it)</MenuItem>
-                  {(campaignUsers ?? []).map((userId) => (
+                  {partyHolderOptions.map((userId) => (
                     <MenuItem key={userId} value={userId}>
                       {memberName(userId)}
                     </MenuItem>

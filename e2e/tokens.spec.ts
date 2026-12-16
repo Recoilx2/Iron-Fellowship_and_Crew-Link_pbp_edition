@@ -599,7 +599,11 @@ test.describe("tokens on a location map", () => {
         await gmPage
           .getByRole("combobox", { name: "Party token holder" })
           .click();
-        await gmPage.getByRole("option", { name: holderTag }).click();
+        // Exact: the two player tags are prefixes of each other, so a
+        // substring role name matches both options.
+        await gmPage
+          .getByRole("option", { name: holderTag, exact: true })
+          .click();
       };
       const armPartyTool = async (page: Page) => {
         await page.getByRole("button", { name: "Place Token" }).click();
@@ -645,6 +649,9 @@ test.describe("tokens on a location map", () => {
       await playerPage.locator("polygon.hexagon").nth(7).click();
       await expectTokenInHex(playerPage, "Party", 6);
       await expectTokenInHex(gmPage, "Party", 6);
+      // Disarm: the Place Token toggle is still selected, so clicking
+      // it again clears the tool (exclusive group passes null) and no
+      // chooser opens.
       await playerPage.getByRole("button", { name: "Place Token" }).click();
 
       // The second player moves it; the GM sees it live and the map

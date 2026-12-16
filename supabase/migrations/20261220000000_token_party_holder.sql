@@ -15,7 +15,10 @@
 -- placement guard against the holder themself, so assigning a
 -- non-member is refused. A holder who later leaves the campaign
 -- counts as unassigned: the holder policy below also requires the
--- caller to be a member, so their moves stop at once. The checks name
+-- caller to be a member, so their moves stop at once, and the guard
+-- only fires when the holder column is written (on insert, or when
+-- it changes on update), so a GM can still move the token while the
+-- stale holder name stands on the row. The checks name
 -- the token's own campaign and the holder, never the world GM helper,
 -- so a GM or holder of another campaign on the same world gets
 -- nothing here.
@@ -48,11 +51,16 @@ CREATE POLICY "tokens_update_party_holder" ON public.tokens
     AND private.is_token_shared_with_players(campaign_id, location_id, npc_id)
   );
 
--- A party token's holder must be a member of its campaign. This is the
--- placement guard from #335 with that one check added, so a GM placing
--- or assigning the party token to a non-member is refused; a holder
--- who is named through service-key work (no signed-in person) is not
--- blocked, as in the original guard.
+-- A party token's holder must be a member of its campaign when the
+-- holder is written: on insert, or on an update that changes the
+-- holder column. This is the placement guard from #335 with that one
+-- check added, so a GM placing or assigning the party token to a
+-- non-member is refused; a holder who is named through service-key
+-- work (no signed-in person) is not blocked, as in the original
+-- guard. Gating the check on the holder changing means a holder who
+-- later leaves the campaign counts as unassigned without wedging the
+-- token: a GM move that leaves the stale holder untouched passes,
+-- while the holder policy still refuses the ex-member's own moves.
 CREATE OR REPLACE FUNCTION private.enforce_token_placement()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -83,7 +91,11 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'an npc token must stand for an npc of its campaign''s world' USING ERRCODE = '42501';
   END IF;
-  IF NEW.kind = 'party' AND NEW.holder_id IS NOT NULL AND NOT private.is_campaign_member_as(NEW.campaign_id, NEW.holder_id) THEN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.kind = 'party' AND NEW.holder_id IS NOT NULL AND NOT private.is_campaign_member_as(NEW.campaign_id, NEW.holder_id) THEN
+      RAISE EXCEPTION 'a party token holder must be a member of its campaign' USING ERRCODE = '42501';
+    END IF;
+  ELSIF NEW.kind = 'party' AND NEW.holder_id IS NOT NULL AND NEW.holder_id IS DISTINCT FROM OLD.holder_id AND NOT private.is_campaign_member_as(NEW.campaign_id, NEW.holder_id) THEN
     RAISE EXCEPTION 'a party token holder must be a member of its campaign' USING ERRCODE = '42501';
   END IF;
   RETURN NEW;

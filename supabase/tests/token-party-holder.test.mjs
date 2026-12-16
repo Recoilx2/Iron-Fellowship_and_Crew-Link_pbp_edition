@@ -65,6 +65,15 @@ describe("token party holder migration (#344)", () => {
       ),
       "a party token can be held by someone outside its campaign"
     );
+    // The check fires only when the holder is written (insert, or an
+    // update changing holder_id): a GM move that leaves a stale
+    // ex-member holder untouched must pass, or the token wedges.
+    assert.ok(
+      /TG_OP = 'INSERT'[\s\S]*?NEW\.holder_id IS DISTINCT FROM OLD\.holder_id/i.test(
+        body
+      ),
+      "the holder check must be gated on the holder being written"
+    );
     assert.ok(
       !/is_world_gm/i.test(text()),
       "party holder rules must never pass for a GM of another campaign on the same world"

@@ -773,19 +773,32 @@ describe.skipIf(!config)("tokens end to end", () => {
       col: 5,
     });
 
-    // The player cannot move or delete the GM's character, NPC or
-    // party tokens, and cannot delete their own token either.
+    // The player cannot move or delete the GM's character or NPC
+    // tokens, and cannot delete their own token either. The party
+    // token above names this player as its holder, so the holder
+    // rule from #344 lets them move it by cell — but still not
+    // delete it.
     await actAs(setup.player, async () => {
-      for (const token of [gmCharacterToken, npcToken, partyToken]) {
+      for (const token of [gmCharacterToken, npcToken]) {
         await expect(
           moveToken({ tokenId: token.id, row: 6, col: 6 })
         ).rejects.toBeTruthy();
         await expect(removeToken({ tokenId: token.id })).rejects.toBeTruthy();
       }
+      const holderMovedParty = await moveToken({
+        tokenId: partyToken.id,
+        row: 6,
+        col: 6,
+      });
+      expect({ row: holderMovedParty.row, col: holderMovedParty.col }).toEqual(
+        { row: 6, col: 6 }
+      );
+      await expect(removeToken({ tokenId: partyToken.id })).rejects.toBeTruthy();
       await expect(removeToken({ tokenId: ownToken.id })).rejects.toBeTruthy();
     });
 
-    // Every token survives those attempts where it stood.
+    // Every token survives those attempts where it stood, except the
+    // party token, which its holder moved to its new cell above.
     const afterAttempts = await actAs(setup.gm, () =>
       listTokens({
         campaignId: setup.campaignId,
@@ -801,7 +814,7 @@ describe.skipIf(!config)("tokens end to end", () => {
     ).toEqual([
       { id: gmCharacterToken.id, row: 0, col: 1 },
       { id: npcToken.id, row: 1, col: 2 },
-      { id: partyToken.id, row: 0, col: 4 },
+      { id: partyToken.id, row: 6, col: 6 },
       { id: ownToken.id, row: 4, col: 5 },
     ]);
   });
@@ -1251,7 +1264,9 @@ describe.skipIf(!config)("tokens end to end", () => {
     });
 
     // A holder who is no longer a campaign member counts as
-    // unassigned: their moves stop at once.
+    // unassigned: their moves stop at once, but the stale holder on
+    // the row does not wedge the token — a GM move that leaves the
+    // holder column untouched still goes through.
     await actAs(setup.gm, () =>
       assignPartyTokenHolder({
         tokenId: placed.id,
@@ -1269,5 +1284,12 @@ describe.skipIf(!config)("tokens end to end", () => {
         moveToken({ tokenId: placed.id, row: 9, col: 9 })
       ).rejects.toBeTruthy()
     );
+    const gmMovedAfterRemoval = await actAs(setup.gm, () =>
+      moveToken({ tokenId: placed.id, row: 9, col: 9 })
+    );
+    expect({
+      row: gmMovedAfterRemoval.row,
+      col: gmMovedAfterRemoval.col,
+    }).toEqual({ row: 9, col: 9 });
   });
 });
