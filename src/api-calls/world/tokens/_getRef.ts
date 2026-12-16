@@ -13,6 +13,13 @@ import { Token, TokenKind } from "./_token.type";
 
 export const TOKENS_TABLE = "tokens";
 
+export function constructTokensChannelName(
+  campaignId: string,
+  locationId: string
+): string {
+  return `campaign-tokens:${campaignId}:${locationId}`;
+}
+
 export interface TokenRow {
   id: string;
   campaign_id: string;

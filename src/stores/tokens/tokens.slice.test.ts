@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { listTokens } from "api-calls/world/tokens/listTokens";
+import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
 import { moveToken } from "api-calls/world/tokens/moveToken";
 import { placeToken } from "api-calls/world/tokens/placeToken";
 import { removeToken } from "api-calls/world/tokens/removeToken";
@@ -12,12 +12,12 @@ import type {
   TokensSliceData,
 } from "stores/tokens/tokens.slice.type";
 
-vi.mock("api-calls/world/tokens/listTokens");
+vi.mock("api-calls/world/tokens/listenToTokens");
 vi.mock("api-calls/world/tokens/moveToken");
 vi.mock("api-calls/world/tokens/placeToken");
 vi.mock("api-calls/world/tokens/removeToken");
 
-const mockedListTokens = vi.mocked(listTokens);
+const mockedListenToTokens = vi.mocked(listenToTokens);
 const mockedMoveToken = vi.mocked(moveToken);
 const mockedPlaceToken = vi.mocked(placeToken);
 const mockedRemoveToken = vi.mocked(removeToken);
@@ -59,22 +59,6 @@ function setUpSlice() {
 describe("tokens slice", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it("loads a campaign's tokens for a location", async () => {
-    const { draft, slice } = setUpSlice();
-    const placed = token();
-    mockedListTokens.mockResolvedValue([placed]);
-
-    await slice.loadTokens("campaign-1", "location-1");
-
-    expect(mockedListTokens).toHaveBeenCalledWith({
-      campaignId: "campaign-1",
-      locationId: "location-1",
-    });
-    expect(
-      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]
-    ).toEqual({ "token-1": placed });
   });
 
   it("places a character token and keeps the row the API returned", async () => {
@@ -221,5 +205,48 @@ describe("tokens slice", () => {
         "token-1"
       ]
     ).toBe(placed);
+  });
+
+  it("replaces a location's tokens as live rows arrive, and stops on unsubscribe", () => {
+    const { draft, slice } = setUpSlice();
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "token-1": token() } },
+    };
+    let onTokens: ((tokens: Token[]) => void) | undefined;
+    let unsubscribed = false;
+    mockedListenToTokens.mockImplementation(
+      (_campaignId, _locationId, onRows) => {
+        onTokens = onRows;
+        return () => {
+          unsubscribed = true;
+        };
+      }
+    );
+
+    const unsubscribe = slice.subscribeToTokens("campaign-1", "location-1");
+
+    expect(mockedListenToTokens).toHaveBeenCalledWith(
+      "campaign-1",
+      "location-1",
+      expect.any(Function),
+      expect.any(Function),
+      false
+    );
+    const moved = token({ row: 4, col: 5 });
+    onTokens?.([moved]);
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]
+    ).toEqual({ "token-1": moved });
+
+    // An empty live snapshot empties the location: this is how a player
+    // drops tokens when the location or NPC stops being shared, or
+    // their campaign membership ends.
+    onTokens?.([]);
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]
+    ).toEqual({});
+
+    unsubscribe();
+    expect(unsubscribed).toBe(true);
   });
 });

@@ -30,6 +30,7 @@ describe("tokens migration (#335)", () => {
     const landedLater = new Set([
       "20261128000002_realtime_shared_broadcasts.sql",
       "20261216000000_npc_token_visibility.sql",
+      "20261217000000_token_broadcasts.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) =>

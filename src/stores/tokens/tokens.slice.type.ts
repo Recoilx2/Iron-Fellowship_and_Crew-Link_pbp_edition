@@ -1,3 +1,4 @@
+import type { Unsubscribe } from "api-calls/helpers.type";
 import type { Token } from "api-calls/world/tokens/_token.type";
 
 export interface TokensSliceData {
@@ -14,7 +15,12 @@ export interface TokensSliceData {
 }
 
 export interface TokensSliceActions {
-  loadTokens: (campaignId: string, locationId: string) => Promise<void>;
+  /**
+   * Follows one campaign's tokens on one location live, replacing the
+   * location's tokens as readable rows arrive (and emptying them when
+   * none remain readable). Returns the unsubscribe function.
+   */
+  subscribeToTokens: (campaignId: string, locationId: string) => Unsubscribe;
   placeCharacterToken: (
     campaignId: string,
     locationId: string,
