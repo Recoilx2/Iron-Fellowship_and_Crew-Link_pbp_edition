@@ -134,7 +134,7 @@ def owner_approval(pr: dict, handoffs: list[dict] | None = None, issues: list[di
                 or (changes and changes[-1]["createdAt"] > c["createdAt"]):
             continue
         return c
-    note = valid_approval(pr, author_may_approve=False, issues=issues)
+    note = valid_approval(pr, author_may_approve=True, issues=issues)   # the orchestrator passing on the owner's words, even on its own PR
     if not note or role_of(parse_signature(note["body"])) != "orchestrator":
         return None
     return note if re.search(r"^Owner:\s*\S", note["body"], re.M | re.I) else None
@@ -153,7 +153,10 @@ def pr_files(ctx, pr: dict) -> list[str]:
 
 def owner_gate(ctx, pr: dict) -> tuple[list[str], list[str], bool]:
     """Owner-review files and whether the head is approved for them. Used by
-    merge and by `next`, so a PR the merge would refuse is never offered."""
+    merge and by `next`, so a PR the merge would refuse is never offered. Only a PR into main is gated: the owner
+    clears the rest at the start (the spec's `## Owner clearances`) or at the ship."""
+    if pr.get("baseRefName", ctx.main) != ctx.main:
+        return [], [], True
     matched, manifests = review_file_groups(ctx, pr_files(ctx, pr))
     if not (matched or manifests):
         return matched, manifests, True

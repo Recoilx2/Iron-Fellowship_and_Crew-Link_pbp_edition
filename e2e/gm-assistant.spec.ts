@@ -1,4 +1,5 @@
-import { test, expect, type Locator } from "@playwright/test";
+import { test, expect } from "./test";
+import type { Locator } from "@playwright/test";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   campaignUrl,

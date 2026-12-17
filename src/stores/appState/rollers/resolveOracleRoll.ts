@@ -1,6 +1,7 @@
 import { Datasworn, IdParser } from "@datasworn-community/core";
 
 import { idMap } from "data/idMap";
+import { logError } from "functions/errorReference";
 import { OracleTableRoll, ROLL_TYPE } from "types/DieRolls.type";
 
 /**
@@ -21,11 +22,24 @@ export interface OracleRollMeta {
   gmsOnly: boolean;
 }
 
-/** A legacy id resolves the way the game log roller always has. */
+/**
+ * A legacy id resolves the way the game log roller always has. An id that
+ * misses in a loaded tree is a normal miss and rolls nothing quietly; an
+ * id read with no tree loaded at all means the reading page never loaded
+ * its ruleset (ticket #532, incident #296/#522), so that logs loudly
+ * through `logError` -- browser tests fail on it -- and still rolls
+ * nothing, so what a player sees does not change.
+ */
 export function lookupRollableOracle(
   oracleId: string
 ): Datasworn.OracleRollable | undefined {
   const resolved = idMap[oracleId] ?? oracleId;
+  if (IdParser.tree == null && IdParser.datasworn == null) {
+    logError(
+      `lookupRollableOracle: no ruleset tree loaded; oracle ${resolved} cannot be resolved`
+    );
+    return undefined;
+  }
   try {
     const oracle = IdParser.get(resolved) as Datasworn.OracleRollable;
     if (!oracle || oracle.type !== "oracle_rollable") {
