@@ -220,13 +220,16 @@ test.describe("tokens on a location map", () => {
     expect(tokenCenterY).toBeLessThanOrEqual(hexBox.y + hexBox.height);
   }
 
-  // The token reaches this page's open map live: the wait bounds at
-  // 6 s, well under the listener's 10 s reconcile tick, so a pass
-  // cannot rest on that backstop alone (the #337 live tests).
+  // The token reaches this page's open map live: by default the wait
+  // bounds at 6 s, well under the listener's 10 s reconcile tick, so a
+  // pass cannot rest on that backstop alone (the #337 live tests). A
+  // caller may pass a longer bound only for a sacrificial sighting
+  // that makes no live claim (see the second-location leg below).
   async function expectTokenInHexSoon(
     page: Page,
     tokenName: string,
-    hexIndex: number
+    hexIndex: number,
+    timeoutMs = 6_000
   ) {
     await expect
       .poll(
@@ -246,7 +249,7 @@ test.describe("tokens on a location map", () => {
             centerY <= hexBox.y + hexBox.height
           );
         },
-        { timeout: 6_000 }
+        { timeout: timeoutMs }
       )
       .toBe(true);
   }
@@ -544,24 +547,33 @@ test.describe("tokens on a location map", () => {
 
       // Seeing it there only proves this location's listener fetched:
       // listenToRows also fetches on a failed channel join, before
-      // the subscription is live, so a removal broadcast in that gap
-      // is missed until the 10 s reconcile tick (review round 1: the
-      // removal leg timed out at 6 s). The GM therefore moves the
-      // token to another cell first; the player's map following
-      // within the same 6 s bound proves the new listener is live,
-      // so the removal leg below is a live assertion, not a race
-      // against the join.
-      const secondLocationLiveAt = Date.now();
+      // the subscription is live, so a broadcast in that gap is missed
+      // until the 10 s reconcile tick (review round 1: the removal leg
+      // timed out at 6 s). One proving move is not enough either —
+      // that move can itself land in the gap (CI run 49928963339
+      // timed out on exactly it, same assertion having failed
+      // pre-#341 on #339). So the GM first makes a sacrificial move
+      // and waits on a reconcile-scale bound (15 s, no live claim):
+      // seeing it means the join/retry has had its window to settle.
+      // Only then does a second, timed move prove liveness within
+      // the 6 s bound, so the removal leg below is a live assertion,
+      // not a race against the join.
       await clickHexWithTokenTool(gmPage, "Party", 1);
       await expectTokenInHex(gmPage, "Party", 1);
       await expect(tokenOnMap(gmPage, "Party")).toHaveCount(1);
-      await expectTokenInHexSoon(playerPage, "Party", 1);
+      await expectTokenInHexSoon(playerPage, "Party", 1, 15_000);
+
+      const secondLocationLiveAt = Date.now();
+      await clickHexWithTokenTool(gmPage, "Party", 2);
+      await expectTokenInHex(gmPage, "Party", 2);
+      await expect(tokenOnMap(gmPage, "Party")).toHaveCount(1);
+      await expectTokenInHexSoon(playerPage, "Party", 2);
       expect(Date.now() - secondLocationLiveAt).toBeLessThan(10_000);
 
       // Clicking the cell it stands on removes it for the GM, and the
       // player's open map follows with no reload.
       const removalAt = Date.now();
-      await clickHexWithTokenTool(gmPage, "Party", 1);
+      await clickHexWithTokenTool(gmPage, "Party", 2);
       await expect(tokenOnMap(gmPage, "Party")).toHaveCount(0);
       await expect(tokenOnMap(playerPage, "Party")).toHaveCount(0, {
         timeout: 6_000,

@@ -88,10 +88,10 @@ describe("journey counter migration (#341)", () => {
       "no trigger guards the journey counter"
     );
     assert.ok(
-      /GRANT EXECUTE ON FUNCTION public\.advance_journey_counter\(uuid, integer, integer\) TO authenticated/i.test(
+      /REVOKE EXECUTE ON FUNCTION public\.advance_journey_counter\(uuid, integer, integer\) FROM PUBLIC, anon;\s*GRANT EXECUTE ON FUNCTION public\.advance_journey_counter\(uuid, integer, integer\) TO authenticated/i.test(
         sql
       ),
-      "authenticated callers cannot call the advance function"
+      "only authenticated callers may call the advance function (PUBLIC/anon revoked first)"
     );
   });
 });
