@@ -102,6 +102,7 @@ test.describe("journey prompt on the party token", () => {
         owner_id: player.userId,
         campaign_id: campaignId,
         world_id: worldId,
+        ruleset_id: "frontier",
         name: HERO_NAME,
         stats: { grit: 3 },
       });
@@ -176,10 +177,9 @@ test.describe("journey prompt on the party token", () => {
     await page.locator("polygon.hexagon").nth(hexIndex).click();
   }
 
-  // The journey prompt rows the database holds for this campaign's
-  // move: the structured field, never the text, is what counts, and
-  // the search stays inside this campaign's channels.
-  async function promptPosts() {
+  // This campaign's channel ids: both database searches below stay
+  // inside them.
+  async function campaignChannelIds(): Promise<string[]> {
     const { data: channels, error: channelError } = await gm.client
       .from("chat_channels")
       .select("id")
@@ -189,9 +189,14 @@ test.describe("journey prompt on the party token", () => {
         `e2e: could not read campaign channels: ${channelError.message}`
       );
     }
-    const channelIds = (channels ?? []).map(
-      (channel: { id: string }) => channel.id
-    );
+    return (channels ?? []).map((channel: { id: string }) => channel.id);
+  }
+
+  // The journey prompt rows the database holds for this campaign's
+  // move: the structured field, never the text, is what counts, and
+  // the search stays inside this campaign's channels.
+  async function promptPosts() {
+    const channelIds = await campaignChannelIds();
     if (channelIds.length === 0) {
       return [];
     }
@@ -211,18 +216,7 @@ test.describe("journey prompt on the party token", () => {
   // Roll posts in this campaign's channels: opening the prompt's
   // button must post none (#342) — the app never rolls by itself.
   async function rollPostCount(): Promise<number> {
-    const { data: channels, error: channelError } = await gm.client
-      .from("chat_channels")
-      .select("id")
-      .eq("campaign_id", campaignId);
-    if (channelError) {
-      throw new Error(
-        `e2e: could not read campaign channels: ${channelError.message}`
-      );
-    }
-    const channelIds = (channels ?? []).map(
-      (channel: { id: string }) => channel.id
-    );
+    const channelIds = await campaignChannelIds();
     if (channelIds.length === 0) {
       return 0;
     }

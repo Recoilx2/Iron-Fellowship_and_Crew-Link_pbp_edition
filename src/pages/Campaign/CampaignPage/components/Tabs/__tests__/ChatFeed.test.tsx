@@ -72,6 +72,10 @@ const state = {
     },
   },
   rules: {
+    stats: {
+      edge: { label: "Edge" },
+    } as Record<string, { label: string }>,
+    conditionMeters: {} as Record<string, { label: string }>,
     moveMaps: {
       moveMap: {
         "move:test/oath": { _id: "move:test/oath", name: "Swear the Oath" },
@@ -91,6 +95,7 @@ vi.mock("api-calls/chat/deletePost", () => ({
 }));
 
 import { ChatFeed } from "../ChatFeed";
+import { MoveRollers } from "components/features/charactersAndCampaigns/LinkedDialog/LinkedDialogContent/MoveDialogContent/MoveRollers";
 import type { ChannelWithId } from "api-calls/chat/listenToCampaignChannels";
 
 const grey = {
@@ -530,9 +535,12 @@ describe("ChatFeed email deep links", () => {
 // from the post's structured move id (#346) when the campaign's ruleset
 // has that move, and clicking it opens the move through the same dialog
 // the moves list opens (appState.openDialog), for the clicker in their
-// own session: with no character loaded that is the move with no
-// character, exactly as the moves list would open it. An unknown move
-// id shows no button, while the post text still names it.
+// own session. With no character loaded, that dialog's rollers render
+// the move with no character — stats by name only, no roll buttons, no
+// Adds — exactly as the moves list would open it; the no-character
+// test follows the button's openDialog argument into MoveRollers in the
+// same store state. An unknown move id shows no button, while the post
+// text still names it.
 describe("ChatFeed journey prompt roll button", () => {
   let root: Root | undefined;
   let container: HTMLDivElement | undefined;
@@ -571,6 +579,8 @@ describe("ChatFeed journey prompt roll button", () => {
   }
 
   it("opens the move with no character for a player with no active character", () => {
+    state.characters.currentCharacter.currentCharacterId = undefined;
+    state.characters.currentCharacter.currentCharacter = undefined;
     state.chat.postsByChannel = {
       ic: [
         post({
@@ -588,6 +598,44 @@ describe("ChatFeed journey prompt roll button", () => {
     });
     expect(state.appState.openDialog).toHaveBeenCalledWith("move:test/oath");
     expect(state.appState.openDialog).toHaveBeenCalledTimes(1);
+    expect(state.characters.currentCharacter.currentCharacter).toBeUndefined();
+
+    // Follow the opened move id into the dialog's rollers in the same
+    // no-character store state: the stat appears by name only, with no
+    // roll button and no Adds roller.
+    const [openedId] = vi.mocked(state.appState.openDialog).mock.calls[0];
+    const move = {
+      _id: openedId,
+      name: "Swear the Oath",
+      roll_type: "action_roll",
+      trigger: {
+        conditions: [
+          { roll_options: [{ using: "stat", stat: "edge" }] },
+        ],
+      },
+    } as unknown as React.ComponentProps<typeof MoveRollers>["move"];
+    act(() => root?.unmount());
+    root = undefined;
+    container?.remove();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <MoveRollers move={move} />
+        </ThemeProvider>
+      );
+    });
+
+    expect(container.textContent).toContain("edge");
+    expect(container.textContent).not.toContain("Adds");
+    const rollLabels = Array.from(
+      container.querySelectorAll("button")
+    ).map((button) => button.getAttribute("aria-label") ?? button.textContent);
+    expect(rollLabels.filter((label) => /^roll\b/i.test(label ?? ""))).toEqual(
+      []
+    );
   });
 
   it("shows no button for a move id the ruleset does not have", () => {
