@@ -44,11 +44,11 @@
     },
     "implementer": {
       "harness": "OpenCode",
-      "model": "opencode-go/muse-ember-1.1-free",
-      "effort": "max",
+      "model": "opencode-go/muse-ember-1.1",
+      "effort": "high",
       "model_args": [
         "--model",
-        "opencode-go/muse-ember-1.1-free#max"
+        "opencode-go/muse-ember-1.1#high"
       ],
       "agent_file": ".opencode/agents/implementer.md"
     },
@@ -61,13 +61,26 @@
         "opencode-go/deepseek-v4.1-flash#high"
       ],
       "agent_file": ".opencode/agents/reviewer.md"
+    },
+    "reviewer2": {
+      "harness": "OpenCode",
+      "model": "opencode-go/subq-savant-1.4-free",
+      "effort": "high",
+      "model_args": [
+        "--model",
+        "opencode-go/subq-savant-1.4-free#high"
+      ],
+      "agent_file": ".opencode/agents/reviewer2.md"
     }
   },
   "extras": {
     "Playwright": [
       "implementer",
-      "reviewer"
+      "reviewer",
+      "reviewer2"
     ]
   },
-  "mirror": true
+  "mirror": true,
+  "stall_minutes": 60,
+  "install_command": "npm ci"
 }
