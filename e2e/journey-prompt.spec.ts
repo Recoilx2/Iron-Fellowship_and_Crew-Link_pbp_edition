@@ -18,8 +18,8 @@ import {
  * its oath move (supabase/site/config/rulesets/frontier.json, served
  * by the stack template's mounted rulesets the way the
  * mounted-rulesets spec relies on) — never a test-only code path.
- * The holder moves the party token 2 hexes on a shared location map;
- * exactly one prompt naming the move appears in the in-character
+ * The GM hands the party token to a player, who moves it 2 hexes on a
+ * shared location map; exactly one prompt naming the move appears in the in-character
  * channel for a second user, carrying the move id as a structured
  * field and no roll, posted by the mover's client alone. The counter
  * resets to 0 (#341), so one more hex does not post again.
@@ -154,13 +154,30 @@ test.describe("journey prompt on the party token", () => {
   }
 
   // The journey prompt rows the database holds for this campaign's
-  // move: the structured field, never the text, is what counts.
+  // move: the structured field, never the text, is what counts, and
+  // the search stays inside this campaign's channels.
   async function promptPosts() {
+    const { data: channels, error: channelError } = await gm.client
+      .from("chat_channels")
+      .select("id")
+      .eq("campaign_id", campaignId);
+    if (channelError) {
+      throw new Error(
+        `e2e: could not read campaign channels: ${channelError.message}`
+      );
+    }
+    const channelIds = (channels ?? []).map(
+      (channel: { id: string }) => channel.id
+    );
+    if (channelIds.length === 0) {
+      return [];
+    }
     const { data, error } = await gm.client
       .from("chat_posts")
       .select(
         "text, author_id, speaker_character_id, speaker_npc_id, roll, journey_prompt_move_id"
       )
+      .in("channel_id", channelIds)
       .eq("journey_prompt_move_id", MOVE_ID);
     if (error) {
       throw new Error(`e2e: could not read journey prompts: ${error.message}`);
@@ -191,36 +208,49 @@ test.describe("journey prompt on the party token", () => {
       await signInAs(gmPage, config, gm, campaignUrl(campaignId));
       await signInAs(playerPage, config, player, campaignUrl(campaignId));
 
-      // The second user rests on the Chat tab's starting in-character
-      // channel; the mover opens the shared location map.
-      await expect(
-        playerPage.getByRole("button", { name: "# In character" }).first()
-      ).toBeVisible();
+      // The GM places the party token, hands it to the player as its
+      // holder, and rests on the Chat tab's starting in-character
+      // channel: the second user watching the prompt arrive live.
       await openLocationMap(gmPage);
-
-      // The GM (the mover here) places the party token and moves it
-      // two hexes along the first row: hexes 5 -> 7 is the setting's
-      // N, so the counter resets and this client posts the prompt.
       await clickHexWithPartyTool(gmPage, 5);
       await expectTokenInHex(gmPage, "Party", 5);
-      await clickHexWithPartyTool(gmPage, 7);
-      await expectTokenInHex(gmPage, "Party", 7);
+      await gmPage
+        .getByRole("combobox", { name: "Party token holder" })
+        .click();
+      await gmPage
+        .getByRole("option", { name: player.tag, exact: true })
+        .click();
+      await expect(
+        tokenOnMap(gmPage, `Party (${player.tag})`)
+      ).toBeVisible({ timeout: 6_000 });
+      await gmPage.getByRole("tab", { name: "Chat" }).click();
+      await expect(
+        gmPage.getByRole("button", { name: "# In character" }).first()
+      ).toBeVisible();
+
+      // The holder opens the same map and moves the party token two
+      // hexes along the first row: hexes 5 -> 7 is the setting's N,
+      // so the counter resets and only this mover's client posts.
+      await openLocationMap(playerPage);
+      await expectTokenInHex(playerPage, `Party (${player.tag})`, 5);
+      await clickHexWithPartyTool(playerPage, 7);
+      await expectTokenInHex(playerPage, `Party (${player.tag})`, 7);
 
       // Exactly one prompt naming the move reaches the second user's
       // in-character channel live, with no reload.
-      const prompt = playerPage.getByText(PROMPT_TEXT);
+      const prompt = gmPage.getByText(PROMPT_TEXT);
       await expect(prompt).toBeVisible();
       await expect(prompt).toHaveCount(1);
 
       // The one prompt row carries the move id structured, no roll,
-      // and no character or NPC speaker: the mover's own post.
+      // and no character or NPC speaker: the holder's own post.
       await expect.poll(async () => (await promptPosts()).length).toBe(1);
       const [posted] = await promptPosts();
       expect(posted.journey_prompt_move_id).toBe(MOVE_ID);
       expect(posted.roll).toBeNull();
       expect(posted.speaker_character_id).toBeNull();
       expect(posted.speaker_npc_id).toBeNull();
-      expect(posted.author_id).toBe(gm.userId);
+      expect(posted.author_id).toBe(player.userId);
       expect(posted.text).toBe(PROMPT_TEXT);
 
       // The counter reset to 0 with the prompt (#341).
@@ -228,8 +258,8 @@ test.describe("journey prompt on the party token", () => {
 
       // One more hex (7 -> 8) only takes the fresh counter to 1:
       // no second prompt appears, for either user.
-      await clickHexWithPartyTool(gmPage, 8);
-      await expectTokenInHex(gmPage, "Party", 8);
+      await clickHexWithPartyTool(playerPage, 8);
+      await expectTokenInHex(playerPage, `Party (${player.tag})`, 8);
       await expect.poll(async () => journeyCounter()).toBe(1);
       await gmPage.waitForTimeout(2_000);
       await expect(prompt).toHaveCount(1);

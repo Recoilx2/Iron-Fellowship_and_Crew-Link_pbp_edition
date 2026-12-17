@@ -33,13 +33,6 @@ export const postJourneyPrompt = createApiFunction<
     throw new Error("A move is required to post a journey prompt.");
   }
 
-  const { data: sessionData, error: sessionError } =
-    await getSupabaseClient().auth.getSession();
-  const authorId = sessionData.session?.user.id;
-  if (sessionError || !authorId) {
-    throw sessionError ?? new Error("You must be logged in to post.");
-  }
-
   const { data, error } = await getSupabaseClient()
     .from(CHAT_CHANNELS_TABLE)
     .select("id")
