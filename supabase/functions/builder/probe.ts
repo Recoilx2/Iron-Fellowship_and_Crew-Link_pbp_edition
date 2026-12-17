@@ -21,8 +21,8 @@
  * functions server uses); the database and the ticked document stay
  * the fakes here. A paid run prints the proposal and the token use
  * the endpoint reports (the probe asks for streamed usage on the
- * upstream request, stand-in and real alike, and captures whatever
- * usage the endpoint reports back).
+ * upstream request in a paid run — the stand-in reports usage of its
+ * own — and captures whatever usage the endpoint reports back).
  *
  * The handler itself is unchanged: everything probe-specific — the
  * fake database, the stand-in model, the usage capture — is the
@@ -66,11 +66,6 @@ export interface BuilderProbeResult {
 }
 
 export interface BuilderProbeOptions {
-  /**
-   * Call the real model. Defaults to the paid switch (`PAID_RUN=1`);
-   * tests name it (or stub the env) instead of setting the switch.
-   */
-  paidRun?: boolean;
   /** The ticked document's text; defaults to the checked-in fixture. */
   documentText?: string;
   /** Builder env overrides (the configured endpoint in a paid run). */
@@ -490,7 +485,7 @@ export async function runBuilderProbe(
   // The paid switch, read here only: the real endpoint below is
   // reached only on this branch, which only `ticket.py paid-run`
   // arms (it sets PAID_RUN=1 for the one approved run).
-  const paidRun = options.paidRun ?? (process.env.PAID_RUN === "1");
+  const paidRun = process.env.PAID_RUN === "1";
   const documentText =
     options.documentText ??
     readFileSync(
@@ -579,6 +574,7 @@ export async function runBuilderProbe(
       event.type === "proposal" &&
       isRecord(event.change) &&
       event.change.kind === "oracle-table" &&
+      event.change.operation === "add" &&
       proposal === null
     ) {
       proposal = event.change as RulesetChange;

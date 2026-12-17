@@ -9,7 +9,9 @@
  * `propose_change` oracle-table proposal back), and the real endpoint
  * is touched only when `PAID_RUN` is set.
  */
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -30,7 +32,8 @@ afterEach(() => {
 
 describe("builder probe stand-in run (#327)", () => {
   it("passes against the stand-in model and proposes the fixture document's table as an oracle table", async () => {
-    const result = await runBuilderProbe({ paidRun: false });
+    vi.stubEnv("PAID_RUN", "");
+    const result = await runBuilderProbe();
 
     expect(result.mode).toBe("stand-in");
     expect(result.model).toBe("stand-in-model");
@@ -196,6 +199,21 @@ describe("builder probe stand-in run (#327)", () => {
       "https://real.example/chat/completions",
     ]);
   });
+
+  it("passes as a plain node script without PAID_RUN", () => {
+    const env = { ...process.env };
+    delete env.PAID_RUN;
+    const output = execFileSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL("./probe.ts", import.meta.url)),
+      ],
+      { encoding: "utf8", env, timeout: 20000 },
+    );
+    expect(output).toContain("Builder probe (stand-in): PASS");
+    expect(output).toContain('"kind":"oracle-table"');
+    expect(output).toContain("Token use reported by the endpoint:");
+  }, 30000);
 
   it("checks in a fixture document whose licence is noted", () => {
     const fixture = readFileSync(
