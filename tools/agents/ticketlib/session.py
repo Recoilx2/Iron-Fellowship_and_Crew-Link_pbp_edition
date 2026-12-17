@@ -77,6 +77,14 @@ def resumed_at(root: Path) -> str:
         return ""
 
 
+def started_at(root: Path, identity: str) -> str:
+    """When this identity's session began (its marker's content), in GitHub's format, or "" if unknown."""
+    try:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(marker(root, identity).read_text())))
+    except (OSError, ValueError):
+        return ""
+
+
 def is_new_session(root: Path, identity: str, project: dict) -> bool:
     """No marker, or one older than watch_stale_minutes: the last session is over."""
     try:
@@ -151,10 +159,8 @@ def latest_report(ctx) -> str:
 def fresh_session_offer(ctx) -> str | None:
     """After a batch ended or a spec shipped (no Report since), once this session has posted
     REPORTS_BEFORE_OFFER Reports: the line telling the orchestrator to offer the owner a fresh session."""
-    try:
-        began = marker(ctx.root, session_identity(ctx, "orchestrator")).read_text().strip()
-        began = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(began)))
-    except (OSError, ValueError):
+    began = started_at(ctx.root, session_identity(ctx, "orchestrator"))
+    if not began:
         return None
     try:
         comments = [c for row in all_issue_comments(ctx) for c in row.get("comments") or []]
@@ -223,7 +229,8 @@ def two_harness(ctx) -> bool:
 
 
 def halted_relays(ctx) -> list[tuple[str, str]]:
-    """(identity, halt reason) of each relay on this machine whose state file says `halted` and which isn't running."""
+    """(identity, halt reason) of each relay on this machine that isn't running and whose state file says `halted`,
+    or still says it is working (its process died: a crash, a kill, out of memory)."""
     live = set(live_relays(ctx))
     here = str(Path(__file__).resolve().parent.parent)
     if here not in sys.path:
@@ -233,8 +240,12 @@ def halted_relays(ctx) -> list[tuple[str, str]]:
         out = []
         for f in sorted(job.state_dir(ctx.root, "relay", per_worktree=False).glob("*.state")):
             st = job.read_json(f)
-            if st.get("state") == "halted" and f.stem not in live:
+            if f.stem in live or role_of(f.stem) == "orchestrator":
+                continue
+            if st.get("state") == "halted":
                 out.append((f.stem, str(st.get("result") or "no reason recorded")))
+            elif st.get("state") in ("running", "idle"):
+                out.append((f.stem, f"its process died ({st.get('last') or 'no session finished'})"))
         return out
     except Exception:                           # an unreadable state dir means "can't tell": no diagnosis job
         return []
