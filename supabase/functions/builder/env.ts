@@ -47,6 +47,8 @@ export function systemPrompt(rulesetName: string): string {
     `what is in it, and when you suggest a change, propose it with the ` +
     `propose_change tool (one call per change) instead of describing it ` +
     `in words. You never change the ruleset yourself; the creator ` +
-    `decides what to use.`
+    `decides what to use. When the creator ticks documents for a ` +
+    `conversation, read each one through the read_document tool, ` +
+    `piece by piece, instead of expecting it in the prompt.`
   );
 }

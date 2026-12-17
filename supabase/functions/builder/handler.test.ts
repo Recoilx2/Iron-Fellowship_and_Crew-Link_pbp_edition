@@ -184,6 +184,22 @@ interface FakeOptions {
     name?: string;
     arguments: string;
   }>;
+  /**
+   * One scripted upstream reply per model call, in order (#326): the
+   * tool loop's later calls answer differently from its first. Calls
+   * past the end repeat the last scripted reply.
+   */
+  chatReplies?: Array<{
+    chunks?: string[];
+    toolCalls?: Array<{
+      index?: number;
+      id?: string;
+      name?: string;
+      arguments: string;
+    }>;
+  }>;
+  /** Builder-document storage texts by path (#326), read with the caller's JWT. */
+  documents?: Record<string, string>;
   chatDelayBetweenChunksMs?: number;
 }
 
@@ -195,6 +211,7 @@ function makeFake(options: FakeOptions = {}): {
   const calls: RecordedCall[] = [];
   const abortedUpstream = { current: false };
   let savedMessageCount = 0;
+  let chatCallCount = 0;
   const fetchImpl: UpstreamFetch = async (input, init = {}) => {
     const url =
       typeof input === "string"
@@ -284,6 +301,29 @@ function makeFake(options: FakeOptions = {}): {
       }
       return Response.json([]);
     }
+    // Builder-document storage (#326): the fake stands in for the
+    // bucket's own-folder rule, so only the creator's documents come
+    // back, and only with the caller's JWT (checked by the caller).
+    const storageMarker = "/storage/v1/object/builder-documents/";
+    if (url.includes(storageMarker)) {
+      const path = url
+        .slice(url.indexOf(storageMarker) + storageMarker.length)
+        .split("/")
+        .map((segment) => decodeURIComponent(segment))
+        .join("/");
+      const text = (options.documents ?? {})[path];
+      if (
+        text !== undefined &&
+        path.startsWith(`${CREATOR_ID}/`) &&
+        (call.authorization ?? "").length > "Bearer ".length
+      ) {
+        return new Response(text, {
+          status: 200,
+          headers: { "Content-Type": "text/plain" },
+        });
+      }
+      return Response.json({ error: "not found" }, { status: 404 });
+    }
     if (url.endsWith("/models")) {
       const status = options.modelsStatus ?? 200;
       if (status !== 200) {
@@ -310,7 +350,14 @@ function makeFake(options: FakeOptions = {}): {
           { status },
         );
       }
-      const chunks = options.chatChunks ?? ["Hello", " there"];
+      const replyIndex = chatCallCount;
+      chatCallCount += 1;
+      const scriptedReply = options.chatReplies?.length
+        ? options.chatReplies[
+            Math.min(replyIndex, options.chatReplies.length - 1)
+          ]
+        : undefined;
+      const chunks = scriptedReply?.chunks ?? options.chatChunks ?? ["Hello", " there"];
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
@@ -330,7 +377,7 @@ function makeFake(options: FakeOptions = {}): {
           // arguments split across two deltas apiece (the pieces the
           // server must gather, as a real provider fragments them).
           for (const [position, toolCall] of (
-            options.chatToolCalls ?? []
+            scriptedReply?.toolCalls ?? options.chatToolCalls ?? []
           ).entries()) {
             const index = toolCall.index ?? position;
             const splitAt = Math.ceil(toolCall.arguments.length / 2);
@@ -383,6 +430,32 @@ function messageSaves(calls: RecordedCall[]): RecordedCall[] {
 
 function upstreamChatCall(calls: RecordedCall[]): RecordedCall | undefined {
   return calls.find((call) => call.url.endsWith("/chat/completions"));
+}
+
+function upstreamChatCalls(calls: RecordedCall[]): RecordedCall[] {
+  return calls.filter((call) => call.url.endsWith("/chat/completions"));
+}
+
+function storageCalls(calls: RecordedCall[]): RecordedCall[] {
+  return calls.filter((call) =>
+    call.url.includes("/storage/v1/object/builder-documents/"),
+  );
+}
+
+/** The `tool` role messages one upstream chat call carried, as parsed JSON. */
+function toolResultsOf(call: RecordedCall | undefined): unknown[] {
+  const messages =
+    (call?.body as { messages?: Array<{ role?: unknown; content?: unknown }> })
+      ?.messages ?? [];
+  return messages
+    .filter((message) => message.role === "tool")
+    .map((message) => {
+      try {
+        return JSON.parse(String(message.content));
+      } catch {
+        return message.content;
+      }
+    });
 }
 
 async function readSseContents(res: Response): Promise<string[]> {
@@ -976,7 +1049,7 @@ describe("builder chat proposals (#319)", () => {
         };
       }>;
     };
-    expect(upstream.tools).toHaveLength(1);
+    expect(upstream.tools).toHaveLength(2);
     expect(upstream.tools?.[0]?.type).toBe("function");
     expect(upstream.tools?.[0]?.function?.name).toBe("propose_change");
     const parameters = upstream.tools?.[0]?.function?.parameters;
@@ -991,6 +1064,13 @@ describe("builder chat proposals (#319)", () => {
       object: {},
       value: {},
     });
+    // The document tool (#326) is offered beside it: one piece of a
+    // ticked document per call.
+    expect(upstream.tools?.[1]?.function?.name).toBe("read_document");
+    const readParameters = upstream.tools?.[1]?.function?.parameters;
+    expect(readParameters?.required).toEqual(
+      expect.arrayContaining(["documentId", "piece"]),
+    );
   });
 
   it("saves a valid tool call as a pending proposal and sends a proposal event", async () => {
@@ -1214,7 +1294,7 @@ describe("builder chat proposals (#319)", () => {
 
   it("ignores a tool call that is not propose_change and saves the text reply as before", async () => {
     const { fetchImpl, calls } = makeFake({
-      chatToolCalls: [{ name: "read_document", arguments: "{}" }],
+      chatToolCalls: [{ name: "some_other_tool", arguments: "{}" }],
     });
     const handle = createBuilderHandler(baseEnv(), fetchImpl);
     const res = await handle(
@@ -1236,6 +1316,182 @@ describe("builder chat proposals (#319)", () => {
     expect("proposal" in (saves[1].body as Record<string, unknown>)).toBe(
       false,
     );
+  });
+});
+
+describe("builder chat document reading (#326)", () => {
+  const DOC_PATH = `${CREATOR_ID}/${RULESET_ID}/long-rules.md`;
+  const OTHER_DOC_PATH = `${OTHER_ID}/${RULESET_ID}/long-rules.md`;
+  const UNTICKED_DOC_PATH = `${CREATOR_ID}/${RULESET_ID}/unticked.md`;
+  // Three pieces: two full 12,000-character pieces and a short tail.
+  const LONG_TEXT = `${"a".repeat(12000)}${"b".repeat(12000)}${"c".repeat(100)}`;
+
+  const readReply = (documentId: string, piece: number, id: string) => ({
+    chunks: [] as string[],
+    toolCalls: [
+      {
+        id,
+        name: "read_document",
+        arguments: JSON.stringify({ documentId, piece }),
+      },
+    ],
+  });
+
+  it("reads a three-piece document through three tool calls in one reply, then answers", async () => {
+    const { fetchImpl, calls } = makeFake({
+      documents: { [DOC_PATH]: LONG_TEXT },
+      chatReplies: [
+        readReply(DOC_PATH, 0, "call-read-0"),
+        readReply(DOC_PATH, 1, "call-read-1"),
+        readReply(DOC_PATH, 2, "call-read-2"),
+        { chunks: ["I read it all."], toolCalls: [] },
+      ],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const request = chatRequest({
+      conversationId: CONVERSATION_ID,
+      message: "Summarise my rulebook",
+      documentIds: [DOC_PATH],
+    });
+    const authorization = request.headers.get("Authorization");
+    const res = await handle(request);
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    expect(events.map((event) => event.content)).toEqual(["I read it all."]);
+
+    // One model call per piece read, plus the answering call.
+    const chats = upstreamChatCalls(calls);
+    expect(chats).toHaveLength(4);
+    const expectedPieces = [
+      "a".repeat(12000),
+      "b".repeat(12000),
+      "c".repeat(100),
+    ];
+    for (const [index, expected] of expectedPieces.entries()) {
+      // Tool results accumulate in the loop's messages: the latest
+      // call carries every earlier piece's result beside its own.
+      const results = toolResultsOf(chats[index + 1]);
+      expect(results).toHaveLength(index + 1);
+      const result = results[results.length - 1] as {
+        documentId?: unknown;
+        piece?: unknown;
+        pieceCount?: unknown;
+        text?: string;
+      };
+      expect(result.documentId).toBe(DOC_PATH);
+      expect(result.piece).toBe(index);
+      expect(result.pieceCount).toBe(3);
+      expect(result.text).toBe(expected);
+      expect((result.text ?? "").length).toBeLessThanOrEqual(12000);
+    }
+    // The document was read from storage with the caller's own JWT.
+    const stored = storageCalls(calls);
+    expect(stored.length).toBeGreaterThan(0);
+    for (const call of stored) {
+      expect(call.authorization).toBe(authorization);
+      expect(call.apikey).toBe("anon-key");
+    }
+
+    const saves = messageSaves(calls);
+    const replySave = saves[saves.length - 1];
+    expect(replySave.body).toMatchObject({
+      role: "assistant",
+      content: "I read it all.",
+    });
+  });
+
+  it("stops after 8 model calls with the continue note when a ninth would be needed", async () => {
+    const { fetchImpl, calls } = makeFake({
+      documents: { [DOC_PATH]: LONG_TEXT },
+      chatReplies: Array.from({ length: 8 }, (_unused, index) =>
+        readReply(DOC_PATH, index % 3, `call-read-${index}`),
+      ),
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Summarise my rulebook",
+        documentIds: [DOC_PATH],
+      }),
+    );
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    const streamed = events
+      .map((event) => String(event.content ?? ""))
+      .join("");
+    expect(streamed).toContain("stopped after 8 steps; ask me to continue");
+
+    // Exactly eight model calls, never a ninth.
+    expect(upstreamChatCalls(calls)).toHaveLength(8);
+
+    const saves = messageSaves(calls);
+    const replySave = saves[saves.length - 1];
+    expect(String((replySave.body as { content?: unknown }).content)).toContain(
+      "stopped after 8 steps; ask me to continue",
+    );
+  });
+
+  it("fails a request for another user's document as not found, without fetching it", async () => {
+    const { fetchImpl, calls } = makeFake({
+      documents: { [OTHER_DOC_PATH]: "SECRET_OTHER_DOC text" },
+      chatReplies: [
+        readReply(OTHER_DOC_PATH, 0, "call-read-other"),
+        { chunks: ["That document was not found."], toolCalls: [] },
+      ],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Read the other document",
+        // Even ticked by a crafted request, another user's document
+        // stays out of reach (decision #328 bounds the tool).
+        documentIds: [OTHER_DOC_PATH],
+      }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+
+    const chats = upstreamChatCalls(calls);
+    expect(chats).toHaveLength(2);
+    const results = toolResultsOf(chats[1]);
+    expect(results).toHaveLength(1);
+    expect(JSON.stringify(results)).toContain("not found");
+    expect(JSON.stringify(results)).not.toContain("SECRET_OTHER_DOC");
+    expect(
+      storageCalls(calls).some((call) => call.url.includes(OTHER_ID)),
+    ).toBe(false);
+  });
+
+  it("fails a request for an unticked document as not found, without fetching it", async () => {
+    const { fetchImpl, calls } = makeFake({
+      documents: { [UNTICKED_DOC_PATH]: "SECRET_UNTICKED_DOC text" },
+      chatReplies: [
+        readReply(UNTICKED_DOC_PATH, 0, "call-read-unticked"),
+        { chunks: ["That document was not found."], toolCalls: [] },
+      ],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Read the unticked document",
+        documentIds: [DOC_PATH],
+      }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+
+    const chats = upstreamChatCalls(calls);
+    expect(chats).toHaveLength(2);
+    const results = toolResultsOf(chats[1]);
+    expect(results).toHaveLength(1);
+    expect(JSON.stringify(results)).toContain("not found");
+    expect(JSON.stringify(results)).not.toContain("SECRET_UNTICKED_DOC");
+    expect(
+      storageCalls(calls).some((call) => call.url.includes("unticked.md")),
+    ).toBe(false);
   });
 });
 

@@ -58,19 +58,44 @@ describe("BuilderDocumentsArea", () => {
     });
   }
 
-  async function renderArea() {
+  async function renderArea(
+    selection: {
+      selectedDocumentIds?: string[];
+      onSelectedDocumentIdsChange?: (ids: string[]) => void;
+    } = {}
+  ) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <BuilderDocumentsArea uid={"user-1"} rulesetId={"ruleset-1"} />
+          <BuilderDocumentsArea
+            uid={"user-1"}
+            rulesetId={"ruleset-1"}
+            selectedDocumentIds={selection.selectedDocumentIds ?? []}
+            onSelectedDocumentIdsChange={
+              selection.onSelectedDocumentIdsChange ?? (() => undefined)
+            }
+          />
         </ThemeProvider>
       );
     });
     await flush();
     return container;
+  }
+
+  function tickCheckbox(
+    view: HTMLElement,
+    ariaLabel: string
+  ): HTMLInputElement {
+    const found = Array.from(view.querySelectorAll("input")).find(
+      (candidate) => candidate.getAttribute("aria-label") === ariaLabel
+    );
+    if (!found) {
+      throw new Error(`no checkbox labelled ${ariaLabel}`);
+    }
+    return found as HTMLInputElement;
   }
 
   async function pickFile(view: HTMLElement, file: File) {
@@ -226,6 +251,37 @@ describe("BuilderDocumentsArea", () => {
 
     expect(removeBuilderDocument).toHaveBeenCalledWith(RULES_MD.path);
     expect(view.textContent).not.toContain("invented-rules.md");
+  });
+
+  it("ticks a document for the conversation and unticks it (#326)", async () => {
+    listBuilderDocuments.mockResolvedValue([RULES_MD]);
+    const onSelectedDocumentIdsChange = vi.fn();
+
+    const view = await renderArea({
+      selectedDocumentIds: [],
+      onSelectedDocumentIdsChange,
+    });
+
+    const box = tickCheckbox(view, "Use invented-rules.md in conversation");
+    expect(box.checked).toBe(false);
+    act(() => {
+      box.click();
+    });
+    await flush();
+
+    expect(onSelectedDocumentIdsChange).toHaveBeenCalledWith([RULES_MD.path]);
+  });
+
+  it("shows a ticked document as ticked", async () => {
+    listBuilderDocuments.mockResolvedValue([RULES_MD]);
+
+    const view = await renderArea({
+      selectedDocumentIds: [RULES_MD.path],
+      onSelectedDocumentIdsChange: () => undefined,
+    });
+
+    const box = tickCheckbox(view, "Use invented-rules.md in conversation");
+    expect(box.checked).toBe(true);
   });
 
   it("shows the error state when the listing fails", async () => {

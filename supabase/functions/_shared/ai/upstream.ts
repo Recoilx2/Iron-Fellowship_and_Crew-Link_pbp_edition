@@ -104,10 +104,25 @@ export async function fetchUpstreamModels(
   return { ok: true, models };
 }
 
-/** One message sent to the model: a role and its text. */
+/** One tool call an assistant message carries back to the model. */
+export interface UpstreamChatToolCall {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+
+/**
+ * One message sent to the model: a role and its text. A message in a
+ * tool loop (#326) may also carry the calls it made (`tool_calls`, on
+ * an assistant message) or the call it answers (`tool_call_id`, on a
+ * `tool` message); a caller outside a loop sets neither, so its wire
+ * messages stay exactly `{ role, content }`.
+ */
 export interface UpstreamChatMessage {
   role: string;
   content: string;
+  tool_calls?: UpstreamChatToolCall[];
+  tool_call_id?: string;
 }
 
 /**

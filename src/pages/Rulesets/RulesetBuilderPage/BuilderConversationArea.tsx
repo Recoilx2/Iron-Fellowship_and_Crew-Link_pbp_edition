@@ -142,6 +142,11 @@ export function BuilderConversationArea(props: {
    * content rather than the stale snapshot the database refused.
    */
   refreshRulesetSnapshot?: () => Promise<AppliedRulesetSnapshot | null>;
+  /**
+   * The documents ticked on the page (#326): sent with every chat
+   * request from here, never saved on the conversation.
+   */
+  documentIds?: string[];
 }) {
   const {
     uid,
@@ -151,6 +156,7 @@ export function BuilderConversationArea(props: {
     rulesetUpdatedAt,
     onRulesetApplied,
     refreshRulesetSnapshot,
+    documentIds,
   } = props;
   const [conversations, setConversations] = useState<
     BuilderConversationWithId[]
@@ -369,6 +375,7 @@ export function BuilderConversationArea(props: {
           conversationId,
           message,
           model: currentModel || undefined,
+          documentIds,
           signal,
           onChunk,
         });
@@ -386,7 +393,7 @@ export function BuilderConversationArea(props: {
       });
       return result;
     },
-    [awaitSavedReply, currentModel, loadMessages]
+    [awaitSavedReply, currentModel, documentIds, loadMessages]
   );
 
   const stream = useConversationStream({

@@ -12,6 +12,15 @@
  * invalid-proposal one). A reply the creator stops partway keeps its
  * text; tool calls gathered by then are dropped unchecked.
  *
+ * Document reading (#326): the ids ticked for this request travel
+ * with it (never saved on the conversation, decision #328) and bound
+ * the `read_document` tool. When the model calls it the server runs
+ * the piece read itself and sends the result back, looping up to 8
+ * model calls per reply; a reply needing a ninth stops with a note
+ * asking the creator to continue. Proposals gathered along the way
+ * are saved with the finished reply's text, as a one-call reply's
+ * always were.
+ *
  * Security: the conversation lookup and the creator check run first,
  * every read and write carries the caller's JWT (so the row-level
  * security rules stay the only gate on the data), the API key is only
@@ -32,6 +41,7 @@ import { postgrest } from "../_shared/ai/postgrest.ts";
 import {
   fetchUpstreamChatCompletion,
   fetchUpstreamModels,
+  type UpstreamChatMessage,
 } from "../_shared/ai/upstream.ts";
 import {
   sseChunk,
@@ -44,7 +54,9 @@ import {
   PROPOSE_CHANGE_TOOL,
   assembleToolCalls,
   checkProposalArguments,
+  type AssembledToolCall,
 } from "./proposals.ts";
+import { READ_DOCUMENT_TOOL, readDocumentPiece } from "./documents.ts";
 import { readCreatorRuleset } from "./security.ts";
 import {
   buildRulesetSummary,
@@ -52,7 +64,10 @@ import {
   type ChatHistoryMessage,
 } from "./summary.ts";
 import {
+  BUILDER_MAX_MODEL_CALLS,
+  BUILDER_STOPPED_AFTER_STEPS_MESSAGE,
   PROPOSE_CHANGE_TOOL_NAME,
+  READ_DOCUMENT_TOOL_NAME,
   approximateTokensForChars,
   type BuilderSavedProposal,
   type BuilderStreamEvent,
@@ -203,11 +218,20 @@ interface ChatRequestBody {
   message: string;
   /** The model the request chose, or null to use the saved pick. */
   model: string | null;
+  /**
+   * The document ids ticked for this request alone (#326, decision
+   * #328): they bound what `read_document` may read and are never
+   * saved on the conversation.
+   */
+  documentIds: string[];
 }
 
 function parseChatBody(body: unknown): ChatRequestBody | null {
   if (!body || typeof body !== "object") return null;
-  const { conversationId, message, model } = body as Record<string, unknown>;
+  const { conversationId, message, model, documentIds } = body as Record<
+    string,
+    unknown
+  >;
   if (typeof conversationId !== "string" || !UUID_PATTERN.test(conversationId)) {
     return null;
   }
@@ -219,10 +243,22 @@ function parseChatBody(body: unknown): ChatRequestBody | null {
       return null;
     }
   }
+  const ticked: string[] = [];
+  if (documentIds !== undefined) {
+    if (!Array.isArray(documentIds) || documentIds.length > 50) return null;
+    for (const id of documentIds) {
+      if (typeof id !== "string" || !id.trim() || id.trim().length > 1024) {
+        return null;
+      }
+      const trimmedId = id.trim();
+      if (!ticked.includes(trimmedId)) ticked.push(trimmedId);
+    }
+  }
   return {
     conversationId,
     message: trimmed,
     model: typeof model === "string" ? model.trim() : null,
+    documentIds: ticked,
   };
 }
 
@@ -335,9 +371,19 @@ export async function handleChat(
   // the browser sends never reaches the model.
   const instruction = systemPrompt(ruleset.name);
   const summary = buildRulesetSummary(ruleset);
+  // The ticked documents (#326): named by id here so the model can
+  // address its read_document calls, but their text never enters the
+  // prompt — pieces arrive only as tool results, bounded to these ids.
+  const documentsPrompt =
+    chat.documentIds.length > 0
+      ? `Documents the creator ticked for this conversation: ${chat.documentIds.join(", ")}. ` +
+        `Read them with the read_document tool, one piece at a time, ` +
+        `using these ids exactly.`
+      : null;
   const reservedTokens =
     approximateTokensForChars(instruction.length) +
     approximateTokensForChars(summary.length) +
+    approximateTokensForChars(documentsPrompt?.length ?? 0) +
     approximateTokensForChars(chat.message.length);
   const trimmedHistory = trimHistoryToContextLimit(
     history,
@@ -359,12 +405,16 @@ export async function handleChat(
     return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, "user message save failed");
   }
 
-  const outgoing = [
+  const outgoing: UpstreamChatMessage[] = [
     { role: "system", content: instruction },
     { role: "system", content: summary },
+    ...(documentsPrompt
+      ? [{ role: "system", content: documentsPrompt }]
+      : []),
     ...trimmedHistory.map((turn) => ({ role: turn.role, content: turn.content })),
     { role: "user", content: chat.message },
   ];
+  const offeredTools = [PROPOSE_CHANGE_TOOL, READ_DOCUMENT_TOOL];
 
   const upstreamAbort = new AbortController();
   const onClientAbort = (): void => upstreamAbort.abort();
@@ -380,7 +430,7 @@ export async function handleChat(
       model: chosenModel.id,
       messages: outgoing,
       signal: upstreamAbort.signal,
-      tools: [PROPOSE_CHANGE_TOOL],
+      tools: offeredTools,
     });
   } catch (error) {
     req.signal.removeEventListener("abort", onClientAbort);
@@ -461,15 +511,19 @@ export async function handleChat(
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const encoder = new TextEncoder();
-      const reader = upstream.body!.getReader();
+      // The current model call's reader, replaced each loop step
+      // (#326); `cancel()` unblocks whichever read is parked.
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       cancelReader = (): void => {
-        reader.cancel().catch(() => undefined);
+        reader?.cancel().catch(() => undefined);
       };
-      const decoder = new TextDecoder();
-      let buffer = "";
       let reply = "";
       let clientGone = false;
-      const toolCallPieces: UpstreamToolCallDelta[] = [];
+      let loopFailed = false;
+      // Propose_change calls gathered step by step along the way,
+      // saved with the finished reply's text once the loop ends.
+      const pendingProposalCalls: AssembledToolCall[] = [];
+      const documentCache = new Map<string, string[] | null>();
       // The runtime only learns that the browser hung up when the function
       // next writes, so a stalled upstream would leave this stream parked in
       // `reader.read()` forever. Heartbeat comments force a write every few
@@ -502,39 +556,151 @@ export async function handleChat(
         }
       };
       try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-          for (const line of lines) {
-            const content = upstreamChatDeltaContent(line);
-            if (content) {
-              reply += content;
-              if (!clientGone) enqueue(sseChunk(content));
+        // The tool loop (#326): stream one model call (the first was
+        // fetched before this stream opened, so its failure still
+        // answers a clean 502), run its read_document calls here,
+        // send the results back and call again — at most
+        // BUILDER_MAX_MODEL_CALLS calls per reply.
+        let currentUpstream: Response | null = upstream;
+        let finishedNaturally = false;
+        for (
+          let step = 1;
+          step <= BUILDER_MAX_MODEL_CALLS && currentUpstream;
+          step += 1
+        ) {
+          const stepReader = currentUpstream.body!.getReader();
+          reader = stepReader;
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let stepText = "";
+          const toolCallPieces: UpstreamToolCallDelta[] = [];
+          for (;;) {
+            const { done, value } = await stepReader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split("\n");
+            buffer = lines.pop() ?? "";
+            for (const line of lines) {
+              const content = upstreamChatDeltaContent(line);
+              if (content) {
+                reply += content;
+                stepText += content;
+                if (!clientGone) enqueue(sseChunk(content));
+              }
+              // Tool-call pieces are gathered, not streamed: a call
+              // can only be run or checked once every piece arrived.
+              for (const piece of upstreamChatDeltaToolCalls(line)) {
+                toolCallPieces.push(piece);
+              }
             }
-            // Tool-call pieces are gathered, not streamed: a call can
-            // only be checked once every piece of it has arrived.
-            for (const piece of upstreamChatDeltaToolCalls(line)) {
-              toolCallPieces.push(piece);
+            if (clientGone) break;
+          }
+          buffer += decoder.decode();
+          if (clientGone || req.signal.aborted) break;
+
+          const calls = assembleToolCalls(toolCallPieces);
+          for (const call of calls) {
+            if (call.name === PROPOSE_CHANGE_TOOL_NAME) {
+              pendingProposalCalls.push(call);
             }
           }
-          if (clientGone) break;
+          const readCalls = calls.filter(
+            (call) => call.name === READ_DOCUMENT_TOOL_NAME,
+          );
+          if (readCalls.length === 0) {
+            finishedNaturally = true;
+            break;
+          }
+          if (step === BUILDER_MAX_MODEL_CALLS) {
+            // A ninth call would be needed to use these reads: stop
+            // with the note, streamed and saved with the reply.
+            const notePrefix = reply.trim() ? "\n\n" : "";
+            reply += notePrefix + BUILDER_STOPPED_AFTER_STEPS_MESSAGE;
+            if (!clientGone) {
+              enqueue(sseChunk(notePrefix + BUILDER_STOPPED_AFTER_STEPS_MESSAGE));
+            }
+            finishedNaturally = true;
+            break;
+          }
+
+          // Send this step back: the assistant's calls, then one
+          // tool result per call — a piece for read_document, an
+          // acknowledgement for a proposal recorded along the way or
+          // an unknown tool, so the conversation stays well-formed.
+          const callIdOf = (call: AssembledToolCall): string =>
+            call.id ?? `call-${step}-${call.index}`;
+          outgoing.push({
+            role: "assistant",
+            content: stepText,
+            tool_calls: calls.map((call) => ({
+              id: callIdOf(call),
+              type: "function" as const,
+              function: { name: call.name, arguments: call.arguments },
+            })),
+          });
+          for (const call of calls) {
+            let resultText: string;
+            if (call.name === READ_DOCUMENT_TOOL_NAME) {
+              resultText = await readDocumentPiece(
+                {
+                  env,
+                  callerToken,
+                  fetchImpl,
+                  userId: caller.sub,
+                  rulesetId: conversation.rulesetId,
+                  documentIds: chat.documentIds,
+                  cache: documentCache,
+                  signal: upstreamAbort.signal,
+                },
+                call.arguments,
+              );
+            } else if (call.name === PROPOSE_CHANGE_TOOL_NAME) {
+              resultText = JSON.stringify({
+                proposal:
+                  "Recorded for the creator to apply or dismiss.",
+              });
+            } else {
+              resultText = JSON.stringify({ error: "Unknown tool." });
+            }
+            outgoing.push({
+              role: "tool",
+              content: resultText,
+              tool_call_id: callIdOf(call),
+            });
+            if (clientGone || req.signal.aborted) break;
+          }
+          if (clientGone || req.signal.aborted) break;
+
+          let nextUpstream: Response;
+          try {
+            nextUpstream = await fetchUpstreamChatCompletion(env, fetchImpl, {
+              model: chosenModel.id,
+              messages: outgoing,
+              signal: upstreamAbort.signal,
+              tools: offeredTools,
+            });
+          } catch {
+            loopFailed = true;
+            break;
+          }
+          if (!nextUpstream.ok || !nextUpstream.body) {
+            loopFailed = true;
+            break;
+          }
+          currentUpstream = nextUpstream;
         }
-        buffer += decoder.decode();
-        // The upstream finished: check each propose_change call,
-        // save it on its own message row and send its event, in
-        // tool-call order after the streamed text. A stopped or
-        // dropped reply never reaches here with a client still
-        // attached, so its half-gathered calls are dropped and only
-        // the partial text is kept (below).
-        if (!clientGone && !req.signal.aborted) {
+        // The loop finished naturally (a reply with no reads left,
+        // or the step-limit note): check each propose_change call
+        // gathered along the way, save it on its own message row and
+        // send its event, in tool-call order after the streamed
+        // text. A stopped or dropped reply never reaches here with a
+        // client still attached, so its half-gathered calls are
+        // dropped and only the partial text is kept (below).
+        if (finishedNaturally && !clientGone && !req.signal.aborted) {
           const proposalContent = reply.trim()
             ? reply
             : EMPTY_REPLY_PROPOSAL_CONTENT;
-          for (const call of assembleToolCalls(toolCallPieces)) {
-            if (call.name !== PROPOSE_CHANGE_TOOL_NAME) continue;
+          for (const call of pendingProposalCalls) {
             proposalsHandled = true;
             const checked = checkProposalArguments(
               call.arguments,
@@ -596,7 +762,7 @@ export async function handleChat(
         } catch {
           clientGone = true;
         }
-        await finish(reply, clientGone || req.signal.aborted);
+        await finish(reply, clientGone || req.signal.aborted || loopFailed);
       }
     },
     cancel() {
