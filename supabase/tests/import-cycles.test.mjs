@@ -1,10 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { listSourceFiles, parseSourceFile } from "../../scripts/source-scan.mjs";
 
 const repoDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -16,30 +17,13 @@ const repoDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // (`world/_getRef.ts` -> `notes/noteDocument.ts` -> `world/listenToWorld.ts`
 // -> `world/_getRef.ts`); nothing in verify noticed, it shipped to prod, and
 // cleanup #474 removed it. This test parses every non-test `.ts`/`.tsx` file
-// under `src` with the installed `typescript` package (no new dependency),
+// under `src` through the shared scripts/source-scan.mjs walker (the
+// installed `typescript` package, no new dependency),
 // skips type-only imports, resolves relative and `baseUrl` (`src`) paths,
 // and fails when a strongly connected group (a cycle) includes a file under
 // `api-calls` or `stores`. Component cycles stay out of scope, and edges
 // leaving `src` are dropped, so a cycle routed through a file outside
 // `src` (e.g. `supabase/functions/...`) would not be seen.
-
-function listSourceFiles(srcDir) {
-  const out = [];
-  const walk = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) walk(path);
-      else if (/\.(ts|tsx)$/.test(entry.name) && !isTestPath(path, srcDir)) out.push(path);
-    }
-  };
-  walk(srcDir);
-  return out.sort();
-}
-
-function isTestPath(path, srcDir) {
-  const rel = relative(srcDir, path);
-  return /\.(test|spec)\.[tj]sx?$/.test(rel) || rel.split(sep).includes("__tests__");
-}
 
 function resolveSpecifier(fromFile, spec, srcDir, fileSet) {
   let base;
@@ -66,8 +50,7 @@ function onlyTypeSpecifiers(elements) {
 }
 
 function runtimeSpecifiers(text, file) {
-  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+  const sf = parseSourceFile(text, file);
   const specs = [];
   const visit = (node) => {
     if (ts.isImportDeclaration(node)) {

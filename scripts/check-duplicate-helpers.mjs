@@ -7,39 +7,26 @@
 // reused and are out of scope. Copies that are currently allowed are
 // listed, each with a reason and marked for review, in
 // duplicate-helpers-allowlist.json next to this script; this script only
-// reads files. It parses with the installed `typescript` package (no new
-// dependency), the same way supabase/tests/import-cycles.test.mjs does.
-import { readFileSync, readdirSync } from "node:fs";
+// reads files. It lists and parses sources through the shared
+// scripts/source-scan.mjs walker (the installed `typescript` package, no
+// new dependency), the same walker supabase/tests/import-cycles.test.mjs
+// uses, so the two checks cannot drift into copied copies of it.
+import { readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { listSourceFiles, parseSourceFile } from "./source-scan.mjs";
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 const repoDir = join(scriptsDir, "..");
 const srcDir = join(repoDir, "src");
 const allowlistPath = join(scriptsDir, "duplicate-helpers-allowlist.json");
 
-function isTestPath(path) {
-  const rel = relative(srcDir, path);
-  return /\.(test|spec)\.[tj]sx?$/.test(rel) || rel.split(sep).includes("__tests__");
-}
-
-function listSourceFiles(dir) {
-  const out = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...listSourceFiles(path));
-    else if (/\.(ts|tsx)$/.test(entry.name) && !isTestPath(path)) out.push(path);
-  }
-  return out.sort();
-}
-
 // Lower-case helper names defined at the top level of one file: function
 // declarations, and variable declarations whose value is directly a
 // function or arrow function.
 function helperNames(text, file) {
-  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
+  const source = parseSourceFile(text, file);
   const names = [];
   for (const statement of source.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name && /^[a-z]/.test(statement.name.text)) {
@@ -78,9 +65,15 @@ function findDuplicates() {
 
 function readAllowlist() {
   const errors = [];
+  let text;
+  try {
+    text = readFileSync(allowlistPath, "utf8");
+  } catch (error) {
+    return { allowed: new Map(), errors: [`allowlist cannot be read: ${error.message}`] };
+  }
   let entries;
   try {
-    entries = JSON.parse(readFileSync(allowlistPath, "utf8"));
+    entries = JSON.parse(text);
   } catch (error) {
     return { allowed: new Map(), errors: [`allowlist is not valid JSON: ${error.message}`] };
   }
