@@ -18,8 +18,8 @@
  * the model's arguments are never trusted.
  *
  * Only `propose_change` calls are proposals; any other tool call is
- * ignored here (the document tool arrives with its own ticket, #326,
- * and its loop).
+ * ignored here (`read_document` is the chat loop's to run, in
+ * `documents.ts`).
  */
 import {
   applyChange,

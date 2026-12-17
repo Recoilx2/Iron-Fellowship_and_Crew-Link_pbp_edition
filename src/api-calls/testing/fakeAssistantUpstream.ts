@@ -29,6 +29,15 @@ export interface ScriptedToolCall {
   arguments: string | Record<string, unknown>;
 }
 
+/**
+ * One scripted reply in a multi-step tool loop (#326): the chunks
+ * and tool calls one model call answers with, text first as always.
+ */
+export interface ScriptedReplyStep {
+  chunks?: string[];
+  toolCalls?: ScriptedToolCall[];
+}
+
 export interface ReceivedChatRequest {
   authorization: string | null;
   body: { model?: unknown; messages?: unknown } & Record<string, unknown>;
@@ -46,6 +55,12 @@ export interface FakeAssistantUpstream {
   chunks: string[];
   /** Scripted tool calls sent in `ok` mode, after the text chunks. */
   toolCalls: ScriptedToolCall[];
+  /**
+   * Per-step scripted replies for a tool loop (#326): chat request N
+   * answers with step N (past the end, the last step repeats), taking
+   * over from `chunks`/`toolCalls` while set.
+   */
+  steps: ScriptedReplyStep[];
   /** HTTP status sent in `fail` mode. */
   failStatus: number;
   close(): Promise<void>;
@@ -71,13 +86,16 @@ export function startFakeAssistantUpstream(port: number): Promise<FakeAssistantU
     mode: FakeUpstreamMode;
     chunks: string[];
     toolCalls: ScriptedToolCall[];
+    steps: ScriptedReplyStep[];
     failStatus: number;
   } = {
     mode: "ok",
     chunks: ["Hello ", "traveller"],
     toolCalls: [],
+    steps: [],
     failStatus: 500,
   };
+  let chatIndex = 0;
   const server: Server = createServer(async (req, res: ServerResponse) => {
     if (req.url === "/models" && req.method === "GET") {
       receivedModelsRequests += 1;
@@ -139,14 +157,22 @@ export function startFakeAssistantUpstream(port: number): Promise<FakeAssistantU
         });
         return;
       }
-      for (const chunk of state.chunks) {
+      // A steps script (#326) answers this call with its own step;
+      // without one, every call repeats `chunks`/`toolCalls` as before.
+      const step = state.steps.length
+        ? state.steps[Math.min(chatIndex, state.steps.length - 1)]
+        : undefined;
+      chatIndex += 1;
+      const replyChunks = step?.chunks ?? state.chunks;
+      const replyToolCalls = step?.toolCalls ?? state.toolCalls;
+      for (const chunk of replyChunks) {
         res.write(
           `data: ${JSON.stringify({ choices: [{ delta: { content: chunk } }] })}\n\n`,
         );
       }
       // Scripted tool calls follow the text: name and id in the first
       // delta of each call, its arguments fragmented over two deltas.
-      for (const [position, toolCall] of state.toolCalls.entries()) {
+      for (const [position, toolCall] of replyToolCalls.entries()) {
         const index = toolCall.index ?? position;
         const args =
           typeof toolCall.arguments === "string"
@@ -172,7 +198,7 @@ export function startFakeAssistantUpstream(port: number): Promise<FakeAssistantU
           );
         });
       }
-      if (state.toolCalls.length > 0) {
+      if (replyToolCalls.length > 0) {
         res.write(
           `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] })}\n\n`,
         );
@@ -210,6 +236,13 @@ export function startFakeAssistantUpstream(port: number): Promise<FakeAssistantU
         },
         set toolCalls(toolCalls: ScriptedToolCall[]) {
           state.toolCalls = toolCalls;
+        },
+        get steps() {
+          return state.steps;
+        },
+        set steps(steps: ScriptedReplyStep[]) {
+          state.steps = steps;
+          chatIndex = 0;
         },
         get failStatus() {
           return state.failStatus;

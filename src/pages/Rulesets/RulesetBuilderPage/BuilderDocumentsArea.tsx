@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Checkbox, Stack, Typography } from "@mui/material";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BUILDER_DOCUMENT_TOO_LARGE_MESSAGE,
@@ -28,7 +28,8 @@ function formatDocumentSize(bytes: number): string {
 /**
  * The builder page's documents area (#324, PDFs #325): the ruleset's
  * uploaded documents, each with its name and size, behind an upload
- * picker for Markdown, plain-text and PDF files. A refused pick (another
+ * picker for Markdown, plain-text and PDF files, and a tick beside
+ * each document offering it to the conversation (#326). A refused pick (another
  * type, over 10 MB, or a PDF with no text to read) shows its message here
  * and stores nothing; upload and delete refresh the listing from storage,
  * so the list always shows what is really stored for this ruleset. The
@@ -38,9 +39,14 @@ function formatDocumentSize(bytes: number): string {
 export function BuilderDocumentsArea({
   uid,
   rulesetId,
+  selectedDocumentIds,
+  onSelectedDocumentIdsChange,
 }: {
   uid: string;
   rulesetId: string;
+  /** The documents ticked for the conversation (#326), page-owned. */
+  selectedDocumentIds: string[];
+  onSelectedDocumentIdsChange: (ids: string[]) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<BuilderDocument[]>([]);
@@ -48,6 +54,13 @@ export function BuilderDocumentsArea({
   const [fileError, setFileError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [deletingPath, setDeletingPath] = useState<string | null>(null);
+  // Mirror of the ticked ids for the load callback below, which runs
+  // after renders move: pruning a listing that no longer holds a
+  // ticked document unticks it instead of sending a dead id.
+  const selectedDocumentIdsRef = useRef(selectedDocumentIds);
+  useEffect(() => {
+    selectedDocumentIdsRef.current = selectedDocumentIds;
+  }, [selectedDocumentIds]);
 
   const loadDocuments = useCallback(
     async (isCancelled: () => boolean = () => false) => {
@@ -56,6 +69,12 @@ export function BuilderDocumentsArea({
         if (!isCancelled()) {
           setLoadFailed(false);
           setDocuments(loaded);
+          const kept = selectedDocumentIdsRef.current.filter((id) =>
+            loaded.some((document) => document.path === id)
+          );
+          if (kept.length !== selectedDocumentIdsRef.current.length) {
+            onSelectedDocumentIdsChange(kept);
+          }
         }
       } catch (e) {
         logError("BuilderDocumentsArea", e);
@@ -65,7 +84,7 @@ export function BuilderDocumentsArea({
         }
       }
     },
-    [uid, rulesetId]
+    [uid, rulesetId, onSelectedDocumentIdsChange]
   );
 
   useEffect(() => {
@@ -104,11 +123,33 @@ export function BuilderDocumentsArea({
     }
   };
 
+  // Ticking a document offers it to the conversation's
+  // read_document tool (#326); the tick itself is the page's state,
+  // sent with each chat request and saved nowhere.
+  const handleToggleDocument = (
+    document: BuilderDocument,
+    checked: boolean
+  ) => {
+    onSelectedDocumentIdsChange(
+      checked
+        ? [
+            ...selectedDocumentIds.filter((id) => id !== document.path),
+            document.path,
+          ]
+        : selectedDocumentIds.filter((id) => id !== document.path)
+    );
+  };
+
   const handleDelete = async (document: BuilderDocument) => {
     setFileError(null);
     setDeletingPath(document.path);
     try {
       await removeBuilderDocument(document.path);
+      if (selectedDocumentIds.includes(document.path)) {
+        onSelectedDocumentIdsChange(
+          selectedDocumentIds.filter((id) => id !== document.path)
+        );
+      }
       await loadDocuments();
     } catch (e) {
       logError("BuilderDocumentsArea", e);
@@ -179,7 +220,16 @@ export function BuilderDocumentsArea({
                 px: { xs: 2, sm: 0 },
               }}
             >
-              <Stack>
+              <Checkbox
+                checked={selectedDocumentIds.includes(document.path)}
+                onChange={(e) =>
+                  handleToggleDocument(document, e.target.checked)
+                }
+                inputProps={{
+                  "aria-label": `Use ${document.name} in conversation`,
+                }}
+              />
+              <Stack sx={{ flexGrow: 1 }}>
                 <Typography>{document.name}</Typography>
                 <Typography variant={"body2"} color={"text.secondary"}>
                   {formatDocumentSize(document.size)}

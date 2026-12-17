@@ -76,6 +76,20 @@ export function RulesetBuilderPage() {
   const [pageState, setPageState] = useState<BuilderPageState>({
     status: "loading",
   });
+  // The documents ticked for the conversation (#326): page state,
+  // sent with every chat request and never saved (decision #328).
+  // A new ruleset starts unticked.
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState<string[]>(
+    []
+  );
+
+  useEffect(() => {
+    setSelectedDocumentIds([]);
+  }, [rulesetId]);
+
+  const handleSelectedDocumentIdsChange = useCallback((ids: string[]) => {
+    setSelectedDocumentIds(ids);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -220,10 +234,13 @@ export function RulesetBuilderPage() {
               rulesetUpdatedAt={pageState.rulesetUpdatedAt}
               onRulesetApplied={handleRulesetApplied}
               refreshRulesetSnapshot={refreshRulesetSnapshot}
+              documentIds={selectedDocumentIds}
             />
             <BuilderDocumentsArea
               uid={uid}
               rulesetId={pageState.rulesetId}
+              selectedDocumentIds={selectedDocumentIds}
+              onSelectedDocumentIdsChange={handleSelectedDocumentIdsChange}
             />
             <BuilderRulesetViewArea
               rulesetName={pageState.rulesetName}

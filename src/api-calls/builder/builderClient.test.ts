@@ -153,6 +153,32 @@ describe("builderClient", () => {
     });
   });
 
+  it("sends the ticked document ids with the chat request (#326)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse(["Hello "]));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await streamBuilderChat({
+      conversationId: "convo-1",
+      message: "Summarise my rulebook",
+      documentIds: [
+        "user-1/ruleset-1/long-rules.md",
+        "user-1/ruleset-1/notes.txt",
+      ],
+      signal: new AbortController().signal,
+      onChunk: () => {},
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      conversationId: "convo-1",
+      message: "Summarise my rulebook",
+      documentIds: [
+        "user-1/ruleset-1/long-rules.md",
+        "user-1/ruleset-1/notes.txt",
+      ],
+    });
+  });
+
   it("carries the server reference on a chat failure", async () => {
     globalThis.fetch = (async () =>
       jsonResponse(503, {

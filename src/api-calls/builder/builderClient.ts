@@ -70,16 +70,23 @@ export async function streamBuilderChat(args: {
   message: string;
   /** The picker's chosen model; omitted to use the server's fallback. */
   model?: string;
+  /**
+   * The documents ticked for this conversation (#326): sent with
+   * every chat request and never saved server-side, where they bound
+   * what the model's `read_document` tool may read.
+   */
+  documentIds?: string[];
   signal: AbortSignal;
   onChunk: (content: string) => void;
 }) {
-  const { conversationId, message, model, signal, onChunk } = args;
+  const { conversationId, message, model, documentIds, signal, onChunk } = args;
   return streamChatCompletion({
     path: BUILDER_CHAT_PATH,
     body: {
       conversationId,
       message,
       ...(model ? { model } : {}),
+      ...(documentIds && documentIds.length > 0 ? { documentIds } : {}),
     },
     signal,
     onChunk,

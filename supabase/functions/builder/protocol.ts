@@ -86,6 +86,26 @@ export type BuilderStreamEvent =
       problem: string;
     };
 
+// -- Document reading (ticket #326, decisions #308, #309, #328) ------------
+
+/**
+ * The tool the builder offers the model for reading one piece of a
+ * ticked document: its arguments are `{ documentId, piece }`, the
+ * document's ticked id and the zero-based piece index. The server
+ * runs the tool loop (decision #309).
+ */
+export const READ_DOCUMENT_TOOL_NAME = "read_document";
+
+/** Characters per document piece (decision #308). */
+export const DOCUMENT_PIECE_CHARS = 12000;
+
+/** Model calls one builder reply may make before it stops (#326). */
+export const BUILDER_MAX_MODEL_CALLS = 8;
+
+/** The note appended when the eighth call still needs another (#326). */
+export const BUILDER_STOPPED_AFTER_STEPS_MESSAGE =
+  "stopped after 8 steps; ask me to continue";
+
 // -- Sizes -----------------------------------------------------------------
 
 /**

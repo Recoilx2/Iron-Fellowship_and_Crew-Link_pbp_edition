@@ -26,14 +26,18 @@ afterEach(async () => {
   fake = null;
 });
 
-async function postChat(): Promise<Array<Record<string, unknown>>> {
+async function postChat(
+  messages: Array<Record<string, unknown>> = [
+    { role: "user", content: "Add a move" },
+  ]
+): Promise<Array<Record<string, unknown>>> {
   const port = new URL(fake!.containerUrl).port;
   const res = await fetch(`http://127.0.0.1:${port}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       model: "live-chat-model",
-      messages: [{ role: "user", content: "Add a move" }],
+      messages,
       stream: true,
     }),
   });
@@ -135,5 +139,67 @@ describe("fake assistant upstream scripted tool calls (#319)", () => {
       targetId: "move:a",
     });
     expect(JSON.parse(byIndex.get(1) ?? "")).toEqual({ kind: "stat" });
+  });
+
+  it("scripts a different reply per step of a tool loop (#326)", async () => {
+    fake = await startFakeAssistantUpstream(FAKE_PORT);
+    fake.steps = [
+      {
+        chunks: [],
+        toolCalls: [
+          {
+            name: "read_document",
+            arguments: {
+              documentId: "user-1/ruleset-1/long-rules.md",
+              piece: 0,
+            },
+          },
+        ],
+      },
+      { chunks: ["I read the piece."], toolCalls: [] },
+    ];
+
+    const first = await postChat();
+    const firstPieces = toolCallPieces(first);
+    expect(firstPieces[0]?.function?.name).toBe("read_document");
+
+    // The tool loop's second call carries the tool result; the fake's
+    // next scripted step answers it with plain text.
+    const second = await postChat([
+      { role: "user", content: "Summarise my rulebook" },
+      {
+        role: "assistant",
+        content: "",
+        tool_calls: [
+          {
+            id: "call-0",
+            type: "function",
+            function: {
+              name: "read_document",
+              arguments:
+                '{"documentId":"user-1/ruleset-1/long-rules.md","piece":0}',
+            },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        tool_call_id: "call-0",
+        content: '{"piece":0,"pieceCount":1,"text":"rules"}',
+      },
+    ]);
+    const contents = second
+      .map(
+        (event) =>
+          (
+            event.choices as Array<{
+              delta?: { content?: unknown };
+            }>
+          )?.[0]?.delta?.content
+      )
+      .filter((content): content is string => typeof content === "string");
+    expect(contents).toEqual(["I read the piece."]);
+    expect(toolCallPieces(second)).toEqual([]);
+    expect(fake.receivedChats).toHaveLength(2);
   });
 });

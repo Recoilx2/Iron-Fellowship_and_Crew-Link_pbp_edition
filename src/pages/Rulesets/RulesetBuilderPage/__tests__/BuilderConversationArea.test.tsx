@@ -234,6 +234,7 @@ describe("BuilderConversationArea", () => {
         settings: RulesetSettings;
         updatedAt: string;
       }) => void;
+      documentIds?: string[];
     } = {}
   ) {
     container = document.createElement("div");
@@ -251,6 +252,7 @@ describe("BuilderConversationArea", () => {
               snapshot.updatedAt ?? "2026-12-15T12:00:00.000Z"
             }
             onRulesetApplied={snapshot.onRulesetApplied}
+            documentIds={snapshot.documentIds}
           />
         </ThemeProvider>
       );
@@ -341,6 +343,21 @@ describe("BuilderConversationArea", () => {
       }
     );
   }
+
+  it("sends the ticked document ids with each message (#326)", async () => {
+    stubServerReads([conversationRow()]);
+    stubReply("Here it is.");
+    const documentIds = ["me/ruleset-1/long-rules.md"];
+
+    const view = await renderArea({ documentIds });
+    typeMessage(view, "hello");
+    click(view, "Send to builder");
+    await flush();
+
+    expect(streamBuilderChat).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: "conv-1", message: "hello", documentIds })
+    );
+  });
 
   it("shows the saved conversation when the area opens", async () => {
     serverMessages = [
