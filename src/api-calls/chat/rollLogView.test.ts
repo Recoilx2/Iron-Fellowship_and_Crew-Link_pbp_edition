@@ -33,6 +33,7 @@ function postRow(overrides: Partial<PostRow> = {}): PostRow {
       uid: "player-1",
       gmsOnly: false,
     },
+    journey_prompt_move_id: null,
     gms_only: false,
     created_at: "2026-11-13T12:00:00.000Z",
     updated_at: "2026-11-13T12:00:00.000Z",
