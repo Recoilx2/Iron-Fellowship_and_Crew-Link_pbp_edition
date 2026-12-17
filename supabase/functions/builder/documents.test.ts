@@ -32,6 +32,17 @@ describe("splitDocumentIntoPieces (#326)", () => {
     expect(pieces[1]).toBe(secondParagraph);
   });
 
+  it("ends a piece at a CRLF paragraph break in its last tenth", () => {
+    const firstParagraph = "a".repeat(11500);
+    const text = `${firstParagraph}\r\n\r\n${"b".repeat(2000)}`;
+
+    const pieces = splitDocumentIntoPieces(text);
+
+    expect(pieces).toHaveLength(2);
+    expect(pieces[0]).toBe(`${firstParagraph}\r\n\r\n`);
+    expect(pieces.join("")).toBe(text);
+  });
+
   it("does not end a piece at a paragraph break before the last tenth", () => {
     const text = `${"a".repeat(100)}\n\n${"b".repeat(20000)}`;
 

@@ -284,6 +284,43 @@ describe("BuilderDocumentsArea", () => {
     expect(box.checked).toBe(true);
   });
 
+  it("unticks a ticked document when its box is unchecked", async () => {
+    listBuilderDocuments.mockResolvedValue([RULES_MD]);
+    const onSelectedDocumentIdsChange = vi.fn();
+
+    const view = await renderArea({
+      selectedDocumentIds: [RULES_MD.path],
+      onSelectedDocumentIdsChange,
+    });
+
+    act(() => {
+      tickCheckbox(view, "Use invented-rules.md in conversation").click();
+    });
+    await flush();
+
+    expect(onSelectedDocumentIdsChange).toHaveBeenCalledWith([]);
+  });
+
+  it("unticks a document when it is deleted", async () => {
+    listBuilderDocuments
+      .mockResolvedValueOnce([RULES_MD])
+      .mockResolvedValue([]);
+    removeBuilderDocument.mockResolvedValue(undefined);
+    const onSelectedDocumentIdsChange = vi.fn();
+
+    const view = await renderArea({
+      selectedDocumentIds: [RULES_MD.path],
+      onSelectedDocumentIdsChange,
+    });
+    act(() => {
+      button(view, "Delete invented-rules.md").click();
+    });
+    await flush();
+
+    expect(removeBuilderDocument).toHaveBeenCalledWith(RULES_MD.path);
+    expect(onSelectedDocumentIdsChange).toHaveBeenCalledWith([]);
+  });
+
   it("shows the error state when the listing fails", async () => {
     listBuilderDocuments.mockRejectedValue(new Error("storage down"));
 
