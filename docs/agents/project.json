@@ -81,5 +81,6 @@
     ]
   },
   "mirror": true,
-  "stall_minutes": 60
+  "stall_minutes": 60,
+  "install_command": "npm ci"
 }
