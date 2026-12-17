@@ -9,7 +9,8 @@ import { JOURNEY_PROMPT_SIGNAL } from "functions/journeyCounter";
  * of its GMs, and nobody else writes the counter. Only the client
  * that made the move calls this. Returns the "prompt now" signal when
  * the total reaches `hexes` (the counter resets to 0 in the same
- * statement), else null. Posting the prompt is #346.
+ * statement), else null. The tokens slice posts the prompt on that
+ * signal (#346).
  */
 export const advanceJourneyCounter = createApiFunction<
   { campaignId: string; steps: number; hexes: number },

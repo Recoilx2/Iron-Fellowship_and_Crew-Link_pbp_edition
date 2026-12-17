@@ -55,6 +55,7 @@ describe("assistant outline versions migration (#133)", () => {
       "20261220000000_token_party_holder.sql",
       "20261221000000_token_movement_switch.sql",
       "20261222000000_journey_counter.sql",
+      "20261223000000_journey_prompt_post.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) =>

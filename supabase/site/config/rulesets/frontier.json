@@ -78,6 +78,10 @@
     },
     "oracleThresholds": {
       "likely": "move:frontier/fate/ask_the_oracle.likely"
+    },
+    "journeyPrompt": {
+      "hexes": 2,
+      "moveId": "move:frontier/frontier_moves/swear_an_oath"
     }
   },
   "truths": {

@@ -4,6 +4,7 @@ import { defaultTokensSlice } from "./tokens.slice.default";
 import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
 import { currentUserIsGm } from "stores/currentUserIsGm";
 import { logError } from "functions/errorReference";
+import { postJourneyPrompt } from "api-calls/chat/postJourneyPrompt";
 import { advanceJourneyCounter } from "api-calls/world/tokens/advanceJourneyCounter";
 import { assignPartyTokenHolder } from "api-calls/world/tokens/assignPartyTokenHolder";
 import { getPartyToken } from "api-calls/world/tokens/getPartyToken";
@@ -13,7 +14,11 @@ import { removeToken } from "api-calls/world/tokens/removeToken";
 import { TokenKind } from "api-calls/world/tokens/_token.type";
 import type { Token } from "api-calls/world/tokens/_token.type";
 import { getCurrentRuleset, settingFor } from "config/rulesetSettings";
-import { hexStepsBetween, type HexCell } from "functions/journeyCounter";
+import {
+  JOURNEY_PROMPT_SIGNAL,
+  hexStepsBetween,
+  type HexCell,
+} from "functions/journeyCounter";
 
 function tokensFor(
   state: Record<string, Record<string, Record<string, Token>>>,
@@ -85,10 +90,12 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (
   // The mover's client advances the campaign's journey counter for a
   // party-token move within one location (#341): the hex steps come
   // from the token's old and new cells, and the database adds them to
-  // the counter and resets it at the setting's N. A failed advance
+  // the counter and resets it at the setting's N. When it signals,
+  // this same client posts the journey prompt once (#346) — other
+  // clients see the token move but never post, because only the
+  // mover's client advances the counter. A failed advance or post
   // never unmoves the token — the move already stands — so it is
-  // logged, not thrown. The "prompt now" signal it returns is
-  // consumed by the prompt posting (#346).
+  // logged, not thrown.
   const advanceJourney = async (
     campaignId: string,
     from: HexCell,
@@ -103,11 +110,20 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (
       return;
     }
     try {
-      await advanceJourneyCounter({
+      const signal = await advanceJourneyCounter({
         campaignId,
         steps,
         hexes: journeyPrompt.hexes,
       });
+      if (signal === JOURNEY_PROMPT_SIGNAL) {
+        const moveName =
+          getState().rules?.moveMaps?.moveMap?.[journeyPrompt.moveId]?.name;
+        await postJourneyPrompt({
+          campaignId,
+          moveId: journeyPrompt.moveId,
+          ...(moveName ? { moveName } : {}),
+        });
+      }
     } catch (error) {
       logError("tokens.slice", error);
     }

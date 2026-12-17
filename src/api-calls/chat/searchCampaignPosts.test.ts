@@ -23,6 +23,7 @@ function row(id: string, secondsAgo: number, text: string): PostRow {
     text,
     image_paths: [],
     roll: null,
+    journey_prompt_move_id: null,
     gms_only: false,
     created_at: stamp,
     updated_at: stamp,

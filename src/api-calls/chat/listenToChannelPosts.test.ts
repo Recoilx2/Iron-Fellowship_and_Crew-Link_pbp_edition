@@ -34,6 +34,7 @@ function newestFirst(count: number): PostRow[] {
       text: `post ${n}`,
       image_paths: [],
       roll: null,
+      journey_prompt_move_id: null,
       gms_only: false,
       created_at: stamp,
       updated_at: stamp,

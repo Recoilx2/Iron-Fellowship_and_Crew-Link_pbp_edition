@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { postJourneyPrompt } from "api-calls/chat/postJourneyPrompt";
+import { JOURNEY_PROMPT_SIGNAL } from "functions/journeyCounter";
 import { advanceJourneyCounter } from "api-calls/world/tokens/advanceJourneyCounter";
 import { assignPartyTokenHolder } from "api-calls/world/tokens/assignPartyTokenHolder";
 import { getPartyToken } from "api-calls/world/tokens/getPartyToken";
@@ -16,6 +18,7 @@ import type {
   TokensSliceData,
 } from "stores/tokens/tokens.slice.type";
 
+vi.mock("api-calls/chat/postJourneyPrompt");
 vi.mock("api-calls/world/tokens/advanceJourneyCounter");
 vi.mock("api-calls/world/tokens/assignPartyTokenHolder");
 vi.mock("api-calls/world/tokens/getPartyToken");
@@ -24,6 +27,7 @@ vi.mock("api-calls/world/tokens/moveToken");
 vi.mock("api-calls/world/tokens/placeToken");
 vi.mock("api-calls/world/tokens/removeToken");
 
+const mockedPostJourneyPrompt = vi.mocked(postJourneyPrompt);
 const mockedAdvanceJourneyCounter = vi.mocked(advanceJourneyCounter);
 const mockedAssignPartyTokenHolder = vi.mocked(assignPartyTokenHolder);
 const mockedGetPartyToken = vi.mocked(getPartyToken);
@@ -52,8 +56,12 @@ function token(overrides: Partial<Token> = {}): Token {
 // the tokens API (stubbed here; the live tests cover the rules), and the
 // slice reflects exactly what the API returned.
 function setUpSlice() {
-  const draft: { tokens: TokensSliceData } = {
+  const draft: {
+    tokens: TokensSliceData;
+    rules: { moveMaps: { moveMap: Record<string, { name: string }> } };
+  } = {
     tokens: { ...defaultTokensSlice, tokensByCampaignLocation: {} },
+    rules: { moveMaps: { moveMap: {} } },
   };
   const set = (fn: (store: typeof draft) => void) => {
     fn(draft);
@@ -477,10 +485,11 @@ describe("tokens slice", () => {
     expect(unsubscribed).toBe(true);
   });
 
-  // The journey counter (#341): only the mover's client advances it,
-  // only for a party-token move within one location, and only while
-  // the ruleset's journey prompt setting is on. Posting the prompt
-  // itself is #346; here the database call is stubbed.
+  // The journey counter (#341) and its prompt (#346): only the mover's
+  // client advances the counter, only for a party-token move within
+  // one location, and only while the ruleset's journey prompt setting
+  // is on; when the counter signals, that same client posts the
+  // prompt once. The database calls are stubbed here.
   it("advances the journey counter by the hex steps when the party token moves within its location", async () => {
     journeyPromptOn();
     const { draft, slice } = setUpSlice();
@@ -649,6 +658,94 @@ describe("tokens slice", () => {
       "party-1",
       2,
       4
+    );
+
+    expect(result).toBe(moved);
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "party-1"
+      ]
+    ).toBe(moved);
+    expect(mockedPostJourneyPrompt).not.toHaveBeenCalled();
+  });
+
+  it("posts the journey prompt once when the counter signals, naming the move from the loaded ruleset", async () => {
+    journeyPromptOn();
+    const { draft, slice } = setUpSlice();
+    draft.rules.moveMaps.moveMap = {
+      "move:classic/adventure/reach_your_destination": {
+        name: "Reach Your Destination",
+      },
+    };
+    const placed = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      row: 2,
+      col: 2,
+    });
+    const moved = token({ ...placed, row: 2, col: 5 });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "party-1": placed } },
+    };
+    mockedMoveToken.mockResolvedValue(moved);
+    mockedAdvanceJourneyCounter.mockResolvedValue(JOURNEY_PROMPT_SIGNAL);
+    mockedPostJourneyPrompt.mockResolvedValue("post-1");
+
+    await slice.moveToken("campaign-1", "location-1", "party-1", 2, 5);
+
+    expect(mockedPostJourneyPrompt).toHaveBeenCalledTimes(1);
+    expect(mockedPostJourneyPrompt).toHaveBeenCalledWith({
+      campaignId: "campaign-1",
+      moveId: "move:classic/adventure/reach_your_destination",
+      moveName: "Reach Your Destination",
+    });
+  });
+
+  it("posts no journey prompt while the counter does not signal", async () => {
+    journeyPromptOn();
+    const { draft, slice } = setUpSlice();
+    const placed = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      row: 2,
+      col: 2,
+    });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "party-1": placed } },
+    };
+    mockedMoveToken.mockResolvedValue(token({ ...placed, row: 2, col: 3 }));
+    // The stubbed advance resolves null by default: no signal, no post.
+    await slice.moveToken("campaign-1", "location-1", "party-1", 2, 3);
+
+    expect(mockedPostJourneyPrompt).not.toHaveBeenCalled();
+  });
+
+  it("still keeps the moved party token when posting the journey prompt fails", async () => {
+    journeyPromptOn();
+    const { draft, slice } = setUpSlice();
+    const placed = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      row: 2,
+      col: 2,
+    });
+    const moved = token({ ...placed, row: 2, col: 5 });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "party-1": placed } },
+    };
+    mockedMoveToken.mockResolvedValue(moved);
+    mockedAdvanceJourneyCounter.mockResolvedValue(JOURNEY_PROMPT_SIGNAL);
+    mockedPostJourneyPrompt.mockRejectedValue(new Error("denied"));
+
+    const result = await slice.moveToken(
+      "campaign-1",
+      "location-1",
+      "party-1",
+      2,
+      5
     );
 
     expect(result).toBe(moved);

@@ -25,6 +25,7 @@ function row(overrides: Partial<PostRow> = {}): PostRow {
     text: "We push on through the bog.",
     image_paths: ["campaign-1/post-1/lantern.png"],
     roll: null,
+    journey_prompt_move_id: null,
     gms_only: false,
     created_at: "2026-11-13T12:00:00.000Z",
     updated_at: "2026-11-13T12:00:00.000Z",
@@ -70,6 +71,7 @@ describe("chat post mapping", () => {
       text: "We push on through the bog.",
       imagePaths: ["campaign-1/post-1/lantern.png"],
       roll: null,
+      journeyPromptMoveId: null,
       gmsOnly: false,
       createdAt: "2026-11-13T12:00:00.000Z",
       editedAt: null,
@@ -147,6 +149,7 @@ describe("chat post mapping", () => {
       text: "Face the storm.",
       image_paths: [],
       roll: { ...roll, timestamp: roll.timestamp.toISOString() },
+      journey_prompt_move_id: null,
       gms_only: true,
     });
     // A text-only post stores no roll and stays open to every member.
@@ -156,8 +159,40 @@ describe("chat post mapping", () => {
       text: "Just words.",
       image_paths: [],
       roll: null,
+      journey_prompt_move_id: null,
       gms_only: false,
     });
+  });
+
+  it("carries a journey prompt's move id as a structured field, never as a roll", () => {
+    // Seam under test: the journey prompt post (#346) carries the move
+    // id in its own column so the roll-button ticket renders from the
+    // field, not from parsing the text. Ordinary posts carry none.
+    const moveId = "move:frontier/frontier_moves/swear_an_oath";
+    const document = postRowToDocument(
+      row({
+        text: "Journey prompt: roll Swear a Frontier Oath.",
+        journey_prompt_move_id: moveId,
+      })
+    );
+    expect(document.journeyPromptMoveId).toBe(moveId);
+    expect(document.roll).toBeNull();
+
+    // Writing the prompt stores the move id beside the text and no roll.
+    expect(
+      postDocumentToColumns({
+        text: "Journey prompt: roll Swear a Frontier Oath.",
+        journeyPromptMoveId: moveId,
+      })
+    ).toEqual({
+      text: "Journey prompt: roll Swear a Frontier Oath.",
+      image_paths: [],
+      roll: null,
+      journey_prompt_move_id: moveId,
+      gms_only: false,
+    });
+    // A post that is not a journey prompt stores no move id.
+    expect(postRowToDocument(row()).journeyPromptMoveId).toBeNull();
   });
 
   it("reads an old single-group custom dice roll unchanged", () => {

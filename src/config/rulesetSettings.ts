@@ -12,10 +12,9 @@ export interface MomentumBurnSettings {
 }
 
 /**
- * The journey prompt (#341): every `hexes` hexes the party token
+ * The journey prompt (#341/#346): every `hexes` hexes the party token
  * travels within a location, prompt the party to roll the move named
- * by `moveId`. Posting that prompt is a later ticket (#346); this
- * setting only counts the travel.
+ * by `moveId`.
  */
 export interface JourneyPromptSetting {
   hexes: number;

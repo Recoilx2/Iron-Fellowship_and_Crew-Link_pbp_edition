@@ -19,6 +19,7 @@ function post(overrides: Partial<PostWithId> = {}): PostWithId {
     text: "We push on through the bog.",
     imagePaths: [],
     roll: null,
+    journeyPromptMoveId: null,
     gmsOnly: false,
     createdAt: "2026-11-13T12:00:00.000Z",
     editedAt: null,

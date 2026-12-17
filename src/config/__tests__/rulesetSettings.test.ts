@@ -231,6 +231,13 @@ describe("ruleset settings", () => {
     expect(
       settingFor(ruleset, "oracleThresholds")[AskTheOracle.Likely],
     ).toBe("move:frontier/fate/ask_the_oracle.likely");
+    // The mounted ruleset sets the journey prompt (#346's browser
+    // test drives it through this setting, never a test-only path):
+    // every 2 hexes, prompt the party to roll its oath move.
+    expect(settingFor(ruleset, "journeyPrompt")).toEqual({
+      hexes: 2,
+      moveId: "move:frontier/frontier_moves/swear_an_oath",
+    });
   });
 
   it("drives the stat roll and momentum burn from the ruleset's settings", () => {
