@@ -66,6 +66,7 @@ describe("deleted-post cleanup and roll forgery migration (#120)", () => {
       "20261219000000_party_token.sql",
       "20261220000000_token_party_holder.sql",
       "20261221000000_token_movement_switch.sql",
+      "20261222000000_journey_counter.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) => /^\d{14}_/.test(f) && f !== cleanupFile() && !landedLater.has(f)

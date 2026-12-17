@@ -9,6 +9,7 @@ import {
   type LivePerson,
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
+import { advanceJourneyCounter } from "api-calls/world/tokens/advanceJourneyCounter";
 import { assignPartyTokenHolder } from "api-calls/world/tokens/assignPartyTokenHolder";
 import { listTokens } from "api-calls/world/tokens/listTokens";
 import { moveToken } from "api-calls/world/tokens/moveToken";
@@ -217,6 +218,7 @@ describe.skipIf(!config)("tokens end to end", () => {
       admin,
       worldId,
       campaignId,
+      otherCampaignId,
       sharedLocationId,
       secondSharedLocationId,
       hiddenLocationId,
@@ -1422,5 +1424,138 @@ describe.skipIf(!config)("tokens end to end", () => {
         col: placedRetired.col,
       }).toEqual({ row: 2, col: 0 });
     });
+  });
+
+  it("advances a campaign's journey counter for the party holder and a GM, refuses anyone else, signals and resets at N, and keeps two campaigns on one world separate", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    const partyToken = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Party,
+        holderId: setup.player.userId,
+        row: 0,
+        col: 0,
+      })
+    );
+    expect(partyToken.holderId).toBe(setup.player.userId);
+
+    const storedCounter = async (campaignId: string) => {
+      const { data, error } = await setup.admin
+        .from("campaigns")
+        .select("journey_counter")
+        .eq("id", campaignId)
+        .single();
+      expect(error).toBeNull();
+      return data?.journey_counter;
+    };
+    expect(await storedCounter(setup.campaignId)).toBe(0);
+    expect(await storedCounter(setup.otherCampaignId)).toBe(0);
+
+    // The holder advances the counter by one hex; no signal yet.
+    await actAs(setup.player, async () => {
+      await expect(
+        advanceJourneyCounter({
+          campaignId: setup.campaignId,
+          steps: 1,
+          hexes: 3,
+        })
+      ).resolves.toBeNull();
+    });
+    expect(await storedCounter(setup.campaignId)).toBe(1);
+
+    // A GM of the campaign advances it too.
+    await actAs(setup.gm, async () => {
+      await expect(
+        advanceJourneyCounter({
+          campaignId: setup.campaignId,
+          steps: 1,
+          hexes: 3,
+        })
+      ).resolves.toBeNull();
+    });
+    expect(await storedCounter(setup.campaignId)).toBe(2);
+
+    // A player who does not hold the party token, a non-member, and
+    // a GM of another campaign on the same world cannot advance it,
+    // and the holder cannot write the counter directly either: only
+    // the database function writes it.
+    await actAs(setup.player2, () =>
+      expect(
+        advanceJourneyCounter({
+          campaignId: setup.campaignId,
+          steps: 1,
+          hexes: 3,
+        })
+      ).rejects.toBeTruthy()
+    );
+    await actAs(setup.outsider, () =>
+      expect(
+        advanceJourneyCounter({
+          campaignId: setup.campaignId,
+          steps: 1,
+          hexes: 3,
+        })
+      ).rejects.toBeTruthy()
+    );
+    await actAs(setup.otherGm, () =>
+      expect(
+        advanceJourneyCounter({
+          campaignId: setup.campaignId,
+          steps: 1,
+          hexes: 3,
+        })
+      ).rejects.toBeTruthy()
+    );
+    await actAs(setup.player, async () => {
+      const direct = await getSupabaseClient()
+        .from("campaigns")
+        .update({ journey_counter: 0 })
+        .eq("id", setup.campaignId)
+        .select("id, journey_counter");
+      expect(direct.error).not.toBeNull();
+    });
+    expect(await storedCounter(setup.campaignId)).toBe(2);
+
+    // The other campaign on the same world counts separately: its GM
+    // advances its own counter, this campaign's stays put.
+    await actAs(setup.otherGm, async () => {
+      await expect(
+        advanceJourneyCounter({
+          campaignId: setup.otherCampaignId,
+          steps: 1,
+          hexes: 3,
+        })
+      ).resolves.toBeNull();
+    });
+    expect(await storedCounter(setup.otherCampaignId)).toBe(1);
+    expect(await storedCounter(setup.campaignId)).toBe(2);
+
+    // The holder's next hex reaches N: the function signals
+    // "prompt now" and leaves the counter at 0, in one step.
+    await actAs(setup.player, async () => {
+      await expect(
+        advanceJourneyCounter({
+          campaignId: setup.campaignId,
+          steps: 1,
+          hexes: 3,
+        })
+      ).resolves.toBe("prompt now");
+    });
+    expect(await storedCounter(setup.campaignId)).toBe(0);
+    expect(await storedCounter(setup.otherCampaignId)).toBe(1);
+
+    // From zero, a move of N steps signals again straight away.
+    await actAs(setup.gm, async () => {
+      await expect(
+        advanceJourneyCounter({
+          campaignId: setup.campaignId,
+          steps: 3,
+          hexes: 3,
+        })
+      ).resolves.toBe("prompt now");
+    });
+    expect(await storedCounter(setup.campaignId)).toBe(0);
   });
 });

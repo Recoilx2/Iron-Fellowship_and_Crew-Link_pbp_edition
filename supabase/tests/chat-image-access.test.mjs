@@ -67,6 +67,7 @@ describe("chat image access rules (#118)", () => {
       "20261219000000_party_token.sql",
       "20261220000000_token_party_holder.sql",
       "20261221000000_token_movement_switch.sql",
+      "20261222000000_journey_counter.sql",
     ]);
     const others = readdirSync(migrationsDir).filter(
       (f) => /^\d{14}_/.test(f) && f !== accessFile() && !landedLater.has(f)
