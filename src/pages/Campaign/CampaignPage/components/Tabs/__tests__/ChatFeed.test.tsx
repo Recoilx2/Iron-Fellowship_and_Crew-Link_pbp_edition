@@ -66,6 +66,17 @@ const state = {
   characters: {
     loadCharacterPortrait: vi.fn(),
     characterPortraitMap: {},
+    currentCharacter: {
+      currentCharacterId: undefined as string | undefined,
+      currentCharacter: undefined as { name: string } | undefined,
+    },
+  },
+  rules: {
+    moveMaps: {
+      moveMap: {
+        "move:test/oath": { _id: "move:test/oath", name: "Swear the Oath" },
+      } as Record<string, { _id: string; name: string }>,
+    },
   },
 };
 
@@ -512,5 +523,88 @@ describe("ChatFeed email deep links", () => {
         Reflect.deleteProperty(Element.prototype, "scrollIntoView");
       }
     }
+  });
+});
+
+// Seam under test: the journey prompt post (#342). The button renders
+// from the post's structured move id (#346) when the campaign's ruleset
+// has that move, and clicking it opens the move through the same dialog
+// the moves list opens (appState.openDialog), for the clicker in their
+// own session: with no character loaded that is the move with no
+// character, exactly as the moves list would open it. An unknown move
+// id shows no button, while the post text still names it.
+describe("ChatFeed journey prompt roll button", () => {
+  let root: Root | undefined;
+  let container: HTMLDivElement | undefined;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+    state.auth.uid = "player-1";
+    state.chat.postsByChannel = { ic: [post()] };
+    state.campaigns.currentCampaign.characters.characterMap = {};
+    state.characters.currentCharacter.currentCharacterId = undefined;
+    state.characters.currentCharacter.currentCharacter = undefined;
+    vi.clearAllMocks();
+  });
+
+  function render(): HTMLDivElement {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <ChatFeed channel={ic} />
+        </ThemeProvider>
+      );
+    });
+    return container as HTMLDivElement;
+  }
+
+  function rollButton(view: HTMLDivElement): HTMLButtonElement | null {
+    return view.querySelector(
+      'button[aria-label="Roll Swear the Oath"]'
+    ) as HTMLButtonElement | null;
+  }
+
+  it("opens the move with no character for a player with no active character", () => {
+    state.chat.postsByChannel = {
+      ic: [
+        post({
+          text: "Journey prompt: roll Swear the Oath.",
+          journeyPromptMoveId: "move:test/oath",
+        }),
+      ],
+    };
+    const view = render();
+
+    const button = rollButton(view);
+    expect(button).not.toBeNull();
+    act(() => {
+      button?.click();
+    });
+    expect(state.appState.openDialog).toHaveBeenCalledWith("move:test/oath");
+    expect(state.appState.openDialog).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no button for a move id the ruleset does not have", () => {
+    state.chat.postsByChannel = {
+      ic: [
+        post({
+          text: "Journey prompt: roll A Forgotten Move.",
+          journeyPromptMoveId: "move:test/unknown",
+        }),
+      ],
+    };
+    const view = render();
+
+    expect(view.textContent).toContain("Journey prompt: roll A Forgotten Move.");
+    expect(rollButton(view)).toBeNull();
+    expect(
+      view.querySelector('button[aria-label^="Roll "]')
+    ).toBeNull();
   });
 });
