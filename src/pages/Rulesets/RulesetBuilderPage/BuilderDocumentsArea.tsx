@@ -1,12 +1,14 @@
 import { Alert, Box, Button, Stack, Typography } from "@mui/material";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  BUILDER_DOCUMENT_TOO_LARGE_MESSAGE,
   listBuilderDocuments,
   removeBuilderDocument,
   uploadBuilderDocument,
   validateBuilderDocumentFile,
   type BuilderDocument,
 } from "api-calls/rulesets/builderDocuments";
+import { PDF_NO_TEXT_MESSAGE } from "api-calls/rulesets/pdfText";
 import { logError } from "functions/errorReference";
 
 function formatDocumentSize(bytes: number): string {
@@ -24,13 +26,14 @@ function formatDocumentSize(bytes: number): string {
 }
 
 /**
- * The builder page's documents area (#324): the ruleset's uploaded
- * documents, each with its name and size, behind an upload picker for
- * Markdown and plain-text files. A refused pick (another type, or over
- * 10 MB) shows its message here and stores nothing; upload and delete
- * refresh the listing from storage, so the list always shows what is
- * really stored for this ruleset. The page only opens for the ruleset's
- * creator, and the bucket lets only the uploader reach these files.
+ * The builder page's documents area (#324, PDFs #325): the ruleset's
+ * uploaded documents, each with its name and size, behind an upload
+ * picker for Markdown, plain-text and PDF files. A refused pick (another
+ * type, over 10 MB, or a PDF with no text to read) shows its message here
+ * and stores nothing; upload and delete refresh the listing from storage,
+ * so the list always shows what is really stored for this ruleset. The
+ * page only opens for the ruleset's creator, and the bucket lets only the
+ * uploader reach these files.
  */
 export function BuilderDocumentsArea({
   uid,
@@ -86,7 +89,16 @@ export function BuilderDocumentsArea({
       await loadDocuments();
     } catch (e) {
       logError("BuilderDocumentsArea", e);
-      setFileError("Error uploading document.");
+      // The upload's own refusals carry fixed client text the creator may
+      // see (a PDF with no text to read, extracted text over the cap);
+      // anything else stays generic, never the raw error's wording.
+      setFileError(
+        e instanceof Error &&
+          (e.message === PDF_NO_TEXT_MESSAGE ||
+            e.message === BUILDER_DOCUMENT_TOO_LARGE_MESSAGE)
+          ? e.message
+          : "Error uploading document."
+      );
     } finally {
       setUploading(false);
     }
@@ -134,7 +146,7 @@ export function BuilderDocumentsArea({
       <input
         ref={fileInputRef}
         type={"file"}
-        accept={".md,.txt,text/markdown,text/plain"}
+        accept={".md,.txt,.pdf,text/markdown,text/plain,application/pdf"}
         hidden
         aria-label={"Upload document file"}
         onChange={(e) => {

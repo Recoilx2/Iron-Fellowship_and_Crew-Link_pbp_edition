@@ -1,18 +1,21 @@
 import { getSupabaseClient } from "config/supabase.config";
+import { extractPdfText } from "api-calls/rulesets/pdfText";
 
 /**
  * Builder documents in the private `builder-documents` bucket, one folder
  * per uploader and ruleset: builder-documents/<uid>/<rulesetId>/<filename>
  * (decision #308). The browser turns each upload into text and stores the
- * text -- Markdown and plain text as they are, PDFs through the extraction
- * the PDF ticket adds -- so the server only ever reads text pieces.
+ * text under the picked file's name -- Markdown and plain text as they
+ * are, PDFs through pdfText's embedded-text extraction (a PDF with no
+ * text to read is refused there and stores nothing) -- so the server only
+ * ever reads text pieces.
  *
  * The bucket's access rules let a document read and write exactly when it
  * sits in its uploader's own folder; the builder page only opens for the
  * ruleset's creator, and no other user can reach the files. One document
- * is at most 10 MB of text: the bucket carries the same cap, and the
- * selection rules below refuse larger or non-text picks before any file
- * is read.
+ * is at most 10 MB: the bucket carries the same cap for the stored text,
+ * and the selection rules below refuse larger picks (and other types)
+ * before any file is read.
  */
 
 export const BUILDER_DOCUMENTS_BUCKET = "builder-documents";
@@ -20,7 +23,7 @@ export const BUILDER_DOCUMENTS_BUCKET = "builder-documents";
 export const MAX_BUILDER_DOCUMENT_BYTES = 10 * 1024 * 1024;
 export const MAX_BUILDER_DOCUMENT_LABEL = "10 MB";
 export const BUILDER_DOCUMENT_TYPE_MESSAGE =
-  "Documents must be Markdown (.md) or plain text (.txt) files.";
+  "Documents must be Markdown (.md), plain text (.txt) or PDF (.pdf) files.";
 export const BUILDER_DOCUMENT_TOO_LARGE_MESSAGE =
   `Document is too large. The maximum size is ${MAX_BUILDER_DOCUMENT_LABEL}.`;
 
@@ -39,15 +42,19 @@ export function builderDocumentPath(
 }
 
 /**
- * Refuses files that are not Markdown or plain text, or that are over the
- * 10 MB cap, with the message the documents area shows; returns null when
- * the file may upload. The extension decides the type: browsers disagree
- * on a .md file's mime type (text/markdown, text/plain, or none), while
- * the name the GM picked is unambiguous.
+ * Refuses files that are not Markdown, plain text or PDF, or that are over
+ * the 10 MB cap, with the message the documents area shows; returns null
+ * when the file may upload. The extension decides the type: browsers
+ * disagree on a .md file's mime type (text/markdown, text/plain, or
+ * none), while the name the GM picked is unambiguous.
  */
 export function validateBuilderDocumentFile(file: File): string | null {
   const name = file.name.toLowerCase();
-  if (!name.endsWith(".md") && !name.endsWith(".txt")) {
+  if (
+    !name.endsWith(".md") &&
+    !name.endsWith(".txt") &&
+    !name.endsWith(".pdf")
+  ) {
     return BUILDER_DOCUMENT_TYPE_MESSAGE;
   }
   if (file.size > MAX_BUILDER_DOCUMENT_BYTES) {
@@ -111,8 +118,10 @@ export async function uploadBuilderDocumentText(
 }
 
 /**
- * Uploads a Markdown or plain-text file as its text, refusing other types
- * and files over 10 MB with their messages before the file is read.
+ * Uploads a Markdown, plain-text or PDF file as its text -- a PDF's
+ * embedded text -- refusing other types and files over 10 MB with their
+ * messages before the file is read, and a PDF with no text to read with
+ * pdfText's message before anything is stored.
  */
 export async function uploadBuilderDocument(
   uid: string,
@@ -123,7 +132,9 @@ export async function uploadBuilderDocument(
   if (refusal) {
     throw new Error(refusal);
   }
-  const text = await file.text();
+  const text = file.name.toLowerCase().endsWith(".pdf")
+    ? await extractPdfText(new Uint8Array(await file.arrayBuffer()))
+    : await file.text();
   return uploadBuilderDocumentText(uid, rulesetId, file.name, text);
 }
 
