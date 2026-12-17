@@ -8,7 +8,7 @@ import { readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import ts from "typescript";
 
-export function isTestPath(path, rootDir) {
+function isTestPath(path, rootDir) {
   const rel = relative(rootDir, path);
   return /\.(test|spec)\.[tj]sx?$/.test(rel) || rel.split(sep).includes("__tests__");
 }
