@@ -175,7 +175,7 @@ test.describe("journey prompt on the party token", () => {
     const { data, error } = await gm.client
       .from("chat_posts")
       .select(
-        "text, author_id, speaker_character_id, speaker_npc_id, roll, journey_prompt_move_id"
+        "id, text, author_id, speaker_character_id, speaker_npc_id, roll, journey_prompt_move_id"
       )
       .in("channel_id", channelIds)
       .eq("journey_prompt_move_id", MOVE_ID);
@@ -264,6 +264,21 @@ test.describe("journey prompt on the party token", () => {
       await gmPage.waitForTimeout(2_000);
       await expect(prompt).toHaveCount(1);
       await expect.poll(async () => (await promptPosts()).length).toBe(1);
+
+      // The prompt is the holder's own post: they may edit its text,
+      // but the structured move id is pinned at posting — rewriting
+      // it to another move is refused by the database.
+      const [promptRow] = await promptPosts();
+      const { error: promptEditError } = await player.client
+        .from("chat_posts")
+        .update({ journey_prompt_move_id: "move:frontier/other" })
+        .eq("id", promptRow.id);
+      expect(promptEditError).not.toBeNull();
+      const { error: textEditError } = await player.client
+        .from("chat_posts")
+        .update({ text: PROMPT_TEXT })
+        .eq("id", promptRow.id);
+      expect(textEditError).toBeNull();
     } finally {
       await playerContext.close().catch(() => {});
       await gmContext.close().catch(() => {});
