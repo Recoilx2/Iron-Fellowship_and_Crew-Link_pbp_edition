@@ -24,8 +24,10 @@ import {
  * field and no roll, posted by the mover's client alone. The counter
  * resets to 0 (#341), so one more hex does not post again. The prompt's
  * roll button (#342) opens the move for the clicker — the player with
- * their active character, the GM as from the moves list — and posts
- * no roll until they roll.
+ * their active character (the mounted oath move is rollable on grit,
+ * so their dialog carries their Grit roller and rolling from it posts)
+ * and the GM with no character (the stat by name only) — and the click
+ * itself posts no roll until they roll.
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
@@ -246,8 +248,12 @@ test.describe("journey prompt on the party token", () => {
   test("moving the party token N hexes posts one prompt naming the move for a second user, and one more hex does not post again", async ({
     browser,
   }) => {
-    const gmContext = await browser.newContext();
-    const playerContext = await browser.newContext();
+    // Reduced motion skips the 3D dice, so the player's roll from the
+    // opened dialog resolves immediately.
+    const gmContext = await browser.newContext({ reducedMotion: "reduce" });
+    const playerContext = await browser.newContext({
+      reducedMotion: "reduce",
+    });
     const gmPage = await gmContext.newPage();
     const playerPage = await playerContext.newPage();
     try {
@@ -305,8 +311,11 @@ test.describe("journey prompt on the party token", () => {
       // The prompt's roll button (#342) opens the move in the clicker's
       // own session, exactly as the moves list would, and posts no
       // roll: the player still decides and rolls. The player has an
-      // active character in the campaign (in their party panel), the
-      // GM has none, and neither click posts a roll.
+      // active character in the campaign (in their party panel), so
+      // their dialog carries their own Grit roller (+3 from the
+      // character) — and rolling from it posts their roll. The GM has
+      // no character there, so their dialog shows the stat by name
+      // only, with no roller and no Adds, and their click posts none.
       const rollsBefore = await rollPostCount();
       await playerPage.getByRole("tab", { name: "Chat" }).click();
       await expect(playerPage.getByText(HERO_NAME).first()).toBeVisible();
@@ -318,7 +327,14 @@ test.describe("journey prompt on the party token", () => {
       const playerDialog = playerPage.getByRole("dialog");
       await expect(playerDialog).toBeVisible();
       await expect(playerDialog.getByText(MOVE_TEXT)).toBeVisible();
+      const gritRoll = playerDialog.getByRole("button", {
+        name: /^Roll Grit \+3\b/,
+      });
+      await expect(gritRoll).toBeVisible();
+      await expect(playerDialog.getByText("Adds")).toBeVisible();
       expect(await rollPostCount()).toBe(rollsBefore);
+      await gritRoll.click();
+      await expect.poll(async () => rollPostCount()).toBe(rollsBefore + 1);
       await expect.poll(async () => (await promptPosts()).length).toBe(1);
       await playerDialog
         .getByRole("button", { name: "Close Dialog" })
@@ -333,7 +349,12 @@ test.describe("journey prompt on the party token", () => {
       const gmDialog = gmPage.getByRole("dialog");
       await expect(gmDialog).toBeVisible();
       await expect(gmDialog.getByText(MOVE_TEXT)).toBeVisible();
-      expect(await rollPostCount()).toBe(rollsBefore);
+      await expect(gmDialog.getByText("grit", { exact: true })).toBeVisible();
+      await expect(
+        gmDialog.getByRole("button", { name: /^Roll Grit\b/ })
+      ).toHaveCount(0);
+      await expect(gmDialog.getByText("Adds")).toHaveCount(0);
+      expect(await rollPostCount()).toBe(rollsBefore + 1);
       await expect.poll(async () => (await promptPosts()).length).toBe(1);
       await gmDialog.getByRole("button", { name: "Close Dialog" }).click();
       await expect(gmDialog).toHaveCount(0);

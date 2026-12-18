@@ -44,7 +44,7 @@
         "swear_an_oath": {
           "_id": "move:frontier/frontier_moves/swear_an_oath",
           "type": "move",
-          "roll_type": "no_roll",
+          "roll_type": "action_roll",
           "name": "Swear a Frontier Oath",
           "_source": {
             "title": "Frontier Ruleset",
@@ -56,10 +56,29 @@
           "text": "When you swear a frontier oath, write down what you will not yield.",
           "trigger": {
             "text": "When you swear a frontier oath",
-            "conditions": []
+            "conditions": [
+              {
+                "_id": "move.condition:frontier/frontier_moves/swear_an_oath.0",
+                "method": "player_choice",
+                "roll_options": [{ "using": "stat", "stat": "grit" }]
+              }
+            ]
           },
           "allow_momentum_burn": false,
-          "outcomes": null
+          "outcomes": {
+            "strong_hit": {
+              "_id": "move.outcome:frontier/frontier_moves/swear_an_oath.strong_hit",
+              "text": "Your oath holds firm."
+            },
+            "weak_hit": {
+              "_id": "move.outcome:frontier/frontier_moves/swear_an_oath.weak_hit",
+              "text": "Your oath wavers, but holds."
+            },
+            "miss": {
+              "_id": "move.outcome:frontier/frontier_moves/swear_an_oath.miss",
+              "text": "Your oath falters."
+            }
+          }
         }
       },
       "collections": {}
