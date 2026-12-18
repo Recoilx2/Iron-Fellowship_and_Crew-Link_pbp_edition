@@ -82,6 +82,18 @@ const state = {
   characters: {
     loadCharacterPortrait: vi.fn(),
     characterPortraitMap: {},
+    characterMap: {} as Record<
+      string,
+      {
+        uid: string;
+        campaignId?: string | null;
+        isActive?: boolean;
+        name?: string;
+        stats?: Record<string, number>;
+        conditionMeters?: Record<string, number>;
+        adds?: number;
+      }
+    >,
     currentCharacter: {
       currentCharacterId: undefined as string | undefined,
       currentCharacter: undefined as { name: string } | undefined,
@@ -573,6 +585,7 @@ describe("ChatFeed journey prompt roll button", () => {
     state.auth.uid = "player-1";
     state.chat.postsByChannel = { ic: [post()] };
     state.campaigns.currentCampaign.characters.characterMap = {};
+    state.characters.characterMap = {};
     state.campaigns.currentCampaign.currentCampaignId = "camp-1";
     state.characters.currentCharacter.currentCharacterId = undefined;
     state.characters.currentCharacter.currentCharacter = undefined;
@@ -602,16 +615,18 @@ describe("ChatFeed journey prompt roll button", () => {
     ) as HTMLButtonElement | null;
   }
 
-  // The mocked store's setCurrentCharacterId mirrors the real slice:
-  // the named character from the campaign character map becomes the
-  // current character the move dialog reads.
-  function bindCurrentCharacterFromCampaignMap() {
+  // The mocked store's setCurrentCharacterId mirrors the real slice
+  // (currentCharacter.slice.ts): the named character is resolved from
+  // the signed-in user's own character map — the global map the real
+  // setter reads, not the campaign map the button's finder reads — and
+  // becomes the current character the move dialog reads.
+  function mirrorRealSetCurrentCharacter() {
     vi.mocked(
       state.characters.currentCharacter.setCurrentCharacterId
     ).mockImplementation((characterId?: string) => {
       state.characters.currentCharacter.currentCharacterId = characterId;
       const doc = characterId
-        ? state.campaigns.currentCampaign.characters.characterMap[characterId]
+        ? state.characters.characterMap[characterId]
         : undefined;
       state.characters.currentCharacter.currentCharacter = doc
         ? (doc as unknown as { name: string })
@@ -677,17 +692,22 @@ describe("ChatFeed journey prompt roll button", () => {
   }
 
   it("opens the move for the player's active campaign character", () => {
-    bindCurrentCharacterFromCampaignMap();
-    state.campaigns.currentCampaign.characters.characterMap = {
-      "char-1": {
-        uid: "player-1",
-        campaignId: "camp-1",
-        name: "Sam Hero",
-        stats: { edge: 2 },
-        conditionMeters: {},
-        adds: 0,
-      },
+    mirrorRealSetCurrentCharacter();
+    const hero = {
+      uid: "player-1",
+      campaignId: "camp-1",
+      name: "Sam Hero",
+      stats: { edge: 2 },
+      conditionMeters: {},
+      adds: 0,
     };
+    // Both maps hold the clicker's own character in production: the
+    // campaign map feeds the button's finder, the global user map
+    // feeds the real setter the click calls.
+    state.campaigns.currentCampaign.characters.characterMap = {
+      "char-1": hero,
+    };
+    state.characters.characterMap = { "char-1": hero };
     journeyPost();
     const view = render();
 
@@ -710,7 +730,7 @@ describe("ChatFeed journey prompt roll button", () => {
   });
 
   it("opens the move with no character for a player with no active character", () => {
-    bindCurrentCharacterFromCampaignMap();
+    mirrorRealSetCurrentCharacter();
     journeyPost();
     const view = render();
 

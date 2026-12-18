@@ -20,7 +20,11 @@ import { useStore } from "stores/store";
  * character in this campaign as the current character first (clearing
  * it when they have none, as a GM with no character there); the dialog,
  * its rollers and the roll itself then behave exactly as they do from
- * the character sheet.
+ * the character sheet. The bind is not restored on dialog close: it
+ * stands until the next journey click, a character-sheet visit, or
+ * sign-out rebinds it, so campaign-page listeners keyed on the current
+ * character (settings, notes) act for the bound character meanwhile —
+ * the same state the character sheet leaves while it is open.
  */
 export function ChatJourneyPromptRollButton(props: { moveId: string }) {
   const { moveId } = props;
