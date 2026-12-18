@@ -31,6 +31,8 @@ function post(overrides: Partial<PostWithId> = {}): PostWithId {
 const state = {
   auth: { uid: "player-1" },
   appState: { openDialog: vi.fn() },
+  accessibilitySettings: { settings: { verboseRollResults: false } },
+  gameLog: { addRoll: vi.fn() },
   chat: {
     postsByChannel: { ic: [post()] } as Record<string, PostWithId[]>,
     hasOlderByChannel: {} as Record<string, boolean>,
@@ -42,8 +44,22 @@ const state = {
   },
   campaigns: {
     currentCampaign: {
-      characters: { characterMap: {} },
+      characters: {
+        characterMap: {} as Record<
+          string,
+          {
+            uid: string;
+            campaignId?: string | null;
+            isActive?: boolean;
+            name?: string;
+            stats?: Record<string, number>;
+            conditionMeters?: Record<string, number>;
+            adds?: number;
+          }
+        >,
+      },
       currentCampaign: { gmIds: ["gm-1"] },
+      currentCampaignId: "camp-1" as string | undefined,
     },
   },
   worlds: {
@@ -66,6 +82,34 @@ const state = {
   characters: {
     loadCharacterPortrait: vi.fn(),
     characterPortraitMap: {},
+    characterMap: {} as Record<
+      string,
+      {
+        uid: string;
+        campaignId?: string | null;
+        isActive?: boolean;
+        name?: string;
+        stats?: Record<string, number>;
+        conditionMeters?: Record<string, number>;
+        adds?: number;
+      }
+    >,
+    currentCharacter: {
+      currentCharacterId: undefined as string | undefined,
+      currentCharacter: undefined as { name: string } | undefined,
+      setCurrentCharacterId: vi.fn(),
+    },
+  },
+  rules: {
+    stats: {
+      edge: { label: "Edge" },
+    } as Record<string, { label: string }>,
+    conditionMeters: {} as Record<string, { label: string }>,
+    moveMaps: {
+      moveMap: {
+        "move:test/oath": { _id: "move:test/oath", name: "Swear the Oath" },
+      } as Record<string, { _id: string; name: string }>,
+    },
   },
 };
 
@@ -80,6 +124,8 @@ vi.mock("api-calls/chat/deletePost", () => ({
 }));
 
 import { ChatFeed } from "../ChatFeed";
+import { MoveDialogContent } from "components/features/charactersAndCampaigns/LinkedDialog/LinkedDialogContent/MoveDialogContent/MoveDialogContent";
+import { SnackbarProvider } from "providers/SnackbarProvider";
 import type { ChannelWithId } from "api-calls/chat/listenToCampaignChannels";
 
 const grey = {
@@ -512,5 +558,219 @@ describe("ChatFeed email deep links", () => {
         Reflect.deleteProperty(Element.prototype, "scrollIntoView");
       }
     }
+  });
+});
+
+// Seam under test: the journey prompt post (#342). The button renders
+// from the post's structured move id (#346) when the campaign's ruleset
+// has that move, and clicking it opens the move through the same dialog
+// the moves list opens (appState.openDialog), for the clicker in their
+// own session. The campaign page never sets the sheet's current
+// character, so the click binds the clicker's active character in this
+// campaign (or clears it when they have none) before opening: the
+// tests follow the opened id into the real move dialog in the store
+// state the click leaves — with the character, its stat rolls from
+// their values; without one, stats by name only, no roll buttons, no
+// Adds. An unknown move id shows no button, while the post text still
+// names it.
+describe("ChatFeed journey prompt roll button", () => {
+  let root: Root | undefined;
+  let container: HTMLDivElement | undefined;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+    state.auth.uid = "player-1";
+    state.chat.postsByChannel = { ic: [post()] };
+    state.campaigns.currentCampaign.characters.characterMap = {};
+    state.characters.characterMap = {};
+    state.campaigns.currentCampaign.currentCampaignId = "camp-1";
+    state.characters.currentCharacter.currentCharacterId = undefined;
+    state.characters.currentCharacter.currentCharacter = undefined;
+    state.rules.moveMaps.moveMap = {
+      "move:test/oath": { _id: "move:test/oath", name: "Swear the Oath" },
+    };
+    vi.clearAllMocks();
+  });
+
+  function render(): HTMLDivElement {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <ChatFeed channel={ic} />
+        </ThemeProvider>
+      );
+    });
+    return container as HTMLDivElement;
+  }
+
+  function rollButton(view: HTMLDivElement): HTMLButtonElement | null {
+    return view.querySelector(
+      'button[aria-label="Roll Swear the Oath"]'
+    ) as HTMLButtonElement | null;
+  }
+
+  // The mocked store's setCurrentCharacterId mirrors the real slice
+  // (currentCharacter.slice.ts): the named character is resolved from
+  // the signed-in user's own character map — the global map the real
+  // setter reads, not the campaign map the button's finder reads — and
+  // becomes the current character the move dialog reads.
+  function mirrorRealSetCurrentCharacter() {
+    vi.mocked(
+      state.characters.currentCharacter.setCurrentCharacterId
+    ).mockImplementation((characterId?: string) => {
+      state.characters.currentCharacter.currentCharacterId = characterId;
+      const doc = characterId
+        ? state.characters.characterMap[characterId]
+        : undefined;
+      state.characters.currentCharacter.currentCharacter = doc
+        ? (doc as unknown as { name: string })
+        : undefined;
+    });
+  }
+
+  function journeyPost() {
+    state.rules.moveMaps.moveMap = {
+      "move:test/oath": {
+        _id: "move:test/oath",
+        name: "Swear the Oath",
+        roll_type: "action_roll",
+        text: "When you swear the oath, mark it.",
+        trigger: {
+          text: "",
+          conditions: [
+            { roll_options: [{ using: "stat", stat: "edge" }] },
+          ],
+        },
+      } as unknown as { _id: string; name: string },
+    };
+    state.chat.postsByChannel = {
+      ic: [
+        post({
+          text: "Journey prompt: roll Swear the Oath.",
+          journeyPromptMoveId: "move:test/oath",
+        }),
+      ],
+    };
+  }
+
+  // Follow the button's opened id into the real move dialog, in the
+  // store state the click left behind.
+  function mountMoveDialog(openedId: string) {
+    act(() => root?.unmount());
+    root = undefined;
+    container?.remove();
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <SnackbarProvider>
+            <MoveDialogContent
+              id={openedId}
+              handleBack={vi.fn()}
+              handleClose={vi.fn()}
+              isLastItem={true}
+            />
+          </SnackbarProvider>
+        </ThemeProvider>
+      );
+    });
+    return container as HTMLDivElement;
+  }
+
+  function dialogRollLabels(view: HTMLDivElement): string[] {
+    return Array.from(view.querySelectorAll("button"))
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent)
+      .filter((label) => /^roll\b/i.test(label ?? "")) as string[];
+  }
+
+  it("opens the move for the player's active campaign character", () => {
+    mirrorRealSetCurrentCharacter();
+    const hero = {
+      uid: "player-1",
+      campaignId: "camp-1",
+      name: "Sam Hero",
+      stats: { edge: 2 },
+      conditionMeters: {},
+      adds: 0,
+    };
+    // Both maps hold the clicker's own character in production: the
+    // campaign map feeds the button's finder, the global user map
+    // feeds the real setter the click calls.
+    state.campaigns.currentCampaign.characters.characterMap = {
+      "char-1": hero,
+    };
+    state.characters.characterMap = { "char-1": hero };
+    journeyPost();
+    const view = render();
+
+    const button = rollButton(view);
+    expect(button).not.toBeNull();
+    act(() => {
+      button?.click();
+    });
+    expect(state.characters.currentCharacter.setCurrentCharacterId).toHaveBeenCalledWith(
+      "char-1"
+    );
+    expect(state.appState.openDialog).toHaveBeenCalledWith("move:test/oath");
+    expect(state.appState.openDialog).toHaveBeenCalledTimes(1);
+
+    const [openedId] = vi.mocked(state.appState.openDialog).mock.calls[0];
+    const dialog = mountMoveDialog(openedId);
+    expect(dialog.textContent).toContain("Swear the Oath");
+    expect(dialogRollLabels(dialog)).toEqual(["Roll Edge +2"]);
+    expect(dialog.textContent).toContain("Adds");
+  });
+
+  it("opens the move with no character for a player with no active character", () => {
+    mirrorRealSetCurrentCharacter();
+    journeyPost();
+    const view = render();
+
+    const button = rollButton(view);
+    expect(button).not.toBeNull();
+    act(() => {
+      button?.click();
+    });
+    expect(state.characters.currentCharacter.setCurrentCharacterId).toHaveBeenCalledWith(
+      undefined
+    );
+    expect(state.appState.openDialog).toHaveBeenCalledWith("move:test/oath");
+    expect(state.appState.openDialog).toHaveBeenCalledTimes(1);
+
+    // In the no-character store state the click leaves, the dialog
+    // renders the move with the stat by name only, no roll buttons and
+    // no Adds.
+    const [openedId] = vi.mocked(state.appState.openDialog).mock.calls[0];
+    const dialog = mountMoveDialog(openedId);
+    expect(dialog.textContent).toContain("Swear the Oath");
+    expect(dialog.textContent).toContain("edge");
+    expect(dialog.textContent).not.toContain("Adds");
+    expect(dialogRollLabels(dialog)).toEqual([]);
+  });
+
+  it("shows no button for a move id the ruleset does not have", () => {
+    state.chat.postsByChannel = {
+      ic: [
+        post({
+          text: "Journey prompt: roll A Forgotten Move.",
+          journeyPromptMoveId: "move:test/unknown",
+        }),
+      ],
+    };
+    const view = render();
+
+    expect(view.textContent).toContain("Journey prompt: roll A Forgotten Move.");
+    expect(rollButton(view)).toBeNull();
+    expect(
+      view.querySelector('button[aria-label^="Roll "]')
+    ).toBeNull();
   });
 });

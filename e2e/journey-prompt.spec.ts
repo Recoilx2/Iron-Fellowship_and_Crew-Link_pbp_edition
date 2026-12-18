@@ -22,7 +22,12 @@ import {
  * shared location map; exactly one prompt naming the move appears in the in-character
  * channel for a second user, carrying the move id as a structured
  * field and no roll, posted by the mover's client alone. The counter
- * resets to 0 (#341), so one more hex does not post again.
+ * resets to 0 (#341), so one more hex does not post again. The prompt's
+ * roll button (#342) opens the move for the clicker — the player with
+ * their active character (the mounted oath move is rollable on grit,
+ * so their dialog carries their Grit roller and rolling from it posts)
+ * and the GM with no character (the stat by name only) — and the click
+ * itself posts no roll until they roll.
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
@@ -30,6 +35,9 @@ import {
 const LOCATION_NAME = "E2E Journey Location";
 const MOVE_ID = "move:frontier/frontier_moves/swear_an_oath";
 const PROMPT_TEXT = "Journey prompt: roll Swear a Frontier Oath.";
+const MOVE_TEXT =
+  "When you swear a frontier oath, write down what you will not yield.";
+const HERO_NAME = "E2E Journey Hero";
 
 test.describe("journey prompt on the party token", () => {
   let config: StackConfig;
@@ -85,6 +93,24 @@ test.describe("journey prompt on the party token", () => {
     if (locationError) {
       throw new Error(
         `e2e: could not create location: ${locationError.message}`
+      );
+    }
+    // The player's one active campaign character (#342): the journey
+    // prompt's roll button opens the move for them in their session.
+    const { error: heroError } = await player.client
+      .from("characters")
+      .insert({
+        id: crypto.randomUUID(),
+        owner_id: player.userId,
+        campaign_id: campaignId,
+        world_id: worldId,
+        ruleset_id: "frontier",
+        name: HERO_NAME,
+        stats: { grit: 3 },
+      });
+    if (heroError) {
+      throw new Error(
+        `e2e: could not create player character: ${heroError.message}`
       );
     }
   });
@@ -153,10 +179,9 @@ test.describe("journey prompt on the party token", () => {
     await page.locator("polygon.hexagon").nth(hexIndex).click();
   }
 
-  // The journey prompt rows the database holds for this campaign's
-  // move: the structured field, never the text, is what counts, and
-  // the search stays inside this campaign's channels.
-  async function promptPosts() {
+  // This campaign's channel ids: both database searches below stay
+  // inside them.
+  async function campaignChannelIds(): Promise<string[]> {
     const { data: channels, error: channelError } = await gm.client
       .from("chat_channels")
       .select("id")
@@ -166,9 +191,14 @@ test.describe("journey prompt on the party token", () => {
         `e2e: could not read campaign channels: ${channelError.message}`
       );
     }
-    const channelIds = (channels ?? []).map(
-      (channel: { id: string }) => channel.id
-    );
+    return (channels ?? []).map((channel: { id: string }) => channel.id);
+  }
+
+  // The journey prompt rows the database holds for this campaign's
+  // move: the structured field, never the text, is what counts, and
+  // the search stays inside this campaign's channels.
+  async function promptPosts() {
+    const channelIds = await campaignChannelIds();
     if (channelIds.length === 0) {
       return [];
     }
@@ -183,6 +213,24 @@ test.describe("journey prompt on the party token", () => {
       throw new Error(`e2e: could not read journey prompts: ${error.message}`);
     }
     return data ?? [];
+  }
+
+  // Roll posts in this campaign's channels: opening the prompt's
+  // button must post none (#342) — the app never rolls by itself.
+  async function rollPostCount(): Promise<number> {
+    const channelIds = await campaignChannelIds();
+    if (channelIds.length === 0) {
+      return 0;
+    }
+    const { data, error } = await gm.client
+      .from("chat_posts")
+      .select("id")
+      .in("channel_id", channelIds)
+      .not("roll", "is", null);
+    if (error) {
+      throw new Error(`e2e: could not read roll posts: ${error.message}`);
+    }
+    return (data ?? []).length;
   }
 
   async function journeyCounter(): Promise<number | null> {
@@ -200,8 +248,12 @@ test.describe("journey prompt on the party token", () => {
   test("moving the party token N hexes posts one prompt naming the move for a second user, and one more hex does not post again", async ({
     browser,
   }) => {
-    const gmContext = await browser.newContext();
-    const playerContext = await browser.newContext();
+    // Reduced motion skips the 3D dice, so the player's roll from the
+    // opened dialog resolves immediately.
+    const gmContext = await browser.newContext({ reducedMotion: "reduce" });
+    const playerContext = await browser.newContext({
+      reducedMotion: "reduce",
+    });
     const gmPage = await gmContext.newPage();
     const playerPage = await playerContext.newPage();
     try {
@@ -255,6 +307,60 @@ test.describe("journey prompt on the party token", () => {
 
       // The counter reset to 0 with the prompt (#341).
       await expect.poll(async () => journeyCounter()).toBe(0);
+
+      // The prompt's roll button (#342) opens the move in the clicker's
+      // own session, exactly as the moves list would, and posts no
+      // roll: the player still decides and rolls. The player has an
+      // active character in the campaign (in their party panel), so
+      // their dialog carries their own Grit roller (+3 from the
+      // character) — and rolling from it posts their roll. The GM has
+      // no character there, so their dialog shows the stat by name
+      // only, with no roller and no Adds, and their click posts none.
+      const rollsBefore = await rollPostCount();
+      await playerPage.getByRole("tab", { name: "Chat" }).click();
+      await expect(playerPage.getByText(HERO_NAME).first()).toBeVisible();
+      const playerRoll = playerPage.getByRole("button", {
+        name: "Roll Swear a Frontier Oath",
+      });
+      await expect(playerRoll).toBeVisible();
+      await playerRoll.click();
+      const playerDialog = playerPage.getByRole("dialog");
+      await expect(playerDialog).toBeVisible();
+      await expect(playerDialog.getByText(MOVE_TEXT)).toBeVisible();
+      const gritRoll = playerDialog.getByRole("button", {
+        name: /^Roll Grit \+3\b/,
+      });
+      await expect(gritRoll).toBeVisible();
+      await expect(playerDialog.getByText("Adds")).toBeVisible();
+      expect(await rollPostCount()).toBe(rollsBefore);
+      await gritRoll.click();
+      await expect.poll(async () => rollPostCount()).toBe(rollsBefore + 1);
+      await expect.poll(async () => (await promptPosts()).length).toBe(1);
+      await playerDialog
+        .getByRole("button", { name: "Close Dialog" })
+        .click();
+      await expect(playerDialog).toHaveCount(0);
+
+      const gmRoll = gmPage.getByRole("button", {
+        name: "Roll Swear a Frontier Oath",
+      });
+      await expect(gmRoll).toBeVisible();
+      await gmRoll.click();
+      const gmDialog = gmPage.getByRole("dialog");
+      await expect(gmDialog).toBeVisible();
+      await expect(gmDialog.getByText(MOVE_TEXT)).toBeVisible();
+      await expect(gmDialog.getByText("grit", { exact: true })).toBeVisible();
+      await expect(
+        gmDialog.getByRole("button", { name: /^Roll Grit\b/ })
+      ).toHaveCount(0);
+      await expect(gmDialog.getByText("Adds")).toHaveCount(0);
+      expect(await rollPostCount()).toBe(rollsBefore + 1);
+      await expect.poll(async () => (await promptPosts()).length).toBe(1);
+      await gmDialog.getByRole("button", { name: "Close Dialog" }).click();
+      await expect(gmDialog).toHaveCount(0);
+
+      // Back on the map for the next move: the holder reopens it.
+      await openLocationMap(playerPage);
 
       // One more hex (7 -> 8) only takes the fresh counter to 1:
       // no second prompt appears, for either user.
