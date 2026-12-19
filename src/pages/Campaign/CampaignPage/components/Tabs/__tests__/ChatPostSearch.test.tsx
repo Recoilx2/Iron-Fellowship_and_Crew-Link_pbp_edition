@@ -61,6 +61,7 @@ function post(n: number, channelId = "ic", text = `needle ${n}`): PostWithId {
     text,
     imagePaths: [],
     roll: null,
+    journeyPromptMoveId: null,
     gmsOnly: false,
     createdAt: new Date(Date.parse("2026-11-27T12:00:00.000Z") + n * 1000).toISOString(),
     editedAt: null,

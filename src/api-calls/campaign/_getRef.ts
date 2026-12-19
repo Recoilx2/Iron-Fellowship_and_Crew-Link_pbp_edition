@@ -27,6 +27,7 @@ export interface CampaignRow {
   id: string;
   name: string;
   world_id: string | null;
+  players_move_tokens?: boolean;
   ruleset_id: string;
   type: string;
   theme: string | null;
@@ -133,6 +134,9 @@ export function assembleCampaignDocuments(
       if (row.ruleset_id) {
         doc.rulesetId = row.ruleset_id;
       }
+      if (typeof row.players_move_tokens === "boolean") {
+        doc.playersMoveTokens = row.players_move_tokens;
+      }
       if (row.expansion_ids && row.expansion_ids.length > 0) {
         doc.expansionIds = row.expansion_ids;
       }
@@ -168,6 +172,7 @@ const campaignFieldToColumn: Record<string, string> = {
   customTracks: "custom_tracks",
   conditionMeters: "condition_meters",
   specialTracks: "special_tracks",
+  playersMoveTokens: "players_move_tokens",
   expansionIds: "expansion_ids",
   hiddenAssetIds: "hidden_asset_ids",
   hiddenOracleIds: "hidden_oracle_ids",
@@ -191,6 +196,7 @@ export function campaignUpdateToColumns(
     customTracks: row.custom_tracks,
     conditionMeters: row.condition_meters,
     specialTracks: row.special_tracks,
+    playersMoveTokens: row.players_move_tokens,
     expansionIds: row.expansion_ids,
     hiddenAssetIds: row.hidden_asset_ids,
     hiddenOracleIds: row.hidden_oracle_ids,

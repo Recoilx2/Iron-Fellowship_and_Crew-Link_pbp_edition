@@ -18,7 +18,9 @@ export function isCellOutOfBounds(
   rows: number,
   cols: number
 ) {
-  return row >= rows || col >= getColumnCountForRow(cols, row);
+  return (
+    row < 0 || col < 0 || row >= rows || col >= getColumnCountForRow(cols, row)
+  );
 }
 
 export function calculateMaxColumns(width: number, hexSize: number) {

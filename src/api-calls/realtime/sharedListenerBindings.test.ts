@@ -103,6 +103,7 @@ import { listenToUsersWorlds } from "api-calls/world/listenToUsersWorlds";
 import { listenToWorld } from "api-calls/world/listenToWorld";
 import { listenToWorldNoteContent } from "api-calls/world/worldNotes";
 import { listenToProgressTracks } from "api-calls/tracks/listenToProgressTracks";
+import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
 
 const noop = () => {};
 const handler = {
@@ -201,6 +202,27 @@ describe("shared-data listeners use broadcasts only", () => {
     expect(
       families.some((topics) => topics.includes("campaign-gm:campaign-1:world"))
     ).toBe(true);
+  });
+
+  it("tokens: campaign members get the shared locations topic, GMs also the GM one", async () => {
+    listenToTokens("campaign-1", "location-1", noop, noop, true);
+    await settle();
+    expect(spies.params).toHaveLength(1);
+    expectBroadcastOnly(spies.params[0], [
+      "campaign-shared:campaign-1:locations",
+      "campaign-gm:campaign-1:locations",
+    ]);
+
+    spies.params.splice(0);
+    listenToTokens("campaign-1", "location-1", noop, noop);
+    await settle();
+    expect(spies.params).toHaveLength(1);
+    expectBroadcastOnly(spies.params[0], [
+      "campaign-shared:campaign-1:locations",
+    ]);
+    expect(
+      topicsOf(spies.params[0]).some((topic) => topic.startsWith("campaign-gm:"))
+    ).toBe(false);
   });
 
   it("players never join a denied campaign-gm topic", async () => {

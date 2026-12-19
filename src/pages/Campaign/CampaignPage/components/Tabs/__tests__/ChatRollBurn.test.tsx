@@ -30,6 +30,7 @@ function missPost(): PostWithId {
       uid: "player-1",
       gmsOnly: false,
     },
+    journeyPromptMoveId: null,
     gmsOnly: false,
     createdAt: "2026-11-13T12:00:00.000Z",
     editedAt: null,
