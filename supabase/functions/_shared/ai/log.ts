@@ -1,14 +1,15 @@
 /**
- * The single choke point for the gm-assistant's server error logs (ticket
- * #183): every line carries a reference, in the same `[gm-assistant] ref=`
- * shape as the error responses, and every free-text fragment is sanitized
- * here so no conversation or user id, URL or secret can reach a log line.
- * Raw `console.error`, `console.warn`, `console.log`, `console.debug` and
- * `console.info` are banned across `supabase/functions` by lint;
- * server errors go through this helper (the client-side twin is
- * `src/functions/errorReference.ts`).
+ * The single choke point for the AI functions' server error logs (ticket
+ * #183, shared by ticket #312): every line carries a reference, in the
+ * same `[gm-assistant] ref=` shape as the error responses (kept so the
+ * GM assistant's log lines and tests do not change), and every free-text
+ * fragment is sanitized here so no conversation or user id, URL or
+ * secret can reach a log line. Raw `console.error`, `console.warn`,
+ * `console.log`, `console.debug` and `console.info` are banned across
+ * `supabase/functions` by lint; server errors go through this helper
+ * (the client-side twin is `src/functions/errorReference.ts`).
  */
-import { mintReference } from "./security.ts";
+import { mintReference } from "./caller.ts";
 
 const MAX_DETAIL_LENGTH = 300;
 const MAX_CODE_LENGTH = 64;
