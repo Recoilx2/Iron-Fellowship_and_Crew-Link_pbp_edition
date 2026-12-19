@@ -4,6 +4,7 @@ import datetime as dt
 import fnmatch
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 
 TYPES = {
@@ -113,11 +114,12 @@ KW_BREAKDOWN = "Breakdown review"   # `breakdown`: a fresh reviewer's verdict on
 
 KW_HELD = "Held"                    # `set <n> needs-triage`: the orchestrator holds a ready ticket out of triage
 KW_PAID_RUN = "Paid run"            # ticket.py ran an owner-approved paid run; one per approval
+KW_RERUN = "CI re-run"              # `rerun`: the failed CI jobs at a PR's head were run again; one per head commit
 
 
 # Keywords only ticket.py writes, and who may write the free-form notes.
 RESERVED = {KW_CLAIMED, KW_RELEASED, KW_RETRACTED, KW_HANDOFF, KW_REVIEWING, KW_APPROVED, KW_CHANGES,
-            KW_BATCH, KW_BATCH_END, KW_LANDED, KW_TRIED, KW_INTEGRATION, KW_BASE_MERGED, KW_PAID_RUN, "Completed",
+            KW_BATCH, KW_BATCH_END, KW_LANDED, KW_TRIED, KW_INTEGRATION, KW_BASE_MERGED, KW_PAID_RUN, KW_RERUN, "Completed",
             "Closed", "Ready", "Status", "Filed", "Blocked", "Resolved", KW_HELD, KW_SPEC_APPROVED, KW_BREAKDOWN}
 
 
@@ -131,10 +133,28 @@ NOTE_KEYWORDS = {"Note": "any", "Resolution": "any", "Batch report": "implemente
 DEFAULT_TICKET_LIMITS = {"acceptance_criteria": 8, "touches": 10}
 
 
-AGGREGATE_PREFIXES = ("spec/", "batch/")    # branches made of already-handled tickets
+class Kind(NamedTuple):
+    """What is true of a PR of one kind, named from its head branch by `pr_kind`: the one place every check on
+    "what kind of PR is this?" reads."""
+    prefix: str
+    body: str                       # what its body must carry: "closes" a ticket, is "part_of" a spec, or only a "signature"
+    author: str | None = None       # who opens it; None: the role holding the claim on the tickets it closes
+    aggregate: bool = False         # made of already-handled tickets, so it has no ticket base of its own
+    own_verdict: bool = False       # the orchestrator may post the verdict on its own PR (a fresh reviewer still reviews)
+    second: bool = False            # needs roles.reviewer2's approval too, when one is configured
+    red_run: bool = False           # a change to tests needs a `Red run:` line
+    main_only: bool = False         # merges into the main branch and nowhere else
 
 
-SETUP_PREFIX = "setup/"                     # setup and sync PRs: no ticket; the install PR the owner merges
+TICKET = Kind("ticket/", "closes", red_run=True)
+BATCH = Kind("batch/", "part_of", "orchestrator", aggregate=True, own_verdict=True, second=True)   # into the spec's branch
+SHIP = Kind("spec/", "part_of", "orchestrator", aggregate=True, own_verdict=True, second=True)     # the spec's branch into main
+SETUP = Kind("setup/", "signature", "orchestrator", own_verdict=True, main_only=True)   # setup and `setup/sync-*`: no ticket
+
+
+def pr_kind(branch: str | None) -> Kind:
+    """The kind of PR whose head is `branch` (a base branch too: batch/* is a batch's); no prefix fits: a ticket's."""
+    return next((k for k in (BATCH, SHIP, SETUP) if (branch or "").startswith(k.prefix)), TICKET)
 
 
 OWNER_STATES = {"needs-info", "ready-for-human"}  # entering one notifies the owner
@@ -314,6 +334,16 @@ def touch_clashes(tickets: dict[int, str]) -> list[tuple[int, int, set[str]]]:
             if touches[a] & touches[b] and not gated(a, b) and not gated(b, a)]
 
 
+def verify_commands(text: str) -> list[str]:
+    """The commands a ticket's `## Verify` names: each code line of a fenced block and each inline code span
+    of more than one word. Prose and bare file names are no commands."""
+    body = parse_body(text)["sections"].get("verify", "")
+    fenced = [l for block in re.findall(r"```[^\n]*\n(.*?)```", body, re.S) for l in block.splitlines()]
+    spans = re.findall(r"`([^`\n]+)`", re.sub(r"```.*?```", "", body, flags=re.S))
+    cmds = (re.sub(r"^\$\s+", "", c.strip()) for c in fenced + spans)
+    return [c for c in cmds if len(c.split()) > 1 and not c.startswith("#")]
+
+
 def lint_ticket(text: str, limits: dict | None = None, draft: bool = False) -> list[str]:
     """Problems with a ticket body; empty list means it matches its template.
 
@@ -380,17 +410,6 @@ def lint_ticket(text: str, limits: dict | None = None, draft: bool = False) -> l
     return problems
 
 
-def is_aggregate(head: str | None) -> bool:
-    return bool(head) and head.startswith(AGGREGATE_PREFIXES)
-
-
-def orchestrator_may_post_own_verdict(head: str | None, author_role: str | None) -> bool:
-    """May the orchestrator post the verdict on its own PR for this head? An aggregate (spec/*, batch/*) carries
-    already-handled tickets; a setup/* PR carries no ticket. A fresh reviewer still does the review: only who posts
-    the verdict changes. A setup PR an implementer opened gets no such exception."""
-    return is_aggregate(head) or (bool(head) and head.startswith(SETUP_PREFIX) and author_role == "orchestrator")
-
-
 def path_matches(path: str, pattern: str) -> bool:
     """A glob matches the path or its file name, so 'package.json' catches a
     manifest in a subdirectory without listing every directory."""
@@ -425,6 +444,13 @@ def review_file_groups(ctx, files: list[str]) -> tuple[list[str], list[str]]:
     return sorted(set(matched)), sorted(set(manifests))
 
 
+def dependency_entries(text: str) -> list[str]:
+    """The lines of a PR body's `## Dependencies` section, without the signature line that ends the body when the
+    section comes last."""
+    deps = parse_body(strip_comments(text or ""))["sections"].get("dependencies", "")
+    return [l.strip() for l in deps.splitlines() if l.strip() and not SIG_LINE.match(l)]
+
+
 def lint_pr(text: str, head: str | None = None, files: list[str] | None = None,
             base: str | None = None, main: str = "main", project: dict | None = None) -> list[str]:
     """PR body problems. A PR of one ticket must close it; an aggregate
@@ -435,7 +461,8 @@ def lint_pr(text: str, head: str | None = None, files: list[str] | None = None,
     `test_paths`, see is_test_file) carries a `Red run:` line: the failing output from before the fix, or n/a (why).
     An aggregate doesn't: each of its tickets' PRs carried its own."""
     text = strip_comments(text or "")
-    if (head or "").startswith(SETUP_PREFIX):       # setup and sync PRs carry no ticket, but still need a role signature last
+    kind = pr_kind(head)
+    if kind.body == "signature":       # setup and sync PRs carry no ticket, but still need a role signature last
         lines = [l for l in text.splitlines() if l.strip()]
         sig = SIG_LINE.match(lines[-1]) if lines else None
         return [] if sig and IDENTITY.match(identity_of(sig.group("sig"))) else \
@@ -443,7 +470,7 @@ def lint_pr(text: str, head: str | None = None, files: list[str] | None = None,
     problems = []
     own = {int(n) for n in re.findall(r"^\s*Closes\s+#(\d+)", text, re.M | re.I)}
     stray = closing_keywords(text)
-    if is_aggregate(head):
+    if kind.body == "part_of":
         if not re.search(r"^\s*Part of\s+#\d+", text, re.M | re.I):
             problems.append("An integration or batch PR needs 'Part of #<spec>'")
         if (base or main) != main:
@@ -466,15 +493,13 @@ def lint_pr(text: str, head: str | None = None, files: list[str] | None = None,
             problems.append(f"PR body section missing: ## {h}")
         elif not SIG_LINE.sub("", body).strip():
             problems.append(f"PR body section empty: ## {h}")
-    if not is_aggregate(head) and any(is_test_file(f, project or {}) for f in files or []):
+    if kind.red_run and any(is_test_file(f, project or {}) for f in files or []):
         red = re.search(r"^\W*Red run:[ \t]*(.*)$", text, re.M | re.I)
         if not red or INLINE_PLACEHOLDER.sub("", red.group(1)).strip(" ()").lower() in ("", "n/a"):
             problems.append("PR changes test files, so the body needs a filled-in 'Red run: <the failing output from "
                             "before the fix>' line, or 'Red run: n/a (<why>)'")
     if any(path_matches(f, p) for f in files or [] for p in DEPENDENCY_MANIFESTS):
-        deps = sections.get("dependencies", "")
-        entries = [l.strip() for l in deps.splitlines()
-                   if l.strip() and not SIG_LINE.match(l)]
+        entries = dependency_entries(text)
         if not entries:
             problems.append("PR body needs a filled-in '## Dependencies' section for a manifest change")
         elif not all(re.search(r"https?://\S+", e) for e in entries):
