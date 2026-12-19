@@ -266,14 +266,37 @@ export async function streamChatCompletion(args: {
         if (payload === "[DONE]") {
           continue;
         }
+        let parsed: {
+          content?: unknown;
+          type?: unknown;
+          code?: unknown;
+          ref?: unknown;
+        };
         try {
-          const parsed = JSON.parse(payload) as { content?: unknown };
-          if (typeof parsed.content === "string" && parsed.content) {
-            text += parsed.content;
-            onChunk(parsed.content);
-          }
+          parsed = JSON.parse(payload) as typeof parsed;
         } catch {
           continue;
+        }
+        // A mid-stream failure event (the builder's document loop
+        // failing after its 200 opened, #591): the status can no
+        // longer change, so the event carries the code and the
+        // server's reference and throws like a first-call failure.
+        // Server wording never reaches the screen beyond the code.
+        if (
+          parsed.type === "error" &&
+          typeof parsed.code === "string" &&
+          parsed.code &&
+          typeof parsed.ref === "string" &&
+          parsed.ref
+        ) {
+          throw new ConversationRequestError(parsed.code, fallbackMessage, {
+            status: 502,
+            ref: parsed.ref,
+          });
+        }
+        if (typeof parsed.content === "string" && parsed.content) {
+          text += parsed.content;
+          onChunk(parsed.content);
         }
       }
       if (signal.aborted) {
@@ -281,6 +304,9 @@ export async function streamChatCompletion(args: {
       }
     }
   } catch (error) {
+    if (error instanceof ConversationRequestError) {
+      throw error;
+    }
     if (error instanceof DOMException && error.name === "AbortError") {
       return { text, aborted: true };
     }

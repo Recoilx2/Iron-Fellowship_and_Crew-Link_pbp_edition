@@ -241,6 +241,37 @@ describe("builderClient", () => {
     expect(result).toEqual({ text: "Partial ", aborted: true });
   });
 
+  it("throws the upstream failure when the stream carries an error event (#591)", async () => {
+    const encoder = new TextEncoder();
+    const payload = [
+      `data: ${JSON.stringify({ content: "Reading…" })}\n\n`,
+      `data: ${JSON.stringify({
+        type: "error",
+        code: "UPSTREAM_ERROR",
+        ref: "XYZ789",
+      })}\n\n`,
+      "data: [DONE]\n\n",
+    ].join("");
+    globalThis.fetch = (async () =>
+      new Response(encoder.encode(payload), {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      })) as unknown as typeof fetch;
+
+    const failure = await streamBuilderChat({
+      conversationId: "convo-1",
+      message: "Summarise my rulebook",
+      signal: new AbortController().signal,
+      onChunk: () => {},
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(BuilderRequestError);
+    expect((failure as BuilderRequestError).code).toBe("UPSTREAM_ERROR");
+    expect((failure as BuilderRequestError).ref).toBe("XYZ789");
+    expect((failure as BuilderRequestError).status).toBe(502);
+    expect((failure as Error).message).toBe("The builder request failed.");
+  });
+
   it("converts characters to approximate tokens at four per token", () => {
     expect(approximateTokensForChars(0)).toBe(0);
     expect(approximateTokensForChars(1)).toBe(1);

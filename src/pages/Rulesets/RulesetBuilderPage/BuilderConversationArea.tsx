@@ -53,6 +53,36 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * One reply carrying several proposals is saved once per proposal, each
+ * row with the reply's text (#319, #591): consecutive identical assistant
+ * rows are that one reply — the same rule the server's history read
+ * applies — so the screen shows the text once, with every proposal's
+ * card under it. Grouping is display-only: the raw rows stay the state
+ * the read-back, polling and per-proposal apply/dismiss key off.
+ */
+function groupIdenticalAssistantReplies(
+  messages: BuilderMessageWithId[]
+): { message: BuilderMessageWithId; members: BuilderMessageWithId[] }[] {
+  const groups: {
+    message: BuilderMessageWithId;
+    members: BuilderMessageWithId[];
+  }[] = [];
+  for (const message of messages) {
+    const last = groups[groups.length - 1];
+    if (
+      message.role === "assistant" &&
+      last?.message.role === "assistant" &&
+      last.message.content === message.content
+    ) {
+      last.members.push(message);
+    } else {
+      groups.push({ message, members: [message] });
+    }
+  }
+  return groups;
+}
+
 // A sent message does not move its conversation's updated_at (only an
 // update of the conversation row does), so the stored list stays in
 // creation order: the conversation just used is not the first row.
@@ -434,7 +464,13 @@ export function BuilderConversationArea(props: {
       showProposalState,
     });
 
-  const renderMessageExtra = (
+  const replyGroups = groupIdenticalAssistantReplies(messages);
+  const displayedMessages = replyGroups.map((group) => group.message);
+  const groupMembersByMessageId = new Map(
+    replyGroups.map((group) => [group.message.id, group.members])
+  );
+
+  const renderProposalCard = (
     message: BuilderMessageWithId
   ): ReactNode => {
     if (message.role !== "assistant" || message.proposalState === null) {
@@ -461,6 +497,24 @@ export function BuilderConversationArea(props: {
           pending ? () => void dismissProposal(message) : undefined
         }
       />
+    );
+  };
+
+  // A grouped reply shows every member's card under its one bubble,
+  // each card still bound to its own row (#591).
+  const renderMessageExtra = (
+    message: BuilderMessageWithId
+  ): ReactNode => {
+    const members = groupMembersByMessageId.get(message.id) ?? [message];
+    if (members.length === 1) {
+      return renderProposalCard(message);
+    }
+    return (
+      <Stack spacing={1} sx={{ mt: 1 }}>
+        {members.map((member) => (
+          <Box key={member.id}>{renderProposalCard(member)}</Box>
+        ))}
+      </Stack>
     );
   };
 
@@ -556,7 +610,7 @@ export function BuilderConversationArea(props: {
           onSelectConversation={selectConversation}
           onNewConversation={() => void startConversation()}
           onDeleteConversation={() => void removeConversation()}
-          messages={messages}
+          messages={displayedMessages}
           input={stream.input}
           onInputChange={stream.setInput}
           streamingText={stream.streamingText}
