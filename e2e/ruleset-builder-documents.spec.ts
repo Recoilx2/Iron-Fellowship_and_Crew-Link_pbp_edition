@@ -15,11 +15,12 @@ import {
 
 /**
  * The GM uploads documents to the builder (spec #248, tickets #324 and
- * #325): picking an invented Markdown rules file on the builder page
- * lists it with its size, it is still listed after a reload (the listing
- * comes from storage, not page state), its stored text is the file's
- * words, and deleting it from the page removes it for good. A text PDF
- * uploads the same way, its stored text being the PDF's embedded words;
+ * #325): picking an invented Markdown or plain-text rules file on the
+ * builder page lists it with its size, it is still listed after a
+ * reload (the listing comes from storage, not page state), its stored
+ * text is the file's words, and deleting it from the page removes it
+ * for good. A text PDF uploads the same way, its stored text being the
+ * PDF's embedded words;
  * an image-only (scanned) PDF is refused with the no-text message and
  * stores nothing. The PDFs are generated in the test (inventedPdf) and
  * contain invented text only.
@@ -29,6 +30,8 @@ import {
 
 const RULES_TEXT = "# Invented rules\n\nWhen the lantern is lit, roll twice.\n";
 const DOCUMENT_NAME = "invented-rules.md";
+const PLAIN_TEXT = "Invented rules\n\nWhen the lantern is lit, roll twice.\n";
+const PLAIN_DOCUMENT_NAME = "invented-rules.txt";
 const PDF_TEXT =
   "When the lantern is lit, roll twice and mark the harbour in ink.";
 const PDF_NAME = "invented-rules.pdf";
@@ -60,6 +63,7 @@ test.describe("builder document upload", () => {
         .storage.from("builder-documents")
         .remove([
           `${gm.userId}/${copyId}/${DOCUMENT_NAME}`,
+          `${gm.userId}/${copyId}/${PLAIN_DOCUMENT_NAME}`,
           `${gm.userId}/${copyId}/${PDF_NAME}`,
           `${gm.userId}/${copyId}/${SCANNED_PDF_NAME}`,
         ])
@@ -75,7 +79,7 @@ test.describe("builder document upload", () => {
     }
   });
 
-  test("uploads a Markdown rules file and PDFs, sees them after a reload, and deletes them", async ({
+  test("uploads Markdown and plain-text rules files and PDFs, sees them after a reload, and deletes them", async ({
     page,
   }) => {
     await signInAs(page, config, gm, "/rulesets");
@@ -150,6 +154,45 @@ test.describe("builder document upload", () => {
       .from("builder-documents")
       .download(documentPath);
     expect(gone.error).not.toBeNull();
+
+    // A plain-text file uploads the same way (#591): it lists with its
+    // size, what is stored is the file's words, it is still listed
+    // after a reload, and deleting it removes it for good.
+    const plainPath = `${gm.userId}/${copyId}/${PLAIN_DOCUMENT_NAME}`;
+    await page.locator('input[aria-label="Upload document file"]').setInputFiles({
+      name: PLAIN_DOCUMENT_NAME,
+      mimeType: "text/plain",
+      buffer: Buffer.from(PLAIN_TEXT),
+    });
+    await expect(page.getByText(PLAIN_DOCUMENT_NAME)).toBeVisible();
+    await expect(
+      page.getByText(`${Buffer.byteLength(PLAIN_TEXT)} B`)
+    ).toBeVisible();
+
+    const storedPlain = await gm.client.storage
+      .from("builder-documents")
+      .download(plainPath);
+    if (storedPlain.error || !storedPlain.data) {
+      throw new Error(
+        `e2e: stored plain-text document unreadable: ${storedPlain.error?.message}`
+      );
+    }
+    expect(await storedPlain.data.text()).toBe(PLAIN_TEXT);
+
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Documents", exact: true })
+    ).toBeVisible();
+    await expect(page.getByText(PLAIN_DOCUMENT_NAME)).toBeVisible();
+
+    await page
+      .getByRole("button", { name: `Delete ${PLAIN_DOCUMENT_NAME}` })
+      .click();
+    await expect(page.getByText(PLAIN_DOCUMENT_NAME)).toHaveCount(0);
+    const plainGone = await gm.client.storage
+      .from("builder-documents")
+      .download(plainPath);
+    expect(plainGone.error).not.toBeNull();
 
     // A text PDF uploads as its embedded words: the picker takes the
     // generated invented PDF, it lists with the stored text's size, and

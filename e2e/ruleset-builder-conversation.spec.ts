@@ -455,6 +455,12 @@ test.describe("ruleset builder conversation", () => {
       oracleCard.getByRole("button", { name: "Apply proposal" })
     ).toHaveCount(0);
 
+    // One reply carrying two proposals reads as one message (#591):
+    // its text shows once, with both cards under it.
+    await expect(
+      page.getByText("Here are two proposals.", { exact: true })
+    ).toHaveCount(1);
+
     // Applying the move card writes the move into the copy and marks
     // the proposal applied in the same step.
     await moveCard.getByRole("button", { name: "Apply proposal" }).click();
@@ -487,6 +493,9 @@ test.describe("ruleset builder conversation", () => {
     await expect(
       reloadedMoveCard.getByRole("button", { name: "Apply proposal" })
     ).toHaveCount(0);
+    await expect(
+      page.getByText("Here are two proposals.", { exact: true })
+    ).toHaveCount(1);
     expect(
       JSON.stringify((await readCopyRow()).content).includes(
         moveChange.targetId

@@ -11,7 +11,7 @@
  * live/browser tests later): the Deno wiring, real row-level security
  * and the real upstream.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   createBuilderHandler,
@@ -177,6 +177,8 @@ interface FakeOptions {
   models?: Array<Record<string, unknown>>;
   modelsStatus?: number;
   chatStatus?: number;
+  /** Per-model-call upstream statuses by call index (#591); a missing entry falls back to `chatStatus`. */
+  chatStatuses?: number[];
   chatChunks?: string[];
   chatToolCalls?: Array<{
     index?: number;
@@ -341,7 +343,10 @@ function makeFake(options: FakeOptions = {}): {
       });
     }
     if (url.endsWith("/chat/completions")) {
-      const status = options.chatStatus ?? 200;
+      const replyIndex = chatCallCount;
+      chatCallCount += 1;
+      const status =
+        options.chatStatuses?.[replyIndex] ?? options.chatStatus ?? 200;
       if (status !== 200) {
         return new Response(
           JSON.stringify({
@@ -350,8 +355,6 @@ function makeFake(options: FakeOptions = {}): {
           { status },
         );
       }
-      const replyIndex = chatCallCount;
-      chatCallCount += 1;
       const scriptedReply = options.chatReplies?.length
         ? options.chatReplies[
             Math.min(replyIndex, options.chatReplies.length - 1)
@@ -1492,6 +1495,65 @@ describe("builder chat document reading (#326)", () => {
     expect(
       storageCalls(calls).some((call) => call.url.includes("unticked.md")),
     ).toBe(false);
+  });
+});
+
+describe("builder chat document-loop failure (#591)", () => {
+  it("sends a logged upstream error event when the second model call fails", async () => {
+    const logged: string[] = [];
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    try {
+      const docPath = `${CREATOR_ID}/${RULESET_ID}/long-rules.md`;
+      const { fetchImpl, calls } = makeFake({
+        documents: { [docPath]: "rulebook text" },
+        chatReplies: [
+          {
+            chunks: [],
+            toolCalls: [
+              {
+                id: "call-read-0",
+                name: "read_document",
+                arguments: JSON.stringify({ documentId: docPath, piece: 0 }),
+              },
+            ],
+          },
+          { chunks: ["I read it."], toolCalls: [] },
+        ],
+        chatStatuses: [200, 503],
+      });
+      const handle = createBuilderHandler(baseEnv(), fetchImpl);
+      const res = await handle(
+        chatRequest({
+          conversationId: CONVERSATION_ID,
+          message: "Summarise my rulebook",
+          documentIds: [docPath],
+        }),
+      );
+      expect(res.status).toBe(200);
+      const events = await readSseEvents(res);
+      const errorEvent = events.find((event) => event.type === "error");
+      expect(errorEvent?.code).toBe("UPSTREAM_ERROR");
+      const ref = errorEvent?.ref;
+      expect(ref).toMatch(/^[0-9A-Z]{6}$/);
+      // The same reference is logged server-side with the upstream code.
+      expect(
+        logged.some(
+          (line) =>
+            line.includes(`ref=${String(ref)}`) &&
+            line.includes("code=UPSTREAM_ERROR"),
+        ),
+      ).toBe(true);
+      // The first step only asked to read, so no assistant reply is saved.
+      const saves = messageSaves(calls);
+      expect(saves).toHaveLength(1);
+      expect(saves[0]?.body).toMatchObject({ role: "user" });
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
 

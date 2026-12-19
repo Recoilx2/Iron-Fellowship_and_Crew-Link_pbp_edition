@@ -13,6 +13,7 @@ import type {
   RulesetContent,
   RulesetSettings,
 } from "../../../../../supabase/functions/shared/rulesetChanges";
+import { BuilderRequestError } from "api-calls/builder/builderClient";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -1230,6 +1231,69 @@ describe("BuilderConversationArea", () => {
     expect(retryArg.expectedUpdatedAt).toBe("2026-12-15T13:00:00.000Z");
     expect(retryArg.proposalMessageId).toBe("message-2");
     expect(JSON.stringify(retryArg.content)).toContain("Second builder move");
+  });
+
+  it("shows a two-proposal reply's text once, with both cards under it", async () => {
+    const first = proposalFixture("First builder move", "first321");
+    const second = proposalFixture("Second builder move", "second321");
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Add two moves." }),
+      savedMessage({
+        id: "message-2",
+        role: "assistant",
+        content: "Two changes coming.",
+        proposal: { change: first.change },
+        proposalState: "pending",
+        createdAt: "2026-12-15T12:00:40.000Z",
+      }),
+      savedMessage({
+        id: "message-3",
+        role: "assistant",
+        content: "Two changes coming.",
+        proposal: { change: second.change },
+        proposalState: "pending",
+        createdAt: "2026-12-15T12:00:50.000Z",
+      }),
+    ];
+    stubServerReads([conversationRow()]);
+
+    const view = await renderArea({
+      content: first.content,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+    });
+
+    // One reply saved once per proposal still reads as one message.
+    expect(view.textContent?.split("Two changes coming.")).toHaveLength(2);
+    expect(view.textContent).toContain("First builder move");
+    expect(view.textContent).toContain("Second builder move");
+    expect(
+      view.querySelectorAll('button[aria-label="Apply proposal"]')
+    ).toHaveLength(2);
+  });
+
+  it("shows a mid-stream upstream failure with its reference (#591)", async () => {
+    stubServerReads([conversationRow()]);
+    // What the client throws when the builder's document loop fails
+    // mid-stream: the shared transport's UPSTREAM_ERROR carrying the
+    // server log's reference.
+    streamBuilderChat.mockRejectedValue(
+      new BuilderRequestError(
+        "UPSTREAM_ERROR",
+        "The builder request failed.",
+        { status: 502, ref: "XYZ789" }
+      )
+    );
+
+    const view = await renderArea();
+    typeMessage(view, "Summarise my rulebook");
+    click(view, "Send to builder");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain(
+        "The builder request failed. (ref: XYZ789)"
+      );
+    });
   });
 
   it("hosts an invalid proposal as an error card with no Apply or Dismiss", async () => {

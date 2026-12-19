@@ -65,6 +65,11 @@ export interface BuilderSavedProposal {
  *   failed, so the card cannot be applied from the stream).
  * - `invalid-proposal` — one `propose_change` call the check refused,
  *   saved `invalid` with its `problem`.
+ * - `error` — a follow-up model call in the document-reading loop
+ *   failed after the stream had already opened (#591): the HTTP status
+ *   can no longer change, so the failure rides the stream with the
+ *   `UPSTREAM_ERROR` code and the server log's reference, and the
+ *   client throws it like a first-call failure.
  *
  * One reply may carry several of each, in tool-call order, after its
  * streamed text. Each proposal gets its own message row — the row the
@@ -74,6 +79,7 @@ export interface BuilderSavedProposal {
  */
 export type BuilderStreamEvent =
   | { content: string }
+  | { type: "error"; code: "UPSTREAM_ERROR"; ref: string }
   | {
       type: "proposal";
       messageId: string | null;
