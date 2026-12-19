@@ -8,7 +8,7 @@ import sys
 from .model import (
     ContractError, KW_BATCH, KW_BATCH_END, KW_INTEGRATION, active_batch, active_claim,
     batch_branch_has_commits, batch_pr_heads, ended_batch_targets, integration_branch, label_names,
-    blocked_by_line, lint_ticket, now, parent_of, slug, touch_clashes,
+    SIG_LINE, blocked_by_line, dependency_entries, lint_ticket, now, parent_of, slug, touch_clashes,
 )
 from .github import file_ticket, report
 from .claims import batch_active, batch_frontier
@@ -122,6 +122,34 @@ def cmd_batch_next(ctx, a):
     return 0
 
 
+def landed_dependencies(ctx, target: str) -> str:
+    """The `## Dependencies` lines of the ticket PRs merged into the batch branch. The batch PR's diff holds the same
+    manifest change, and merge refuses a manifest change whose PR body lists none."""
+    rows = ctx.mirror_or_gh(lambda m: m.prs("merged", limit=300),
+                            ["gh", "pr", "list", "--state", "merged", "--limit", "300", "--json", "baseRefName,body"])
+    lines = [l for p in rows if p.get("baseRefName") == target for l in dependency_entries(p.get("body"))]
+    return "\n".join(dict.fromkeys(lines))
+
+
+def dependencies_section(deps: str) -> str:
+    return f"## Dependencies\n{deps}\n\n" if deps else ""
+
+
+def refresh_batch_dependencies(ctx, target: str):
+    """An open batch PR's `## Dependencies` section brought in line with the tickets merged since it was written: a
+    late fix that adds a dependency must not leave the batch PR's body short of its own diff. Edits only on a change."""
+    prs = ctx.r.json(["gh", "pr", "list", "--state", "open", "--limit", "300", "--json", "number,headRefName,body"]) or []
+    pr = next((p for p in prs if p["headRefName"] == target), None)
+    deps = landed_dependencies(ctx, target)
+    if pr is None or set(dependency_entries(pr["body"])) == set(deps.splitlines()):
+        return
+    rest = re.sub(r"^## Dependencies[ \t]*$.*?(?=^## |^\s*\u2014|\Z)", "", pr["body"] or "", flags=re.M | re.S)
+    sig = list(SIG_LINE.finditer(rest))[-1]
+    body = f"{rest[:sig.start()].rstrip()}\n\n" + dependencies_section(deps) + rest[sig.start():].strip()
+    ctx.r.run(["gh", "pr", "edit", str(pr["number"]), "--body-file", "-"], write=True, input=body)
+    print(f"Updated the Dependencies of batch PR #{pr['number']}.")
+
+
 def cmd_batch(ctx, a):
     if a.action == "next":
         return cmd_batch_next(ctx, a)
@@ -201,13 +229,15 @@ def cmd_batch(ctx, a):
     stuck = [f"#{i['number']}" for i in issues if ctx.status(i) != "landed-on-integration"]
     count = f"{len(landed)}/{len(issues)}"
     probes = re.sub(r"\s+\d+/\d+\s*$", "", (a.probes or "").strip()) + " " + count
+    deps = landed_dependencies(ctx, target)
     body = (f"Part of #{a.spec}\nProbes: {probes}\n\n## Summary\nBatch {target}: landed "
             f"{', '.join(landed) or 'none'}; not landed {', '.join(stuck) or 'none'}.\n\n## Evidence\n"
             f"Each ticket's PR carries its own Probes line; this PR's: {probes}.\n\n## Merge Danger\n"
             f"Two-way door: a merge commit into {integ}, revertible. Reaches every ticket listed above.\n\n"
-            f"— {ctx.need_sig()}")
+            + dependencies_section(deps) + f"— {ctx.need_sig()}")
     if target in batch_pr_heads(ctx):
         print(f"Batch PR for {target} already exists; reusing it.")
+        refresh_batch_dependencies(ctx, target)
     elif not batch_branch_has_commits(ctx, target, integ):
         print("Nothing landed in the batch; no PR was opened.")
     else:
