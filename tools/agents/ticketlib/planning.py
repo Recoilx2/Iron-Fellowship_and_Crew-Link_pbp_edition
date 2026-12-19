@@ -8,10 +8,10 @@ import re
 
 from .model import (
     ContractError, KW_BATCH, KW_BREAKDOWN, KW_CLEANUP, KW_SHIPPED, KW_SPEC_APPROVED, UNCLAIMABLE,
-    active_batch, blocked_by_line, integration_branch, is_wayfinder, keyword_comments, label_names, lint_ticket, parent_of,
+    active_batch, blocked_by_line, dependency_entries, integration_branch, is_wayfinder, keyword_comments, label_names, lint_ticket, parent_of,
     parse_body, path_matches, review_file_groups, status_of, strip_comments, ticket_type, touch_clashes,
 )
-from .approval import pr_files, valid_approval, wants_second
+from .approval import pr_files, wants_second
 from .claims import batch_frontier
 
 BREAKDOWN_ROUNDS = 2                    # reviewer rounds on one breakdown; then the owner decides, never a third
@@ -218,8 +218,8 @@ def uncleared(ctx, spec: dict, ship: dict) -> list[str]:
     matched, _ = review_file_groups(ctx, pr_files(ctx, ship))
     files = [f for f in matched if not any(path_matches(f, g) for g in cleared.get("paths", []))]
     deps = []
-    for line in parse_body(ship.get("body") or "")["sections"].get("dependencies", "").splitlines():
-        name = (line.strip().lstrip("-*").split() or [""])[0].strip("`").lower()
+    for line in dependency_entries(ship.get("body")):
+        name = (line.lstrip("-*").split() or [""])[0].strip("`").lower()
         if name and name not in cleared.get("dependencies", []):
             deps.append(name)
     return [f"{what} {', '.join(names)}" for what, names in (("owner-review files", files), ("new dependencies", deps)) if names]
@@ -275,8 +275,10 @@ def spec_stage(ctx, spec: dict, issues: list[dict], prs: list[dict]) -> dict:
         return {**done, "stage": "ship", "job":
                 f"Ship spec #{n} ({title}): every ticket has landed on {integ}. Run bt-ship: bring {ctx.main} in, a fresh "
                 f"final review of the whole branch, the demo and its PR to {ctx.main} (`Part of #{n}`)."}
+    from .merge import merge_blockers                               # merge imports this module
+    blockers = {b.step: b for b in merge_blockers(ctx, ship, [])}                  # the ship PR is `merge`'s too: ask the same gate
     second = wants_second(ctx, ship)
-    if not valid_approval(ship, author_may_approve=True, second=second):
+    if "verdict" in blockers:
         return {**done, "stage": "ship-review", "job":
                 f"Review ship PR #{ship['number']} of spec #{n}: bt-ship's final review (bt-code-review in a fresh sub-agent "
                 f"over the whole branch) as reviewer#<n>, which records its verdict: `ticket.py review {ship['number']} start`, then "
@@ -286,15 +288,23 @@ def spec_stage(ctx, spec: dict, issues: list[dict], prs: list[dict]) -> dict:
         return {**done, "stage": "cleanup", "job":
                 f"Close out the final review of spec #{n}: file its findings as cleanup tickets (bt-ship), then "
                 f"`ticket.py note {n} --keyword Cleanup --file <the tickets filed, or 'none found'>`; merge refuses without it."}
+    if "ci" in blockers:                                            # the owner's yes would meet a refusal: `rerun` first
+        return {**done, "stage": "ship-review", "red": blockers["ci"].red}
     return {**done, "stage": "ready", "owner": f"spec #{n} {title[:60]} (ship PR #{ship['number']})",
             "ship": {"spec": n, "pr": ship["number"], "title": title, "uncleared": uncleared(ctx, spec, ship)}}
 
 
-def source_pr(ticket: dict, prs: list[dict]) -> int | None:
-    """The open PR this ticket was filed from (`new --from`; the PR holds a Filed note naming it). Its base
-    branch lacks that PR's code until it merges, so the ticket can't be built before."""
-    return next((p["number"] for p in prs if any(re.match(rf"Filed\s+#{ticket['number']}:", c.get("body") or "")
-                                                 for c in p.get("comments") or [])), None)
+def source_pr(ctx, ticket: dict, prs: list[dict]) -> int | None:
+    """The open PR this ticket was filed from (`new --from`; the PR holds a Filed note naming it), unless that
+    PR is the branch the ticket builds on: its code is already there. Otherwise the base branch lacks that PR's
+    code until it merges, so the ticket can't be built before."""
+    base = None
+    for p in prs:
+        if any(re.match(rf"Filed\s+#{ticket['number']}:", c.get("body") or "") for c in p.get("comments") or []):
+            base = base or ctx.spec_branch(ticket)
+            if p.get("headRefName") != base:
+                return p["number"]
+    return None
 
 
 def planning_pending(ctx, ticket: dict, issues: list[dict], prs: list[dict]) -> bool:
@@ -303,7 +313,7 @@ def planning_pending(ctx, ticket: dict, issues: list[dict], prs: list[dict]) -> 
     parent = parent_of(ticket["body"])
     if ticket_type(ticket["body"]) in UNCLAIMABLE:          # a decision waits on the owner whatever stage the spec is at
         return False
-    if source_pr(ticket, prs) and not active_batch(ticket["comments"], ctx.orch):   # filed from an open PR, built after it
+    if source_pr(ctx, ticket, prs):                         # filed from an open PR, built after it
         return True
     spec = next((i for i in issues if i["number"] == parent and "spec" in label_names(i["labels"])), None)
     if not spec:
