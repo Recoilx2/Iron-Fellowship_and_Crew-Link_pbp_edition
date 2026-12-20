@@ -54,6 +54,10 @@ export interface BuilderSavedProposal {
   // one's is whatever the tool call carried.
   change: unknown;
   problem?: string;
+  // What the change replaced, recorded beside the change by the
+  // apply function when the proposal is marked applied (#593), so
+  // an applied remove's card still previews what it removed.
+  before?: unknown;
 }
 
 /**
