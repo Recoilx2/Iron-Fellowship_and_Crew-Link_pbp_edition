@@ -508,6 +508,11 @@ export async function handleChat(
   // Assigned when the stream starts; lets `cancel()` unblock a parked
   // `reader.read()` even where aborting the upstream fetch is not enough.
   let cancelReader: (() => void) | undefined;
+  // The caller is gone: their request aborted, the response stream
+  // was cancelled, or an enqueue to them failed. Declared here, not
+  // inside `start()`, so `cancel()` can set it too — an abort-driven
+  // stream error is then read as this hang-up, never logged (#599).
+  let clientGone = false;
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -519,7 +524,6 @@ export async function handleChat(
         reader?.cancel().catch(() => undefined);
       };
       let reply = "";
-      let clientGone = false;
       let loopFailed = false;
       // Why the model loop failed, for the log line the error
       // event's reference points at (#591, #599).
@@ -758,7 +762,8 @@ export async function handleChat(
         }
       } catch (error) {
         // Only the caller's hang-up may count as clientGone: their
-        // abort, or a failed enqueue to them. Any other error in the
+        // abort, a cancelled response stream, or a failed enqueue to
+        // them. Any other error in the
         // loop body (a connection reset while reading a 200 streaming
         // body, on the first or a follow-up call) is an upstream
         // failure for the finally below to log and show, exactly as a
@@ -808,7 +813,10 @@ export async function handleChat(
       // Fires when the runtime drops the response stream (browser hang-up
       // noticed on a heartbeat write). Abort the upstream so the stand-in
       // (and the live test) observes the hang-up and the partial reply is
-      // kept.
+      // kept. Record the hang-up first: aborting the upstream errors the
+      // model stream, and the parked read's AbortError must count as the
+      // caller leaving, not as an upstream failure to log (#599).
+      clientGone = true;
       stopHeartbeat();
       upstreamAbort.abort();
       cancelReader?.();
