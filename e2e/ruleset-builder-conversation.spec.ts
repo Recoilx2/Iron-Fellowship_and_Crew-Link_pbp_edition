@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { type Page } from "@playwright/test";
+import { test, expect } from "./test";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   adminClient,
