@@ -17,9 +17,9 @@ import {
 } from "./protocol.ts";
 import type { UpstreamFetch } from "./env.ts";
 import type { GmAssistantEnv } from "./env.ts";
-import { UUID_PATTERN } from "./security.ts";
-import { logServerError } from "./log.ts";
-import { postgrest } from "./postgrest.ts";
+import { UUID_PATTERN } from "../_shared/ai/caller.ts";
+import { logServerError } from "../_shared/ai/log.ts";
+import { postgrest } from "../_shared/ai/postgrest.ts";
 import { yjsBase64ToPlainText } from "./yjsText.ts";
 
 export interface AssistantContextItem {

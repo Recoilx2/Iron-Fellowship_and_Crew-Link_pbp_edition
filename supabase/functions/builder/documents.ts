@@ -1,0 +1,249 @@
+/**
+ * The builder's document tool (spec #248, ticket #326; decisions
+ * #308, #309, #328): a ticked document is read in 12,000-character
+ * pieces, cut at a paragraph break where one falls in a piece's last
+ * tenth, and the model asks for pieces one at a time through the
+ * `read_document` tool while the server runs the loop.
+ *
+ * Bounds: a piece is served only for an id the creator ticked for
+ * this chat request (`documentIds`, never saved on the conversation)
+ * that sits in the caller's own folder for this ruleset — the same
+ * `<user id>/<ruleset id>/<filename>` shape the upload uses. The
+ * storage read carries the caller's JWT, so the bucket's own-folder
+ * rules stay the gate even if both checks above were bypassed.
+ * Anything else — another user's document, an unticked one, a missing
+ * file — answers the tool call as not found and fetches nothing.
+ *
+ * Nothing here throws: the model's arguments are never trusted, so a
+ * malformed call, an unparsable piece index and a vanished document
+ * each come back as a tool result the model can read and recover
+ * from, exactly as a missing piece does.
+ */
+import type { BuilderEnv, UpstreamFetch } from "./env.ts";
+import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
+import {
+  DOCUMENT_PIECE_CHARS,
+  READ_DOCUMENT_TOOL_NAME,
+} from "./protocol.ts";
+
+/** The builder-documents bucket the uploads store text in (#308). */
+export const BUILDER_DOCUMENTS_BUCKET = "builder-documents";
+
+/**
+ * Cuts a document's text into pieces of at most `pieceChars`
+ * characters, ending a piece at a paragraph break where one falls in
+ * its last tenth (so a piece rarely splits a paragraph it could have
+ * kept whole). The pieces reassemble into the text exactly; an empty
+ * document has no pieces.
+ */
+export function splitDocumentIntoPieces(
+  text: string,
+  pieceChars: number = DOCUMENT_PIECE_CHARS,
+): string[] {
+  const limit =
+    Number.isFinite(pieceChars) && pieceChars > 0
+      ? Math.trunc(pieceChars)
+      : DOCUMENT_PIECE_CHARS;
+  const lastTenthStart = limit - Math.floor(limit / 10);
+  const pieces: string[] = [];
+  let rest = text;
+  while (rest.length > limit) {
+    const window = rest.slice(0, limit);
+    const cut = paragraphCutInLastTenth(window, lastTenthStart, limit);
+    pieces.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  if (rest.length > 0) {
+    pieces.push(rest);
+  }
+  return pieces;
+}
+
+/**
+ * Where to cut a full window: just after the last paragraph break
+ * (`\n\n`, or `\r\n\r\n`) when it starts in the window's last tenth,
+ * else at the limit. A break starting at the window's very end would
+ * cut past the limit, so that piece ends at the break itself.
+ */
+function paragraphCutInLastTenth(
+  window: string,
+  lastTenthStart: number,
+  limit: number,
+): number {
+  let best: { start: number; after: number } | null = null;
+  for (const separator of ["\n\n", "\r\n\r\n"]) {
+    const start = window.lastIndexOf(separator);
+    if (start >= lastTenthStart) {
+      const after = start + separator.length;
+      if (!best || after > best.after) best = { start, after };
+    }
+  }
+  if (!best) return limit;
+  return best.after <= limit ? best.after : best.start;
+}
+
+/**
+ * True exactly for a document id in the shape the upload stores —
+ * `<user id>/<ruleset id>/<filename>`, the caller's own folder for
+ * this ruleset — so no segment tricks its way elsewhere.
+ */
+export function isOwnRulesetDocumentId(
+  documentId: unknown,
+  userId: string,
+  rulesetId: string,
+): documentId is string {
+  if (typeof documentId !== "string") return false;
+  const segments = documentId.split("/");
+  return (
+    segments.length === 3 &&
+    segments[0] === userId &&
+    segments[1] === rulesetId &&
+    segments[2].length > 0 &&
+    !segments.includes("..") &&
+    !segments.includes(".")
+  );
+}
+
+/**
+ * The pieces of one stored document, or null when it cannot be read
+ * as the caller. The read rides the caller's JWT to the storage API,
+ * so the bucket rules answer for anything this module missed.
+ */
+async function loadDocumentPieces(
+  env: BuilderEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<string[] | null> {
+  const path = documentId.split("/").map(encodeURIComponent).join("/");
+  let response: Response;
+  try {
+    const headers = new Headers();
+    headers.set("apikey", env.anonKey);
+    headers.set("Authorization", `Bearer ${callerToken}`);
+    response = await fetchImpl(
+      `${env.supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/${BUILDER_DOCUMENTS_BUCKET}/${path}`,
+      { headers, signal },
+    );
+  } catch {
+    return null;
+  }
+  if (!response.ok) return null;
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    return null;
+  }
+  return splitDocumentIntoPieces(text);
+}
+
+/** What one `read_document` call reads against, for one chat turn. */
+export interface DocumentReadContext {
+  env: BuilderEnv;
+  callerToken: string;
+  fetchImpl: UpstreamFetch;
+  userId: string;
+  rulesetId: string;
+  /** The ids ticked for this request (decision #328). */
+  documentIds: readonly string[];
+  /** Per-turn piece cache, so a document is fetched once per reply. */
+  cache: Map<string, string[] | null>;
+  signal?: AbortSignal;
+}
+
+function toolResult(payload: Record<string, unknown>): string {
+  return JSON.stringify(payload);
+}
+
+/**
+ * Runs one `read_document` call and returns the tool result's text:
+ * the piece, its index and the piece count on success; a not-found
+ * answer for anything the caller may not read (another user's
+ * document, an unticked one, a missing file) — never the document,
+ * and for the bound failures not even a storage fetch.
+ */
+export async function readDocumentPiece(
+  context: DocumentReadContext,
+  rawArguments: string,
+): Promise<string> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawArguments);
+  } catch {
+    return toolResult({ error: "Document not found." });
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return toolResult({ error: "Document not found." });
+  }
+  const { documentId, piece } = parsed as Record<string, unknown>;
+  if (
+    typeof documentId !== "string" ||
+    !context.documentIds.includes(documentId) ||
+    !isOwnRulesetDocumentId(documentId, context.userId, context.rulesetId)
+  ) {
+    return toolResult({ error: "Document not found." });
+  }
+
+  let pieces = context.cache.get(documentId);
+  if (pieces === undefined) {
+    pieces = await loadDocumentPieces(
+      context.env,
+      context.callerToken,
+      context.fetchImpl,
+      documentId,
+      context.signal,
+    );
+    context.cache.set(documentId, pieces);
+  }
+  if (pieces === null) {
+    return toolResult({ error: "Document not found.", documentId });
+  }
+  const pieceCount = pieces.length;
+  if (
+    typeof piece !== "number" ||
+    !Number.isInteger(piece) ||
+    piece < 0 ||
+    piece >= pieceCount
+  ) {
+    return toolResult({ error: "Piece not found.", documentId, pieceCount });
+  }
+  return toolResult({
+    documentId,
+    piece,
+    pieceCount,
+    text: pieces[piece],
+  });
+}
+
+/**
+ * The `read_document` tool offered to the model: one call reads one
+ * piece of one ticked document, addressed by the id the system
+ * prompt lists for this conversation and the zero-based piece index.
+ */
+export const READ_DOCUMENT_TOOL: UpstreamToolDefinition = {
+  name: READ_DOCUMENT_TOOL_NAME,
+  description:
+    "Read one piece of a document the creator ticked for this " +
+    "conversation. Pieces are numbered from 0; each result names " +
+    "the piece count, so read piece by piece until you have what " +
+    "you need. Only the listed document ids can be read.",
+  parameters: {
+    type: "object",
+    properties: {
+      documentId: {
+        type: "string",
+        description:
+          "The id of a ticked document, exactly as listed for this " +
+          "conversation.",
+      },
+      piece: {
+        type: "integer",
+        minimum: 0,
+        description: "The zero-based piece to read.",
+      },
+    },
+    required: ["documentId", "piece"],
+  },
+};
