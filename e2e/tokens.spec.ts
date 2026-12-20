@@ -196,28 +196,19 @@ test.describe("tokens on a location map", () => {
   }
 
   // The token stands on the hex it was placed on: its box sits inside
-  // that hexagon's box.
+  // that hexagon's box. Polls like expectTokenInHexSoon below: after a
+  // move the token is already visible on its old hex, and a one-shot
+  // boundingBox() can land mid re-render of the moved token, where
+  // Playwright reports no box for the SVG g (CI run 50657705438,
+  // tokens.spec.ts:294). Polling until the centre sits in the target
+  // hex keeps the same assertion without racing the re-render.
   async function expectTokenInHex(
     page: Page,
     tokenName: string,
     hexIndex: number
   ) {
-    const token = tokenOnMap(page, tokenName);
-    await expect(token).toBeVisible();
-    const hexBox = await page
-      .locator("polygon.hexagon")
-      .nth(hexIndex)
-      .boundingBox();
-    const tokenBox = await token.boundingBox();
-    expect(hexBox).not.toBeNull();
-    expect(tokenBox).not.toBeNull();
-    if (!hexBox || !tokenBox) return;
-    const tokenCenterX = tokenBox.x + tokenBox.width / 2;
-    const tokenCenterY = tokenBox.y + tokenBox.height / 2;
-    expect(tokenCenterX).toBeGreaterThanOrEqual(hexBox.x);
-    expect(tokenCenterX).toBeLessThanOrEqual(hexBox.x + hexBox.width);
-    expect(tokenCenterY).toBeGreaterThanOrEqual(hexBox.y);
-    expect(tokenCenterY).toBeLessThanOrEqual(hexBox.y + hexBox.height);
+    await expect(tokenOnMap(page, tokenName)).toBeVisible();
+    await expectTokenInHexSoon(page, tokenName, hexIndex);
   }
 
   // The token reaches this page's open map live: by default the wait

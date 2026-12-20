@@ -37,6 +37,7 @@ describe("tokens migration (#335)", () => {
       "20261221000000_token_movement_switch.sql",
       "20261222000000_journey_counter.sql",
       "20261223000000_journey_prompt_post.sql",
+      "20261224000000_journey_counter_holder_switch.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) =>

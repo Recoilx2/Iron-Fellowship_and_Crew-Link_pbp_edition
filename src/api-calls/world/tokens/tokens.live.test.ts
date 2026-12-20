@@ -1558,4 +1558,79 @@ describe.skipIf(!config)("tokens end to end", () => {
     });
     expect(await storedCounter(setup.campaignId)).toBe(0);
   });
+
+  it("refuses the party token holder's journey advance while the GM switch stops players moving tokens, lets a GM advance either way, and lets the holder advance once the switch is back on", { timeout: 90000 }, async () => {
+    const setup = await setUp();
+
+    const partyToken = await actAs(setup.gm, () =>
+      placeToken({
+        campaignId: setup.campaignId,
+        locationId: setup.sharedLocationId,
+        kind: TokenKind.Party,
+        holderId: setup.player.userId,
+        row: 0,
+        col: 0,
+      })
+    );
+    expect(partyToken.holderId).toBe(setup.player.userId);
+
+    const storedCounter = async () => {
+      const { data, error } = await setup.admin
+        .from("campaigns")
+        .select("journey_counter")
+        .eq("id", setup.campaignId)
+        .single();
+      expect(error).toBeNull();
+      return data?.journey_counter;
+    };
+    const setSwitch = async (enabled: boolean) => {
+      const { error } = await getSupabaseClient()
+        .from("campaigns")
+        .update({ players_move_tokens: enabled })
+        .eq("id", setup.campaignId)
+        .select("id, players_move_tokens")
+        .single();
+      expect(error).toBeNull();
+    };
+    expect(await storedCounter()).toBe(0);
+
+    // The GM turns the switch off: the holder's advance is refused
+    // with 42501 and the counter does not move, though a GM still
+    // advances it while the switch is off.
+    await actAs(setup.gm, () => setSwitch(false));
+    await actAs(setup.player, async () => {
+      await expect(
+        advanceJourneyCounter({
+          campaignId: setup.campaignId,
+          steps: 1,
+          hexes: 3,
+        })
+      ).rejects.toMatchObject({ code: "42501" });
+    });
+    expect(await storedCounter()).toBe(0);
+
+    await actAs(setup.gm, async () => {
+      await expect(
+        advanceJourneyCounter({
+          campaignId: setup.campaignId,
+          steps: 1,
+          hexes: 3,
+        })
+      ).resolves.toBeNull();
+    });
+    expect(await storedCounter()).toBe(1);
+
+    // Switch on again: the holder advances the counter once more.
+    await actAs(setup.gm, () => setSwitch(true));
+    await actAs(setup.player, async () => {
+      await expect(
+        advanceJourneyCounter({
+          campaignId: setup.campaignId,
+          steps: 1,
+          hexes: 3,
+        })
+      ).resolves.toBeNull();
+    });
+    expect(await storedCounter()).toBe(2);
+  });
 });

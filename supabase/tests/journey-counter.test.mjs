@@ -11,7 +11,11 @@ const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
 // client calls when it moves the party token — the caller must hold
 // the party token or be a campaign GM. Reaching the setting's N
 // resets the counter to 0 and returns the "prompt now" signal in the
-// same statement; posting the prompt itself is #346.
+// same statement; posting the prompt itself is #346. A later
+// migration (#600) restates the advance function so the holder branch
+// also respects the GM switch that stops players moving tokens
+// (#387); the newest definition is the one that runs, so the holder
+// check is asserted there.
 const journeyFile = () => {
   const files = readdirSync(dir).filter((f) =>
     f.endsWith("_journey_counter.sql")
@@ -26,6 +30,27 @@ const journeyFile = () => {
 };
 
 const text = () => readFileSync(join(dir, journeyFile()), "utf8");
+
+// The newest CREATE OR REPLACE of advance_journey_counter across
+// every migration, in filename (timestamp) order: a later restatement
+// replaces the original, so its checks are the ones that run.
+const newestAdvanceDefinition = () => {
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  const defining = files.filter((f) =>
+    /CREATE OR REPLACE FUNCTION public\.advance_journey_counter\(/i.test(
+      readFileSync(join(dir, f), "utf8")
+    )
+  );
+  assert.ok(defining.length > 0, "no migration defines advance_journey_counter");
+  const newest = defining[defining.length - 1];
+  const sql = readFileSync(join(dir, newest), "utf8");
+  const start = sql.search(
+    /CREATE OR REPLACE FUNCTION public\.advance_journey_counter\(/i
+  );
+  return { file: newest, sql: sql.slice(start) };
+};
 
 describe("journey counter migration (#341)", () => {
   it("follows the <UTC timestamp>_<short-name>.sql convention on a later stamp than the token movement switch", () => {
@@ -51,13 +76,17 @@ describe("journey counter migration (#341)", () => {
     );
   });
 
-  it("lets only the party token holder (still a member) or a campaign GM advance it", () => {
-    const sql = text();
+  it("lets only the party token holder (still a member, and only while players may move tokens) or a campaign GM advance it, in the newest definition", () => {
+    const { file, sql } = newestAdvanceDefinition();
     assert.ok(
-      /private\.is_campaign_gm\(p_campaign_id\)[\s\S]*?t\.kind = 'party'[\s\S]*?t\.holder_id = caller[\s\S]*?private\.is_campaign_member_as\(p_campaign_id, caller\)/i.test(
+      file > journeyFile(),
+      "the newest advance_journey_counter definition must come from a migration after the original journey counter one"
+    );
+    assert.ok(
+      /private\.is_campaign_gm\(p_campaign_id\)\s+OR\s*\(\s*private\.players_can_move_tokens\(p_campaign_id\)\s+AND EXISTS\s*\([\s\S]*?t\.kind = 'party'[\s\S]*?t\.holder_id = caller[\s\S]*?private\.is_campaign_member_as\(p_campaign_id, caller\)/i.test(
         sql
       ),
-      "the advance function does not check GM-or-holder membership"
+      "the newest advance function does not gate the holder branch on players_can_move_tokens, or does not check GM-or-holder membership"
     );
     assert.ok(
       !/is_world_gm/i.test(sql),
