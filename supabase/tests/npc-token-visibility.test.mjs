@@ -31,8 +31,8 @@ describe("NPC token visibility migration (#343)", () => {
     assert.match(visibilityFile(), /^\d{14}_npc_token_visibility\.sql$/);
     const stamp = visibilityFile().slice(0, 14);
     assert.ok(
-      stamp > "20261215000000",
-      "the NPC token rules must sort after the 20261215000000 tokens table they replace the select policy of"
+      stamp > "20261215140000",
+      "the NPC token rules must sort after the 20261215140000 tokens table they replace the select policy of"
     );
   });
 
@@ -72,7 +72,7 @@ describe("NPC token visibility migration (#343)", () => {
 
   it("never edits the tokens migration it supersedes", () => {
     const tokens = readFileSync(
-      join(dir, "20261215000000_tokens.sql"),
+      join(dir, "20261215140000_tokens.sql"),
       "utf8"
     );
     assert.ok(
