@@ -4,16 +4,14 @@ import argparse
 import contextlib
 import io
 
-from .model import (
-    ContractError, KW_HOUSEKEEPING, is_held, is_wayfinder, label_names, lint_ticket, status_of, ticket_type,
-)
-from .decisions import cmd_close, spec_state, unblock_dependants
+from .model import ContractError, KW_HOUSEKEEPING, is_held, label_names
+from .decisions import cmd_close, spec_state
 from .merge import delete_remote_head
 from .nextjob import housekeeping_target, load_issues, load_prs, next_job, with_shipped
-from .planning import planning_pending
+from .planning import promote_blockers
 from .audit import cmd_audit
 from .reports import cmd_stale
-from .tickets import check_problems, cmd_sync, promote_issue
+from .tickets import cmd_sync, promote_issue
 from .tidy import cmd_tidy
 
 
@@ -42,17 +40,14 @@ def promote_step(ctx, issues, prs) -> list[str]:
     start with `batch start`, after the breakdown review, so they are left alone."""
     out = []
     for i in issues:
-        names = label_names(i["labels"])
-        if status_of(names, ctx.labels) or "spec" in names or "baton" in names or is_wayfinder(names) or is_held(names, i["comments"]) \
-                or "needs-triage" in names or not ticket_type(i["body"]) \
-                or lint_ticket(i["body"], ctx.project.get("ticket_limits")) or planning_pending(ctx, i, issues, prs):
+        if "needs-triage" in label_names(i["labels"]):
             continue
-        problems = check_problems(ctx, i)
-        if problems:
-            out.append(f"#{i['number']} not promoted: {problems[0]}")
+        if blockers := promote_blockers(ctx, i, issues, prs):
+            if blockers[0].code == "lint":              # a wait is silent; a ticket that fails its check is reported
+                out.append(blockers[0].why)
             continue
         try:
-            promote_issue(ctx, i)
+            promote_issue(ctx, i, issues, prs)
             out.append(f"promoted #{i['number']}")
         except ContractError as e:
             out.append(f"#{i['number']} not promoted: {' '.join(str(e).split())[:160]}")
@@ -62,14 +57,6 @@ def promote_step(ctx, issues, prs) -> list[str]:
 def triage_step(ctx, issues) -> list[str]:
     return [f"#{i['number']} {i['title']}: run bt-triage" for i in issues
             if "needs-triage" in label_names(i["labels"]) and not is_held(label_names(i["labels"]), i["comments"])]
-
-
-def landed_edges_step(ctx, issues) -> list[str]:
-    """A landed ticket stays open, so the blocking edges it holds onto other tickets are removed."""
-    landed = [i for i in issues if "landed-on-integration" in label_names(i["labels"])]
-    for i in landed:
-        unblock_dependants(ctx, i["number"])
-    return [f"cleared the blocking edges held by landed " + ", ".join(f"#{i['number']}" for i in landed)] if landed else []
 
 
 def unlanded_findings(ctx, b: str) -> list[str]:
@@ -142,7 +129,6 @@ def cmd_housekeep(ctx, a):
     prs = load_prs(ctx)
     step(ctx, lines, "promote", lambda: promote_step(ctx, issues, prs))
     step(ctx, lines, "triage", lambda: triage_step(ctx, issues))
-    step(ctx, lines, "blocker edges on landed tickets", lambda: landed_edges_step(ctx, issues))
     step(ctx, lines, "tidy", lambda: quiet(cmd_tidy, ctx, argparse.Namespace(tidy_dry=False)))
     step(ctx, lines, "prototype and research branches", lambda: side_branches_step(ctx))
     step(ctx, lines, "shipped specs left open", lambda: shipped_specs_step(ctx, issues))
