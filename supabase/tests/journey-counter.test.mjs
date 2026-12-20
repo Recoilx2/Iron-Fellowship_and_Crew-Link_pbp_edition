@@ -83,7 +83,7 @@ describe("journey counter migration (#341)", () => {
       "the newest advance_journey_counter definition must come from a migration after the original journey counter one"
     );
     assert.ok(
-      /private\.is_campaign_gm\(p_campaign_id\)[\s\S]*?private\.players_can_move_tokens\(p_campaign_id\)[\s\S]*?t\.kind = 'party'[\s\S]*?t\.holder_id = caller[\s\S]*?private\.is_campaign_member_as\(p_campaign_id, caller\)/i.test(
+      /private\.is_campaign_gm\(p_campaign_id\)\s+OR\s*\(\s*private\.players_can_move_tokens\(p_campaign_id\)\s+AND EXISTS\s*\([\s\S]*?t\.kind = 'party'[\s\S]*?t\.holder_id = caller[\s\S]*?private\.is_campaign_member_as\(p_campaign_id, caller\)/i.test(
         sql
       ),
       "the newest advance function does not gate the holder branch on players_can_move_tokens, or does not check GM-or-holder membership"
