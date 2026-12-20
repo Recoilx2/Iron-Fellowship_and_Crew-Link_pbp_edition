@@ -141,7 +141,8 @@ export type RulesetSettingName =
   | "actionTotalCap"
   | "momentumBurn"
   | "progressTracks"
-  | "oracleThresholds";
+  | "oracleThresholds"
+  | "journeyPrompt";
 
 export interface RulesetSettingDefinition {
   name: RulesetSettingName;
