@@ -521,8 +521,8 @@ export async function handleChat(
       let reply = "";
       let clientGone = false;
       let loopFailed = false;
-      // Why the follow-up call failed, for the log line the error
-      // event's reference points at (#591).
+      // Why the model loop failed, for the log line the error
+      // event's reference points at (#591, #599).
       let loopFailureDetail = "";
       // Propose_change calls gathered step by step along the way,
       // saved with the finished reply's text once the loop ends.
@@ -695,26 +695,6 @@ export async function handleChat(
           }
           currentUpstream = nextUpstream;
         }
-        // A follow-up call failed (#591): the stream already opened
-        // with 200, so no status can carry this failure — send it as
-        // an error event with the logged reference, as a first-call
-        // failure reaches the creator (a clean [DONE] alone gave no
-        // reply, no failure and no reference). A caller who hung up
-        // is not logged: their abort is what failed the call.
-        if (loopFailed && !clientGone && !req.signal.aborted) {
-          const ref = mintReference();
-          logServerError("UPSTREAM_ERROR", loopFailureDetail, {
-            status: 502,
-            route: `${req.method} ${BUILDER_CHAT_PATH}`,
-            ref,
-          });
-          const event: BuilderStreamEvent = {
-            type: "error",
-            code: "UPSTREAM_ERROR",
-            ref,
-          };
-          enqueue(sseEvent(event));
-        }
         // The loop finished naturally (a reply with no reads left,
         // or the step-limit note): check each propose_change call
         // gathered along the way, save it on its own message row and
@@ -776,12 +756,45 @@ export async function handleChat(
             enqueue(sseEvent(event));
           }
         }
-      } catch {
-        clientGone = true;
+      } catch (error) {
+        // Only the caller's hang-up may count as clientGone: their
+        // abort, or a failed enqueue to them. Any other error in the
+        // loop body (a connection reset while reading a 200 streaming
+        // body, on the first or a follow-up call) is an upstream
+        // failure for the finally below to log and show, exactly as a
+        // failed follow-up call is (#591) — ending silently here gave
+        // the creator no reply, no failure and no reference (#599).
+        if (clientGone || req.signal.aborted) {
+          clientGone = true;
+        } else {
+          loopFailed = true;
+          loopFailureDetail = `upstream stream failed (${errorName(error)})`;
+        }
       } finally {
         stopHeartbeat();
         cancelReader = undefined;
         req.signal.removeEventListener("abort", onAbort);
+        // A failed model call or broken model stream (#591, #599):
+        // the stream already opened with 200, so no status can carry
+        // this failure — send it as an error event with the logged
+        // reference, as a first-call failure reaches the creator (a
+        // clean [DONE] alone gave no reply, no failure and no
+        // reference). A caller who hung up is not logged: their abort
+        // is what failed the call.
+        if (loopFailed && !clientGone && !req.signal.aborted) {
+          const ref = mintReference();
+          logServerError("UPSTREAM_ERROR", loopFailureDetail, {
+            status: 502,
+            route: `${req.method} ${BUILDER_CHAT_PATH}`,
+            ref,
+          });
+          const event: BuilderStreamEvent = {
+            type: "error",
+            code: "UPSTREAM_ERROR",
+            ref,
+          };
+          enqueue(sseEvent(event));
+        }
         try {
           if (!clientGone) enqueue("data: [DONE]\n\n");
           controller.close();
