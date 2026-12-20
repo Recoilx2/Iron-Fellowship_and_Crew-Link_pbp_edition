@@ -63,6 +63,7 @@ describe("chat image access rules (#118)", () => {
       "20261215120000_builder_conversations.sql",
       "20261215120000_builder_documents.sql",
       "20261215130000_ruleset_changes.sql",
+      "20261220120000_proposal_before_on_apply.sql",
     ]);
     const others = readdirSync(migrationsDir).filter(
       (f) => /^\d{14}_/.test(f) && f !== accessFile() && !landedLater.has(f)

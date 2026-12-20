@@ -422,16 +422,6 @@ describe.skipIf(!config)("applying a ruleset change (#320)", () => {
     return message.id as string;
   }
 
-  async function readProposalState(messageId: string): Promise<string> {
-    const { data, error } = await adminClient(cfg)
-      .from("builder_messages")
-      .select("proposal_state")
-      .eq("id", messageId)
-      .single();
-    if (error) throw error;
-    return data.proposal_state as string;
-  }
-
   async function readProposal(messageId: string): Promise<{
     proposalState: string;
     proposal: Record<string, unknown>;
@@ -446,6 +436,10 @@ describe.skipIf(!config)("applying a ruleset change (#320)", () => {
       proposalState: data.proposal_state as string,
       proposal: data.proposal as Record<string, unknown>,
     };
+  }
+
+  async function readProposalState(messageId: string): Promise<string> {
+    return (await readProposal(messageId)).proposalState;
   }
 
   it("marks the proposal's message applied in the same step as applying its change", { timeout: 120000 }, async () => {
