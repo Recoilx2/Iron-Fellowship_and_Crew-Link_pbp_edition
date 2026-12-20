@@ -920,6 +920,81 @@ describe("BuilderConversationArea", () => {
     });
   });
 
+  it("previews the removed move on an applied remove card re-rendered from saved state (#593)", async () => {
+    const fixture = proposalFixture();
+    // The first action-roll move in the fixture, as the remove
+    // proposal targets it, with the object it removes.
+    let removeChange: RulesetChange | undefined;
+    let removedObject: Rec | undefined;
+    for (const node of Object.values(
+      asRec(fixture.content.moves) ?? {}
+    )) {
+      const nodeRec = asRec(node);
+      const contents = asRec(nodeRec?.contents);
+      const parentId = nodeRec?._id;
+      if (!contents || typeof parentId !== "string") continue;
+      for (const entry of Object.values(contents)) {
+        const object = asRec(entry);
+        if (!object || object.type !== "move") continue;
+        if (object.roll_type !== "action_roll") continue;
+        removeChange = {
+          kind: "move",
+          operation: "remove",
+          targetId: String(object._id),
+          parentId,
+        };
+        removedObject = cloneJson(object);
+        break;
+      }
+      if (removeChange) break;
+    }
+    if (!removeChange || !removedObject) {
+      throw new Error("fixture move not found");
+    }
+    // The ruleset as it stands after the removal landed: the move is
+    // gone, so the card cannot recompute the change against it.
+    const appliedContent = cloneJson(fixture.content) as Rec;
+    for (const node of Object.values(asRec(appliedContent.moves) ?? {})) {
+      const nodeRec = asRec(node);
+      if (!nodeRec || nodeRec._id !== removeChange.parentId) continue;
+      const contents = asRec(nodeRec.contents);
+      if (!contents) continue;
+      for (const [key, entry] of Object.entries(contents)) {
+        if (asRec(entry)?._id === removeChange.targetId) {
+          delete contents[key];
+        }
+      }
+    }
+    // The saved state a reload reads back: the applied remove's
+    // proposal carries the change beside the object it removed.
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Remove a move." }),
+      proposalMessage(
+        { change: removeChange, before: removedObject },
+        "applied"
+      ),
+    ];
+    stubServerReads([conversationRow()]);
+
+    const view = await renderArea({
+      content: appliedContent as RulesetContent,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+    });
+
+    expect(view.textContent).toContain("Applied");
+    expect(view.textContent).toContain(String(removedObject.name));
+    const strongHit = asRec(
+      asRec(removedObject.outcomes)?.strong_hit
+    )?.text;
+    if (typeof strongHit === "string" && strongHit.length > 0) {
+      expect(view.textContent).toContain(strongHit);
+    }
+    expect(
+      view.querySelectorAll('button[aria-label="Apply proposal"]')
+    ).toHaveLength(0);
+  });
+
   it("shows a stale-ruleset refusal on the card and keeps the proposal pending", async () => {
     const fixture = proposalFixture();
     serverMessages = [
