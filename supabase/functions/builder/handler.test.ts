@@ -179,6 +179,8 @@ interface FakeOptions {
   chatStatus?: number;
   /** Per-model-call upstream statuses by call index (#591); a missing entry falls back to `chatStatus`. */
   chatStatuses?: number[];
+  /** Per-model-call flags (#599): that call's 200 streaming body errors mid-read instead of closing. */
+  chatStreamErrors?: boolean[];
   chatChunks?: string[];
   chatToolCalls?: Array<{
     index?: number;
@@ -364,6 +366,28 @@ function makeFake(options: FakeOptions = {}): {
       const encoder = new TextEncoder();
       const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
+          if (options.chatStreamErrors?.[replyIndex]) {
+            controller.error(new Error("upstream connection reset"));
+            return;
+          }
+          // A real fetch body errors when its signal aborts, so a
+          // handler that aborts the upstream on a stream cancel
+          // rejects its parked read with that abort (#601 review).
+          if (signal?.aborted) {
+            controller.error(signal.reason ?? new Error("AbortError"));
+            return;
+          }
+          signal?.addEventListener(
+            "abort",
+            () => {
+              try {
+                controller.error(signal.reason ?? new Error("AbortError"));
+              } catch {
+                // Already closed or errored.
+              }
+            },
+            { once: true },
+          );
           for (const chunk of chunks) {
             controller.enqueue(
               encoder.encode(
@@ -374,6 +398,7 @@ function makeFake(options: FakeOptions = {}): {
               await new Promise((resolve) =>
                 setTimeout(resolve, options.chatDelayBetweenChunksMs),
               );
+              if (signal?.aborted) return;
             }
           }
           // Scripted tool calls stream after the text chunks, their
@@ -951,34 +976,85 @@ describe("builder chat endpoint", () => {
   });
 
   it("cancels the upstream request when the browser aborts, keeping the partial", async () => {
-    const { fetchImpl, calls, abortedUpstream } = makeFake({
-      chatChunks: ["Part one ", "part two ", "part three"],
-    });
-    const handle = createBuilderHandler(baseEnv(), fetchImpl);
-    const controller = new AbortController();
-    const res = await handle(
-      chatRequest(
-        { conversationId: CONVERSATION_ID, message: "tell me" },
-        creatorToken(),
-        controller.signal,
-      ),
-    );
-    expect(res.status).toBe(200);
-    const reader = res.body!.getReader();
-    const first = await reader.read();
-    expect(first.done).toBe(false);
-    controller.abort();
-    await reader.read().catch(() => undefined);
-    await reader.cancel().catch(() => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(abortedUpstream.current).toBe(true);
-    const partial = messageSaves(calls).find(
-      (call) => (call.body as { role: string }).role === "assistant",
-    );
-    expect((partial?.body as { stopped_partway: boolean }).stopped_partway).toBe(
-      true,
-    );
-    expect(((partial?.body as { content: string }).content ?? "").length).toBeGreaterThan(0);
+    const logged: string[] = [];
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    try {
+      const { fetchImpl, calls, abortedUpstream } = makeFake({
+        chatChunks: ["Part one ", "part two ", "part three"],
+      });
+      const handle = createBuilderHandler(baseEnv(), fetchImpl);
+      const controller = new AbortController();
+      const res = await handle(
+        chatRequest(
+          { conversationId: CONVERSATION_ID, message: "tell me" },
+          creatorToken(),
+          controller.signal,
+        ),
+      );
+      expect(res.status).toBe(200);
+      const reader = res.body!.getReader();
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      controller.abort();
+      await reader.read().catch(() => undefined);
+      await reader.cancel().catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(abortedUpstream.current).toBe(true);
+      const partial = messageSaves(calls).find(
+        (call) => (call.body as { role: string }).role === "assistant",
+      );
+      expect((partial?.body as { stopped_partway: boolean }).stopped_partway).toBe(
+        true,
+      );
+      expect(((partial?.body as { content: string }).content ?? "").length).toBeGreaterThan(0);
+      // A caller hang-up is the one failure that is never logged (#599).
+      expect(logged).toEqual([]);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("treats a cancelled response stream as a hang-up, not an upstream failure (#599)", async () => {
+    const logged: string[] = [];
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    try {
+      const { fetchImpl, calls, abortedUpstream } = makeFake({
+        chatChunks: ["Part one ", "part two ", "part three"],
+        chatDelayBetweenChunksMs: 50,
+      });
+      const handle = createBuilderHandler(baseEnv(), fetchImpl);
+      // No signal on the request: the hang-up arrives only as a
+      // cancel of the response stream, never as req.signal abort.
+      const res = await handle(
+        chatRequest({ conversationId: CONVERSATION_ID, message: "tell me" }),
+      );
+      expect(res.status).toBe(200);
+      const reader = res.body!.getReader();
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      await reader.cancel().catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(abortedUpstream.current).toBe(true);
+      // A stream cancel is the caller hanging up: never logged (#599).
+      expect(logged).toEqual([]);
+      const partial = messageSaves(calls).find(
+        (call) => (call.body as { role: string }).role === "assistant",
+      );
+      expect((partial?.body as { stopped_partway: boolean }).stopped_partway).toBe(
+        true,
+      );
+      expect((partial?.body as { content: string }).content).toContain("Part one");
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it("turns an upstream chat failure into a generic error", async () => {
@@ -1524,6 +1600,106 @@ describe("builder chat document-loop failure (#591)", () => {
           { chunks: ["I read it."], toolCalls: [] },
         ],
         chatStatuses: [200, 503],
+      });
+      const handle = createBuilderHandler(baseEnv(), fetchImpl);
+      const res = await handle(
+        chatRequest({
+          conversationId: CONVERSATION_ID,
+          message: "Summarise my rulebook",
+          documentIds: [docPath],
+        }),
+      );
+      expect(res.status).toBe(200);
+      const events = await readSseEvents(res);
+      const errorEvent = events.find((event) => event.type === "error");
+      expect(errorEvent?.code).toBe("UPSTREAM_ERROR");
+      const ref = errorEvent?.ref;
+      expect(ref).toMatch(/^[0-9A-Z]{6}$/);
+      // The same reference is logged server-side with the upstream code.
+      expect(
+        logged.some(
+          (line) =>
+            line.includes(`ref=${String(ref)}`) &&
+            line.includes("code=UPSTREAM_ERROR"),
+        ),
+      ).toBe(true);
+      // The first step only asked to read, so no assistant reply is saved.
+      const saves = messageSaves(calls);
+      expect(saves).toHaveLength(1);
+      expect(saves[0]?.body).toMatchObject({ role: "user" });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+});
+
+describe("builder chat broken model stream (#599)", () => {
+  it("sends a logged upstream error event when the first call's stream errors mid-read", async () => {
+    const logged: string[] = [];
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    try {
+      const { fetchImpl, calls } = makeFake({
+        chatStreamErrors: [true],
+      });
+      const handle = createBuilderHandler(baseEnv(), fetchImpl);
+      const res = await handle(
+        chatRequest({
+          conversationId: CONVERSATION_ID,
+          message: "Summarise my rulebook",
+        }),
+      );
+      expect(res.status).toBe(200);
+      const events = await readSseEvents(res);
+      const errorEvent = events.find((event) => event.type === "error");
+      expect(errorEvent?.code).toBe("UPSTREAM_ERROR");
+      const ref = errorEvent?.ref;
+      expect(ref).toMatch(/^[0-9A-Z]{6}$/);
+      // The same reference is logged server-side with the upstream code.
+      expect(
+        logged.some(
+          (line) =>
+            line.includes(`ref=${String(ref)}`) &&
+            line.includes("code=UPSTREAM_ERROR"),
+        ),
+      ).toBe(true);
+      // Nothing had streamed, so no assistant reply is saved.
+      const saves = messageSaves(calls);
+      expect(saves).toHaveLength(1);
+      expect(saves[0]?.body).toMatchObject({ role: "user" });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("sends a logged upstream error event when a follow-up call's stream errors mid-read", async () => {
+    const logged: string[] = [];
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    try {
+      const docPath = `${CREATOR_ID}/${RULESET_ID}/long-rules.md`;
+      const { fetchImpl, calls } = makeFake({
+        documents: { [docPath]: "rulebook text" },
+        chatReplies: [
+          {
+            chunks: [],
+            toolCalls: [
+              {
+                id: "call-read-0",
+                name: "read_document",
+                arguments: JSON.stringify({ documentId: docPath, piece: 0 }),
+              },
+            ],
+          },
+          { chunks: ["I read it."], toolCalls: [] },
+        ],
+        chatStreamErrors: [false, true],
       });
       const handle = createBuilderHandler(baseEnv(), fetchImpl);
       const res = await handle(
