@@ -26,6 +26,7 @@ import { useListenToOracleSettings } from "stores/settings/useListenToOracleSett
 import { useListenToAccessibilitySettings } from "stores/accessibilitySettings/useListenToAccessibilitySettings";
 import { useListenToHomebrew } from "stores/homebrew/useListenToHomebrew";
 import { HOMEBREW_ROUTES, homebrewPaths } from "pages/Homebrew/routes";
+import { RULESET_ROUTES, rulesetPaths } from "pages/Rulesets/routes";
 import { useSyncDataswornTree } from "hooks/useSyncDataswornTree";
 import { installStaleChunkReload } from "lib/staleChunkReload.lib";
 
@@ -113,10 +114,16 @@ const router = createBrowserRouter(
             path={basePaths[BASE_ROUTES.RULES]}
             lazy={() => import("pages/Rules/RulesPage")}
           />
-          <Route
-            path={basePaths[BASE_ROUTES.RULESETS]}
-            lazy={() => import("pages/Rulesets/RulesetsPage")}
-          />
+          <Route path={basePaths[BASE_ROUTES.RULESETS]}>
+            <Route
+              index
+              lazy={() => import("pages/Rulesets/RulesetsPage")}
+            />
+            <Route
+              path={rulesetPaths[RULESET_ROUTES.BUILDER]}
+              lazy={() => import("pages/Rulesets/RulesetBuilderPage")}
+            />
+          </Route>
         </Route>
         {/* Unauthenticated Pages */}
         <Route>

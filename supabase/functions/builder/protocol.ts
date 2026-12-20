@@ -1,0 +1,126 @@
+/**
+ * The builder's wire protocol: the one shared source for the route paths
+ * both the browser client (later tickets) and this server function must
+ * agree on, so the two sides cannot drift. Mirrors the GM assistant's
+ * protocol module (ticket #151).
+ *
+ * Dependency-free on purpose: the server side runs in the Edge Runtime
+ * (web-standard APIs only, no npm imports), so this module may use
+ * nothing but the language itself. The one exception is a type-only
+ * import of the shared change shape below, erased at runtime.
+ */
+import type { RulesetChange } from "../shared/rulesetChanges.ts";
+
+// -- Routes ----------------------------------------------------------------
+
+/** `GET` — the endpoint's model list, filtered by the operator's allow-list. */
+export const BUILDER_MODELS_PATH = "/builder/models";
+/** `POST` — one chat turn, streamed back as server-sent events. */
+export const BUILDER_CHAT_PATH = "/builder/chat";
+
+/** Every route the builder function serves. */
+export const BUILDER_PATHS = [
+  BUILDER_MODELS_PATH,
+  BUILDER_CHAT_PATH,
+] as const;
+
+/** True when the pathname is one of the function's routes. */
+export function isBuilderPath(pathname: string): boolean {
+  return (BUILDER_PATHS as readonly string[]).includes(pathname);
+}
+
+// -- Proposals (ticket #319, decision #309) ---------------------------------
+
+/**
+ * The tool the builder offers the model for proposing one ruleset
+ * change: its arguments are one change (the shared `RulesetChange`
+ * shape). The server checks every call's arguments against the
+ * ruleset's current content with the change module before anything is
+ * shown — the model's arguments are never trusted.
+ */
+export const PROPOSE_CHANGE_TOOL_NAME = "propose_change";
+
+/**
+ * A proposal as saved on its `builder_messages` row (the row's
+ * `proposal` jsonb, with `proposal_state` beside it): the change the
+ * model proposed, plus — for a proposal the server checked and refused,
+ * saved `invalid` — the problem its check named. A pending proposal's
+ * saved change is the checked `RulesetChange`; an invalid one's change
+ * is whatever the tool call carried (possibly not a change at all),
+ * kept so the card can show what was refused.
+ */
+export interface BuilderSavedProposal {
+  // A pending proposal's change is a `RulesetChange`; an invalid
+  // one's is whatever the tool call carried.
+  change: unknown;
+  problem?: string;
+}
+
+/**
+ * The stream events of one chat reply, as `data:` payloads beside the
+ * plain `{ content }` text chunks the shared streaming client reads:
+ *
+ * - `proposal` — one checked, valid `propose_change` call, saved
+ *   `pending` on the message `messageId` names (null when that save
+ *   failed, so the card cannot be applied from the stream).
+ * - `invalid-proposal` — one `propose_change` call the check refused,
+ *   saved `invalid` with its `problem`.
+ * - `error` — a follow-up model call in the document-reading loop
+ *   failed after the stream had already opened (#591): the HTTP status
+ *   can no longer change, so the failure rides the stream with the
+ *   `UPSTREAM_ERROR` code and the server log's reference, and the
+ *   client throws it like a first-call failure.
+ *
+ * One reply may carry several of each, in tool-call order, after its
+ * streamed text. Each proposal gets its own message row — the row the
+ * creator's Apply marks applied (#330) — whose content is the reply's
+ * text (a fixed line when the reply carried none, as the table
+ * requires non-blank content).
+ */
+export type BuilderStreamEvent =
+  | { content: string }
+  | { type: "error"; code: "UPSTREAM_ERROR"; ref: string }
+  | {
+      type: "proposal";
+      messageId: string | null;
+      change: RulesetChange;
+    }
+  | {
+      type: "invalid-proposal";
+      messageId: string | null;
+      change: unknown;
+      problem: string;
+    };
+
+// -- Document reading (ticket #326, decisions #308, #309, #328) ------------
+
+/**
+ * The tool the builder offers the model for reading one piece of a
+ * ticked document: its arguments are `{ documentId, piece }`, the
+ * document's ticked id and the zero-based piece index. The server
+ * runs the tool loop (decision #309).
+ */
+export const READ_DOCUMENT_TOOL_NAME = "read_document";
+
+/** Characters per document piece (decision #308). */
+export const DOCUMENT_PIECE_CHARS = 12000;
+
+/** Model calls one builder reply may make before it stops (#326). */
+export const BUILDER_MAX_MODEL_CALLS = 8;
+
+/** The note appended when the eighth call still needs another (#326). */
+export const BUILDER_STOPPED_AFTER_STEPS_MESSAGE =
+  "stopped after 8 steps; ask me to continue";
+
+// -- Sizes -----------------------------------------------------------------
+
+/**
+ * Approximate tokens for a character count: four characters per token,
+ * rounded up — the GM assistant protocol's formula, kept identical here
+ * so the builder's history trimming (decision #328) sizes text the same
+ * way the assistant does.
+ */
+export function approximateTokensForChars(chars: number): number {
+  if (!Number.isFinite(chars) || chars <= 0) return 0;
+  return Math.ceil(chars / 4);
+}

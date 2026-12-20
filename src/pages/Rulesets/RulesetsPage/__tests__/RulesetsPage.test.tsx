@@ -11,6 +11,7 @@ import { ThemeProvider, createTheme } from "@mui/material";
 const listRulesetRows = vi.hoisted(() => vi.fn());
 const getRulesetRow = vi.hoisted(() => vi.fn());
 const importRuleset = vi.hoisted(() => vi.fn());
+const copyRuleset = vi.hoisted(() => vi.fn());
 const updateRuleset = vi.hoisted(() => vi.fn());
 const saveAs = vi.hoisted(() => vi.fn());
 
@@ -25,6 +26,9 @@ vi.mock("api-calls/rulesets/deleteRuleset", () => ({
 }));
 vi.mock("api-calls/rulesets/importRuleset", () => ({
   importRuleset,
+}));
+vi.mock("api-calls/rulesets/copyRuleset", () => ({
+  copyRuleset,
 }));
 vi.mock("api-calls/rulesets/updateRuleset", () => ({
   updateRuleset,
@@ -224,16 +228,22 @@ describe("RulesetsPage", () => {
       rulesetId === "other-1" ? otherRow() : ownRow()
     );
     importRuleset.mockResolvedValue("new-row-1");
+    copyRuleset.mockResolvedValue("copy-row-1");
     updateRuleset.mockResolvedValue("own-1");
     const view = await renderPage();
     vi.unstubAllGlobals();
     return view;
   }
 
-  function button(view: HTMLElement, ariaLabel: string): HTMLButtonElement {
-    const found = Array.from(view.querySelectorAll("button")).find(
-      (candidate) => candidate.getAttribute("aria-label") === ariaLabel
-    );
+  function button(
+    view: HTMLElement,
+    ariaLabel: string
+  ): HTMLButtonElement | HTMLAnchorElement {
+    const found = Array.from(
+      view.querySelectorAll<HTMLButtonElement | HTMLAnchorElement>(
+        "button, a"
+      )
+    ).find((candidate) => candidate.getAttribute("aria-label") === ariaLabel);
     if (!found) {
       throw new Error(`no button labelled ${ariaLabel}`);
     }
@@ -411,5 +421,142 @@ describe("RulesetsPage", () => {
     expect(view.textContent).toContain("not valid JSON");
     expect(importRuleset).not.toHaveBeenCalled();
     expect(updateRuleset).not.toHaveBeenCalled();
+  });
+
+  // The copy/builder seam (#314): any signed-in user copies any ruleset
+  // through the catalogue load, and only a ruleset's creator sees its
+  // Open builder action, linking to that ruleset's builder page.
+  function actionableLabels(view: HTMLElement): (string | null)[] {
+    return Array.from(view.querySelectorAll("button, a")).map((candidate) =>
+      candidate.getAttribute("aria-label")
+    );
+  }
+
+  it("offers Copy on any ruleset and Open builder only on the caller's own rulesets", async () => {
+    const view = await setupPage([
+      ownRow(),
+      otherRow(),
+      ownRow({ id: "orphan-1", name: "Orphan Ruleset", creator: null }),
+      {
+        id: "starforged",
+        name: "Starforged",
+        creator: null,
+        source: "builtin",
+        content: null,
+        settings: {},
+        copied_from: null,
+      },
+    ]);
+
+    const labels = actionableLabels(view);
+    expect(labels).toContain("Copy Own Ruleset");
+    expect(labels).toContain("Copy Other Ruleset");
+    expect(labels).toContain("Copy Orphan Ruleset");
+    expect(labels).toContain("Copy Starforged");
+    expect(labels).toContain("Open builder for Own Ruleset");
+    expect(labels).not.toContain("Open builder for Other Ruleset");
+    expect(labels).not.toContain("Open builder for Orphan Ruleset");
+    expect(labels).not.toContain("Open builder for Starforged");
+
+    const openBuilder = button(view, "Open builder for Own Ruleset");
+    expect(openBuilder.getAttribute("href")).toBe("/rulesets/own-1/builder");
+  });
+
+  it("copies a config-file ruleset with no row, with copied_from left null for the foreign key", async () => {
+    // A mounted ruleset the table has no row for yet (#314 review): its
+    // content and x-mechanics settings come from the config files
+    // through the catalogue load, and copied_from cannot name it --
+    // the column references rulesets(id), so a row-less source copies
+    // with copied_from null instead of failing the insert.
+    const frontierPackage = validPackage({
+      _id: "frontier",
+      title: "Frontier Ruleset",
+      "x-mechanics": { actionTotalCap: 12 },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown) => {
+        const path = String(url);
+        if (path.endsWith("/config/rulesets/manifest.json")) {
+          return {
+            status: 200,
+            ok: true,
+            json: async () => ({
+              version: 1,
+              ruleset: {
+                id: "frontier",
+                path: "/config/rulesets/frontier.json",
+                name: "Frontier Ruleset",
+                type: "ruleset",
+              },
+              expansions: [],
+            }),
+          };
+        }
+        if (path.endsWith("/config/rulesets/frontier.json")) {
+          return {
+            status: 200,
+            ok: true,
+            json: async () => frontierPackage,
+          };
+        }
+        return { status: 404, ok: false, json: async () => ({}) };
+      })
+    );
+    state.users.loadUserDocuments = () => {};
+    state.users.userMap = {};
+    listRulesetRows.mockResolvedValue([]);
+    getRulesetRow.mockResolvedValue(undefined);
+    copyRuleset.mockResolvedValue("copy-row-1");
+    const view = await renderPage();
+
+    act(() => {
+      button(view, "Copy Frontier Ruleset").click();
+    });
+    await flush();
+    vi.unstubAllGlobals();
+
+    expect(copyRuleset).toHaveBeenCalledWith({
+      creator: "me",
+      sourceName: "Frontier Ruleset",
+      package: frontierPackage,
+      settings: { actionTotalCap: 12 },
+      copiedFrom: null,
+    });
+  });
+
+  it("names the ruleset when the catalogue load behind Copy fails, and saves nothing", async () => {
+    const view = await setupPage([ownRow()]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ status: 404, ok: false, json: async () => ({}) }))
+    );
+    getRulesetRow.mockRejectedValue(new Error("rulesets request failed: boom"));
+
+    act(() => {
+      button(view, "Copy Own Ruleset").click();
+    });
+    await flush();
+    vi.unstubAllGlobals();
+
+    expect(view.textContent).toContain("Could not copy Own Ruleset.");
+    expect(copyRuleset).not.toHaveBeenCalled();
+  });
+
+  it("copies another user's ruleset from the catalogue load, created by the caller", async () => {
+    const view = await setupPage([otherRow()]);
+
+    act(() => {
+      button(view, "Copy Other Ruleset").click();
+    });
+    await flush();
+
+    expect(copyRuleset).toHaveBeenCalledWith({
+      creator: "me",
+      sourceName: "Other Ruleset",
+      package: validPackage({ _id: "other_ruleset", title: "Other Ruleset" }),
+      settings: {},
+      copiedFrom: "other-1",
+    });
   });
 });

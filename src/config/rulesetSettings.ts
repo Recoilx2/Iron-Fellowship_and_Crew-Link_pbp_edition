@@ -1,5 +1,13 @@
 import { AskTheOracle } from "config/system.config";
 import { isRecord } from "functions/isRecord";
+// The settings' definitions (names, types, defaults, descriptions) live
+// in the shared ruleset-change module (#311), so the functions server
+// reads the same registry the browser does; this file keeps the accessor
+// and adds each setting's normalizer to the shared definitions.
+import {
+  RULESET_SETTINGS as RULESET_SETTING_DEFINITIONS,
+  type RulesetSettingType as SharedRulesetSettingType,
+} from "../../supabase/functions/shared/rulesetChanges";
 
 /** Momentum-burn settings. The defaults are Ironsworn's rules. */
 export interface MomentumBurnSettings {
@@ -23,7 +31,7 @@ export interface RulesetSettingsValues {
 
 export type RulesetSettingName = keyof RulesetSettingsValues;
 
-export type RulesetSettingType = "number" | "boolean" | "string" | "array" | "object";
+export type RulesetSettingType = SharedRulesetSettingType;
 
 /**
  * What the accessor reads: a loaded ruleset as the catalogue's `load`
@@ -62,24 +70,6 @@ type AnyRulesetSettingDefinition = {
     RulesetSettingsValues[Name]
   >;
 }[RulesetSettingName];
-
-const ironswornProgressTracks = ["Combat", "Vow", "Journey"];
-const starforgedProgressTracks = [
-  "Combat",
-  "Vow",
-  "Expedition",
-  "Connection",
-  "Scene Challenge",
-];
-
-function shippedProgressTracks(ruleset: RulesetSettingsSource): string[] {
-  const packageId = ruleset.package?._id ?? ruleset.id;
-  return [
-    ...(packageId === "starforged"
-      ? starforgedProgressTracks
-      : ironswornProgressTracks),
-  ];
-}
 
 function normalizeMomentumBurn(
   stored: unknown,
@@ -132,61 +122,81 @@ function normalizeOracleThresholds(
 }
 
 /**
+ * How each setting's stored value is read back, keyed by name. These stay
+ * browser-side with the accessor: normalizing `oracleThresholds` knows
+ * the ask-the-oracle odds, which are this app's, not the shared module's.
+ */
+const normalizeByName: {
+  [Name in RulesetSettingName]: (
+    stored: unknown,
+    fallback: RulesetSettingsValues[Name],
+  ) => RulesetSettingsValues[Name];
+} = {
+  actionTotalCap: (stored, fallback) =>
+    typeof stored === "number" &&
+    Number.isInteger(stored) &&
+    stored > 0
+      ? stored
+      : fallback,
+  momentumBurn: normalizeMomentumBurn,
+  progressTracks: (stored, fallback) =>
+    Array.isArray(stored) &&
+    stored.length > 0 &&
+    stored.every(
+      (track) => typeof track === "string" && track.trim().length > 0,
+    )
+      ? [...(stored as string[])]
+      : fallback,
+  oracleThresholds: normalizeOracleThresholds,
+};
+
+/**
  * The registry of ruleset settings (#274): today's `x-mechanics` knobs as
  * named settings with defaults. A stored ruleset's `settings` (a database
  * row's, or a config file's `x-mechanics`) hold only values that differ;
  * everything else reads its default. Later specs add their settings here.
+ * The definitions themselves (names, types, defaults, descriptions) live
+ * in the shared ruleset-change module (#311) so the server reads the same
+ * registry; this re-export adds each setting's normalizer to them.
  */
+/**
+ * One registry entry: the shared definition for a setting, plus its
+ * normalizer. A setting renamed or dropped in the shared module fails
+ * here at load instead of silently losing its normalizer, and the count
+ * check below fails when the shared module grows a setting this registry
+ * has not taken up. The one cast is the shared default (`unknown` there)
+ * read as this setting's value type, which the accessor resolves.
+ */
+function definitionFor<Name extends RulesetSettingName>(
+  name: Name,
+): RulesetSettingDefinition<Name> {
+  const definition = RULESET_SETTING_DEFINITIONS.find(
+    (candidate) => candidate.name === name,
+  );
+  if (!definition) {
+    throw new Error(`Shared ruleset settings have no definition for ${name}`);
+  }
+  return {
+    name,
+    type: definition.type,
+    description: definition.description,
+    default: definition.default,
+    normalize: normalizeByName[name],
+  } as RulesetSettingDefinition<Name>;
+}
+
 export const RULESET_SETTINGS: readonly AnyRulesetSettingDefinition[] = [
-  {
-    name: "actionTotalCap",
-    type: "number",
-    description: "Cap on an action roll's total.",
-    default: 10,
-    normalize: (stored, fallback) =>
-      typeof stored === "number" &&
-      Number.isInteger(stored) &&
-      stored > 0
-        ? stored
-        : fallback,
-  },
-  {
-    name: "momentumBurn",
-    type: "object",
-    description: "Momentum burn and the momentum track's range.",
-    default: {
-      enabled: true,
-      min: -6,
-      max: 10,
-      startingValue: 2,
-      liftOnTie: false,
-      negativeMomentumCancels: true,
-    },
-    normalize: normalizeMomentumBurn,
-  },
-  {
-    name: "progressTracks",
-    type: "array",
-    description: "Labels of the progress tracks a character starts with.",
-    default: shippedProgressTracks,
-    normalize: (stored, fallback) =>
-      Array.isArray(stored) &&
-      stored.length > 0 &&
-      stored.every(
-        (track) => typeof track === "string" && track.trim().length > 0,
-      )
-        ? [...(stored as string[])]
-        : fallback,
-  },
-  {
-    name: "oracleThresholds",
-    type: "object",
-    description:
-      "Ask-the-oracle odds overridden to Datasworn oracle table ids, merged over the shipped ids.",
-    default: {},
-    normalize: normalizeOracleThresholds,
-  },
+  definitionFor("actionTotalCap"),
+  definitionFor("momentumBurn"),
+  definitionFor("progressTracks"),
+  definitionFor("oracleThresholds"),
 ];
+
+if (RULESET_SETTINGS.length !== RULESET_SETTING_DEFINITIONS.length) {
+  throw new Error(
+    "Shared ruleset settings and this registry disagree on the setting names",
+  );
+}
 
 const definitionsByName = new Map<string, AnyRulesetSettingDefinition>(
   RULESET_SETTINGS.map((setting) => [setting.name, setting]),

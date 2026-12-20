@@ -117,6 +117,7 @@ describe("getRulesetRow", () => {
         content: { _id: "mine", type: "ruleset" },
         settings: { actionTotalCap: 12 },
         copied_from: null,
+        updated_at: "2026-12-15T12:00:00.000Z",
       },
       error: null,
     };
@@ -125,7 +126,12 @@ describe("getRulesetRow", () => {
       id: "user-1",
       name: "Mine",
       source: "user",
+      updated_at: "2026-12-15T12:00:00.000Z",
     });
+    // The builder page applies proposals from the snapshot this read
+    // returns, so the exact updated_at it computed from must be in
+    // the selection (#321).
+    expect(state.selectedColumns[0]).toContain("updated_at");
     expect(state.queriedIds).toEqual(["user-1"]);
   });
 

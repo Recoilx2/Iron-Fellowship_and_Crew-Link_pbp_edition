@@ -103,13 +103,13 @@ module.exports = {
     {
       // The same ban for the Supabase edge functions (ticket #183): a bare
       // console call there could log ids, URLs or secrets. Server error
-      // lines go through logServerError from gm-assistant/log, which mints
+      // lines go through logServerError from _shared/ai/log, which mints
       // a reference and sanitizes every fragment. Exempt files: the log
       // helper itself, and the unit tests (which assert on captured log
       // calls).
       files: ["supabase/functions/**/*.ts"],
       excludedFiles: [
-        "supabase/functions/gm-assistant/log.ts",
+        "supabase/functions/_shared/ai/log.ts",
         "supabase/functions/**/*.test.ts",
       ],
       rules: {
@@ -119,7 +119,7 @@ module.exports = {
             selector:
               "CallExpression[callee.object.name='console'][callee.property.name=/^(error|warn|log|debug|info)$/]",
             message:
-              "Use logServerError from gm-assistant/log instead of a bare console.error/console.warn/console.log/console.debug/console.info.",
+              "Use logServerError from _shared/ai/log instead of a bare console.error/console.warn/console.log/console.debug/console.info.",
           },
           {
             // The computed form too: console["error"](...) gets past a
@@ -127,20 +127,20 @@ module.exports = {
             selector:
               "CallExpression[callee.object.name='console'][callee.computed=true][callee.property.value=/^(error|warn|log|debug|info)$/]",
             message:
-              "Use logServerError from gm-assistant/log instead of a bare console.error/console.warn/console.log/console.debug/console.info.",
+              "Use logServerError from _shared/ai/log instead of a bare console.error/console.warn/console.log/console.debug/console.info.",
           },
           {
             selector:
               "MemberExpression[object.name='console'][property.name=/^(error|warn|log|debug|info)$/]:not(CallExpression > MemberExpression.callee)",
             message:
-              "Do not pass console.error/console.warn/console.log/console.debug/console.info as a callback; use logServerError from gm-assistant/log.",
+              "Do not pass console.error/console.warn/console.log/console.debug/console.info as a callback; use logServerError from _shared/ai/log.",
           },
           {
             // The computed form of the same, e.g. .catch(console["error"]).
             selector:
               "MemberExpression[object.name='console'][computed=true][property.value=/^(error|warn|log|debug|info)$/]:not(CallExpression > MemberExpression.callee)",
             message:
-              "Do not pass console.error/console.warn/console.log/console.debug/console.info as a callback; use logServerError from gm-assistant/log.",
+              "Do not pass console.error/console.warn/console.log/console.debug/console.info as a callback; use logServerError from _shared/ai/log.",
           },
           ...quotedJsonPathKeySyntax,
         ],

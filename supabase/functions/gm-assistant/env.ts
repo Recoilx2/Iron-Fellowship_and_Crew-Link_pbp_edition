@@ -2,57 +2,15 @@
  * Deployment config and prompt text for the GM assistant function
  * (spec #10). Split out of `handler.ts` (ticket #151): everything here is
  * about what the operator configured and what the model is told, not about
- * requests or routing.
+ * requests or routing. The settings the other AI functions share (the
+ * upstream endpoint and key, the JWKS, the PostgREST base) live in the
+ * shared modules under `../_shared/ai/` (ticket #312); this file keeps
+ * the GM assistant's own env shape assembled from them and its prompt.
  */
+import type { JwkSet } from "../_shared/ai/caller.ts";
 
-/**
- * One RSA public JWK from the stack's JWKS: the half of the signing key
- * every verifier holds (ticket #152). GoTrue signs access tokens with the
- * matching private key; callers present RS256 tokens carrying its `kid`.
- */
-export interface RsaPublicJwk {
-  kty: "RSA";
-  kid: string;
-  alg: "RS256";
-  n: string;
-  e: string;
-}
-
-/** The parsed public JWKS: the keys tokens are verified against. */
-export type JwkSet = ReadonlyArray<RsaPublicJwk>;
-
-/**
- * Parses the JWT_JWKS environment value into the key set, or null when it
- * is missing or malformed. Null means nothing can be verified: the runtime
- * wiring refuses to start without it.
- */
-export function parseJwkSet(raw: string | undefined | null): JwkSet | null {
-  if (!raw) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  const keys = (parsed as { keys?: unknown } | null)?.keys;
-  if (!Array.isArray(keys) || keys.length === 0) return null;
-  const jwks: RsaPublicJwk[] = [];
-  for (const key of keys) {
-    const jwk = key as Partial<RsaPublicJwk> | null;
-    if (
-      jwk?.kty === "RSA" &&
-      typeof jwk.kid === "string" &&
-      jwk.kid !== "" &&
-      typeof jwk.n === "string" &&
-      jwk.n !== "" &&
-      typeof jwk.e === "string" &&
-      jwk.e !== ""
-    ) {
-      jwks.push({ kty: "RSA", kid: jwk.kid, alg: "RS256", n: jwk.n, e: jwk.e });
-    }
-  }
-  return jwks.length > 0 ? jwks : null;
-}
+export type { JwkSet, RsaPublicJwk } from "../_shared/ai/caller.ts";
+export type { UpstreamFetch } from "../_shared/ai/upstream.ts";
 
 /** Deployment config, built from the environment by the runtime wiring. */
 export interface GmAssistantEnv {
@@ -72,33 +30,6 @@ export interface GmAssistantEnv {
   anonKey: string;
   /** The site's own origin; the only origin CORS ever echoes. */
   siteUrl: string;
-}
-
-/**
- * Every outgoing call — PostgREST reads with the caller's JWT and the
- * upstream model calls with the server-side key. Tests inject a fake; the
- * runtime passes `fetch`.
- */
-export type UpstreamFetch = (
-  input: string | URL | Request,
-  init?: RequestInit,
-) => Promise<Response>;
-
-export const DEFAULT_CONTEXT_TOKENS = 8192;
-
-export function parseAllowedModels(raw: string): string[] | null {
-  const ids = raw
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-  return ids.length > 0 ? ids : null;
-}
-
-export function defaultContextTokens(raw: string): number {
-  const parsed = Number.parseInt(raw.trim(), 10);
-  return Number.isFinite(parsed) && parsed > 0
-    ? parsed
-    : DEFAULT_CONTEXT_TOKENS;
 }
 
 /**
