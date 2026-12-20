@@ -370,6 +370,24 @@ function makeFake(options: FakeOptions = {}): {
             controller.error(new Error("upstream connection reset"));
             return;
           }
+          // A real fetch body errors when its signal aborts, so a
+          // handler that aborts the upstream on a stream cancel
+          // rejects its parked read with that abort (#601 review).
+          if (signal?.aborted) {
+            controller.error(signal.reason ?? new Error("AbortError"));
+            return;
+          }
+          signal?.addEventListener(
+            "abort",
+            () => {
+              try {
+                controller.error(signal.reason ?? new Error("AbortError"));
+              } catch {
+                // Already closed or errored.
+              }
+            },
+            { once: true },
+          );
           for (const chunk of chunks) {
             controller.enqueue(
               encoder.encode(
@@ -380,6 +398,7 @@ function makeFake(options: FakeOptions = {}): {
               await new Promise((resolve) =>
                 setTimeout(resolve, options.chatDelayBetweenChunksMs),
               );
+              if (signal?.aborted) return;
             }
           }
           // Scripted tool calls stream after the text chunks, their
@@ -994,6 +1013,45 @@ describe("builder chat endpoint", () => {
       expect(((partial?.body as { content: string }).content ?? "").length).toBeGreaterThan(0);
       // A caller hang-up is the one failure that is never logged (#599).
       expect(logged).toEqual([]);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("treats a cancelled response stream as a hang-up, not an upstream failure (#599)", async () => {
+    const logged: string[] = [];
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    try {
+      const { fetchImpl, calls, abortedUpstream } = makeFake({
+        chatChunks: ["Part one ", "part two ", "part three"],
+        chatDelayBetweenChunksMs: 50,
+      });
+      const handle = createBuilderHandler(baseEnv(), fetchImpl);
+      // No signal on the request: the hang-up arrives only as a
+      // cancel of the response stream, never as req.signal abort.
+      const res = await handle(
+        chatRequest({ conversationId: CONVERSATION_ID, message: "tell me" }),
+      );
+      expect(res.status).toBe(200);
+      const reader = res.body!.getReader();
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      await reader.cancel().catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(abortedUpstream.current).toBe(true);
+      // A stream cancel is the caller hanging up: never logged (#599).
+      expect(logged).toEqual([]);
+      const partial = messageSaves(calls).find(
+        (call) => (call.body as { role: string }).role === "assistant",
+      );
+      expect((partial?.body as { stopped_partway: boolean }).stopped_partway).toBe(
+        true,
+      );
+      expect((partial?.body as { content: string }).content).toContain("Part one");
     } finally {
       errorSpy.mockRestore();
     }
