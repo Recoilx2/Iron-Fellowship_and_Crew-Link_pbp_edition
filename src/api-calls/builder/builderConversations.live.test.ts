@@ -233,7 +233,7 @@ describe.skipIf(!config)("builder conversations data layer end to end", () => {
     ).resolves.toBeNull();
     await expect(
       createBuilderConversation({ rulesetId })
-    ).rejects.toBeTruthy();
+    ).rejects.toMatchObject({ code: "42501" });
 
     // Direct reads return no rows.
     const conversations = await other.client
@@ -261,7 +261,7 @@ describe.skipIf(!config)("builder conversations data layer end to end", () => {
         role: "user",
         content: "Hello?",
       });
-    expect(messageAttempt.error).toBeTruthy();
+    expect(messageAttempt.error?.code).toBe("42501");
 
     const stateAttempt = await other.client
       .from(BUILDER_MESSAGES_TABLE)
@@ -339,7 +339,7 @@ describe.skipIf(!config)("builder conversations data layer end to end", () => {
         .from(BUILDER_MESSAGES_TABLE)
         .update({ proposal_state: target })
         .eq("id", reply.id);
-      expect(attempt.error).toBeTruthy();
+      expect(attempt.error?.code).toBe("23514");
     }
     expect(
       (await readMessagesAs(creator, conversationId))[0]?.proposal_state
@@ -360,7 +360,7 @@ describe.skipIf(!config)("builder conversations data layer end to end", () => {
       .from(BUILDER_MESSAGES_TABLE)
       .update({ proposal_state: "pending" })
       .eq("id", second.id);
-    expect(backToPending.error).toBeTruthy();
+    expect(backToPending.error?.code).toBe("23514");
 
     // The server may insert a proposal already invalid (decision #330),
     // and an invalid proposal moves nowhere.
@@ -374,7 +374,7 @@ describe.skipIf(!config)("builder conversations data layer end to end", () => {
       .from(BUILDER_MESSAGES_TABLE)
       .update({ proposal_state: "applied" })
       .eq("id", invalid.id);
-    expect(invalidToApplied.error).toBeTruthy();
+    expect(invalidToApplied.error?.code).toBe("23514");
 
     // An outcome is not an insert: applied/dismissed are reached by a
     // move from pending, never by inserting already-decided.
@@ -388,7 +388,7 @@ describe.skipIf(!config)("builder conversations data layer end to end", () => {
           proposal: { change: "add-move" },
           proposal_state: outcome,
         });
-      expect(attempt.error).toBeTruthy();
+      expect(attempt.error?.code).toBe("23514");
     }
   });
 });

@@ -391,6 +391,42 @@ describe.skipIf(!config)("applying a ruleset change (#320)", () => {
     ]);
   });
 
+  it("stores content keys in jsonb order, not the order they were sent in (#594)", { timeout: 120000 }, async () => {
+    const { creator } = await setUpPeople();
+    const row = await createUserRuleset(creator);
+
+    // jsonb does not keep a JS object's key order: it stores keys by
+    // length, then bytewise. Sent zeta/alpha/mid, storage reads back
+    // mid (3 letters), zeta (4), alpha (5) — so a position in a
+    // dictionary is a recorded index, never an order storage keeps.
+    const sent = {
+      _id: "mine",
+      type: "ruleset",
+      moves: {
+        zeta: { _id: "move_zeta", name: "Zeta" },
+        alpha: { _id: "move_alpha", name: "Alpha" },
+        mid: { _id: "move_mid", name: "Mid" },
+      },
+    };
+
+    await signInAs(creator);
+    await applyRulesetChange({
+      rulesetId: row.id,
+      content: sent,
+      settings: row.settings,
+      change: addMove,
+      before: null,
+      after: move,
+      expectedUpdatedAt: row.updated_at,
+    });
+
+    const after = await readRuleset(row.id);
+    expect(after.content).toEqual(sent);
+    expect(
+      Object.keys(after.content.moves as Record<string, unknown>)
+    ).toEqual(["mid", "zeta", "alpha"]);
+  });
+
   async function insertProposal(
     creator: LivePerson,
     rulesetId: string,

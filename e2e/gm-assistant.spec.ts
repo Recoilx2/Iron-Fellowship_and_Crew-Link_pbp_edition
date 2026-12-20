@@ -1,6 +1,5 @@
 import { test, expect } from "./test";
 import type { Locator } from "@playwright/test";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   campaignUrl,
   createCampaignAs,
@@ -8,6 +7,7 @@ import {
   deleteCampaignAsAdmin,
   deletePerson,
   joinCampaignAs,
+  resolveEnvFile,
   signInAs,
   stackConfig,
   type E2EPerson,
@@ -42,20 +42,6 @@ import {
 
 const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4011);
 const TEST_API_KEY = "sk-e2e-gm-assistant-key-001";
-
-/**
- * Where the stack copy's env file is. Playwright runs from the repo
- * root while `ENV_FILE` is written for `supabase/` (which `e2e.sh`
- * enforces and absolutizes before exporting): anchor a relative value
- * at the `supabase/` dir beside the `e2e/` dir instead of the test
- * runner's working directory, so the lookup works from anywhere.
- */
-function resolveEnvFile(value: string): string {
-  if (isAbsolute(value)) {
-    return value;
-  }
-  return resolve(dirname(__dirname), "supabase", basename(value));
-}
 
 /** Waits until two consecutive bounding-box reads are identical. */
 async function settled(locator: Locator): Promise<void> {
