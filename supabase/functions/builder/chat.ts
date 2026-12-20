@@ -64,6 +64,7 @@ import {
   type ChatHistoryMessage,
 } from "./summary.ts";
 import {
+  BUILDER_CHAT_PATH,
   BUILDER_MAX_MODEL_CALLS,
   BUILDER_STOPPED_AFTER_STEPS_MESSAGE,
   PROPOSE_CHANGE_TOOL_NAME,
@@ -520,6 +521,9 @@ export async function handleChat(
       let reply = "";
       let clientGone = false;
       let loopFailed = false;
+      // Why the follow-up call failed, for the log line the error
+      // event's reference points at (#591).
+      let loopFailureDetail = "";
       // Propose_change calls gathered step by step along the way,
       // saved with the finished reply's text once the loop ends.
       const pendingProposalCalls: AssembledToolCall[] = [];
@@ -679,15 +683,37 @@ export async function handleChat(
               signal: upstreamAbort.signal,
               tools: offeredTools,
             });
-          } catch {
+          } catch (error) {
             loopFailed = true;
+            loopFailureDetail = `upstream chat failed (${errorName(error)})`;
             break;
           }
           if (!nextUpstream.ok || !nextUpstream.body) {
             loopFailed = true;
+            loopFailureDetail = `upstream chat status ${nextUpstream.status}`;
             break;
           }
           currentUpstream = nextUpstream;
+        }
+        // A follow-up call failed (#591): the stream already opened
+        // with 200, so no status can carry this failure — send it as
+        // an error event with the logged reference, as a first-call
+        // failure reaches the creator (a clean [DONE] alone gave no
+        // reply, no failure and no reference). A caller who hung up
+        // is not logged: their abort is what failed the call.
+        if (loopFailed && !clientGone && !req.signal.aborted) {
+          const ref = mintReference();
+          logServerError("UPSTREAM_ERROR", loopFailureDetail, {
+            status: 502,
+            route: `${req.method} ${BUILDER_CHAT_PATH}`,
+            ref,
+          });
+          const event: BuilderStreamEvent = {
+            type: "error",
+            code: "UPSTREAM_ERROR",
+            ref,
+          };
+          enqueue(sseEvent(event));
         }
         // The loop finished naturally (a reply with no reads left,
         // or the step-limit note): check each propose_change call
