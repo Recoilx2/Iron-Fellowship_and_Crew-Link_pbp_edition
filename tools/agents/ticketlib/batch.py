@@ -8,10 +8,11 @@ import sys
 from .model import (
     ContractError, KW_BATCH, KW_BATCH_END, KW_INTEGRATION, active_batch, active_claim,
     batch_branch_has_commits, batch_pr_heads, ended_batch_targets, integration_branch, label_names,
-    SIG_LINE, blocked_by_line, dependency_entries, lint_ticket, now, parent_of, slug, touch_clashes,
+    SIG_LINE, dependency_entries, lint_ticket, now, parent_of, slug, touch_clashes,
 )
 from .github import file_ticket, report
 from .claims import batch_active, batch_frontier
+from .nextjob import load_prs
 from .planning import breakdown_problems, require_breakdown_approved, require_spec_approved
 from .tickets import check_problems, promote_issue
 
@@ -188,14 +189,15 @@ def cmd_batch(ctx, a):
                 report(problems, f"#{i['number']}")
                 raise ContractError(f"#{i['number']} fails its check; fix it before the batch starts")
         if not batch_frontier(ctx, issues):
-            waits = sorted({b for i in issues for b in blocked_by_line(i["body"]) if ctx.issue(b)["state"] == "OPEN"})
+            waits = sorted({b for i in issues for b in ctx.open_blockers(i)})
             raise ContractError(f"Nothing in the batch can be claimed yet: every ticket waits on an open "
                                 f"{', '.join(f'#{b}' for b in waits) or 'blocker'}")
         if not integ:
             integ = make_integration(ctx, a.spec, spec)
             print(f"Created {integ} for spec #{a.spec}.", file=sys.stderr)
+        prs = load_prs(ctx)
         for i in fresh:
-            promote_issue(ctx, i)
+            promote_issue(ctx, i, [spec], prs)
         target = f"batch/{a.spec}-{now().strftime('%Y%m%d%H%M')}"
         ctx.create_branch(target, integ)
         listing = ", ".join(f"#{n}" for n in nums)
@@ -228,9 +230,9 @@ def cmd_batch(ctx, a):
     landed = [f"#{i['number']}" for i in issues if ctx.status(i) == "landed-on-integration"]
     stuck = [f"#{i['number']}" for i in issues if ctx.status(i) != "landed-on-integration"]
     count = f"{len(landed)}/{len(issues)}"
-    probes = re.sub(r"\s+\d+/\d+\s*$", "", (a.probes or "").strip()) + " " + count
+    probes = (a.probes or "").strip()
     deps = landed_dependencies(ctx, target)
-    body = (f"Part of #{a.spec}\nProbes: {probes}\n\n## Summary\nBatch {target}: landed "
+    body = (f"Part of #{a.spec}\nProbes: {probes}\n\n## Summary\nBatch {target}: landed {count}: "
             f"{', '.join(landed) or 'none'}; not landed {', '.join(stuck) or 'none'}.\n\n## Evidence\n"
             f"Each ticket's PR carries its own Probes line; this PR's: {probes}.\n\n## Merge Danger\n"
             f"Two-way door: a merge commit into {integ}, revertible. Reaches every ticket listed above.\n\n"
@@ -244,7 +246,6 @@ def cmd_batch(ctx, a):
         out = ctx.r.run(["gh", "pr", "create", "--base", integ, "--head", target, "--title",
                          f"{target}: batch for #{a.spec}", "--body-file", "-"], write=True, input=body)
         print(out.strip() or "(dry run: batch PR not opened)")
-    print(f"Probes count is now computed by ticket.py: {count}.")
     # Post only the notes this run still owes: a retry after a partial failure
     # must finish the job without adding a second note to every ticket.
     for i in issues:
