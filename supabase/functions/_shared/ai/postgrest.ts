@@ -1,10 +1,13 @@
 /**
- * Every database read and write of the GM assistant function goes through
+ * Every database read and write of the AI functions goes through
  * PostgREST with the caller's JWT (spec #10), so the row-level security
  * rules stay the only gate; the service role is never used. Split out of
- * `handler.ts` (ticket #151).
+ * the GM assistant's `handler.ts` (ticket #151) and moved here (ticket
+ * #312) so the builder reads and writes the same way. Only the PostgREST
+ * base URL and anon key are needed, so any function's env object
+ * carrying them passes straight in.
  */
-import type { GmAssistantEnv, UpstreamFetch } from "./env.ts";
+import type { UpstreamFetch } from "./upstream.ts";
 
 export interface PostgrestOptions {
   method?: string;
@@ -12,8 +15,14 @@ export interface PostgrestOptions {
   prefer?: string;
 }
 
+/** The PostgREST settings every AI function's env carries. */
+export interface PostgrestConfig {
+  supabaseUrl: string;
+  anonKey: string;
+}
+
 export async function postgrest(
-  env: GmAssistantEnv,
+  env: PostgrestConfig,
   callerToken: string,
   path: string,
   fetchImpl: UpstreamFetch,
