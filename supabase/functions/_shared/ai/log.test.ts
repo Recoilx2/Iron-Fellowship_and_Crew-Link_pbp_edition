@@ -44,6 +44,19 @@ describe("logServerError", () => {
     ]);
   });
 
+  it("logs builder errors under the builder's name, not the assistant's", () => {
+    const lines = capturedLines();
+    const ref = logServerError("UPSTREAM_ERROR", "builder upstream failed", {
+      status: 502,
+      route: "POST /builder/chat",
+      ref: "ABC234",
+    });
+    expect(ref).toBe("ABC234");
+    expect(lines).toEqual([
+      "[builder] ref=ABC234 code=UPSTREAM_ERROR status=502 route=POST /builder/chat detail=builder upstream failed",
+    ]);
+  });
+
   it("omits the detail field when the caller passes no detail", () => {
     const lines = capturedLines();
     logServerError("REPLY_SAVE_FAILED", "");

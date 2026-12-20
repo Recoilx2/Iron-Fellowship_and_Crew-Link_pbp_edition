@@ -486,7 +486,9 @@ export async function handleChat(
         if (!saved) {
           // No conversation id here: the log line carries only the
           // reference, code and fixed text.
-          logServerError("REPLY_SAVE_FAILED", "builder reply save failed");
+          logServerError("REPLY_SAVE_FAILED", "builder reply save failed", {
+            route: `${req.method} ${BUILDER_CHAT_PATH}`,
+          });
         }
       },
       () => undefined,
@@ -742,6 +744,7 @@ export async function handleChat(
               logServerError(
                 "REPLY_SAVE_FAILED",
                 "builder proposal save failed",
+                { route: `${req.method} ${BUILDER_CHAT_PATH}` },
               );
             }
             const event: BuilderStreamEvent =

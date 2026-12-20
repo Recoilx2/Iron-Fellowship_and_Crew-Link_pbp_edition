@@ -50,19 +50,33 @@ export function savedProposalOf(
 /**
  * The wording of an apply refusal for the card: the database error's
  * own message -- naming the stale ruleset, say -- which the apply
- * call carries through for exactly this (#320), or a fixed sentence
- * when the failure carries none. Shared with the ruleset view's undo
- * refusals (#322), which are worded the same way.
+ * call carries through for exactly this (#320), or the builder's
+ * fixed failure text with its reference for any other failure
+ * (#592), as Dismiss already shows. A database refusal is the
+ * PostgREST error the apply call throws: a non-Error object whose
+ * `code` is the refusal's SQLSTATE. A network failure arrives in
+ * the same plain-object shape but with an empty code (postgrest-js
+ * builds it client-side), and any other thrown error carries no
+ * SQLSTATE at all; neither reaches the screen in its own wording.
+ * Shared with the ruleset view's undo refusals (#322), which are
+ * worded the same way.
  */
 export function refusalText(error: unknown): string {
-  const message = asRecord(error)?.message;
-  if (typeof message === "string" && message.trim().length > 0) {
-    return message;
+  if (!(error instanceof Error)) {
+    const record = asRecord(error);
+    const message = record?.message;
+    const code = record?.code;
+    if (
+      typeof message === "string" &&
+      message.trim().length > 0 &&
+      typeof code === "string" &&
+      code.trim().length > 0
+    ) {
+      return message;
+    }
   }
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
-  }
-  return "The change couldn't be applied.";
+  const failure = toBuilderFailure(error);
+  return withReference(failure.message, failure.ref);
 }
 
 /**
