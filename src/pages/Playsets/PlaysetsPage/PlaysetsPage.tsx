@@ -2,6 +2,7 @@ import {
   Alert,
   Box,
   Button,
+  Link,
   Stack,
   TextField,
   Typography,
@@ -14,6 +15,7 @@ import { PageLoadingBar } from "components/shared/PageLoadingBar";
 import { createPlayset } from "api-calls/playsets/createPlayset";
 import { listPlaysets } from "api-calls/playsets/listPlaysets";
 import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
+import { constructPlaysetPath } from "pages/Playsets/routes";
 import { useLoadCreatorDocuments, useLoadList } from "hooks/useLoadList";
 import { useStore } from "stores/store";
 
@@ -22,8 +24,8 @@ import { useStore } from "stores/store";
  * created it -- "creator removed" when their account is gone, "creator
  * unknown" once their profile has been read and holds no name, and no
  * label while that read is still in flight. Any signed-in user creates
- * a playset from a name; the new playset is its creator's. The
- * playset's own page arrives in a later ticket.
+ * a playset from a name; the new playset is its creator's. Each name
+ * opens that playset's own page (#362).
  */
 export function PlaysetsPage() {
   const uid = useStore((store) => store.auth.uid);
@@ -127,7 +129,9 @@ export function PlaysetsPage() {
                 >
                   <Stack>
                     <Typography variant={"subtitle1"} component={"h2"}>
-                      {playset.name}
+                      <Link href={constructPlaysetPath(playset.id)}>
+                        {playset.name}
+                      </Link>
                     </Typography>
                     {playset.description && (
                       <Typography variant={"body2"} color={"text.secondary"}>
