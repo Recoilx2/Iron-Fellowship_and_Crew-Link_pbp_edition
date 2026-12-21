@@ -29,25 +29,24 @@ const descriptorText = `E2E descriptor ${stamp}`;
 const troubleText = `E2E trouble ${stamp}`;
 const featuresText = `E2E features ${stamp}`;
 const noteText = `E2E public harbour note ${stamp}`;
+const gmNoteText = `E2E GM-only harbour note ${stamp}`;
 
-/** Base64 Yjs bytes for one paragraph with an italic word, as a note content row stores them. */
-function publicNoteContent(): string {
+/** Base64 Yjs bytes for one paragraph (one italic word when named), as a note content row stores them. */
+function noteContentBase64(text: string, italicWord?: string): string {
+  const content: Array<Record<string, unknown>> = italicWord
+    ? [
+        { type: "text", text: `${text} with ` },
+        {
+          type: "text",
+          text: italicWord,
+          marks: [{ type: "italic" }],
+        },
+        { type: "text", text: " aboard." },
+      ]
+    : [{ type: "text", text }];
   const pmJson: Record<string, unknown> = {
     type: "doc",
-    content: [
-      {
-        type: "paragraph",
-        content: [
-          { type: "text", text: `${noteText} with ` },
-          {
-            type: "text",
-            text: "emphasis",
-            marks: [{ type: "italic" }],
-          },
-          { type: "text", text: " aboard." },
-        ],
-      },
-    ],
+    content: [{ type: "paragraph", content }],
   };
   const doc = TiptapTransformer.toYdoc(pmJson, "default");
   return Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64");
@@ -115,9 +114,26 @@ test.describe("playset locations", () => {
 
     const content = await creator.client.from("playset_note_contents").insert({
       note_id: noteId,
-      content: publicNoteContent(),
+      content: noteContentBase64(noteText, "emphasis"),
     });
     failOn("note content", content.error?.message);
+
+    const gmNoteId = crypto.randomUUID();
+    const gmNote = await creator.client.from("playset_notes").insert({
+      id: gmNoteId,
+      playset_id: playsetId,
+      location_id: locationId,
+      gm_only: true,
+    });
+    failOn("GM-only note", gmNote.error?.message);
+
+    const gmContent = await creator.client
+      .from("playset_note_contents")
+      .insert({
+        note_id: gmNoteId,
+        content: noteContentBase64(gmNoteText),
+      });
+    failOn("GM-only note content", gmContent.error?.message);
   });
 
   test.afterAll(async () => {
@@ -150,6 +166,7 @@ test.describe("playset locations", () => {
     await expect(page.getByText(featuresText)).toBeVisible();
     await expect(page.getByText(noteText)).toBeVisible();
     await expect(page.locator("em", { hasText: "emphasis" })).toBeVisible();
+    await expect(page.getByText(gmNoteText)).toBeVisible();
   });
 
   test("another signed-in user's view has no Locations section", async ({

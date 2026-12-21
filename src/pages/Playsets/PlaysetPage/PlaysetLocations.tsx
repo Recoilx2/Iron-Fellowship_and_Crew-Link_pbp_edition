@@ -20,7 +20,8 @@ function noteMarkdown(content: string | null): string {
   }
   try {
     return yjsUpdateToMarkdown(decodeNoteContent(content));
-  } catch {
+  } catch (e) {
+    logError("PlaysetLocations noteMarkdown", e);
     return "";
   }
 }
