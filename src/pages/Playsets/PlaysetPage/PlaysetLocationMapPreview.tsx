@@ -12,7 +12,7 @@ import type { PlaysetLocationView } from "api-calls/playsets/_getRef";
 import { getPlaysetImageUrl } from "api-calls/playsets/playsetImages";
 import { logError } from "functions/errorReference";
 import type { LocationWithGMProperties } from "stores/world/currentWorld/locations/locations.slice.type";
-import { getConnections } from "components/features/worlds/Locations/LocationMap/LocationMap";
+import { getConnections } from "components/features/worlds/Locations/LocationMap/pathConnections";
 import {
   LocationMap as ILocationMap,
   MapBackgroundImageFit,

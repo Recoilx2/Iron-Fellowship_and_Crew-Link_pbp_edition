@@ -26,7 +26,6 @@ import { MapTool, MapTools, draggableMapTools } from "./MapTools.enum";
 import { MapToolChooser } from "./MapToolChooser";
 import { LocationItemAvatar } from "./LocationItemAvatar";
 import { checkIsLocationCell, getValidLocations } from "./checkIsLocationCell";
-import { LocationWithGMProperties } from "stores/world/currentWorld/locations/locations.slice.type";
 import { useIsOnCampaignPage } from "hooks/useIsOnCampaignPage";
 import { currentUserIsGm } from "stores/currentUserIsGm";
 import { TokenKind } from "api-calls/world/tokens/_token.type";
@@ -43,6 +42,7 @@ import {
   getMapLayout,
   isCellOutOfBounds,
 } from "./mapDimensions";
+import { getConnections } from "./pathConnections";
 
 export interface LocationMapProps {
   locationId: string;
@@ -809,51 +809,3 @@ export function LocationMap(props: LocationMapProps) {
   );
 }
 
-export const getConnections = (
-  mapItems: ILocationMap,
-  row: number,
-  col: number,
-  locationId: string,
-  locations: Record<string, LocationWithGMProperties>
-) => {
-  const isEvenRow = row % 2 === 0;
-
-  // Default connections
-  const connections: LocationHexagonProps["pathConnections"] = {
-    topLeft: false,
-    topRight: false,
-    left: false,
-    right: false,
-    bottomLeft: false,
-    bottomRight: false,
-  };
-
-  // Check if there is a hexagon in the given direction
-  const hasHexagon = (r: number, c: number): boolean => {
-    const entry = mapItems[r]?.[c];
-    if (!entry) return false;
-
-    if (entry.type === MapEntryType.Path) return true;
-    else if (entry.type === MapEntryType.Location)
-      return checkIsLocationCell(entry, locationId, locations);
-    return !!mapItems[r]?.[c]?.type;
-  };
-
-  if (isEvenRow) {
-    connections.topLeft = hasHexagon(row - 1, col - 1);
-    connections.topRight = hasHexagon(row - 1, col);
-    connections.left = hasHexagon(row, col - 1);
-    connections.right = hasHexagon(row, col + 1);
-    connections.bottomLeft = hasHexagon(row + 1, col - 1);
-    connections.bottomRight = hasHexagon(row + 1, col);
-  } else {
-    connections.topLeft = hasHexagon(row - 1, col);
-    connections.topRight = hasHexagon(row - 1, col + 1);
-    connections.left = hasHexagon(row, col - 1);
-    connections.right = hasHexagon(row, col + 1);
-    connections.bottomLeft = hasHexagon(row + 1, col);
-    connections.bottomRight = hasHexagon(row + 1, col + 1);
-  }
-
-  return connections;
-};
