@@ -148,6 +148,8 @@ export function PlaysetItemSection<View>(props: {
   /** e.g. "location" / "NPC" — names the item in the delete prompt and button. */
   noun: string;
   logTag: string;
+  /** The delete prompt's words, when the kind has no GM details, notes or images to lose. */
+  deleteDescription?: string;
   listItems: (params: { playsetId: string }) => Promise<View[]>;
   deleteItem: (view: View) => Promise<void>;
   itemIdOf: (view: View) => string;
@@ -189,7 +191,9 @@ export function PlaysetItemSection<View>(props: {
       const name = props.itemNameOf(view) || `this ${props.noun}`;
       confirm({
         title: `Delete ${name}`,
-        description: `Are you sure you want to delete this ${props.noun}? Its GM details, notes and images will be deleted too. This cannot be undone.`,
+        description:
+          props.deleteDescription ??
+          `Are you sure you want to delete this ${props.noun}? Its GM details, notes and images will be deleted too. This cannot be undone.`,
         confirmationText: "Delete",
         confirmationButtonProps: {
           variant: "contained",

@@ -1,0 +1,100 @@
+/**
+ * The pure range check for a random table (#366, spec #250): a table is
+ * named rows of a roll range (low, high) and result text over a die, and
+ * its ranges must cover every face of the die exactly once. A table with
+ * no die size set rolls a d100 (#483). This file depends on nothing and
+ * checks nothing else, so the browser (API modules, cards, edit form)
+ * and the builder server share the one check; the database does not
+ * check ranges (#483).
+ */
+
+/** One row of a random table: the roll range and its result text. */
+export interface RandomTableRow {
+  low: number;
+  high: number;
+  result: string;
+}
+
+/** What the range check reads off a random table. */
+export interface RandomTableRangesTable {
+  /** The die's size, or null/undefined for the default d100. */
+  dieSize?: number | null;
+  /** The table's rows, in the order they are stored. */
+  rows: readonly RandomTableRow[];
+}
+
+/** The range check's verdict: sound, or the first problem named. */
+export type RandomTableRangeCheck =
+  | { ok: true }
+  | { problem: string };
+
+function rangeText(row: RandomTableRow): string {
+  return row.low === row.high ? `${row.low}` : `${row.low}-${row.high}`;
+}
+
+/**
+ * Confirms a random table's ranges cover 1 to its die size (a d100 when
+ * the table sets no die size) without gaps or overlaps. The first
+ * problem found is named; a sound table answers `{ ok: true }`.
+ */
+export function checkRanges(
+  table: RandomTableRangesTable
+): RandomTableRangeCheck {
+  const dieSize = table.dieSize ?? 100;
+  if (!Number.isInteger(dieSize) || dieSize < 1) {
+    return {
+      problem: `Die size ${table.dieSize} is not a positive whole number.`,
+    };
+  }
+  for (const row of table.rows) {
+    if (!Number.isInteger(row.low) || !Number.isInteger(row.high)) {
+      return {
+        problem: `Range ${row.low}-${row.high} is not a whole-number range.`,
+      };
+    }
+    if (row.low > row.high) {
+      return {
+        problem: `Range ${rangeText(row)} starts after it ends.`,
+      };
+    }
+    if (row.low < 1) {
+      return {
+        problem: `Range ${rangeText(row)} starts before 1.`,
+      };
+    }
+    if (row.high > dieSize) {
+      return {
+        problem: `Range ${rangeText(row)} runs past the die size ${dieSize}.`,
+      };
+    }
+  }
+  const rows = [...table.rows].sort(
+    (a, b) => a.low - b.low || a.high - b.high
+  );
+  let expected = 1;
+  for (const row of rows) {
+    if (row.low > expected) {
+      return {
+        problem:
+          expected === row.low - 1
+            ? `Gap in ranges: no row covers ${expected}.`
+            : `Gap in ranges: no row covers ${expected}-${row.low - 1}.`,
+      };
+    }
+    if (row.low < expected) {
+      return {
+        problem: `Overlap in ranges: range ${rangeText(row)} overlaps the ranges before it.`,
+      };
+    }
+    expected = row.high + 1;
+  }
+  if (expected <= dieSize) {
+    return {
+      problem:
+        expected === dieSize
+          ? `Gap in ranges: no row covers ${expected}.`
+          : `Gap in ranges: no row covers ${expected}-${dieSize}.`,
+    };
+  }
+  return { ok: true };
+}

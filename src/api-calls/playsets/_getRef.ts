@@ -9,6 +9,7 @@
  */
 
 import { isRecord } from "functions/isRecord";
+import type { RandomTableRow } from "../../../supabase/functions/shared/randomTableRanges";
 
 export const PLAYSETS_TABLE = "playsets";
 
@@ -75,6 +76,9 @@ export const PLAYSET_NPC_GM_DETAILS_COLUMNS =
   "npc_id,goal,role,descriptor,disposition,activity,first_look,revealed_aspect,updated_at";
 export const PLAYSET_LORE_COLUMNS =
   "id,playset_id,name,image_filenames,icon,shared_with_players,tags,created_at,updated_at";
+export const PLAYSET_RANDOM_TABLES_TABLE = "playset_random_tables";
+export const PLAYSET_RANDOM_TABLE_COLUMNS =
+  "id,playset_id,name,shared_with_players,die_size,rows,created_at,updated_at";
 
 /**
  * One row of the playset locations table (#363), mirroring a world
@@ -137,6 +141,22 @@ export interface PlaysetLoreTableRow {
   icon: Record<string, unknown> | null;
   shared_with_players: boolean;
   tags: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * One row of the playset random tables table (#366): a name, a sharing
+ * flag, a die size (null is the default d100) and the ordered rows as a
+ * JSON array. Random tables have no notes, GM details or images.
+ */
+export interface PlaysetRandomTableTableRow {
+  id: string;
+  playset_id: string;
+  name: string;
+  shared_with_players: boolean;
+  die_size: number | null;
+  rows: RandomTableRow[];
   created_at: string;
   updated_at: string;
 }
@@ -386,6 +406,60 @@ export function readPlaysetLoreRow(
     icon,
     shared_with_players,
     tags,
+    created_at,
+    updated_at,
+  };
+}
+
+function isRandomTableRows(value: unknown): value is RandomTableRow[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.low === "number" &&
+        typeof item.high === "number" &&
+        typeof item.result === "string"
+    )
+  );
+}
+
+/** Reads one playset_random_tables row, or undefined when it is not shaped like one. */
+export function readPlaysetRandomTableRow(
+  value: unknown
+): PlaysetRandomTableTableRow | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const {
+    id,
+    playset_id,
+    name,
+    shared_with_players,
+    die_size,
+    rows,
+    created_at,
+    updated_at,
+  } = value;
+  if (
+    typeof id !== "string" ||
+    typeof playset_id !== "string" ||
+    typeof name !== "string" ||
+    typeof shared_with_players !== "boolean" ||
+    !isNumberOrNull(die_size) ||
+    !isRandomTableRows(rows) ||
+    typeof created_at !== "string" ||
+    typeof updated_at !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    id,
+    playset_id,
+    name,
+    shared_with_players,
+    die_size,
+    rows,
     created_at,
     updated_at,
   };
@@ -775,4 +849,36 @@ export interface PlaysetLoreView {
   lore: PlaysetLoreTableRow;
   publicNote: PlaysetLoreNoteView | undefined;
   gmOnlyNote: PlaysetLoreNoteView | undefined;
+}
+
+/**
+ * The writable random table fields, in the app's camelCase (#366). A
+ * field left undefined is not sent; null die size clears back to the
+ * default d100.
+ */
+export interface PlaysetRandomTableInput {
+  name?: string;
+  sharedWithPlayers?: boolean;
+  dieSize?: number | null;
+  rows?: RandomTableRow[];
+}
+
+const playsetRandomTableFieldToColumn: Record<
+  keyof PlaysetRandomTableInput,
+  string
+> = {
+  name: "name",
+  sharedWithPlayers: "shared_with_players",
+  dieSize: "die_size",
+  rows: "rows",
+};
+
+/** The random table columns one input names; fields left undefined stay unsent. */
+export function playsetRandomTableInputToColumns(
+  input: PlaysetRandomTableInput
+): Record<string, unknown> {
+  return definedPlaysetColumns(
+    input as Record<string, unknown>,
+    playsetRandomTableFieldToColumn
+  );
 }
