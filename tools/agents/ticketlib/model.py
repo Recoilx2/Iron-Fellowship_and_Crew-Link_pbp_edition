@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import fnmatch
 import re
+import shlex
 from pathlib import Path
 from typing import NamedTuple
 
@@ -114,12 +115,11 @@ KW_BREAKDOWN = "Breakdown review"   # `breakdown`: a fresh reviewer's verdict on
 
 KW_HELD = "Held"                    # `set <n> needs-triage`: the orchestrator holds a ready ticket out of triage
 KW_PAID_RUN = "Paid run"            # ticket.py ran an owner-approved paid run; one per approval
-KW_RERUN = "CI re-run"              # `rerun`: the failed CI jobs at a PR's head were run again; one per head commit
 
 
 # Keywords only ticket.py writes, and who may write the free-form notes.
 RESERVED = {KW_CLAIMED, KW_RELEASED, KW_RETRACTED, KW_HANDOFF, KW_REVIEWING, KW_APPROVED, KW_CHANGES,
-            KW_BATCH, KW_BATCH_END, KW_LANDED, KW_TRIED, KW_INTEGRATION, KW_BASE_MERGED, KW_PAID_RUN, KW_RERUN, "Completed",
+            KW_BATCH, KW_BATCH_END, KW_LANDED, KW_TRIED, KW_INTEGRATION, KW_BASE_MERGED, KW_PAID_RUN, "Completed",
             "Closed", "Ready", "Status", "Filed", "Blocked", "Resolved", KW_HELD, KW_SPEC_APPROVED, KW_BREAKDOWN}
 
 
@@ -437,9 +437,25 @@ def is_test_path(path: str) -> bool:
     return any(fnmatch.fnmatchcase(name, pat) for pat in TEST_NAME_PATTERNS)
 
 
+SCRIPT_RUNNERS = ("sh", "bash", "zsh", "python", "python3", "node", "ruby", "perl")
+
+
+def verify_script(command: str) -> str:
+    """The repo file a verify command runs (`sh tools/verify.sh` and `./tools/verify.sh` name `tools/verify.sh`), else ''."""
+    try:
+        words = shlex.split(command or "")
+    except ValueError:
+        return ""
+    words = words[1:] if words and words[0] in SCRIPT_RUNNERS else words
+    return words[0].removeprefix("./") if words and not words[0].startswith("-") else ""
+
+
 def is_test_file(path: str, project: dict) -> bool:
-    """`test_paths` globs from project.json when it lists any (a leading `**/` also matches the repo root),
-    else the contract's own test-path rule, which knows nested test folders."""
+    """The script the verify command runs (it is a test entry point), else `test_paths` globs from project.json
+    when it lists any (a leading `**/` also matches the repo root), else the contract's own test-path rule, which
+    knows nested test folders."""
+    if path == verify_script(project.get("verify_command") or ""):
+        return True
     own = [p for p in (project.get("test_paths") or []) if isinstance(p, str)]
     if not own:
         return is_test_path(path)
