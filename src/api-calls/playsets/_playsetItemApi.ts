@@ -15,10 +15,11 @@ import {
 
 /**
  * The shared body behind every playset item kind's API calls (#363
- * locations, #364 NPCs, later lore and plot steps): create, update,
- * delete-with-images, GM details, ensure-notes and list-with-notes
- * differ only in their table, columns, row reader, input mapper and
- * messages. Each kind's own module stays a thin wrapper passing those.
+ * locations, #364 NPCs, #365 lore, later plot steps): create, update,
+ * delete-with-images, GM details (where the kind has them),
+ * ensure-notes and list-with-notes differ only in their table,
+ * columns, row reader, input mapper and messages. Each kind's own
+ * module stays a thin wrapper passing those.
  */
 
 export interface PlaysetItemKind<Input, Row> {
@@ -274,12 +275,13 @@ export async function listPlaysetItems<Row extends { id: string }, GMRow>(
     table: string;
     columns: string;
     readRow: (value: unknown) => Row | undefined;
-    gmTable: string;
-    gmColumns: string;
-    gmIdColumn: string;
-    readGMRow: (value: unknown) => GMRow | undefined;
-    gmParentId: (row: GMRow) => string;
-    /** Notes column naming the item: "location_id" or "npc_id". */
+    /** GM details table, when this kind has one (lore does not). */
+    gmTable?: string;
+    gmColumns?: string;
+    gmIdColumn?: string;
+    readGMRow?: (value: unknown) => GMRow | undefined;
+    gmParentId?: (row: GMRow) => string;
+    /** Notes column naming the item: "location_id", "npc_id" or "lore_id". */
     parentColumn: string;
     noteParentId: (note: PlaysetNoteTableRow) => string | null;
   }
@@ -301,19 +303,27 @@ export async function listPlaysetItems<Row extends { id: string }, GMRow>(
   }
   const itemIds = items.map((item) => item.id);
 
-  const { data: gmData, error: gmError } = await client
-    .from(config.gmTable)
-    .select(config.gmColumns)
-    .in(config.gmIdColumn, itemIds);
-  if (gmError) {
-    throw new Error(`${config.gmTable} request failed: ${gmError.message}`);
-  }
-  const gmDetailsByItem = new Map(
-    (gmData ?? [])
+  const gmDetailsByItem = new Map<string, GMRow>();
+  if (
+    config.gmTable &&
+    config.gmColumns &&
+    config.gmIdColumn &&
+    config.readGMRow &&
+    config.gmParentId
+  ) {
+    const { data: gmData, error: gmError } = await client
+      .from(config.gmTable)
+      .select(config.gmColumns)
+      .in(config.gmIdColumn, itemIds);
+    if (gmError) {
+      throw new Error(`${config.gmTable} request failed: ${gmError.message}`);
+    }
+    for (const row of (gmData ?? [])
       .map(config.readGMRow)
-      .filter((row): row is GMRow => row !== undefined)
-      .map((row) => [config.gmParentId(row), row])
-  );
+      .filter((row): row is GMRow => row !== undefined)) {
+      gmDetailsByItem.set(config.gmParentId(row), row);
+    }
+  }
 
   const { data: noteData, error: noteError } = await client
     .from(PLAYSET_NOTES_TABLE)

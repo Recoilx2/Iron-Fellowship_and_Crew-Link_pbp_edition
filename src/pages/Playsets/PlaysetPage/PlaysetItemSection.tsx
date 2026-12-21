@@ -8,7 +8,7 @@ import { useResolvedPlaysetImageUrl } from "./useResolvedPlaysetImageUrl";
 
 /**
  * The pieces every playset item section shares (#363 locations,
- * #364 NPCs, later lore and plot steps): the load/confirm-delete
+ * #364 NPCs, #365 lore, later plot steps): the load/confirm-delete
  * section shell, GM detail lines, note rendering and stored images.
  * Each kind's section supplies its list/delete calls, its labels and
  * whatever only it shows (a location's map preview, an NPC's voice).

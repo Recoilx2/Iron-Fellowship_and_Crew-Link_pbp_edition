@@ -1,10 +1,11 @@
 /**
  * Identifiers for the playsets table and, since #363, a playset's
  * locations with their GM details and notes and, since #364, its NPCs
- * likewise, plus their row shapes and row parsing: this module owns
- * the table names, what a row looks like and how a raw row is read.
- * The data layer is the only place that names the backend tables;
- * stores, pages and components stay backend-free.
+ * likewise and, since #365, its lore, plus their row shapes and row
+ * parsing: this module owns the table names, what a row looks like
+ * and how a raw row is read. The data layer is the only place that
+ * names the backend tables; stores, pages and components stay
+ * backend-free.
  */
 
 import { isRecord } from "functions/isRecord";
@@ -63,7 +64,8 @@ export const PLAYSET_LOCATION_COLUMNS =
 export const PLAYSET_LOCATION_GM_DETAILS_COLUMNS =
   "location_id,fields,descriptor,trouble,location_features,updated_at";
 export const PLAYSET_NOTE_COLUMNS =
-  "id,playset_id,location_id,npc_id,gm_only,created_at,updated_at";
+  "id,playset_id,location_id,npc_id,lore_id,gm_only,created_at,updated_at";
+export const PLAYSET_LORE_TABLE = "playset_lore";
 export const PLAYSET_NPCS_TABLE = "playset_npcs";
 export const PLAYSET_NPC_GM_DETAILS_TABLE = "playset_npc_gm_details";
 
@@ -71,6 +73,8 @@ export const PLAYSET_NPC_COLUMNS =
   "id,playset_id,name,image_filenames,icon,shared_with_players,pronouns,species,last_location_id,character_connections,character_bonds,character_bond_progress,rank,callsign,voice,created_at,updated_at";
 export const PLAYSET_NPC_GM_DETAILS_COLUMNS =
   "npc_id,goal,role,descriptor,disposition,activity,first_look,revealed_aspect,updated_at";
+export const PLAYSET_LORE_COLUMNS =
+  "id,playset_id,name,image_filenames,icon,shared_with_players,tags,created_at,updated_at";
 
 /**
  * One row of the playset locations table (#363), mirroring a world
@@ -109,13 +113,30 @@ export interface PlaysetLocationGMDetailsTableRow {
   updated_at: string;
 }
 
-/** One row of the playset notes table (#363): one public and one GM-only note per location or NPC (#364). */
+/** One row of the playset notes table (#363): one public and one GM-only note per location, NPC (#364) or lore entry (#365). */
 export interface PlaysetNoteTableRow {
   id: string;
   playset_id: string;
   location_id: string | null;
   npc_id: string | null;
+  lore_id: string | null;
   gm_only: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * One row of the playset lore table (#365), mirroring a world lore
+ * row column for column.
+ */
+export interface PlaysetLoreTableRow {
+  id: string;
+  playset_id: string;
+  name: string;
+  image_filenames: string[];
+  icon: Record<string, unknown> | null;
+  shared_with_players: boolean;
+  tags: string[];
   created_at: string;
   updated_at: string;
 }
@@ -297,6 +318,7 @@ export function readPlaysetNoteRow(
     playset_id,
     location_id,
     npc_id,
+    lore_id,
     gm_only,
     created_at,
     updated_at,
@@ -306,6 +328,7 @@ export function readPlaysetNoteRow(
     typeof playset_id !== "string" ||
     !isStringOrNull(location_id) ||
     !isStringOrNull(npc_id) ||
+    !isStringOrNull(lore_id) ||
     typeof gm_only !== "boolean" ||
     typeof created_at !== "string" ||
     typeof updated_at !== "string"
@@ -317,7 +340,52 @@ export function readPlaysetNoteRow(
     playset_id,
     location_id,
     npc_id,
+    lore_id,
     gm_only,
+    created_at,
+    updated_at,
+  };
+}
+
+/** Reads one playset_lore row, or undefined when it is not shaped like one. */
+export function readPlaysetLoreRow(
+  value: unknown
+): PlaysetLoreTableRow | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const {
+    id,
+    playset_id,
+    name,
+    image_filenames,
+    icon,
+    shared_with_players,
+    tags,
+    created_at,
+    updated_at,
+  } = value;
+  if (
+    typeof id !== "string" ||
+    typeof playset_id !== "string" ||
+    typeof name !== "string" ||
+    !isStringArray(image_filenames) ||
+    !isRecordOrNull(icon) ||
+    typeof shared_with_players !== "boolean" ||
+    !isStringArray(tags) ||
+    typeof created_at !== "string" ||
+    typeof updated_at !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    id,
+    playset_id,
+    name,
+    image_filenames,
+    icon,
+    shared_with_players,
+    tags,
     created_at,
     updated_at,
   };
@@ -660,4 +728,51 @@ export interface PlaysetNPCView {
   gmDetails: PlaysetNPCGMDetailsTableRow | undefined;
   publicNote: PlaysetNPCNoteView | undefined;
   gmOnlyNote: PlaysetNPCNoteView | undefined;
+}
+
+/**
+ * The writable lore fields, in the app's camelCase, shared by the
+ * create and update calls (#365). A field left undefined is not sent.
+ */
+export interface PlaysetLoreInput {
+  name?: string;
+  imageFilenames?: string[];
+  icon?: Record<string, unknown> | null;
+  sharedWithPlayers?: boolean;
+  tags?: string[];
+}
+
+const playsetLoreFieldToColumn: Record<keyof PlaysetLoreInput, string> = {
+  name: "name",
+  imageFilenames: "image_filenames",
+  icon: "icon",
+  sharedWithPlayers: "shared_with_players",
+  tags: "tags",
+};
+
+/** The lore columns one input names; fields left undefined stay unsent. */
+export function playsetLoreInputToColumns(
+  input: PlaysetLoreInput
+): Record<string, unknown> {
+  return definedPlaysetColumns(
+    input as Record<string, unknown>,
+    playsetLoreFieldToColumn
+  );
+}
+
+/**
+ * One note of a lore entry as the Lore section reads it: its row and
+ * its saved Yjs bytes (null where nothing is saved yet), read through
+ * the Note document module like every other note's saved copy.
+ */
+export interface PlaysetLoreNoteView {
+  note: PlaysetNoteTableRow;
+  content: Uint8Array | null;
+}
+
+/** One playset lore entry with everything the creator's Lore section shows (#365). */
+export interface PlaysetLoreView {
+  lore: PlaysetLoreTableRow;
+  publicNote: PlaysetLoreNoteView | undefined;
+  gmOnlyNote: PlaysetLoreNoteView | undefined;
 }
