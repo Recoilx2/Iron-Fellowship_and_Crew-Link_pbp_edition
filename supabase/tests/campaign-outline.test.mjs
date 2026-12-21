@@ -60,6 +60,7 @@ describe("campaign outline migration (#131)", () => {
       "20261215130000_ruleset_changes.sql",
       "20261225000000_playsets.sql",
       "20261226000000_world_npc_voice.sql",
+      "20261227000000_world_introduction.sql",
     ]);
     // Later migrations (the search trigram index among them) sort after the
     // outline, so they are excluded here. Each new migration re-adds this

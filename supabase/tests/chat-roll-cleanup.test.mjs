@@ -74,6 +74,7 @@ describe("deleted-post cleanup and roll forgery migration (#120)", () => {
       "20261215130000_ruleset_changes.sql",
       "20261225000000_playsets.sql",
       "20261226000000_world_npc_voice.sql",
+      "20261227000000_world_introduction.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) => /^\d{14}_/.test(f) && f !== cleanupFile() && !landedLater.has(f)

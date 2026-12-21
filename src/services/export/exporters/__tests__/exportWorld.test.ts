@@ -62,6 +62,7 @@ describe("WorldExporter", () => {
       settingKey: "starforged",
       ownerIds: ["user-1"],
       newTruths: { truth: { selectedTruthOptionIndex: 1 } },
+      introduction: "The bell tolls for a changed harbor.",
       worldDescription: new Uint8Array([9]),
     });
     mocks.getAllNPCsForExport.mockResolvedValue([
@@ -111,6 +112,7 @@ describe("WorldExporter", () => {
     expect(JSON.parse(String(files[0].contents))).toMatchObject({
       id: "world-1",
       name: "World",
+      introduction: "The bell tolls for a changed harbor.",
       descriptionMarkdown: "markdown-9",
     });
     expect(JSON.parse(String(files[1].contents))).toMatchObject({
