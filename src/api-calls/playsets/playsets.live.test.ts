@@ -154,13 +154,25 @@ describe.skipIf(!config)("playsets table", () => {
     expect(insertError).toBeNull();
     rowIds.push(inserted.id);
 
-    // Signed out, nothing is readable.
+    // Signed out, nothing is readable: no row comes back, whether the
+    // read is refused or simply returns none.
     const anon = personClient(cfg);
     const anonRead = await anon
       .from("playsets")
       .select("id,name,creator")
       .eq("id", inserted.id);
     expect(anonRead.data ?? []).toEqual([]);
+
+    // Nor can a signed-out caller change or remove the row.
+    await anon
+      .from("playsets")
+      .update({ name: "Anon Takeover" })
+      .eq("id", inserted.id);
+    await anon.from("playsets").delete().eq("id", inserted.id);
+    expect(await readRowAsAdmin(inserted.id)).toMatchObject({
+      name: "My Playset",
+      creator: creator.userId,
+    });
 
     const anonInsert = await anon
       .from("playsets")

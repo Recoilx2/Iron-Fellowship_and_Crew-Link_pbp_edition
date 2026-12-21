@@ -74,12 +74,12 @@ export function PlaysetsPage() {
     }
   }, [playsets, loadUserDocuments]);
 
-  const creatorLabel = (playset: PlaysetTableRow): string | null => {
+  const creatorLabel = (playset: PlaysetTableRow): string => {
     if (playset.creator === null) {
       return "creator removed";
     }
     const creatorName = userMap[playset.creator]?.doc?.displayName;
-    return creatorName ? `by ${creatorName}` : null;
+    return creatorName ? `by ${creatorName}` : "creator unknown";
   };
 
   const handleCreate = async (e: React.FormEvent) => {

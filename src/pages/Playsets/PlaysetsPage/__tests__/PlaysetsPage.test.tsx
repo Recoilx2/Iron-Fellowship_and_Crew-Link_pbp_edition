@@ -107,6 +107,11 @@ describe("PlaysetsPage", () => {
         creator: "other-id",
       }),
       playsetRow({ id: "orphan-1", name: "Orphan Playset", creator: null }),
+      playsetRow({
+        id: "unknown-1",
+        name: "Unknown Creator Playset",
+        creator: "unknown-id",
+      }),
     ]);
 
     const view = await renderPage();
@@ -116,7 +121,12 @@ describe("PlaysetsPage", () => {
     expect(view.textContent).toContain("by Me Myself");
     expect(view.textContent).toContain("by Ada Other");
     expect(view.textContent).toContain("creator removed");
-    expect(loadUserDocuments).toHaveBeenCalledWith(["me", "other-id"]);
+    expect(view.textContent).toContain("creator unknown");
+    expect(loadUserDocuments).toHaveBeenCalledWith([
+      "me",
+      "other-id",
+      "unknown-id",
+    ]);
   });
 
   it("creates a playset from the name and reloads the list", async () => {
