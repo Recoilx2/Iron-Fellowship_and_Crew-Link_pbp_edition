@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { getSupabaseClient } from "config/supabase.config";
 import { createPlayset } from "api-calls/playsets/createPlayset";
 import { listPlaysets } from "api-calls/playsets/listPlaysets";
+import { updatePlayset } from "api-calls/playsets/updatePlayset";
 import {
   adminClient,
   createPerson,
@@ -140,6 +141,54 @@ describe.skipIf(!config)("playsets table", () => {
     await creator.client.from("playsets").delete().eq("id", inserted.id);
     expect(await readRowAsAdmin(inserted.id)).toBeNull();
     rowIds = rowIds.filter((id) => id !== inserted.id);
+  });
+
+  it("lets only the creator change the introduction", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const outsider = track(await createPerson(cfg, "outsider"));
+
+    const { data: inserted, error: insertError } = await creator.client
+      .from("playsets")
+      .insert({
+        name: "Introduced Playset",
+        creator: creator.userId,
+        introduction: "Original opening.",
+      })
+      .select()
+      .single();
+    expect(insertError).toBeNull();
+    rowIds.push(inserted.id);
+
+    // Another signed-in user cannot change the introduction, directly
+    // or through the playsets API call the page uses.
+    const outsiderUpdate = await outsider.client
+      .from("playsets")
+      .update({ introduction: "Taken-over opening." })
+      .eq("id", inserted.id)
+      .select();
+    expect(outsiderUpdate.data).toEqual([]);
+
+    await signSingletonInAs(outsider);
+    await expect(
+      updatePlayset({
+        playsetId: inserted.id,
+        introduction: "Taken-over opening.",
+      })
+    ).rejects.toThrow();
+    expect(await readRowAsAdmin(inserted.id)).toMatchObject({
+      introduction: "Original opening.",
+    });
+
+    // The creator's own introduction change lands through the API call.
+    await signSingletonInAs(creator);
+    const updated = await updatePlayset({
+      playsetId: inserted.id,
+      introduction: "A new opening.",
+    });
+    expect(updated.introduction).toBe("A new opening.");
+    expect(await readRowAsAdmin(inserted.id)).toMatchObject({
+      introduction: "A new opening.",
+    });
   });
 
   it("refuses a signed-out caller and a row naming another creator", { timeout: 60000 }, async () => {

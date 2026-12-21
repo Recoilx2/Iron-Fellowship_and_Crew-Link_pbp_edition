@@ -1,0 +1,285 @@
+/** @vitest-environment jsdom */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot, Root } from "react-dom/client";
+import { ThemeProvider, createTheme } from "@mui/material";
+
+(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const getPlaysetRow = vi.hoisted(() => vi.fn());
+const updatePlayset = vi.hoisted(() => vi.fn());
+const deletePlayset = vi.hoisted(() => vi.fn());
+const navigate = vi.hoisted(() => vi.fn());
+const confirm = vi.hoisted(() => vi.fn());
+
+vi.mock("react-router-dom", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("react-router-dom")>();
+  return {
+    ...actual,
+    useParams: () => ({ playsetId: "playset-1" }),
+    useNavigate: () => navigate,
+  };
+});
+vi.mock("api-calls/playsets/getPlaysetRow", () => ({
+  getPlaysetRow,
+}));
+vi.mock("api-calls/playsets/updatePlayset", () => ({
+  updatePlayset,
+}));
+vi.mock("api-calls/playsets/deletePlayset", () => ({
+  deletePlayset,
+}));
+vi.mock("material-ui-confirm", () => ({
+  useConfirm: () => confirm,
+}));
+vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
+vi.mock("components/shared/Layout/PageHeader", () => ({
+  PageHeader: (props: { label?: string; actions?: React.ReactNode }) => (
+    <div>
+      <h1>{props.label}</h1>
+      {props.actions}
+    </div>
+  ),
+}));
+vi.mock("components/shared/Layout/PageContent", () => ({
+  PageContent: (props: { children?: React.ReactNode }) => (
+    <div>{props.children}</div>
+  ),
+}));
+// The markdown editor and renderer are boundaries here: this suite proves
+// who may edit and what a save asks for, so the editor is a plain textarea
+// wired to the same props the real editor takes.
+vi.mock("components/shared/RichTextEditor/MarkdownEditor", () => ({
+  MarkdownEditor: (props: {
+    label: string;
+    content: string;
+    onChange: (markdown: string) => void;
+    onBlur: () => void;
+  }) => (
+    <textarea
+      aria-label={props.label}
+      value={props.content}
+      onChange={(e) => props.onChange(e.target.value)}
+      onBlur={props.onBlur}
+    />
+  ),
+}));
+vi.mock("components/shared/MarkdownRenderer", () => ({
+  MarkdownRenderer: (props: { markdown: string }) => (
+    <div>{props.markdown}</div>
+  ),
+}));
+
+type TestState = {
+  auth: { uid: string };
+};
+
+const state: TestState = {
+  auth: { uid: "me" },
+};
+vi.mock("stores/store", () => ({
+  useStore: (selector: (store: TestState) => unknown) => selector(state),
+}));
+
+import { PlaysetPage } from "../PlaysetPage";
+
+const theme = createTheme();
+
+function playsetRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "playset-1",
+    name: "My Playset",
+    creator: "me",
+    description: "A starter world.",
+    introduction: "Welcome to the opening.",
+    created_at: "2026-12-20T00:00:00.000Z",
+    updated_at: "2026-12-20T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("PlaysetPage", () => {
+  let root: Root | undefined;
+  let container: HTMLDivElement | undefined;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+    vi.clearAllMocks();
+    state.auth.uid = "me";
+    confirm.mockResolvedValue(undefined);
+  });
+
+  async function renderPage() {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <PlaysetPage />
+        </ThemeProvider>
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return container;
+  }
+
+  function fieldByLabel(view: HTMLElement, label: string): HTMLElement | null {
+    const labels = [...view.querySelectorAll("label")];
+    const match = labels.find((l) => l.textContent === label);
+    if (!match) {
+      return null;
+    }
+    const id = match.htmlFor;
+    return id
+      ? view.querySelector(`[id='${id}']`)
+      : match.parentElement?.querySelector("input, textarea") ?? null;
+  }
+
+  function setTextareaValue(textarea: HTMLTextAreaElement, value: string) {
+    const proto =
+      textarea.tagName === "TEXTAREA"
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    setter?.call(textarea, value);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  it("shows the creator the name, description and introduction editors and a delete action", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    expect(getPlaysetRow).toHaveBeenCalledWith({ playsetId: "playset-1" });
+    expect(view.textContent).toContain("My Playset");
+    expect(fieldByLabel(view, "Playset name")).not.toBeNull();
+    expect(fieldByLabel(view, "Description")).not.toBeNull();
+    expect(
+      view.querySelector("textarea[aria-label='Introduction']")
+    ).not.toBeNull();
+    const buttons = [...view.querySelectorAll("button")].map(
+      (b) => b.getAttribute("aria-label") ?? b.textContent
+    );
+    expect(buttons).toContain("Delete playset");
+  });
+
+  it("saves the creator's introduction, name and description edits on blur", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    updatePlayset.mockImplementation(
+      async (params: Record<string, unknown>) =>
+        playsetRow({ ...params, updated_at: "2026-12-20T00:01:00.000Z" })
+    );
+
+    const view = await renderPage();
+
+    const intro = view.querySelector<HTMLTextAreaElement>(
+      "textarea[aria-label='Introduction']"
+    );
+    expect(intro).not.toBeNull();
+    await act(async () => {
+      setTextareaValue(intro!, "A rewritten opening.");
+      intro!.dispatchEvent(new Event("focusout", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(updatePlayset).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+      introduction: "A rewritten opening.",
+    });
+
+    const name = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
+    expect(name).not.toBeNull();
+    await act(async () => {
+      setTextareaValue(name as unknown as HTMLTextAreaElement, "Renamed Playset");
+      name!.dispatchEvent(new Event("focusout", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(updatePlayset).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+      name: "Renamed Playset",
+    });
+
+    const description = fieldByLabel(
+      view,
+      "Description"
+    ) as HTMLTextAreaElement | null;
+    expect(description).not.toBeNull();
+    await act(async () => {
+      setTextareaValue(description!, "A new description.");
+      description!.dispatchEvent(new Event("focusout", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(updatePlayset).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+      description: "A new description.",
+    });
+  });
+
+  it("shows another signed-in user the name, description and introduction with no edit or delete controls", async () => {
+    state.auth.uid = "someone-else";
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("My Playset");
+    expect(view.textContent).toContain("A starter world.");
+    expect(view.textContent).toContain("Welcome to the opening.");
+    expect(fieldByLabel(view, "Playset name")).toBeNull();
+    expect(fieldByLabel(view, "Description")).toBeNull();
+    expect(
+      view.querySelector("textarea[aria-label='Introduction']")
+    ).toBeNull();
+    const buttons = [...view.querySelectorAll("button")].map(
+      (b) => b.getAttribute("aria-label") ?? b.textContent
+    );
+    expect(buttons).not.toContain("Delete playset");
+  });
+
+  it("deletes the playset for its creator after confirmation and returns to the playsets list", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    deletePlayset.mockResolvedValue(undefined);
+
+    const view = await renderPage();
+    const deleteButton = [...view.querySelectorAll("button")].find(
+      (b) => b.getAttribute("aria-label") === "Delete playset"
+    );
+    expect(deleteButton).not.toBeUndefined();
+
+    await act(async () => {
+      deleteButton!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(deletePlayset).toHaveBeenCalledWith({ playsetId: "playset-1" });
+    expect(navigate).toHaveBeenCalledWith("/playsets");
+  });
+
+  it("says the playset was not found when no row stands under the id", async () => {
+    getPlaysetRow.mockResolvedValue(undefined);
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("Playset not found");
+  });
+
+  it("shows the failure state when the playset read fails", async () => {
+    getPlaysetRow.mockRejectedValue(
+      new Error("playsets request failed: boom")
+    );
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("Error loading playset.");
+  });
+});
