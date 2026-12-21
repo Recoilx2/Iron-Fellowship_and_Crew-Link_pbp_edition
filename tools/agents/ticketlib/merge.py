@@ -11,13 +11,14 @@ from functools import partial
 from pathlib import Path
 
 from .model import (
-    BATCH, DEPENDENCY_MANIFESTS, SETUP, SHIP, ContractError, KW_BASE_MERGED, KW_CLEANUP, KW_LANDED, KW_RERUN, KW_SHIPPED,
-    TICKET, active_batch, closing_refs, field, keyword_comments, label_names, lint_pr, parse_duration, path_matches, pr_kind, status_of, strip_comments,
+    BATCH, SETUP, SHIP, ContractError, KW_BASE_MERGED, KW_CLEANUP, KW_LANDED, KW_SHIPPED,
+    TICKET, active_batch, closing_refs, keyword_comments, label_names, lint_pr, parse_duration, pr_kind, status_of, strip_comments,
 )
-from .approval import base_mismatch, closing_issues, own_pr, owner_gate, owner_gate_refusal, pr_files, valid_approval, wants_second
-from .verify import passing_receipt, scratch_worktree, verify_for_merge, verify_hint, write_receipt
+from .approval import (
+    base_mismatch, changes_at_head, closing_issues, own_pr, owner_gate, owner_gate_refusal, pr_conflicts, pr_files, valid_approval, wants_second,
+)
+from .verify import install_in, passing_receipt, scratch_worktree, verify_for_merge, verify_hint, write_receipt
 from .batch import standing_branch
-from .planning import spec_children
 from .rules import BACK, FIXES, Blocker
 from .session import run_tool
 from .tidy import cmd_tidy
@@ -72,6 +73,13 @@ def own_change_ids(r, wt: Path, old: str, new: str, base_tip: str) -> tuple[str,
     return patch_id(r, wt, old_base, old), patch_id(r, wt, base_tip, new)
 
 
+def conflict_how(base: str, head: str, ticket="<n>") -> str:
+    """Who clears a conflict between a PR's head and its base, and how: the one sentence `merge_base_in` and `merge_blockers` give."""
+    return (f"merge origin/{base} into {head} in its worktree, fix the conflicts, verify, push, then get a fresh review"
+            if pr_kind(head).aggregate else
+            f"send the ticket back so its implementer merges it in: `ticket.py set {ticket} ready-for-agent --note ...`")
+
+
 def merge_base_in(ctx, pr: dict) -> tuple[str, str]:
     """Merge the PR's base into its branch in a scratch worktree (never the implementer's),
     and push the merge commit. Refuses on any conflict, if the PR's own change differs
@@ -80,32 +88,20 @@ def merge_base_in(ctx, pr: dict) -> tuple[str, str]:
     n, base, head, old = pr["number"], pr["baseRefName"], pr["headRefName"], pr["headRefOid"]
     verify = (ctx.project.get("verify_command") or "").strip()   # cmd_merge refuses an empty one
     r = ctx.r
-    wt = ctx.root / ".work" / "tmp" / f"merge-pr{n}"
-    wt.parent.mkdir(parents=True, exist_ok=True)
-    r.run(["git", "worktree", "remove", "--force", str(wt)], check=False)
-    r.run(["git", "worktree", "add", "--detach", str(wt), f"origin/{head}"])
-    try:
+    with scratch_worktree(ctx, f"merge-pr{n}", f"origin/{head}") as wt:
         if not r.ok(["git", "-C", str(wt), "merge", "--no-edit", f"origin/{base}"]):
             r.run(["git", "-C", str(wt), "merge", "--abort"], check=False)
-            how = (f"merge origin/{base} into {head} in its worktree, fix the conflicts, verify, push, then get a fresh review"
-                   if pr_kind(head).aggregate else
-                   "send the ticket back so its implementer merges it in: `ticket.py set <n> ready-for-agent --note ...`")
-            raise ContractError(f"Merging '{base}' into '{head}' conflicts; {how}")
+            raise ContractError(f"Merging '{base}' into '{head}' conflicts; {conflict_how(base, head)}")
         new = r.run(["git", "-C", str(wt), "rev-parse", "HEAD"]).strip()
         before, after = own_change_ids(r, wt, old, new, f"origin/{base}")
         if before != after:
             raise ContractError(f"After merging '{base}', PR #{n}'s own change is no longer the approved diff "
                                 f"(patch-id {before} → {after}); it needs a new review")
-        install = (ctx.project.get("install_command") or "").strip()
-        deps = [f for ref in (f"origin/{base}", r.run(["git", "rev-parse", "HEAD"]).strip())   # the scratch tree borrows the caller's packages
-                for f in r.run(["git", "-C", str(wt), "diff", "--name-only", ref, new]).split()
-                if any(path_matches(f, p) for p in DEPENDENCY_MANIFESTS)]
+        more = ""
         try:
-            if install and deps:     # the scratch tree has no packages of its own
-                r.run(["sh", "-c", f"cd {shlex.quote(str(wt))} && {install}"])
+            more = install_in(ctx, wt, f"origin/{base}")
             r.run(["sh", "-c", f"cd {shlex.quote(str(wt))} && {verify}"])
         except ContractError as e:
-            more = "; set install_command in project.json so the scratch tree gets the PR's dependencies" if deps and not install else ""
             raise ContractError(f"Verify failed in a scratch worktree of '{head}' with '{base}' merged in; not merged: "
                                 f"{str(e)[-500:]}{more}\n{verify_hint()}")
         r.run(["git", "-C", str(wt), "push", "origin", f"HEAD:refs/heads/{head}"], write=True)
@@ -113,8 +109,6 @@ def merge_base_in(ctx, pr: dict) -> tuple[str, str]:
                                  "finished": dt.datetime.now(dt.timezone.utc).isoformat(),
                                  "last_line": f"verify passed with '{base}' merged in", "worktree": str(ctx.root)})
         return new, after
-    finally:
-        r.run(["git", "worktree", "remove", "--force", str(wt)], check=False)
 
 
 def minor_sync(ctx, pr: dict) -> str:
@@ -140,6 +134,15 @@ def minor_sync(ctx, pr: dict) -> str:
 
 def ci_refusal(n: int, failing: list[str]) -> str:
     return f"PR #{n} has checks that aren't green: {', '.join(failing)}"
+
+
+def fix_filed_since(ctx, pr: dict, note: dict) -> bool:
+    """Is a ticket filed `--from` the PR after `note` still open? Then its findings are being fixed."""
+    for c in pr.get("comments") or []:
+        found = re.match(r"Filed\s+#(\d+):", c.get("body") or "")
+        if found and c["createdAt"] > note["createdAt"] and (t := ctx.find_issue(int(found.group(1)))) and t["state"] == "OPEN":
+            return True
+    return False
 
 
 def merge_blockers(ctx, pr: dict, issues: list[dict], go_ahead: str = "", batch: bool = False, done: bool = False) -> list[Blocker]:
@@ -202,6 +205,8 @@ def merge_blockers(ctx, pr: dict, issues: list[dict], go_ahead: str = "", batch:
         matched, manifests, approved = owner_gate(ctx, pr, files)
         if not approved and not (go_ahead and kind is SHIP):     # the ship's go-ahead covers what the spec didn't clear
             yield B("owner-files", owner_gate_refusal(n, matched, manifests))
+        if not done and pr_conflicts(ctx, pr):
+            yield B("conflict", f"PR #{n} conflicts with '{base}' on GitHub; {conflict_how(base, head, fields['ticket'])}")
         if batch:
             targets = {active_batch(i["comments"], ctx.orch) for i in issues}
             if pr_kind(base) is not BATCH:
@@ -210,11 +215,15 @@ def merge_blockers(ctx, pr: dict, issues: list[dict], go_ahead: str = "", batch:
                 yield B("batch-target", f"Batch merge only into the batch's target; PR base is '{base}', "
                                         f"tickets' batch targets (set by the orchestrator) {targets or '{}'}")
         elif not valid_approval(pr, kind.own_verdict, issues, bool(second)):
-            yield B("ship-verdict" if kind is SHIP else "verdict",
-                    "No valid Approved: it must be the latest review, after any Changes requested, "
-                    "for the PR's current head commit"
-                    + ("" if kind.own_verdict else ", from a different role than the author")
-                    + (", from each of two reviewers (roles.reviewer2 is set; the second records `--second`)" if second else ""))
+            if asked := changes_at_head(pr) if kind.aggregate else None:    # asked for changes, and the head hasn't moved since
+                yield B("fixing" if fix_filed_since(ctx, pr, asked) else "changes",
+                        f"PR #{n}'s latest review asked for changes at its current head; a new review waits for the head to move")
+            else:
+                yield B("ship-verdict" if kind is SHIP else "verdict",
+                        "No valid Approved: it must be the latest review, after any Changes requested, "
+                        "for the PR's current head commit"
+                        + ("" if kind.own_verdict else ", from a different role than the author")
+                        + (", from each of two reviewers (roles.reviewer2 is set; the second records `--second`)" if second else ""))
         if base == ctx.main and kind is SHIP and spec and not done:      # a spec that ships again (the standing Small fixes) closes out each ship
             found = ctx.find_issue(int(spec.group(1)))
             if not found:
@@ -468,31 +477,11 @@ def cmd_merge(ctx, a):
         else:
             delete_remote_head(ctx, head)
     print(note)
-    if kind is BATCH and base != ctx.main and spec:
-        batch_merged_cue(ctx, int(spec.group(1)))
     if shipped:
         after_ship(ctx)
     if shipped or kind is SETUP:
         main_into_open_branches(ctx)
     return 0
-
-
-def batch_merged_cue(ctx, spec_n: int):
-    """After a batch PR lands on the spec's branch with more of the spec still to build: what to tell the owner.
-    Printing never fails the merge, and the last batch gets none (the ship text says it is ready)."""
-    try:
-        issues = ctx.mirror_or_gh(lambda m: m.issues("open", limit=300),
-                                  ["gh", "issue", "list", "--state", "open", "--limit", "300",
-                                   "--json", "number,title,body,labels,comments,state"])
-        spec = ctx.issue(spec_n)
-        left = [i for i in spec_children(spec, issues) if ctx.status(i) != "landed-on-integration"]
-    except (ContractError, OSError, KeyError):
-        return
-    if not left:
-        return
-    names = "; ".join(" ".join(i["title"].split())[:60] for i in left[:3]) + (f"; and {len(left) - 3} more" if len(left) > 3 else "")
-    print(f"Tell the owner: in one or two lines, what now works for spec '{spec['title']}' and what is next ({names}). "
-          "Add every Decisions entry from the Batch report (`ticket.py report` lists them), each with what it costs if wrong.")
 
 
 def post_shipped(ctx, spec_n: int, pr_n: int, sha: str, words: str | None):
@@ -546,72 +535,6 @@ def failing_checks(ctx, n: int) -> list[str]:
     if "no checks reported" in f"{err} {out}".lower():
         return []
     if "not accessible by personal access token" in f"{err} {out}".lower():
-        return failing_runs(ctx, n)
+        return []                                   # a token that can't read checks: local verify is the gate
     reason = err.strip() or out.strip() or f"gh exited {code}"
     raise ContractError(f"couldn't read CI checks for PR #{n}: {reason}. Fix gh auth or the network, then rerun.")
-
-
-def read_json(ctx, args: list[str]):
-    """A gh read's JSON, or None when the call failed or its output isn't JSON."""
-    code, out, err = ctx.r.run_result(args)
-    try:
-        return json.loads(out) if not code else None
-    except ValueError:
-        return None
-
-
-def head_runs(ctx, sha: str):
-    """The GitHub Actions runs on a commit ({"workflow_runs": [...]}), or None if they can't be read."""
-    return read_json(ctx, ["gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={sha}&per_page=100"])
-
-
-def run_bucket(r: dict) -> str | None:
-    """How `failing_checks` names a workflow run: pending, cancel or fail; None when it is fine."""
-    return ("pending" if r.get("status") != "completed" else "cancel" if r.get("conclusion") == "cancelled"
-            else None if r.get("conclusion") in ("success", "skipped", "neutral") else "fail")
-
-
-def failing_runs(ctx, n: int) -> list[str]:
-    """`failing_checks` for a fine-grained token, which can't be given the Checks API: the PR head's GitHub Actions
-    runs and commit statuses, read the same way (failed, cancelled or still running). Check runs from other apps
-    aren't seen."""
-    pr = read_json(ctx, ["gh", "pr", "view", str(n), "--json", "headRefOid"]) or {}
-    sha = pr.get("headRefOid") if isinstance(pr, dict) else None
-    runs = sha and head_runs(ctx, sha)
-    status = sha and read_json(ctx, ["gh", "api", f"repos/{{owner}}/{{repo}}/commits/{sha}/status"])
-    if not isinstance(runs, dict) or not isinstance(status, dict):
-        raise ContractError(f"couldn't read CI checks for PR #{n}: the token can't read the Checks API, and reading "
-                            "Actions runs and commit statuses failed too. Give the token Actions: Read-only and "
-                            "Commit statuses: Read-only, then rerun.")
-    out = []
-    for r in runs.get("workflow_runs") or []:
-        if bucket := run_bucket(r):
-            out.append(f"{r.get('name')} ({bucket})")
-    for s in status.get("statuses") or []:
-        bucket = {"pending": "pending", "failure": "fail", "error": "fail"}.get(s.get("state"))
-        if bucket:
-            out.append(f"{s.get('context')} ({bucket})")
-    return out
-
-
-def cmd_rerun(ctx, a):
-    """Run the failed CI jobs at a PR's head again (orchestrator), once per head commit: a second failure at
-    the same commit is real. The signed note on the PR is the only record."""
-    ctx.need_role("orchestrator", "re-run CI")
-    pr = ctx.pr(a.number)
-    sha = pr["headRefOid"]
-    if any(field(c["body"], "Head") == sha for c in keyword_comments(pr["comments"], KW_RERUN)):
-        raise ContractError(f"PR #{a.number}: CI was already re-run at {sha[:7]}, so a second failure there is real: "
-                            "read it (`gh run view <run> --log-failed`) and fix it on the branch")
-    runs = head_runs(ctx, sha)
-    if not isinstance(runs, dict):
-        raise ContractError(f"couldn't read the Actions runs at {sha[:7]} on PR #{a.number}: fix gh auth or the network "
-                            "(a fine-grained token needs Actions: Read-only), then rerun")
-    failed = [r for r in runs.get("workflow_runs") or [] if run_bucket(r) in ("fail", "cancel")]
-    if not failed:
-        raise ContractError(f"PR #{a.number}: no failed CI run at {sha[:7]} to re-run")
-    for r in failed:
-        ctx.r.run(["gh", "run", "rerun", str(r["id"]), "--failed"], write=True)
-    names = ", ".join(r.get("name") or str(r["id"]) for r in failed)
-    ctx.comment("pr", a.number, KW_RERUN, f"Head: {sha}\nRe-ran the failed jobs of: {names}")
-    print(f"re-ran the failed jobs of {names} on PR #{a.number} at {sha[:7]}")
