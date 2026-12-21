@@ -23,6 +23,7 @@ import { useUpdateQueryStringValueWithoutNavigation } from "hooks/useUpdateQuery
 import { useWorldPermissions } from "components/features/worlds/useWorldPermissions";
 import { LocationsSection } from "components/features/worlds/Locations";
 import { PlotStepsSection } from "components/features/worlds/PlotSteps";
+import { getIsWorldGM } from "api-calls/world/getIsWorldGM";
 
 enum TABS {
   DETAILS = "details",
@@ -71,11 +72,30 @@ export function WorldSheetPage() {
   // follows the same rule the database enforces: a world GM is an
   // owner or a GM of a campaign linked to this world. showGMFields
   // is not that rule -- it stays on for every co-op member and off
-  // for a linked campaign's GM arriving without the world.
-  const isWorldGM =
-    canEdit ||
-    (currentCampaign?.worldId === worldId &&
-      (currentCampaign?.gmIds?.includes(userId) ?? false));
+  // for a linked campaign's GM arriving without the world. The
+  // loaded campaign answers at once when there is one; the fetched
+  // linked-campaign check covers a direct visit or reload, where no
+  // campaign is loaded at all.
+  const isLoadedCampaignGM =
+    currentCampaign?.worldId === worldId &&
+    (currentCampaign?.gmIds?.includes(userId) ?? false);
+  const [isLinkedCampaignGM, setIsLinkedCampaignGM] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (worldId && userId && !canEdit && !isLoadedCampaignGM) {
+      getIsWorldGM(worldId, userId).then((value) => {
+        if (live) {
+          setIsLinkedCampaignGM(value);
+        }
+      });
+    } else {
+      setIsLinkedCampaignGM(false);
+    }
+    return () => {
+      live = false;
+    };
+  }, [worldId, userId, canEdit, isLoadedCampaignGM]);
+  const isWorldGM = canEdit || isLoadedCampaignGM || isLinkedCampaignGM;
 
   useEffect(() => {
     const timeout = setTimeout(() => {

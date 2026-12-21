@@ -4,7 +4,6 @@ import { PlotStep } from "types/PlotStep.type";
 
 export interface PlotStepsSliceData {
   plotStepMap: { [key: string]: PlotStep };
-  loading: boolean;
   error?: string;
 }
 

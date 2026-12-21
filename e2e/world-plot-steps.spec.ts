@@ -33,17 +33,20 @@ test.describe("world plot steps", () => {
   const thirdTitle = `E2E step three ${Date.now()} the fleet sails`;
   let stepIds: string[] = [];
   let gm: E2EPerson;
+  let campaignGM: E2EPerson;
   let player: E2EPerson;
   let people: E2EPerson[] = [];
 
   test.beforeAll(async () => {
     config = stackConfig();
     gm = await createPerson(config, "e2e-plot-steps-gm");
+    campaignGM = await createPerson(config, "e2e-plot-steps-campaign-gm");
     player = await createPerson(config, "e2e-plot-steps-player");
-    people = [gm, player];
-    // Guided: the founder creates the campaign; the player joins it.
-    // The GM owns the world, so the world page is the GM's surface.
-    campaignId = await createCampaignAs(gm, campaignName);
+    people = [gm, campaignGM, player];
+    // Co-op: its founder is a campaign GM. The owner GM owns the
+    // world; the campaign GM never does, so their Plot steps tab can
+    // only come from the linked campaign's GM roster.
+    campaignId = await createCampaignAs(campaignGM, campaignName, "coop");
     await joinCampaignAs(player, campaignId);
 
     worldId = crypto.randomUUID();
@@ -55,7 +58,7 @@ test.describe("world plot steps", () => {
     if (worldError) {
       throw new Error(`e2e: could not create world: ${worldError.message}`);
     }
-    const { error: linkError } = await gm.client
+    const { error: linkError } = await campaignGM.client
       .from("campaigns")
       .update({ world_id: worldId })
       .eq("id", campaignId);
@@ -200,6 +203,29 @@ test.describe("world plot steps", () => {
       await expect(
         page.getByRole("checkbox", { name: new RegExp(firstTitle) })
       ).toBeChecked();
+
+      // Unticking works too, and persists.
+      await page
+        .getByRole("checkbox", { name: new RegExp(firstTitle) })
+        .click();
+      await expect
+        .poll(
+          async () =>
+            (await savedSteps()).find((row) => row.id === stepIds[0])?.done,
+          { timeout: 30000 }
+        )
+        .toBe(false);
+
+      // A GM of the linked campaign who does not own the world sees
+      // the same tab on a direct visit to the world page.
+      await signInAs(page, config, campaignGM, `/worlds/${worldId}`);
+      await expect(
+        page.getByRole("tab", { name: "World Details" })
+      ).toBeVisible();
+      await openPlotStepsTab(page);
+      await expect
+        .poll(() => visibleStepTitles(page), { timeout: 30000 })
+        .toEqual([secondTitle, firstTitle, thirdTitle]);
 
       // A player in the linked campaign sees no Plot steps tab and no
       // step text, and the database returns no rows to them.

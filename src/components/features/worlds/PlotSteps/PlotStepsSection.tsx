@@ -29,8 +29,21 @@ export function PlotStepsSection() {
   const movePlotStep = useStore(
     (store) => store.worlds.currentWorld.currentWorldPlotSteps.movePlotStep
   );
+  const error = useStore(
+    (store) => store.worlds.currentWorld.currentWorldPlotSteps.error
+  );
 
   const steps = sortedPlotSteps(plotStepMap);
+
+  if (steps.length === 0 && error) {
+    return (
+      <Box sx={{ p: 2 }}>
+        <Typography color="error">
+          Plot steps could not be loaded.
+        </Typography>
+      </Box>
+    );
+  }
 
   if (steps.length === 0) {
     return (
