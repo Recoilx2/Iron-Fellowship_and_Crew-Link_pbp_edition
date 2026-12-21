@@ -157,7 +157,7 @@ test.describe("playset locations", () => {
     await signInAs(page, config, creator, `/playsets/${playsetId}`);
 
     await expect(
-      page.getByRole("heading", { name: "Locations" })
+      page.getByRole("heading", { name: "Locations", exact: true })
     ).toBeVisible();
     await expect(page.getByText(locationName)).toBeVisible();
     await expect(page.getByText("Not shared with players")).toBeVisible();
@@ -178,7 +178,7 @@ test.describe("playset locations", () => {
       page.getByRole("heading", { name: playsetName, exact: true })
     ).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Locations" })
+      page.getByRole("heading", { name: "Locations", exact: true })
     ).toHaveCount(0);
     await expect(page.getByText(locationName)).toHaveCount(0);
     await expect(page.getByText(descriptorText)).toHaveCount(0);
