@@ -430,6 +430,7 @@ export async function handleChat(
         try {
           controller.enqueue(encoder.encode(text));
         } catch {
+          // eslint-disable-next-line no-restricted-syntax -- a failed enqueue is a hang-up: the response stream is already cancelled or closed
           clientGone = true;
         }
       };
@@ -451,6 +452,7 @@ export async function handleChat(
         }
         buffer += decoder.decode();
       } catch {
+        // eslint-disable-next-line no-restricted-syntax -- a cancelled or aborted read is a hang-up; other read failures are filed as #609
         clientGone = true;
       } finally {
         stopHeartbeat();
@@ -460,6 +462,7 @@ export async function handleChat(
           if (!clientGone) enqueue("data: [DONE]\n\n");
           controller.close();
         } catch {
+          // eslint-disable-next-line no-restricted-syntax -- a close that throws means the caller already hung up and the stream is gone
           clientGone = true;
         }
         await finish(reply, clientGone || req.signal.aborted);
