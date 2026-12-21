@@ -67,7 +67,9 @@ test.describe("world plot steps", () => {
     }
 
     // Steps inserted out of order: the page must order by sort_order,
-    // not by insertion.
+    // not by insertion. Every row carries every column: PostgREST
+    // unions the keys across a multi-row insert, so a key missing on
+    // one row arrives as an explicit NULL, not the column default.
     const { data: steps, error: stepsError } = await gm.client
       .from("world_plot_steps")
       .insert([
@@ -78,8 +80,20 @@ test.describe("world plot steps", () => {
           details: "Only the GM knows the tide will turn.",
           sort_order: 30,
         },
-        { world_id: worldId, title: firstTitle, sort_order: 10 },
-        { world_id: worldId, title: secondTitle, sort_order: 20 },
+        {
+          world_id: worldId,
+          title: firstTitle,
+          summary: "",
+          details: "",
+          sort_order: 10,
+        },
+        {
+          world_id: worldId,
+          title: secondTitle,
+          summary: "",
+          details: "",
+          sort_order: 20,
+        },
       ])
       .select("id, title, sort_order");
     if (stepsError || !steps) {
