@@ -29,6 +29,7 @@ const fetchBuilderSettings = vi.hoisted(() => vi.fn());
 const saveBuilderSettings = vi.hoisted(() => vi.fn());
 const applyRulesetChange = vi.hoisted(() => vi.fn());
 const saveBuilderProposalState = vi.hoisted(() => vi.fn());
+const logError = vi.hoisted(() => vi.fn());
 
 // The builder data calls are the boundary this suite mocks; the shared
 // conversation thread and stream hook stay real, as do the builder
@@ -64,6 +65,11 @@ vi.mock("api-calls/rulesets/applyRulesetChange", () => ({
 vi.mock("api-calls/builder/saveBuilderProposalState", () => ({
   saveBuilderProposalState,
 }));
+vi.mock("functions/errorReference", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("functions/errorReference")>();
+  return { ...actual, logError };
+});
 
 import {
   BuilderConversationArea,
@@ -791,6 +797,27 @@ describe("BuilderConversationArea", () => {
 
     expect(modelPicker(view)).toBeNull();
     expect(view.textContent).toContain("Add a move.");
+    expect(logError).toHaveBeenCalledWith(
+      "BuilderConversationArea",
+      expect.any(Error)
+    );
+  });
+
+  it("logs nothing but still keeps the conversation when the builder is not set up", async () => {
+    stubServerReads([conversationRow()]);
+    fetchBuilderModels.mockRejectedValue(
+      new BuilderRequestError("NOT_SET_UP", "The builder request failed.", {
+        status: 503,
+        ref: "srv-ref-1",
+      })
+    );
+    serverMessages = [savedMessage({ content: "Add a move." })];
+
+    const view = await renderArea();
+
+    expect(modelPicker(view)).toBeNull();
+    expect(view.textContent).toContain("Add a move.");
+    expect(logError).not.toHaveBeenCalled();
   });
 
   it("hosts a pending proposal card and applies it through the apply function", async () => {
