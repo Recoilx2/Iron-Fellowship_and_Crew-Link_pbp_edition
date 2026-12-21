@@ -5,6 +5,7 @@ import { MarkdownEditor } from "components/shared/RichTextEditor/MarkdownEditor"
 import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
 import { PlaysetLocations } from "./PlaysetLocations";
 import { PlaysetNPCs } from "./PlaysetNPCs";
+import { PlaysetLore } from "./PlaysetLore";
 
 export interface PlaysetContentProps {
   playset: PlaysetTableRow;
@@ -22,8 +23,9 @@ export interface PlaysetContentProps {
  * creator edits them -- the description as a field saving on blur,
  * the introduction through the Markdown editor saving on blur (the
  * name is edited in the header). Below the introduction, the creator
- * alone sees the Locations section (#363) and the NPCs section (#364).
- * Later tickets add one section each below the introduction.
+ * alone sees the Locations section (#363), the NPCs section (#364)
+ * and the Lore section (#365). Later tickets add one section each
+ * below the introduction.
  */
 export function PlaysetContent(props: PlaysetContentProps) {
   const { playset, isCreator, onUpdate } = props;
@@ -88,6 +90,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
       </Box>
       {isCreator && <PlaysetLocations playsetId={playset.id} />}
       {isCreator && <PlaysetNPCs playsetId={playset.id} />}
+      {isCreator && <PlaysetLore playsetId={playset.id} />}
     </Stack>
   );
 }

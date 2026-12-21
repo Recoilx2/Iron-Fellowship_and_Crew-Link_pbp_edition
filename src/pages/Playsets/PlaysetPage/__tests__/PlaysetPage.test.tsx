@@ -15,6 +15,8 @@ const listPlaysetLocations = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const deletePlaysetLocation = vi.hoisted(() => vi.fn());
 const listPlaysetNPCs = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const deletePlaysetNPC = vi.hoisted(() => vi.fn());
+const listPlaysetLore = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const deletePlaysetLore = vi.hoisted(() => vi.fn());
 const navigate = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
 
@@ -47,6 +49,12 @@ vi.mock("api-calls/playsets/listPlaysetNPCs", () => ({
 }));
 vi.mock("api-calls/playsets/deletePlaysetNPC", () => ({
   deletePlaysetNPC,
+}));
+vi.mock("api-calls/playsets/listPlaysetLore", () => ({
+  listPlaysetLore,
+}));
+vi.mock("api-calls/playsets/deletePlaysetLore", () => ({
+  deletePlaysetLore,
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => confirm,
@@ -130,6 +138,7 @@ describe("PlaysetPage", () => {
     vi.clearAllMocks();
     listPlaysetLocations.mockResolvedValue([]);
     listPlaysetNPCs.mockResolvedValue([]);
+    listPlaysetLore.mockResolvedValue([]);
     state.auth.uid = "me";
     confirm.mockResolvedValue(undefined);
   });
@@ -287,12 +296,15 @@ describe("PlaysetPage", () => {
       (b) => b.getAttribute("aria-label") ?? b.textContent
     );
     expect(buttons).not.toContain("Delete playset");
-    // The Locations and NPCs sections are the creator's alone (#363,
-    // #364): they are not rendered and their content is never read.
+    // The Locations, NPCs and Lore sections are the creator's alone
+    // (#363, #364, #365): they are not rendered and their content is
+    // never read.
     expect(view.textContent).not.toContain("Locations");
     expect(listPlaysetLocations).not.toHaveBeenCalled();
     expect(view.textContent).not.toContain("NPCs");
     expect(listPlaysetNPCs).not.toHaveBeenCalled();
+    expect(view.textContent).not.toContain("Lore");
+    expect(listPlaysetLore).not.toHaveBeenCalled();
   });
 
   it("shows the creator the Locations section with GM details and notes as Markdown, and deletes a location from it", async () => {
@@ -424,6 +436,62 @@ describe("PlaysetPage", () => {
     expect(deletePlaysetNPC).toHaveBeenCalledWith({ npcId: "npc-1" });
     expect(view.textContent).not.toContain("Keep the harbour lights lit");
     expect(view.textContent).toContain("No NPCs yet.");
+  });
+
+  it("shows the creator the Lore section with tags and notes as Markdown, and deletes a lore entry from it", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetLore.mockResolvedValue([
+      {
+        lore: {
+          id: "lore-1",
+          playset_id: "playset-1",
+          name: "The Sunken Vault",
+          shared_with_players: false,
+          tags: ["harbour", "old"],
+          image_filenames: [],
+        },
+        publicNote: {
+          note: { id: "note-1", gm_only: false },
+          content: markdownToYjsUpdate("The vault lies under **harbour** water."),
+        },
+        gmOnlyNote: {
+          note: { id: "note-2", gm_only: true },
+          content: markdownToYjsUpdate("Only Miri knows the vault key."),
+        },
+      },
+    ]);
+    deletePlaysetLore.mockResolvedValue(undefined);
+
+    const view = await renderPage();
+
+    expect(listPlaysetLore).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+    expect(view.textContent).toContain("Lore");
+    expect(view.textContent).toContain("The Sunken Vault");
+    expect(view.textContent).toContain("Not shared with players");
+    expect(view.textContent).toContain("harbour");
+    expect(view.textContent).toContain("old");
+    // The notes arrive as saved Yjs bytes and show converted to Markdown.
+    expect(view.textContent).toContain("**harbour**");
+    expect(view.textContent).toContain("Only Miri knows the vault key.");
+
+    const deleteButton = [...view.querySelectorAll("button")].find(
+      (b) =>
+        b.getAttribute("aria-label") ===
+        "Delete lore entry The Sunken Vault"
+    );
+    expect(deleteButton).not.toBeUndefined();
+    await act(async () => {
+      deleteButton!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(deletePlaysetLore).toHaveBeenCalledWith({ loreId: "lore-1" });
+    expect(view.textContent).not.toContain("The Sunken Vault");
+    expect(view.textContent).toContain("No lore yet.");
   });
 
   it("deletes the playset for its creator after confirmation and returns to the playsets list", async () => {
