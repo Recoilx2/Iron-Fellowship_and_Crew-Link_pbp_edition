@@ -46,7 +46,7 @@ test.describe("world plot steps", () => {
     // Co-op: its founder is a campaign GM. The owner GM owns the
     // world; the campaign GM never does, so their Plot steps tab can
     // only come from the linked campaign's GM roster.
-    campaignId = await createCampaignAs(campaignGM, campaignName, "coop");
+    campaignId = await createCampaignAs(campaignGM, campaignName, "co-op");
     await joinCampaignAs(player, campaignId);
 
     worldId = crypto.randomUUID();

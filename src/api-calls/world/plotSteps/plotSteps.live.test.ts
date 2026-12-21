@@ -114,23 +114,25 @@ describe.skipIf(!config)("world plot steps end to end", () => {
     await signOut();
     await signInAs(campaignGM);
     const streamed: Array<{ id: string; step: PlotStep }> = [];
-    unsubscribes.push(
-      listenToPlotSteps(
-        worldId,
-        (id, step) => {
-          const entry = streamed.find((item) => item.id === id);
-          if (entry) entry.step = step;
-          else streamed.push({ id, step });
-        },
-        (id) => {
-          const index = streamed.findIndex((item) => item.id === id);
-          if (index >= 0) streamed.splice(index, 1);
-        },
-        (error) => {
-          throw error;
-        }
-      )
+    // Listener errors never throw here: the channel closes when the
+    // singleton's identity later switches, and a throw from onError
+    // escapes as an unhandled error that fails the whole run. The
+    // row assertions below are the proof; a dead channel fails them
+    // by timeout instead.
+    const stopGMListener = listenToPlotSteps(
+      worldId,
+      (id, step) => {
+        const entry = streamed.find((item) => item.id === id);
+        if (entry) entry.step = step;
+        else streamed.push({ id, step });
+      },
+      (id) => {
+        const index = streamed.findIndex((item) => item.id === id);
+        if (index >= 0) streamed.splice(index, 1);
+      },
+      () => {}
     );
+    unsubscribes.push(stopGMListener);
     await waitFor(() => (streamed.length >= 3 ? streamed : null));
     expect(
       streamed
@@ -155,6 +157,9 @@ describe.skipIf(!config)("world plot steps end to end", () => {
         ? streamed
         : null
     );
+    // Stop listening before the singleton switches identity below:
+    // a channel riding a mid-stream switch closes and reports it.
+    stopGMListener();
 
     // The owner reads the same rows back: done tick and new order hold.
     const ownerRows = await owner.client
@@ -203,16 +208,13 @@ describe.skipIf(!config)("world plot steps end to end", () => {
 
     // The player's listener never sees a step the owner adds live.
     const heard: string[] = [];
-    unsubscribes.push(
-      listenToPlotSteps(
-        worldId,
-        (id) => heard.push(id),
-        () => {},
-        (error) => {
-          throw error;
-        }
-      )
+    const stopPlayerListener = listenToPlotSteps(
+      worldId,
+      (id) => heard.push(id),
+      () => {},
+      () => {}
     );
+    unsubscribes.push(stopPlayerListener);
     await new Promise((resolve) => setTimeout(resolve, 2000));
     const liveInsert = await owner.client.from("world_plot_steps").insert({
       world_id: worldId,
@@ -222,6 +224,7 @@ describe.skipIf(!config)("world plot steps end to end", () => {
     expect(liveInsert.error).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 3000));
     expect(heard).toEqual([]);
+    stopPlayerListener();
 
     // Cleanup: the owner deletes the world; the steps cascade away.
     await signOut();
