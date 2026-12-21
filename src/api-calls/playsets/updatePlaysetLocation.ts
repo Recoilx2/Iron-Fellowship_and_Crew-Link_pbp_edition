@@ -1,5 +1,3 @@
-import { getSupabaseClient } from "config/supabase.config";
-import { createApiFunction } from "api-calls/createApiFunction";
 import {
   PLAYSET_LOCATION_COLUMNS,
   PLAYSET_LOCATIONS_TABLE,
@@ -8,6 +6,7 @@ import {
   type PlaysetLocationInput,
   type PlaysetLocationTableRow,
 } from "./_getRef";
+import { updatePlaysetItem, type PlaysetItemKind } from "./_playsetItemApi";
 
 /**
  * Updates one playset location (#363) and returns the row as it now
@@ -16,34 +15,27 @@ import {
  * caller's own playsets, so anyone else's row comes back as a failed
  * read. Any failure throws and takes the usual generic message.
  */
-export const updatePlaysetLocation = createApiFunction<
-  { locationId: string } & PlaysetLocationInput,
+const locationKind: PlaysetItemKind<
+  PlaysetLocationInput,
   PlaysetLocationTableRow
->(async (params) => {
-  const { locationId, ...input } = params;
-  if (input.name !== undefined) {
-    const name = input.name.trim();
-    if (!name) {
-      throw new Error("A playset location needs a name.");
-    }
-    input.name = name;
-  }
-  const columns = playsetLocationInputToColumns(input);
-  if (Object.keys(columns).length === 0) {
-    throw new Error("Nothing to update on the playset location.");
-  }
-  const { data, error } = await getSupabaseClient()
-    .from(PLAYSET_LOCATIONS_TABLE)
-    .update(columns)
-    .eq("id", locationId)
-    .select(PLAYSET_LOCATION_COLUMNS)
-    .single();
-  if (error) {
-    throw error;
-  }
-  const row = readPlaysetLocationRow(data);
-  if (!row) {
-    throw new Error("Failed to update playset location.");
-  }
-  return row;
-}, "Failed to update playset location.");
+> = {
+  table: PLAYSET_LOCATIONS_TABLE,
+  columns: PLAYSET_LOCATION_COLUMNS,
+  inputToColumns: playsetLocationInputToColumns,
+  readRow: readPlaysetLocationRow,
+  label: "playset location",
+  createFailure: "Failed to create playset location.",
+  updateFailure: "Failed to update playset location.",
+};
+
+export const updatePlaysetLocation = updatePlaysetItem<
+  { locationId: string } & PlaysetLocationInput,
+  PlaysetLocationInput,
+  PlaysetLocationTableRow
+>(
+  locationKind,
+  (params) => params.locationId,
+  // The input mappers send only their mapped fields, so the id key
+  // riding along on params is never sent.
+  (params) => params
+);

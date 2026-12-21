@@ -1,5 +1,3 @@
-import { getSupabaseClient } from "config/supabase.config";
-import { createApiFunction } from "api-calls/createApiFunction";
 import {
   PLAYSET_LOCATION_COLUMNS,
   PLAYSET_LOCATIONS_TABLE,
@@ -8,6 +6,7 @@ import {
   type PlaysetLocationInput,
   type PlaysetLocationTableRow,
 } from "./_getRef";
+import { createPlaysetItem, type PlaysetItemKind } from "./_playsetItemApi";
 
 /**
  * Adds one location (#363) to a playset the caller created and returns
@@ -17,27 +16,17 @@ import {
  * location from another playset. Any failure throws and takes the
  * usual generic message.
  */
-export const createPlaysetLocation = createApiFunction<
-  { playsetId: string } & PlaysetLocationInput,
+const locationKind: PlaysetItemKind<
+  PlaysetLocationInput,
   PlaysetLocationTableRow
->(async (params) => {
-  const { playsetId, ...input } = params;
-  const name = input.name?.trim() ?? "";
-  if (!name) {
-    throw new Error("A playset location needs a name.");
-  }
-  const columns = playsetLocationInputToColumns({ ...input, name });
-  const { data, error } = await getSupabaseClient()
-    .from(PLAYSET_LOCATIONS_TABLE)
-    .insert({ playset_id: playsetId, ...columns })
-    .select(PLAYSET_LOCATION_COLUMNS)
-    .single();
-  if (error) {
-    throw error;
-  }
-  const row = readPlaysetLocationRow(data);
-  if (!row) {
-    throw new Error("Failed to create playset location.");
-  }
-  return row;
-}, "Failed to create playset location.");
+> = {
+  table: PLAYSET_LOCATIONS_TABLE,
+  columns: PLAYSET_LOCATION_COLUMNS,
+  inputToColumns: playsetLocationInputToColumns,
+  readRow: readPlaysetLocationRow,
+  label: "playset location",
+  createFailure: "Failed to create playset location.",
+  updateFailure: "Failed to update playset location.",
+};
+
+export const createPlaysetLocation = createPlaysetItem(locationKind);

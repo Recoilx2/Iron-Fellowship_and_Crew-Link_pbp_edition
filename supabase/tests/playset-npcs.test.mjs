@@ -67,8 +67,44 @@ describe("playset NPCs migration (#364)", () => {
     const sql = text();
     assert.match(
       sql,
-      /playset_npcs_last_location_same_playset|last location[\s\S]{0,400}same playset/i,
+      /CREATE TRIGGER\s+playset_npcs_last_location_same_playset/i,
       "no guard keeps a last location in the same playset"
+    );
+    assert.match(
+      sql,
+      /reject_playset_npc_last_location_other_playset[\s\S]{0,600}l\.playset_id\s*=\s*NEW\.playset_id/,
+      "the last-location guard does not check the location's playset"
+    );
+    assert.match(
+      sql,
+      /CREATE TRIGGER\s+playset_npcs_playset_immutable/i,
+      "no guard refuses moving an NPC to another playset"
+    );
+  });
+
+  it("drops the locations migration's real one-location check by name", () => {
+    const sql = text();
+    // PostgreSQL auto-names the single-column check
+    // playset_notes_location_id_check; dropping a differently named
+    // constraint is a no-op and every NPC note then violates it.
+    assert.match(
+      sql,
+      /DROP CONSTRAINT IF EXISTS\s+playset_notes_location_id_check/i,
+      "the old location-only check is not dropped under its real name"
+    );
+    assert.ok(
+      !/DROP CONSTRAINT IF EXISTS\s+playset_notes_check\s*;/i.test(sql),
+      "the migration still only drops the non-existent playset_notes_check"
+    );
+    assert.match(
+      sql,
+      /ADD CONSTRAINT\s+playset_notes_one_parent\s+CHECK\s*\(\s*num_nonnulls\(\s*location_id\s*,\s*npc_id\s*\)\s*=\s*1\s*\)/i,
+      "no one-parent check widened to location-or-NPC is added"
+    );
+    assert.match(
+      sql,
+      /conrelid\s*=\s*'public\.playset_notes'::regclass/,
+      "the re-run guard is not scoped to playset_notes"
     );
   });
 

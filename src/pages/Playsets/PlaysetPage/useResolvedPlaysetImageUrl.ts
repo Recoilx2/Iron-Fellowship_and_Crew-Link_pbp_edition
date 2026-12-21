@@ -33,7 +33,7 @@ export function useResolvedPlaysetImageUrl(
         setResolved({ key, url });
       })
       .catch((e) => {
-        logError("PlaysetLocationImages", e);
+        logError("useResolvedPlaysetImageUrl", e);
       });
     return () => {
       cancelled = true;

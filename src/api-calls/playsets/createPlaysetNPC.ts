@@ -1,13 +1,12 @@
-import { getSupabaseClient } from "config/supabase.config";
-import { createApiFunction } from "api-calls/createApiFunction";
 import {
-  PLAYSET_NPCS_TABLE,
   PLAYSET_NPC_COLUMNS,
+  PLAYSET_NPCS_TABLE,
   playsetNPCInputToColumns,
   readPlaysetNPCRow,
   type PlaysetNPCInput,
   type PlaysetNPCTableRow,
 } from "./_getRef";
+import { createPlaysetItem, type PlaysetItemKind } from "./_playsetItemApi";
 
 /**
  * Adds one NPC (#364) to a playset the caller created and returns its
@@ -16,27 +15,14 @@ import {
  * creator write, and the database refuses a last location from another
  * playset. Any failure throws and takes the usual generic message.
  */
-export const createPlaysetNPC = createApiFunction<
-  { playsetId: string } & PlaysetNPCInput,
-  PlaysetNPCTableRow
->(async (params) => {
-  const { playsetId, ...input } = params;
-  const name = input.name?.trim() ?? "";
-  if (!name) {
-    throw new Error("A playset NPC needs a name.");
-  }
-  const columns = playsetNPCInputToColumns({ ...input, name });
-  const { data, error } = await getSupabaseClient()
-    .from(PLAYSET_NPCS_TABLE)
-    .insert({ playset_id: playsetId, ...columns })
-    .select(PLAYSET_NPC_COLUMNS)
-    .single();
-  if (error) {
-    throw error;
-  }
-  const row = readPlaysetNPCRow(data);
-  if (!row) {
-    throw new Error("Failed to create playset NPC.");
-  }
-  return row;
-}, "Failed to create playset NPC.");
+const npcKind: PlaysetItemKind<PlaysetNPCInput, PlaysetNPCTableRow> = {
+  table: PLAYSET_NPCS_TABLE,
+  columns: PLAYSET_NPC_COLUMNS,
+  inputToColumns: playsetNPCInputToColumns,
+  readRow: readPlaysetNPCRow,
+  label: "playset NPC",
+  createFailure: "Failed to create playset NPC.",
+  updateFailure: "Failed to update playset NPC.",
+};
+
+export const createPlaysetNPC = createPlaysetItem(npcKind);

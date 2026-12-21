@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { getSupabaseClient } from "config/supabase.config";
 import { encodeNoteContent } from "api-calls/notes/noteContent";
 import { createPlaysetLocation } from "api-calls/playsets/createPlaysetLocation";
 import { deletePlaysetLocation } from "api-calls/playsets/deletePlaysetLocation";
@@ -19,23 +18,15 @@ import {
   type LivePerson,
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
+import {
+  insertPlaysetAs,
+  readAsAdmin,
+  setNoteContentAs,
+  signSingletonInAs,
+  signSingletonOut,
+} from "api-calls/testing/playsetLiveHarness";
 
 const config = liveStackConfig();
-
-// The playset locations API calls read through the data-layer singleton,
-// so the live calls below sign that client in as the acting person, as
-// the app's signed-in client would.
-async function signSingletonInAs(person: LivePerson): Promise<void> {
-  const { error } = await getSupabaseClient().auth.signInWithPassword({
-    email: person.email,
-    password: person.password,
-  });
-  if (error) throw error;
-}
-
-async function signSingletonOut(): Promise<void> {
-  await getSupabaseClient().auth.signOut();
-}
 
 // Seam under test: the playset locations tables and their API calls
 // (#363). The creator writes and reads locations, GM details, notes and
@@ -73,40 +64,6 @@ describe.skipIf(!config)("playset locations table", () => {
     people = [];
   });
 
-  async function insertPlaysetAs(person: LivePerson): Promise<string> {
-    const { data, error } = await person.client
-      .from("playsets")
-      .insert({ name: "Locations Playset", creator: person.userId })
-      .select("id")
-      .single();
-    expect(error).toBeNull();
-    expect(data).not.toBeNull();
-    playsetIds.push(data!.id);
-    return data!.id;
-  }
-
-  // Note contents arrive through the builder or import (later
-  // tickets), which write the saved copy directly at insert time;
-  // this stands in for that write as the creator.
-  async function setNoteContentAs(
-    person: LivePerson,
-    noteId: string,
-    content: string
-  ): Promise<void> {
-    const { error } = await person.client
-      .from("playset_note_contents")
-      .upsert({ note_id: noteId, content }, { onConflict: "note_id" });
-    expect(error).toBeNull();
-  }
-
-  async function readAsAdmin(table: string, column: string, value: string) {
-    const { data } = await adminClient(cfg)
-      .from(table)
-      .select("*")
-      .eq(column, value);
-    return data ?? [];
-  }
-
   it("lets the creator write and read locations, GM details, notes and note contents, and another user read none", { timeout: 60000 }, async () => {
     const creator = track(await createPerson(cfg, "creator"));
     const outsider = track(await createPerson(cfg, "outsider-gm"));
@@ -117,7 +74,7 @@ describe.skipIf(!config)("playset locations table", () => {
     await ensureCampaign(cfg, campaignId, "Outsider campaign");
     await grantMembership(cfg, campaignId, outsider.userId, "gm");
 
-    const playsetId = await insertPlaysetAs(creator);
+    const playsetId = await insertPlaysetAs(creator, "Locations Playset", playsetIds);
     const publicContent = encodeNoteContent(
       new TextEncoder().encode("public note bytes")
     );
@@ -208,13 +165,13 @@ describe.skipIf(!config)("playset locations table", () => {
     await expect(
       deletePlaysetLocation({ locationId: location.id })
     ).rejects.toThrow();
-    expect(await readAsAdmin("playset_locations", "id", location.id)).toHaveLength(1);
+    expect(await readAsAdmin(cfg, "playset_locations", "id", location.id)).toHaveLength(1);
   });
 
   it("refuses a parent location from another playset, and deleting a location removes its GM details, notes and note contents", { timeout: 60000 }, async () => {
     const creator = track(await createPerson(cfg, "creator"));
-    const playsetId = await insertPlaysetAs(creator);
-    const otherPlaysetId = await insertPlaysetAs(creator);
+    const playsetId = await insertPlaysetAs(creator, "Locations Playset", playsetIds);
+    const otherPlaysetId = await insertPlaysetAs(creator, "Locations Playset", playsetIds);
 
     await signSingletonInAs(creator);
     const parent = await createPlaysetLocation({
@@ -269,19 +226,19 @@ describe.skipIf(!config)("playset locations table", () => {
 
     await deletePlaysetLocation({ locationId: parent.id });
 
-    expect(await readAsAdmin("playset_locations", "id", parent.id)).toEqual([]);
+    expect(await readAsAdmin(cfg, "playset_locations", "id", parent.id)).toEqual([]);
     expect(
-      await readAsAdmin("playset_location_gm_details", "location_id", parent.id)
+      await readAsAdmin(cfg, "playset_location_gm_details", "location_id", parent.id)
     ).toEqual([]);
-    expect(await readAsAdmin("playset_notes", "location_id", parent.id)).toEqual([]);
+    expect(await readAsAdmin(cfg, "playset_notes", "location_id", parent.id)).toEqual([]);
     expect(
-      await readAsAdmin("playset_note_contents", "note_id", notes.publicNoteId)
+      await readAsAdmin(cfg, "playset_note_contents", "note_id", notes.publicNoteId)
     ).toEqual([]);
     expect(
-      await readAsAdmin("playset_note_contents", "note_id", notes.gmNoteId)
+      await readAsAdmin(cfg, "playset_note_contents", "note_id", notes.gmNoteId)
     ).toEqual([]);
     // The child survives with its parent link cleared.
-    const survivors = await readAsAdmin("playset_locations", "id", child.id);
+    const survivors = await readAsAdmin(cfg, "playset_locations", "id", child.id);
     expect(survivors).toHaveLength(1);
     expect(survivors[0].parent_location_id).toBeNull();
   });

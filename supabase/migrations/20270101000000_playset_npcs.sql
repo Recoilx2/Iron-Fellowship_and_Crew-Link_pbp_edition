@@ -115,6 +115,28 @@ CREATE TRIGGER playset_npcs_last_location_same_playset
   BEFORE INSERT OR UPDATE OF last_location_id, playset_id ON public.playset_npcs
   FOR EACH ROW EXECUTE FUNCTION private.reject_playset_npc_last_location_other_playset();
 
+-- An NPC never moves playsets by a direct update: its notes carry
+-- their own playset_id (checked when the note itself changes), so a
+-- moved NPC would leave them pointing at the old playset.
+CREATE OR REPLACE FUNCTION private.reject_playset_npc_playset_change()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF OLD.playset_id IS DISTINCT FROM NEW.playset_id THEN
+    RAISE EXCEPTION 'a playset NPC cannot move to another playset' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS playset_npcs_playset_immutable ON public.playset_npcs;
+CREATE TRIGGER playset_npcs_playset_immutable
+  BEFORE UPDATE OF playset_id ON public.playset_npcs
+  FOR EACH ROW EXECUTE FUNCTION private.reject_playset_npc_playset_change();
+
 -- Structured GM-only fields for NPCs, one row per NPC, mirroring
 -- world_npc_gm_details. The GM notes bytes live in the gm_only
 -- playset_notes row, not here.
@@ -192,13 +214,16 @@ CREATE INDEX IF NOT EXISTS playset_notes_by_npc
   ON public.playset_notes (npc_id);
 
 -- The locations migration's check names exactly one location parent;
--- widen it to exactly one parent of any kind.
+-- widen it to exactly one parent of any kind. PostgreSQL auto-names
+-- that single-column check playset_notes_location_id_check.
 ALTER TABLE public.playset_notes
-  DROP CONSTRAINT IF EXISTS playset_notes_check;
+  DROP CONSTRAINT IF EXISTS playset_notes_location_id_check;
 DO $$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'playset_notes_one_parent'
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'playset_notes_one_parent'
+      AND conrelid = 'public.playset_notes'::regclass
   ) THEN
     ALTER TABLE public.playset_notes
       ADD CONSTRAINT playset_notes_one_parent

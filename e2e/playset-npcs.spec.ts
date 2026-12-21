@@ -1,10 +1,9 @@
 import { test, expect } from "@playwright/test";
-import { TiptapTransformer } from "@hocuspocus/transformer";
-import * as Y from "yjs";
 import {
   adminClient,
   createPerson,
   deletePerson,
+  noteContentBase64,
   signInAs,
   stackConfig,
   type E2EPerson,
@@ -30,27 +29,6 @@ const goalText = `E2E goal ${stamp}`;
 const descriptorText = `E2E descriptor ${stamp}`;
 const noteText = `E2E public harbour note ${stamp}`;
 const gmNoteText = `E2E GM-only harbour note ${stamp}`;
-
-/** Base64 Yjs bytes for one paragraph (one italic word when named), as a note content row stores them. */
-function noteContentBase64(text: string, italicWord?: string): string {
-  const content: Array<Record<string, unknown>> = italicWord
-    ? [
-        { type: "text", text: `${text} with ` },
-        {
-          type: "text",
-          text: italicWord,
-          marks: [{ type: "italic" }],
-        },
-        { type: "text", text: " aboard." },
-      ]
-    : [{ type: "text", text }];
-  const pmJson: Record<string, unknown> = {
-    type: "doc",
-    content: [{ type: "paragraph", content }],
-  };
-  const doc = TiptapTransformer.toYdoc(pmJson, "default");
-  return Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64");
-}
 
 test.describe("playset NPCs", () => {
   let config: StackConfig;

@@ -1,13 +1,12 @@
-import { getSupabaseClient } from "config/supabase.config";
-import { createApiFunction } from "api-calls/createApiFunction";
 import {
-  PLAYSET_NPCS_TABLE,
   PLAYSET_NPC_COLUMNS,
+  PLAYSET_NPCS_TABLE,
   playsetNPCInputToColumns,
   readPlaysetNPCRow,
   type PlaysetNPCInput,
   type PlaysetNPCTableRow,
 } from "./_getRef";
+import { updatePlaysetItem, type PlaysetItemKind } from "./_playsetItemApi";
 
 /**
  * Updates one playset NPC (#364) and returns the row as it now stands.
@@ -17,34 +16,24 @@ import {
  * database refuses a last location from another playset. Any failure
  * throws and takes the usual generic message.
  */
-export const updatePlaysetNPC = createApiFunction<
+const npcKind: PlaysetItemKind<PlaysetNPCInput, PlaysetNPCTableRow> = {
+  table: PLAYSET_NPCS_TABLE,
+  columns: PLAYSET_NPC_COLUMNS,
+  inputToColumns: playsetNPCInputToColumns,
+  readRow: readPlaysetNPCRow,
+  label: "playset NPC",
+  createFailure: "Failed to create playset NPC.",
+  updateFailure: "Failed to update playset NPC.",
+};
+
+export const updatePlaysetNPC = updatePlaysetItem<
   { npcId: string } & PlaysetNPCInput,
+  PlaysetNPCInput,
   PlaysetNPCTableRow
->(async (params) => {
-  const { npcId, ...input } = params;
-  if (input.name !== undefined) {
-    const name = input.name.trim();
-    if (!name) {
-      throw new Error("A playset NPC needs a name.");
-    }
-    input.name = name;
-  }
-  const columns = playsetNPCInputToColumns(input);
-  if (Object.keys(columns).length === 0) {
-    throw new Error("Nothing to update on the playset NPC.");
-  }
-  const { data, error } = await getSupabaseClient()
-    .from(PLAYSET_NPCS_TABLE)
-    .update(columns)
-    .eq("id", npcId)
-    .select(PLAYSET_NPC_COLUMNS)
-    .single();
-  if (error) {
-    throw error;
-  }
-  const row = readPlaysetNPCRow(data);
-  if (!row) {
-    throw new Error("Failed to update playset NPC.");
-  }
-  return row;
-}, "Failed to update playset NPC.");
+>(
+  npcKind,
+  (params) => params.npcId,
+  // The input mappers send only their mapped fields, so the id key
+  // riding along on params is never sent.
+  (params) => params
+);

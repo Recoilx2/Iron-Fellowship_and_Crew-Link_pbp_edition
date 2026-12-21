@@ -1,4 +1,4 @@
-import { Box, Stack } from "@mui/material";
+import { Box } from "@mui/material";
 import { LocationHexagon } from "components/features/worlds/Locations/LocationMap/LocationHexagon";
 import {
   DEFAULT_MAP_HEX_SIZE,
@@ -19,59 +19,6 @@ import {
   MapEntryType,
   MapStrokeColors,
 } from "types/Locations.type";
-
-function PlaysetLocationImage(props: {
-  playsetId: string;
-  locationId: string;
-  filename: string;
-  name: string;
-}) {
-  const url = useResolvedPlaysetImageUrl(
-    props.playsetId,
-    props.locationId,
-    props.filename
-  );
-  if (!url) {
-    return null;
-  }
-  return (
-    <Box
-      component={"img"}
-      src={url}
-      alt={`${props.name} image ${props.filename}`}
-      sx={{ maxWidth: 320, maxHeight: 240, objectFit: "contain" }}
-    />
-  );
-}
-
-/**
- * A playset location's stored images (#485) in the creator's Locations
- * section: each filename on the location row resolves through the
- * playset images API and shows beside the location.
- */
-export function PlaysetLocationImages(props: {
-  playsetId: string;
-  locationId: string;
-  filenames: string[];
-  name: string;
-}) {
-  if (props.filenames.length === 0) {
-    return null;
-  }
-  return (
-    <Stack direction={"row"} spacing={1} flexWrap={"wrap"} sx={{ mt: 1 }}>
-      {props.filenames.map((filename) => (
-        <PlaysetLocationImage
-          key={filename}
-          playsetId={props.playsetId}
-          locationId={props.locationId}
-          filename={filename}
-          name={props.name}
-        />
-      ))}
-    </Stack>
-  );
-}
 
 const DEFAULT_LABEL_SIZE = (DEFAULT_MAP_HEX_SIZE * 3) / 4;
 const LABEL_SCALE_EXPONENT = 0.75;

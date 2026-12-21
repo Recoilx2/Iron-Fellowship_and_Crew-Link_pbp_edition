@@ -488,20 +488,33 @@ const playsetLocationFieldToColumn: Record<
   showMap: "show_map",
 };
 
+/**
+ * The columns one input names under a field-to-column map; fields
+ * left undefined stay unsent, null clears a nullable column. Shared
+ * by every playset item's input mappers (#364 review).
+ */
+export function definedPlaysetColumns(
+  input: Record<string, unknown>,
+  fieldToColumn: Record<string, string>
+): Record<string, unknown> {
+  const columns: Record<string, unknown> = {};
+  for (const [field, column] of Object.entries(fieldToColumn)) {
+    const value = input[field];
+    if (value !== undefined) {
+      columns[column] = value;
+    }
+  }
+  return columns;
+}
+
 /** The location columns one input names; fields left undefined stay unsent. */
 export function playsetLocationInputToColumns(
   input: PlaysetLocationInput
 ): Record<string, unknown> {
-  const columns: Record<string, unknown> = {};
-  for (const field of Object.keys(playsetLocationFieldToColumn) as Array<
-    keyof PlaysetLocationInput
-  >) {
-    const value = input[field];
-    if (value !== undefined) {
-      columns[playsetLocationFieldToColumn[field]] = value;
-    }
-  }
-  return columns;
+  return definedPlaysetColumns(
+    input as Record<string, unknown>,
+    playsetLocationFieldToColumn
+  );
 }
 
 /** The writable GM details fields for one playset location (#363). */
@@ -512,24 +525,24 @@ export interface PlaysetLocationGMDetailsInput {
   locationFeatures?: string | null;
 }
 
+const playsetLocationGMDetailsFieldToColumn: Record<
+  keyof PlaysetLocationGMDetailsInput,
+  string
+> = {
+  fields: "fields",
+  descriptor: "descriptor",
+  trouble: "trouble",
+  locationFeatures: "location_features",
+};
+
 /** The GM details columns one input names; fields left undefined stay unsent. */
 export function playsetLocationGMDetailsInputToColumns(
   input: PlaysetLocationGMDetailsInput
 ): Record<string, unknown> {
-  const columns: Record<string, unknown> = {};
-  if (input.fields !== undefined) {
-    columns.fields = input.fields;
-  }
-  if (input.descriptor !== undefined) {
-    columns.descriptor = input.descriptor;
-  }
-  if (input.trouble !== undefined) {
-    columns.trouble = input.trouble;
-  }
-  if (input.locationFeatures !== undefined) {
-    columns.location_features = input.locationFeatures;
-  }
-  return columns;
+  return definedPlaysetColumns(
+    input as Record<string, unknown>,
+    playsetLocationGMDetailsFieldToColumn
+  );
 }
 
 /**
@@ -591,16 +604,10 @@ const playsetNPCFieldToColumn: Record<keyof PlaysetNPCInput, string> = {
 export function playsetNPCInputToColumns(
   input: PlaysetNPCInput
 ): Record<string, unknown> {
-  const columns: Record<string, unknown> = {};
-  for (const field of Object.keys(playsetNPCFieldToColumn) as Array<
-    keyof PlaysetNPCInput
-  >) {
-    const value = input[field];
-    if (value !== undefined) {
-      columns[playsetNPCFieldToColumn[field]] = value;
-    }
-  }
-  return columns;
+  return definedPlaysetColumns(
+    input as Record<string, unknown>,
+    playsetNPCFieldToColumn
+  );
 }
 
 /** The writable GM details fields for one playset NPC (#364). */
@@ -614,33 +621,27 @@ export interface PlaysetNPCGMDetailsInput {
   revealedAspect?: string | null;
 }
 
+const playsetNPCGMDetailsFieldToColumn: Record<
+  keyof PlaysetNPCGMDetailsInput,
+  string
+> = {
+  goal: "goal",
+  role: "role",
+  descriptor: "descriptor",
+  disposition: "disposition",
+  activity: "activity",
+  firstLook: "first_look",
+  revealedAspect: "revealed_aspect",
+};
+
 /** The GM details columns one input names; fields left undefined stay unsent. */
 export function playsetNPCGMDetailsInputToColumns(
   input: PlaysetNPCGMDetailsInput
 ): Record<string, unknown> {
-  const columns: Record<string, unknown> = {};
-  if (input.goal !== undefined) {
-    columns.goal = input.goal;
-  }
-  if (input.role !== undefined) {
-    columns.role = input.role;
-  }
-  if (input.descriptor !== undefined) {
-    columns.descriptor = input.descriptor;
-  }
-  if (input.disposition !== undefined) {
-    columns.disposition = input.disposition;
-  }
-  if (input.activity !== undefined) {
-    columns.activity = input.activity;
-  }
-  if (input.firstLook !== undefined) {
-    columns.first_look = input.firstLook;
-  }
-  if (input.revealedAspect !== undefined) {
-    columns.revealed_aspect = input.revealedAspect;
-  }
-  return columns;
+  return definedPlaysetColumns(
+    input as Record<string, unknown>,
+    playsetNPCGMDetailsFieldToColumn
+  );
 }
 
 /**
