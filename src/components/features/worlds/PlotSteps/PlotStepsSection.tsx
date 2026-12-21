@@ -80,7 +80,7 @@ export function PlotStepsSection() {
           >
             <Checkbox
               checked={step.done}
-              aria-label={`Mark ${step.title} done`}
+              inputProps={{ "aria-label": `Mark ${step.title} done` }}
               onChange={(event) =>
                 updatePlotStep(id, { done: event.target.checked }).catch(
                   () => {}
