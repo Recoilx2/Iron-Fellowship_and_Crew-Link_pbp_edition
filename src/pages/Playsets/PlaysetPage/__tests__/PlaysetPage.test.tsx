@@ -13,6 +13,8 @@ const updatePlayset = vi.hoisted(() => vi.fn());
 const deletePlayset = vi.hoisted(() => vi.fn());
 const listPlaysetLocations = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const deletePlaysetLocation = vi.hoisted(() => vi.fn());
+const listPlaysetNPCs = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const deletePlaysetNPC = vi.hoisted(() => vi.fn());
 const navigate = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
 
@@ -39,6 +41,12 @@ vi.mock("api-calls/playsets/listPlaysetLocations", () => ({
 }));
 vi.mock("api-calls/playsets/deletePlaysetLocation", () => ({
   deletePlaysetLocation,
+}));
+vi.mock("api-calls/playsets/listPlaysetNPCs", () => ({
+  listPlaysetNPCs,
+}));
+vi.mock("api-calls/playsets/deletePlaysetNPC", () => ({
+  deletePlaysetNPC,
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => confirm,
@@ -121,6 +129,7 @@ describe("PlaysetPage", () => {
     container = undefined;
     vi.clearAllMocks();
     listPlaysetLocations.mockResolvedValue([]);
+    listPlaysetNPCs.mockResolvedValue([]);
     state.auth.uid = "me";
     confirm.mockResolvedValue(undefined);
   });
@@ -278,10 +287,12 @@ describe("PlaysetPage", () => {
       (b) => b.getAttribute("aria-label") ?? b.textContent
     );
     expect(buttons).not.toContain("Delete playset");
-    // The Locations section is the creator's alone (#363): it is not
-    // rendered and its locations are never even read.
+    // The Locations and NPCs sections are the creator's alone (#363,
+    // #364): they are not rendered and their content is never read.
     expect(view.textContent).not.toContain("Locations");
     expect(listPlaysetLocations).not.toHaveBeenCalled();
+    expect(view.textContent).not.toContain("NPCs");
+    expect(listPlaysetNPCs).not.toHaveBeenCalled();
   });
 
   it("shows the creator the Locations section with GM details and notes as Markdown, and deletes a location from it", async () => {
@@ -347,6 +358,72 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).not.toContain("Harbour Town");
     expect(view.textContent).toContain("No locations yet.");
+  });
+
+  it("shows the creator the NPCs section with voice, GM details and notes as Markdown, and deletes an NPC from it", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetNPCs.mockResolvedValue([
+      {
+        npc: {
+          id: "npc-1",
+          playset_id: "playset-1",
+          name: "Miri",
+          shared_with_players: false,
+          voice: "Low and unhurried",
+          image_filenames: [],
+        },
+        gmDetails: {
+          npc_id: "npc-1",
+          goal: "Keep the harbour lights lit",
+          role: "Harbour master",
+          descriptor: "Salt-stained coat",
+          disposition: "Wary",
+          activity: "Patrolling the quay",
+          first_look: "A lantern over one shoulder",
+          revealed_aspect: "She was once a pirate",
+          updated_at: "2026-12-20T00:00:00.000Z",
+        },
+        publicNote: {
+          note: { id: "note-1", gm_only: false },
+          content: markdownToYjsUpdate("Ask for **Miri** by name."),
+        },
+        gmOnlyNote: {
+          note: { id: "note-2", gm_only: true },
+          content: markdownToYjsUpdate("She owes the tide gate a favour."),
+        },
+      },
+    ]);
+    deletePlaysetNPC.mockResolvedValue(undefined);
+
+    const view = await renderPage();
+
+    expect(listPlaysetNPCs).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+    expect(view.textContent).toContain("NPCs");
+    expect(view.textContent).toContain("Miri");
+    expect(view.textContent).toContain("Low and unhurried");
+    expect(view.textContent).toContain("Keep the harbour lights lit");
+    expect(view.textContent).toContain("Harbour master");
+    expect(view.textContent).toContain("She was once a pirate");
+    // The notes arrive as saved Yjs bytes and show converted to Markdown.
+    expect(view.textContent).toContain("**Miri**");
+    expect(view.textContent).toContain("She owes the tide gate a favour.");
+
+    const deleteButton = [...view.querySelectorAll("button")].find(
+      (b) => b.getAttribute("aria-label") === "Delete NPC Miri"
+    );
+    expect(deleteButton).not.toBeUndefined();
+    await act(async () => {
+      deleteButton!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(deletePlaysetNPC).toHaveBeenCalledWith({ npcId: "npc-1" });
+    expect(view.textContent).not.toContain("Keep the harbour lights lit");
+    expect(view.textContent).toContain("No NPCs yet.");
   });
 
   it("deletes the playset for its creator after confirmation and returns to the playsets list", async () => {
