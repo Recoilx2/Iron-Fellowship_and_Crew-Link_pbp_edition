@@ -135,6 +135,7 @@ describe("world plot steps migration (#370)", () => {
     for (const table of [
       "assistant_conversations",
       "assistant_messages",
+      "assistant_outline_versions",
       "world_location_gm_details",
       "world_npc_gm_details",
     ]) {
@@ -143,6 +144,20 @@ describe("world plot steps migration (#370)", () => {
         `broadcast_gm_only_change dropped its ${table} branch`
       );
     }
+    // Plot steps broadcast only where campaign GMs may join, and
+    // deletes go out as key-only messages on that topic.
+    assert.ok(
+      /'campaign-gm:' \|\| cid \|\| ':' \|\| family/.test(sql),
+      "GM-only broadcasts do not publish on campaign-gm topics"
+    );
+    assert.ok(
+      !/campaign-shared:/.test(sql),
+      "GM-only broadcasts must never publish on a shared topic"
+    );
+    assert.ok(
+      /broadcast_realtime_key_delete\(/.test(sql),
+      "GM-only deletes do not send key-only messages"
+    );
     assert.ok(
       /ALTER PUBLICATION supabase_realtime DROP TABLE public\.world_plot_steps/i.test(
         sql

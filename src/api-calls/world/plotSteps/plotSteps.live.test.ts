@@ -150,12 +150,16 @@ describe.skipIf(!config)("world plot steps end to end", () => {
       worldId,
       orderedPlotStepIds: [secondId, firstId, thirdId],
     });
-    await waitFor(() =>
-      streamed.find((entry) => entry.id === firstId)?.step.done &&
-      streamed.find((entry) => entry.id === secondId)?.step.sortOrder ===
-        streamed.find((entry) => entry.id === firstId)!.step.sortOrder - 1
-        ? streamed
-        : null
+    // Sub-10s waits prove the broadcast arrives live: the 10 s
+    // reconcile alone cannot satisfy them.
+    await waitFor(
+      () =>
+        streamed.find((entry) => entry.id === firstId)?.step.done &&
+        streamed.find((entry) => entry.id === secondId)?.step.sortOrder ===
+          streamed.find((entry) => entry.id === firstId)!.step.sortOrder - 1
+          ? streamed
+          : null,
+      8000
     );
     // Stop listening before the singleton switches identity below:
     // a channel riding a mid-stream switch closes and reports it.
@@ -269,13 +273,13 @@ describe.skipIf(!config)("world plot steps end to end", () => {
     expect(liveInsert.error).toBeNull();
     if (!liveInsert.data) throw new Error("live insert returned no row");
     const liveId = liveInsert.data.id;
-    await waitFor(() => (gmHeard.includes(liveId) ? gmHeard : null));
+    await waitFor(() => (gmHeard.includes(liveId) ? gmHeard : null), 8000);
     const liveDelete = await owner.client
       .from("world_plot_steps")
       .delete()
       .eq("id", liveId);
     expect(liveDelete.error).toBeNull();
-    await waitFor(() => (gmRemoved.includes(liveId) ? gmRemoved : null));
+    await waitFor(() => (gmRemoved.includes(liveId) ? gmRemoved : null), 8000);
     stopLiveGMListener();
 
     // The player's listener never sees a step the owner adds and

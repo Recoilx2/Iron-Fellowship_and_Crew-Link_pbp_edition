@@ -139,7 +139,9 @@ export function rowPayloadToChange<Row>(
     const key = getKey((payload.old ?? {}) as Partial<Row>);
     return key !== null ? { kind: "remove", key } : null;
   }
-  const key = getKey(payload.new as Partial<Row>);
+  const partial = payload.new as Partial<Row>;
+  if (!partial) return null;
+  const key = getKey(partial);
   return key !== null ? { kind: "upsert", row: payload.new as Row } : null;
 }
 

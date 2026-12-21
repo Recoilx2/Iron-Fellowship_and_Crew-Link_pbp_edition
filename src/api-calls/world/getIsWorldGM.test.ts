@@ -43,8 +43,12 @@ beforeEach(() => {
       if (table === "campaigns") {
         return {
           select: () => ({
-            eq: async (_column: string, value: string) => ({
-              data: state.campaigns.filter((row) => row.world_id === value),
+            eq: async (column: string, value: string) => ({
+              data: state.campaigns.filter(
+                (row) =>
+                  (row as unknown as Record<string, unknown>)[column] ===
+                  value
+              ),
               error: state.campaignsError,
             }),
           }),
@@ -83,6 +87,13 @@ describe("getIsWorldGM", () => {
       { campaign_id: "campaign-1", user_id: "player-1", role: "player" },
     ];
     await expect(getIsWorldGM("world-1", "player-1")).resolves.toBe(false);
+  });
+
+  it("is false when the GM roster row belongs to another user", async () => {
+    state.memberships = [
+      { campaign_id: "campaign-1", user_id: "other-gm", role: "gm" },
+    ];
+    await expect(getIsWorldGM("world-1", "gm-1")).resolves.toBe(false);
   });
 
   it("is false for a GM of a campaign not linked to the world", async () => {
