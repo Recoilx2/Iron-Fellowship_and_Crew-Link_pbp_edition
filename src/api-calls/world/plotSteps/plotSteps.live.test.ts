@@ -206,24 +206,114 @@ describe.skipIf(!config)("world plot steps end to end", () => {
       reorderPlotSteps({ worldId, orderedPlotStepIds: [firstId, secondId] })
     ).rejects.toBeTruthy();
 
-    // The player's listener never sees a step the owner adds live.
+    // The write policies themselves, not just the API wrappers'
+    // pre-reads: as the player, a direct update and delete match no
+    // rows, and the rows are unchanged afterwards.
+    const playerUpdate = await player.client
+      .from("world_plot_steps")
+      .update({ done: true })
+      .eq("id", secondId)
+      .select("id");
+    expect(playerUpdate.error).toBeNull();
+    expect(playerUpdate.data ?? []).toEqual([]);
+    const playerDelete = await player.client
+      .from("world_plot_steps")
+      .delete()
+      .eq("id", firstId)
+      .select("id");
+    expect(playerDelete.error).toBeNull();
+    expect(playerDelete.data ?? []).toEqual([]);
+    const unchanged = await owner.client
+      .from("world_plot_steps")
+      .select("id, done, sort_order")
+      .eq("world_id", worldId)
+      .order("sort_order", { ascending: true });
+    expect(unchanged.error).toBeNull();
+    expect((unchanged.data ?? []).map((row) => row.id)).toEqual([
+      secondId,
+      firstId,
+      thirdId,
+    ]);
+    expect(
+      (unchanged.data ?? []).find((row) => row.id === secondId)?.done
+    ).toBe(false);
+    expect(
+      (unchanged.data ?? []).find((row) => row.id === firstId)?.done
+    ).toBe(true);
+
+    // Positive control: a campaign GM's listener hears a live
+    // insert and a live delete on the GM broadcast topics.
+    await signOut();
+    await signInAs(campaignGM);
+    const gmHeard: string[] = [];
+    const gmRemoved: string[] = [];
+    const stopLiveGMListener = listenToPlotSteps(
+      worldId,
+      (id) => gmHeard.push(id),
+      (id) => gmRemoved.push(id),
+      () => {}
+    );
+    unsubscribes.push(stopLiveGMListener);
+    await waitFor(() => (gmHeard.length >= 3 ? gmHeard : null));
+    const liveInsert = await owner.client
+      .from("world_plot_steps")
+      .insert({
+        world_id: worldId,
+        title: "A step only GMs hear about",
+        summary: "",
+        details: "",
+        sort_order: 40,
+      })
+      .select("id")
+      .single();
+    expect(liveInsert.error).toBeNull();
+    if (!liveInsert.data) throw new Error("live insert returned no row");
+    const liveId = liveInsert.data.id;
+    await waitFor(() => (gmHeard.includes(liveId) ? gmHeard : null));
+    const liveDelete = await owner.client
+      .from("world_plot_steps")
+      .delete()
+      .eq("id", liveId);
+    expect(liveDelete.error).toBeNull();
+    await waitFor(() => (gmRemoved.includes(liveId) ? gmRemoved : null));
+    stopLiveGMListener();
+
+    // The player's listener never sees a step the owner adds and
+    // deletes live -- not the row, not even the deleted row's id.
+    await signOut();
+    await signInAs(player);
     const heard: string[] = [];
+    const removed: string[] = [];
     const stopPlayerListener = listenToPlotSteps(
       worldId,
       (id) => heard.push(id),
-      () => {},
+      (id) => removed.push(id),
       () => {}
     );
     unsubscribes.push(stopPlayerListener);
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    const liveInsert = await owner.client.from("world_plot_steps").insert({
-      world_id: worldId,
-      title: "A step only GMs hear about",
-      sort_order: 40,
-    });
-    expect(liveInsert.error).toBeNull();
+    const playerProbeInsert = await owner.client
+      .from("world_plot_steps")
+      .insert({
+        world_id: worldId,
+        title: "A step players must never hear about",
+        summary: "",
+        details: "",
+        sort_order: 50,
+      })
+      .select("id")
+      .single();
+    expect(playerProbeInsert.error).toBeNull();
+    if (!playerProbeInsert.data)
+      throw new Error("player-probe insert returned no row");
+    const playerProbeDelete = await owner.client
+      .from("world_plot_steps")
+      .delete()
+      .eq("id", playerProbeInsert.data.id);
+    expect(playerProbeDelete.error).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 3000));
     expect(heard).toEqual([]);
+    expect(removed).toEqual([]);
     stopPlayerListener();
 
     // Cleanup: the owner deletes the world; the steps cascade away.

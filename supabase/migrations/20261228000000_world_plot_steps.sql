@@ -12,10 +12,13 @@
 -- others because it is the same row. Signed out, nothing is readable
 -- or writable: no grant or policy names the anon role.
 --
--- Live updates ride postgres_changes like the other owner-only
--- listeners: the REPLICA IDENTITY FULL and publication membership at
--- the foot of this file let realtime deliver rows (and delete keys)
--- filtered by the same policies, so a player never receives a step.
+-- Live updates ride the GM-only broadcast path, not
+-- postgres_changes: policies do not filter DELETEs there, so a
+-- player subscribing to this table would learn deleted row ids.
+-- The REPLICA IDENTITY FULL and publication membership at the foot
+-- of this file are removed again by
+-- 20261229000000_world_plot_steps_broadcast.sql, which adds the
+-- broadcast trigger instead.
 --
 -- Conventions: see supabase/migrations/README.md. This file runs once
 -- against a database that already has the worlds table; the guards

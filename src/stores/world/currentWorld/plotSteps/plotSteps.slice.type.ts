@@ -15,7 +15,6 @@ export interface PlotStepsSliceActions {
     plotStepId: string,
     plotStep: Partial<PlotStep>
   ) => Promise<void>;
-  deletePlotStep: (plotStepId: string) => Promise<void>;
   reorderPlotSteps: (orderedPlotStepIds: string[]) => Promise<void>;
   movePlotStep: (
     plotStepId: string,

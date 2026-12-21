@@ -3,7 +3,6 @@ import { PlotStepsSlice } from "./plotSteps.slice.type";
 import { defaultPlotStepsSlice } from "./plotSteps.slice.default";
 import { listenToPlotSteps } from "api-calls/world/plotSteps/listenToPlotSteps";
 import { createPlotStep } from "api-calls/world/plotSteps/createPlotStep";
-import { deletePlotStep } from "api-calls/world/plotSteps/deletePlotStep";
 import { reorderPlotSteps } from "api-calls/world/plotSteps/reorderPlotSteps";
 import { updatePlotStep } from "api-calls/world/plotSteps/updatePlotStep";
 import { sortedPlotSteps } from "./sortedPlotSteps";
@@ -56,13 +55,6 @@ export const createPlotStepsSlice: CreateSliceType<PlotStepsSlice> = (
       plotStepId,
       plotStep: partialPlotStep,
     });
-  },
-  deletePlotStep: (plotStepId) => {
-    const worldId = getState().worlds.currentWorld.currentWorldId;
-    if (!worldId) {
-      return new Promise((res, reject) => reject("No world found"));
-    }
-    return deletePlotStep({ worldId, plotStepId });
   },
   reorderPlotSteps: (orderedPlotStepIds) => {
     const worldId = getState().worlds.currentWorld.currentWorldId;

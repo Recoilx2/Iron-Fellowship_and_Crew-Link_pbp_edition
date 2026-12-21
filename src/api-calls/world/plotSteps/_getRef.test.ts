@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  plotStepPayloadToChange,
   plotStepRowToDocument,
   plotStepUpdateToColumns,
   type PlotStepRow,
@@ -38,18 +37,5 @@ describe("world plot step row mapping", () => {
     expect(plotStepUpdateToColumns(row, { sortOrder: 3 })).toEqual({
       sort_order: 3,
     });
-  });
-
-  it("turns row changes into upserts and removes", () => {
-    expect(
-      plotStepPayloadToChange({ eventType: "UPDATE", new: row, old: row })
-    ).toEqual({ kind: "upsert", row });
-    expect(
-      plotStepPayloadToChange({
-        eventType: "DELETE",
-        new: {},
-        old: { id: row.id },
-      })
-    ).toEqual({ kind: "remove", key: row.id });
   });
 });

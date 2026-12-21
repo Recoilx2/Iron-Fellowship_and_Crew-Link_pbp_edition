@@ -1,8 +1,9 @@
+import { rowPayloadToChange } from "api-calls/realtime/listenToRows";
 import type {
   PostgresChangePayload,
   RowChange,
 } from "api-calls/realtime/listenToRows";
-import { applyDocumentUpdate } from "api-calls/applyDocumentUpdate";
+import { buildUpdateColumns } from "api-calls/buildUpdateColumns";
 import { DocumentUpdate } from "api-calls/helpers.type";
 import { GMLocation, Location } from "types/Locations.type";
 
@@ -74,31 +75,17 @@ export function constructLocationIdFilter(locationId: string): string {
 export function locationPayloadToChange(
   payload: PostgresChangePayload<LocationRow>
 ): RowChange<LocationRow> | null {
-  if (payload.eventType === "DELETE") {
-    const old = payload.old as Partial<LocationRow>;
-    return typeof old.id === "string"
-      ? { kind: "remove", key: old.id }
-      : null;
-  }
-  const row = payload.new as Partial<LocationRow>;
-  return row && typeof row.id === "string"
-    ? { kind: "upsert", row: row as LocationRow }
-    : null;
+  return rowPayloadToChange(payload, (partial) =>
+    typeof partial.id === "string" ? partial.id : null
+  );
 }
 
 export function locationGMDetailsPayloadToChange(
   payload: PostgresChangePayload<LocationGMDetailsRow>
 ): RowChange<LocationGMDetailsRow> | null {
-  if (payload.eventType === "DELETE") {
-    const old = payload.old as Partial<LocationGMDetailsRow>;
-    return typeof old.location_id === "string"
-      ? { kind: "remove", key: old.location_id }
-      : null;
-  }
-  const row = payload.new as Partial<LocationGMDetailsRow>;
-  return row && typeof row.location_id === "string"
-    ? { kind: "upsert", row: row as LocationGMDetailsRow }
-    : null;
+  return rowPayloadToChange(payload, (partial) =>
+    typeof partial.location_id === "string" ? partial.location_id : null
+  );
 }
 
 export function locationRowToDocument(row: LocationRow): Location {
@@ -215,20 +202,9 @@ export function locationUpdateToColumns(
     mapStrokeColor: row.map_stroke_color,
     showMap: row.show_map,
   };
-  const merged = applyDocumentUpdate(
+  return buildUpdateColumns(
     rowByDocumentField,
-    update as Record<string, unknown>
+    update as Record<string, unknown>,
+    locationFieldToColumn
   );
-  const touched = new Set(
-    Object.keys(update as Record<string, unknown>).map(
-      (path) => path.split(".")[0]
-    )
-  );
-  const columns: Record<string, unknown> = {};
-  for (const [field, column] of Object.entries(locationFieldToColumn)) {
-    if (touched.has(field)) {
-      columns[column] = merged[field] ?? null;
-    }
-  }
-  return columns;
 }

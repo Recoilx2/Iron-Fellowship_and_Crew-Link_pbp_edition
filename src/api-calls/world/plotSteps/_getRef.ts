@@ -1,8 +1,4 @@
-import type {
-  PostgresChangePayload,
-  RowChange,
-} from "api-calls/realtime/listenToRows";
-import { applyDocumentUpdate } from "api-calls/applyDocumentUpdate";
+import { buildUpdateColumns } from "api-calls/buildUpdateColumns";
 import { DocumentUpdate } from "api-calls/helpers.type";
 import { PlotStep } from "types/PlotStep.type";
 
@@ -12,8 +8,10 @@ import { PlotStep } from "types/PlotStep.type";
  * channels; stores, pages and components stay backend-free.
  *
  * Plot steps are wholly GM-only (decision #394): unlike lore or NPCs
- * there is no shared side, so the listener rides postgres_changes
- * and the database filters every row to world GMs.
+ * there is no shared side, so the listener rides the GM-only
+ * broadcast topics and the database filters every row to world GMs.
+ * No postgres_changes mapper lives here: the table is not in the
+ * realtime publication, so nothing can stream it that way.
  */
 
 export const WORLD_PLOT_STEPS_TABLE = "world_plot_steps";
@@ -32,25 +30,6 @@ export interface PlotStepRow {
 
 export function constructWorldPlotStepsChannelName(worldId: string): string {
   return `world-plot-steps:${worldId}`;
-}
-
-export function constructWorldPlotStepsFilter(worldId: string): string {
-  return `world_id=eq.${worldId}`;
-}
-
-export function plotStepPayloadToChange(
-  payload: PostgresChangePayload<PlotStepRow>
-): RowChange<PlotStepRow> | null {
-  if (payload.eventType === "DELETE") {
-    const old = payload.old as Partial<PlotStepRow>;
-    return typeof old.id === "string"
-      ? { kind: "remove", key: old.id }
-      : null;
-  }
-  const row = payload.new as Partial<PlotStepRow>;
-  return row && typeof row.id === "string"
-    ? { kind: "upsert", row: row as PlotStepRow }
-    : null;
 }
 
 export function plotStepRowToDocument(row: PlotStepRow): PlotStep {
@@ -88,20 +67,9 @@ export function plotStepUpdateToColumns(
     sortOrder: row.sort_order,
     done: row.done,
   };
-  const merged = applyDocumentUpdate(
+  return buildUpdateColumns(
     rowByDocumentField,
-    update as Record<string, unknown>
+    update as Record<string, unknown>,
+    plotStepFieldToColumn
   );
-  const touched = new Set(
-    Object.keys(update as Record<string, unknown>).map(
-      (path) => path.split(".")[0]
-    )
-  );
-  const columns: Record<string, unknown> = {};
-  for (const [field, column] of Object.entries(plotStepFieldToColumn)) {
-    if (touched.has(field)) {
-      columns[column] = merged[field] ?? null;
-    }
-  }
-  return columns;
 }

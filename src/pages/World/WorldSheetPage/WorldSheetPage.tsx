@@ -83,11 +83,17 @@ export function WorldSheetPage() {
   useEffect(() => {
     let live = true;
     if (worldId && userId && !canEdit && !isLoadedCampaignGM) {
-      getIsWorldGM(worldId, userId).then((value) => {
-        if (live) {
-          setIsLinkedCampaignGM(value);
-        }
-      });
+      getIsWorldGM(worldId, userId)
+        .then((value) => {
+          if (live) {
+            setIsLinkedCampaignGM(value);
+          }
+        })
+        .catch(() => {
+          if (live) {
+            setIsLinkedCampaignGM(false);
+          }
+        });
     } else {
       setIsLinkedCampaignGM(false);
     }
@@ -96,6 +102,11 @@ export function WorldSheetPage() {
     };
   }, [worldId, userId, canEdit, isLoadedCampaignGM]);
   const isWorldGM = canEdit || isLoadedCampaignGM || isLinkedCampaignGM;
+  // A ?tab=plot-steps visit by anyone else (a player, or a GM whose
+  // fetched check has not landed yet) falls back to World Details
+  // instead of a blank content area under the tabs.
+  const effectiveTab =
+    selectedTab === TABS.PLOT_STEPS && !isWorldGM ? TABS.DETAILS : selectedTab;
 
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -192,7 +203,7 @@ export function WorldSheetPage() {
       <PageContent isPaper>
         <BreakContainer>
           <StyledTabs
-            value={selectedTab}
+            value={effectiveTab}
             onChange={(evt, value) => handleTabChange(value)}
             indicatorColor="primary"
             centered
@@ -211,8 +222,8 @@ export function WorldSheetPage() {
             )}
           </StyledTabs>
         </BreakContainer>
-        {selectedTab === TABS.DETAILS && <WorldSheet canEdit={canEdit} />}
-        {selectedTab === TABS.LOCATIONS && (
+        {effectiveTab === TABS.DETAILS && <WorldSheet canEdit={canEdit} />}
+        {effectiveTab === TABS.LOCATIONS && (
           <BreakContainer
             sx={(theme) => ({
               backgroundColor: theme.palette.background.paperInlay,
@@ -225,7 +236,7 @@ export function WorldSheetPage() {
             />
           </BreakContainer>
         )}
-        {selectedTab === TABS.NPCS && (
+        {effectiveTab === TABS.NPCS && (
           <BreakContainer
             sx={(theme) => ({
               backgroundColor: theme.palette.background.paperInlay,
@@ -235,7 +246,7 @@ export function WorldSheetPage() {
             <NPCSection showHiddenTag />
           </BreakContainer>
         )}
-        {selectedTab === TABS.LORE && (
+        {effectiveTab === TABS.LORE && (
           <BreakContainer
             sx={(theme) => ({
               backgroundColor: theme.palette.background.paperInlay,
@@ -245,7 +256,7 @@ export function WorldSheetPage() {
             <LoreSection showHiddenTag />
           </BreakContainer>
         )}
-        {selectedTab === TABS.PLOT_STEPS && isWorldGM && (
+        {effectiveTab === TABS.PLOT_STEPS && isWorldGM && (
           <BreakContainer
             sx={(theme) => ({
               backgroundColor: theme.palette.background.paperInlay,

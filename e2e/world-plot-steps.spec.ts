@@ -218,7 +218,27 @@ test.describe("world plot steps", () => {
         page.getByRole("checkbox", { name: new RegExp(firstTitle) })
       ).toBeChecked();
 
+      // A GM of the linked campaign who does not own the world sees
+      // the same tab on a direct visit to the world page -- with
+      // the first GM's tick still on the step.
+      await signInAs(page, config, campaignGM, `/worlds/${worldId}`);
+      await expect(
+        page.getByRole("tab", { name: "World Details" })
+      ).toBeVisible();
+      await openPlotStepsTab(page);
+      await expect
+        .poll(() => visibleStepTitles(page), { timeout: 30000 })
+        .toEqual([secondTitle, firstTitle, thirdTitle]);
+      await expect(
+        page.getByRole("checkbox", { name: new RegExp(firstTitle) })
+      ).toBeChecked();
+
       // Unticking works too, and persists.
+      await signInAs(page, config, gm, `/worlds/${worldId}`);
+      await expect(
+        page.getByRole("tab", { name: "World Details" })
+      ).toBeVisible();
+      await openPlotStepsTab(page);
       await page
         .getByRole("checkbox", { name: new RegExp(firstTitle) })
         .click();
@@ -229,17 +249,6 @@ test.describe("world plot steps", () => {
           { timeout: 30000 }
         )
         .toBe(false);
-
-      // A GM of the linked campaign who does not own the world sees
-      // the same tab on a direct visit to the world page.
-      await signInAs(page, config, campaignGM, `/worlds/${worldId}`);
-      await expect(
-        page.getByRole("tab", { name: "World Details" })
-      ).toBeVisible();
-      await openPlotStepsTab(page);
-      await expect
-        .poll(() => visibleStepTitles(page), { timeout: 30000 })
-        .toEqual([secondTitle, firstTitle, thirdTitle]);
 
       // A player in the linked campaign sees no Plot steps tab and no
       // step text, and the database returns no rows to them.
