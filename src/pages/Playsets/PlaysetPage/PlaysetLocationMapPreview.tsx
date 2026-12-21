@@ -1,5 +1,4 @@
-import { Box, Stack } from "@mui/material";
-import { useEffect, useState } from "react";
+import { Box } from "@mui/material";
 import { LocationHexagon } from "components/features/worlds/Locations/LocationMap/LocationHexagon";
 import {
   DEFAULT_MAP_HEX_SIZE,
@@ -9,8 +8,7 @@ import {
 } from "components/features/worlds/Locations/LocationMap/mapDimensions";
 import { useImageDimensions } from "components/features/worlds/Locations/LocationMap/useImageDimensions";
 import type { PlaysetLocationView } from "api-calls/playsets/_getRef";
-import { getPlaysetImageUrl } from "api-calls/playsets/playsetImages";
-import { logError } from "functions/errorReference";
+import { useResolvedPlaysetImageUrl } from "./useResolvedPlaysetImageUrl";
 import type { LocationWithGMProperties } from "stores/world/currentWorld/locations/locations.slice.type";
 import { getValidLocations } from "components/features/worlds/Locations/LocationMap/checkIsLocationCell";
 import { getConnections } from "components/features/worlds/Locations/LocationMap/pathConnections";
@@ -21,103 +19,6 @@ import {
   MapEntryType,
   MapStrokeColors,
 } from "types/Locations.type";
-
-/**
- * Resolves one stored playset image to an object URL (#485), revoking it
- * when the filename changes or the component goes away. A file that
- * cannot be read (missing, or no longer permitted) simply stays absent.
- */
-function useResolvedPlaysetImageUrl(
-  playsetId: string,
-  itemId: string,
-  filename: string | null | undefined
-): string | undefined {
-  const [resolved, setResolved] = useState<
-    { key: string; url: string } | undefined
-  >(undefined);
-  const key = filename ? `${playsetId}/${itemId}/${filename}` : undefined;
-
-  useEffect(() => {
-    if (!filename || !key) {
-      return;
-    }
-    let cancelled = false;
-    let objectUrl: string | undefined;
-    getPlaysetImageUrl(playsetId, itemId, filename)
-      .then((url) => {
-        if (cancelled) {
-          URL.revokeObjectURL(url);
-          return;
-        }
-        objectUrl = url;
-        setResolved({ key, url });
-      })
-      .catch((e) => {
-        logError("PlaysetLocationImages", e);
-      });
-    return () => {
-      cancelled = true;
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
-    };
-  }, [playsetId, itemId, filename, key]);
-
-  return key && resolved?.key === key ? resolved.url : undefined;
-}
-
-function PlaysetLocationImage(props: {
-  playsetId: string;
-  locationId: string;
-  filename: string;
-  name: string;
-}) {
-  const url = useResolvedPlaysetImageUrl(
-    props.playsetId,
-    props.locationId,
-    props.filename
-  );
-  if (!url) {
-    return null;
-  }
-  return (
-    <Box
-      component={"img"}
-      src={url}
-      alt={`${props.name} image ${props.filename}`}
-      sx={{ maxWidth: 320, maxHeight: 240, objectFit: "contain" }}
-    />
-  );
-}
-
-/**
- * A playset location's stored images (#485) in the creator's Locations
- * section: each filename on the location row resolves through the
- * playset images API and shows beside the location.
- */
-export function PlaysetLocationImages(props: {
-  playsetId: string;
-  locationId: string;
-  filenames: string[];
-  name: string;
-}) {
-  if (props.filenames.length === 0) {
-    return null;
-  }
-  return (
-    <Stack direction={"row"} spacing={1} flexWrap={"wrap"} sx={{ mt: 1 }}>
-      {props.filenames.map((filename) => (
-        <PlaysetLocationImage
-          key={filename}
-          playsetId={props.playsetId}
-          locationId={props.locationId}
-          filename={filename}
-          name={props.name}
-        />
-      ))}
-    </Stack>
-  );
-}
 
 const DEFAULT_LABEL_SIZE = (DEFAULT_MAP_HEX_SIZE * 3) / 4;
 const LABEL_SCALE_EXPONENT = 0.75;

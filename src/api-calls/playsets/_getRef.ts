@@ -1,10 +1,10 @@
 /**
  * Identifiers for the playsets table and, since #363, a playset's
- * locations with their GM details and notes, plus their row shapes and
- * row parsing: this module owns the table names, what a row looks like
- * and how a raw row is read. The data layer is the only place that
- * names the backend tables; stores, pages and components stay
- * backend-free.
+ * locations with their GM details and notes and, since #364, its NPCs
+ * likewise, plus their row shapes and row parsing: this module owns
+ * the table names, what a row looks like and how a raw row is read.
+ * The data layer is the only place that names the backend tables;
+ * stores, pages and components stay backend-free.
  */
 
 import { isRecord } from "functions/isRecord";
@@ -63,7 +63,14 @@ export const PLAYSET_LOCATION_COLUMNS =
 export const PLAYSET_LOCATION_GM_DETAILS_COLUMNS =
   "location_id,fields,descriptor,trouble,location_features,updated_at";
 export const PLAYSET_NOTE_COLUMNS =
-  "id,playset_id,location_id,gm_only,created_at,updated_at";
+  "id,playset_id,location_id,npc_id,gm_only,created_at,updated_at";
+export const PLAYSET_NPCS_TABLE = "playset_npcs";
+export const PLAYSET_NPC_GM_DETAILS_TABLE = "playset_npc_gm_details";
+
+export const PLAYSET_NPC_COLUMNS =
+  "id,playset_id,name,image_filenames,icon,shared_with_players,pronouns,species,last_location_id,character_connections,character_bonds,character_bond_progress,rank,callsign,voice,created_at,updated_at";
+export const PLAYSET_NPC_GM_DETAILS_COLUMNS =
+  "npc_id,goal,role,descriptor,disposition,activity,first_look,revealed_aspect,updated_at";
 
 /**
  * One row of the playset locations table (#363), mirroring a world
@@ -102,13 +109,51 @@ export interface PlaysetLocationGMDetailsTableRow {
   updated_at: string;
 }
 
-/** One row of the playset notes table (#363): one public and one GM-only note per location. */
+/** One row of the playset notes table (#363): one public and one GM-only note per location or NPC (#364). */
 export interface PlaysetNoteTableRow {
   id: string;
   playset_id: string;
   location_id: string | null;
+  npc_id: string | null;
   gm_only: boolean;
   created_at: string;
+  updated_at: string;
+}
+
+/**
+ * One row of the playset NPCs table (#364), mirroring a world NPC row
+ * column for column, voice included.
+ */
+export interface PlaysetNPCTableRow {
+  id: string;
+  playset_id: string;
+  name: string;
+  image_filenames: string[];
+  icon: Record<string, unknown> | null;
+  shared_with_players: boolean;
+  pronouns: string | null;
+  species: string | null;
+  last_location_id: string | null;
+  character_connections: Record<string, boolean>;
+  character_bonds: Record<string, boolean>;
+  character_bond_progress: Record<string, number>;
+  rank: string | null;
+  callsign: string | null;
+  voice: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One row of the playset NPC GM details table (#364). */
+export interface PlaysetNPCGMDetailsTableRow {
+  npc_id: string;
+  goal: string | null;
+  role: string | null;
+  descriptor: string | null;
+  disposition: string | null;
+  activity: string | null;
+  first_look: string | null;
+  revealed_aspect: string | null;
   updated_at: string;
 }
 
@@ -247,19 +292,154 @@ export function readPlaysetNoteRow(
   if (!isRecord(value)) {
     return undefined;
   }
-  const { id, playset_id, location_id, gm_only, created_at, updated_at } =
-    value;
+  const {
+    id,
+    playset_id,
+    location_id,
+    npc_id,
+    gm_only,
+    created_at,
+    updated_at,
+  } = value;
   if (
     typeof id !== "string" ||
     typeof playset_id !== "string" ||
     !isStringOrNull(location_id) ||
+    !isStringOrNull(npc_id) ||
     typeof gm_only !== "boolean" ||
     typeof created_at !== "string" ||
     typeof updated_at !== "string"
   ) {
     return undefined;
   }
-  return { id, playset_id, location_id, gm_only, created_at, updated_at };
+  return {
+    id,
+    playset_id,
+    location_id,
+    npc_id,
+    gm_only,
+    created_at,
+    updated_at,
+  };
+}
+
+function isNumberRecord(value: unknown): value is Record<string, number> {
+  return (
+    isRecord(value) &&
+    Object.values(value).every((item) => typeof item === "number")
+  );
+}
+
+/** Reads one playset_npcs row, or undefined when it is not shaped like one. */
+export function readPlaysetNPCRow(
+  value: unknown
+): PlaysetNPCTableRow | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const {
+    id,
+    playset_id,
+    name,
+    image_filenames,
+    icon,
+    shared_with_players,
+    pronouns,
+    species,
+    last_location_id,
+    character_connections,
+    character_bonds,
+    character_bond_progress,
+    rank,
+    callsign,
+    voice,
+    created_at,
+    updated_at,
+  } = value;
+  if (
+    typeof id !== "string" ||
+    typeof playset_id !== "string" ||
+    typeof name !== "string" ||
+    !isStringArray(image_filenames) ||
+    !isRecordOrNull(icon) ||
+    typeof shared_with_players !== "boolean" ||
+    !isStringOrNull(pronouns) ||
+    !isStringOrNull(species) ||
+    !isStringOrNull(last_location_id) ||
+    !isRecord(character_connections) ||
+    !isRecord(character_bonds) ||
+    !isNumberRecord(character_bond_progress) ||
+    !isStringOrNull(rank) ||
+    !isStringOrNull(callsign) ||
+    !isStringOrNull(voice) ||
+    typeof created_at !== "string" ||
+    typeof updated_at !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    id,
+    playset_id,
+    name,
+    image_filenames,
+    icon,
+    shared_with_players,
+    pronouns,
+    species,
+    last_location_id,
+    character_connections: character_connections as Record<string, boolean>,
+    character_bonds: character_bonds as Record<string, boolean>,
+    character_bond_progress,
+    rank,
+    callsign,
+    voice,
+    created_at,
+    updated_at,
+  };
+}
+
+/** Reads one playset_npc_gm_details row, or undefined when it is not shaped like one. */
+export function readPlaysetNPCGMDetailsRow(
+  value: unknown
+): PlaysetNPCGMDetailsTableRow | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const {
+    npc_id,
+    goal,
+    role,
+    descriptor,
+    disposition,
+    activity,
+    first_look,
+    revealed_aspect,
+    updated_at,
+  } = value;
+  if (
+    typeof npc_id !== "string" ||
+    !isStringOrNull(goal) ||
+    !isStringOrNull(role) ||
+    !isStringOrNull(descriptor) ||
+    !isStringOrNull(disposition) ||
+    !isStringOrNull(activity) ||
+    !isStringOrNull(first_look) ||
+    !isStringOrNull(revealed_aspect) ||
+    typeof updated_at !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    npc_id,
+    goal,
+    role,
+    descriptor,
+    disposition,
+    activity,
+    first_look,
+    revealed_aspect,
+    updated_at,
+  };
 }
 
 /**
@@ -308,20 +488,33 @@ const playsetLocationFieldToColumn: Record<
   showMap: "show_map",
 };
 
+/**
+ * The columns one input names under a field-to-column map; fields
+ * left undefined stay unsent, null clears a nullable column. Shared
+ * by every playset item's input mappers (#364 review).
+ */
+export function definedPlaysetColumns(
+  input: Record<string, unknown>,
+  fieldToColumn: Record<string, string>
+): Record<string, unknown> {
+  const columns: Record<string, unknown> = {};
+  for (const [field, column] of Object.entries(fieldToColumn)) {
+    const value = input[field];
+    if (value !== undefined) {
+      columns[column] = value;
+    }
+  }
+  return columns;
+}
+
 /** The location columns one input names; fields left undefined stay unsent. */
 export function playsetLocationInputToColumns(
   input: PlaysetLocationInput
 ): Record<string, unknown> {
-  const columns: Record<string, unknown> = {};
-  for (const field of Object.keys(playsetLocationFieldToColumn) as Array<
-    keyof PlaysetLocationInput
-  >) {
-    const value = input[field];
-    if (value !== undefined) {
-      columns[playsetLocationFieldToColumn[field]] = value;
-    }
-  }
-  return columns;
+  return definedPlaysetColumns(
+    input as Record<string, unknown>,
+    playsetLocationFieldToColumn
+  );
 }
 
 /** The writable GM details fields for one playset location (#363). */
@@ -332,24 +525,24 @@ export interface PlaysetLocationGMDetailsInput {
   locationFeatures?: string | null;
 }
 
+const playsetLocationGMDetailsFieldToColumn: Record<
+  keyof PlaysetLocationGMDetailsInput,
+  string
+> = {
+  fields: "fields",
+  descriptor: "descriptor",
+  trouble: "trouble",
+  locationFeatures: "location_features",
+};
+
 /** The GM details columns one input names; fields left undefined stay unsent. */
 export function playsetLocationGMDetailsInputToColumns(
   input: PlaysetLocationGMDetailsInput
 ): Record<string, unknown> {
-  const columns: Record<string, unknown> = {};
-  if (input.fields !== undefined) {
-    columns.fields = input.fields;
-  }
-  if (input.descriptor !== undefined) {
-    columns.descriptor = input.descriptor;
-  }
-  if (input.trouble !== undefined) {
-    columns.trouble = input.trouble;
-  }
-  if (input.locationFeatures !== undefined) {
-    columns.location_features = input.locationFeatures;
-  }
-  return columns;
+  return definedPlaysetColumns(
+    input as Record<string, unknown>,
+    playsetLocationGMDetailsFieldToColumn
+  );
 }
 
 /**
@@ -368,4 +561,103 @@ export interface PlaysetLocationView {
   gmDetails: PlaysetLocationGMDetailsTableRow | undefined;
   publicNote: PlaysetLocationNoteView | undefined;
   gmOnlyNote: PlaysetLocationNoteView | undefined;
+}
+
+/**
+ * The writable NPC fields, in the app's camelCase, shared by the
+ * create and update calls (#364). A field left undefined is not sent;
+ * null clears a nullable column.
+ */
+export interface PlaysetNPCInput {
+  name?: string;
+  imageFilenames?: string[];
+  icon?: Record<string, unknown> | null;
+  sharedWithPlayers?: boolean;
+  pronouns?: string | null;
+  species?: string | null;
+  lastLocationId?: string | null;
+  characterConnections?: Record<string, boolean>;
+  characterBonds?: Record<string, boolean>;
+  characterBondProgress?: Record<string, number>;
+  rank?: string | null;
+  callsign?: string | null;
+  voice?: string | null;
+}
+
+const playsetNPCFieldToColumn: Record<keyof PlaysetNPCInput, string> = {
+  name: "name",
+  imageFilenames: "image_filenames",
+  icon: "icon",
+  sharedWithPlayers: "shared_with_players",
+  pronouns: "pronouns",
+  species: "species",
+  lastLocationId: "last_location_id",
+  characterConnections: "character_connections",
+  characterBonds: "character_bonds",
+  characterBondProgress: "character_bond_progress",
+  rank: "rank",
+  callsign: "callsign",
+  voice: "voice",
+};
+
+/** The NPC columns one input names; fields left undefined stay unsent. */
+export function playsetNPCInputToColumns(
+  input: PlaysetNPCInput
+): Record<string, unknown> {
+  return definedPlaysetColumns(
+    input as Record<string, unknown>,
+    playsetNPCFieldToColumn
+  );
+}
+
+/** The writable GM details fields for one playset NPC (#364). */
+export interface PlaysetNPCGMDetailsInput {
+  goal?: string | null;
+  role?: string | null;
+  descriptor?: string | null;
+  disposition?: string | null;
+  activity?: string | null;
+  firstLook?: string | null;
+  revealedAspect?: string | null;
+}
+
+const playsetNPCGMDetailsFieldToColumn: Record<
+  keyof PlaysetNPCGMDetailsInput,
+  string
+> = {
+  goal: "goal",
+  role: "role",
+  descriptor: "descriptor",
+  disposition: "disposition",
+  activity: "activity",
+  firstLook: "first_look",
+  revealedAspect: "revealed_aspect",
+};
+
+/** The GM details columns one input names; fields left undefined stay unsent. */
+export function playsetNPCGMDetailsInputToColumns(
+  input: PlaysetNPCGMDetailsInput
+): Record<string, unknown> {
+  return definedPlaysetColumns(
+    input as Record<string, unknown>,
+    playsetNPCGMDetailsFieldToColumn
+  );
+}
+
+/**
+ * One note of an NPC as the NPCs section reads it: its row and its
+ * saved Yjs bytes (null where nothing is saved yet), read through the
+ * Note document module like every other note's saved copy.
+ */
+export interface PlaysetNPCNoteView {
+  note: PlaysetNoteTableRow;
+  content: Uint8Array | null;
+}
+
+/** One playset NPC with everything the creator's NPCs section shows (#364). */
+export interface PlaysetNPCView {
+  npc: PlaysetNPCTableRow;
+  gmDetails: PlaysetNPCGMDetailsTableRow | undefined;
+  publicNote: PlaysetNPCNoteView | undefined;
+  gmOnlyNote: PlaysetNPCNoteView | undefined;
 }

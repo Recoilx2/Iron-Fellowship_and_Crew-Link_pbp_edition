@@ -1,5 +1,3 @@
-import { getSupabaseClient } from "config/supabase.config";
-import { createApiFunction } from "api-calls/createApiFunction";
 import {
   PLAYSET_LOCATION_GM_DETAILS_COLUMNS,
   PLAYSET_LOCATION_GM_DETAILS_TABLE,
@@ -8,6 +6,7 @@ import {
   type PlaysetLocationGMDetailsInput,
   type PlaysetLocationGMDetailsTableRow,
 } from "./_getRef";
+import { setPlaysetItemGMDetails } from "./_playsetItemApi";
 
 /**
  * Writes one playset location's GM details (#363), creating its single
@@ -16,26 +15,21 @@ import {
  * only for the playset's creator. Any failure throws and takes the
  * usual generic message.
  */
-export const setPlaysetLocationGMDetails = createApiFunction<
+export const setPlaysetLocationGMDetails = setPlaysetItemGMDetails<
   { locationId: string } & PlaysetLocationGMDetailsInput,
+  PlaysetLocationGMDetailsInput,
   PlaysetLocationGMDetailsTableRow
->(async (params) => {
-  const { locationId, ...input } = params;
-  const columns = playsetLocationGMDetailsInputToColumns(input);
-  const { data, error } = await getSupabaseClient()
-    .from(PLAYSET_LOCATION_GM_DETAILS_TABLE)
-    .upsert(
-      { location_id: locationId, ...columns },
-      { onConflict: "location_id" }
-    )
-    .select(PLAYSET_LOCATION_GM_DETAILS_COLUMNS)
-    .single();
-  if (error) {
-    throw error;
-  }
-  const row = readPlaysetLocationGMDetailsRow(data);
-  if (!row) {
-    throw new Error("Failed to save playset location GM details.");
-  }
-  return row;
-}, "Failed to save playset location GM details.");
+>(
+  {
+    table: PLAYSET_LOCATION_GM_DETAILS_TABLE,
+    columns: PLAYSET_LOCATION_GM_DETAILS_COLUMNS,
+    idColumn: "location_id",
+    inputToColumns: playsetLocationGMDetailsInputToColumns,
+    readRow: readPlaysetLocationGMDetailsRow,
+    failure: "Failed to save playset location GM details.",
+  },
+  (params) => params.locationId,
+  // The input mappers send only their mapped fields, so the id key
+  // riding along on params is never sent.
+  (params) => params
+);
