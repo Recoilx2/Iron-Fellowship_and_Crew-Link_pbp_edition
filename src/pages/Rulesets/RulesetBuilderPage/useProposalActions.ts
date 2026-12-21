@@ -48,6 +48,17 @@ export function savedProposalOf(
 }
 
 /**
+ * The builder's fixed failure text with its reference, for a failure
+ * that carries no wording of its own to show (#592): Dismiss shows
+ * it directly, and `refusalText` shows it for every failure that is
+ * not a database refusal.
+ */
+function builderFailureText(error: unknown): string {
+  const failure = toBuilderFailure(error);
+  return withReference(failure.message, failure.ref);
+}
+
+/**
  * The wording of an apply refusal for the card: the database error's
  * own message -- naming the stale ruleset, say -- which the apply
  * call carries through for exactly this (#320), or the builder's
@@ -75,8 +86,7 @@ export function refusalText(error: unknown): string {
       return message;
     }
   }
-  const failure = toBuilderFailure(error);
-  return withReference(failure.message, failure.ref);
+  return builderFailureText(error);
 }
 
 /**
@@ -238,11 +248,7 @@ export function useProposalActions(args: {
       clearProposalProblem(message.id);
       showProposalState(message.id, "dismissed");
     } catch (error) {
-      const failure = toBuilderFailure(error);
-      setProposalProblem(
-        message.id,
-        withReference(failure.message, failure.ref)
-      );
+      setProposalProblem(message.id, builderFailureText(error));
     } finally {
       proposalBusyRef.current.delete(message.id);
     }

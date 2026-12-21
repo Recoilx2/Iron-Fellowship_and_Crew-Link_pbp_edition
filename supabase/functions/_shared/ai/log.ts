@@ -2,8 +2,9 @@
  * The single choke point for the AI functions' server error logs (ticket
  * #183, shared by ticket #312): every line carries a reference, in the
  * `[<function>] ref=` shape as the error responses, prefixed with the
- * function the route belongs to (`[gm-assistant]` for the assistant's
- * routes, `[builder]` for the builder's; ticket #592), and every free-text
+ * function the route belongs to (the route's first path segment:
+ * `[gm-assistant]` for the assistant's routes, `[builder]` for the
+ * builder's; ticket #592), and every free-text
  * fragment is sanitized here so no conversation or user id, URL or
  * secret can reach a log line. Raw `console.error`, `console.warn`,
  * `console.log`, `console.debug` and `console.info` are banned across
@@ -50,8 +51,11 @@ function sanitizeFragment(text: string, maxLength: number): string {
  * a GM sees stay the same, as in `errorResponse`), else a freshly minted
  * one. `status` and `route` are structured fields; `detail` is the only
  * free text, and it is sanitized before it logs. The line's prefix
- * follows the route's function segment (`/builder/...` logs as
- * `[builder]`, everything else as `[gm-assistant]`; #592).
+ * is the route's first path segment -- the function the functions
+ * server routed the request to (`/builder/...` logs as `[builder]`,
+ * `/gm-assistant/...` as `[gm-assistant]`; #592) -- so this shared
+ * module needs no list of functions and a future function logs
+ * under its own name without a change here.
  */
 export function logServerError(
   code: string,
@@ -64,12 +68,16 @@ export function logServerError(
       ? sanitizeFragment(context.route, MAX_ROUTE_LENGTH)
       : undefined;
   // The prefix names the function the route belongs to, so a builder
-  // error never logs under the assistant's name (#592). Routes with no
-  // builder segment (the assistant's, and route-less callers such as
+  // error never logs under the assistant's name (#592): it is the
+  // route's first path segment, the segment the functions server
+  // routes on. Only a plain slug segment counts, so a hostile route
+  // cannot smuggle text into the prefix. Route-less callers (such as
   // the boot check) keep the assistant's name, as before.
   const prefix =
-    safeRoute !== undefined && safeRoute.includes("/builder/")
-      ? "builder"
+    safeRoute !== undefined
+      ? (/^(?:\S+\s+)?\/([A-Za-z0-9][A-Za-z0-9-]*)(?:\/|\s|$)/.exec(
+          safeRoute,
+        )?.[1] ?? "gm-assistant")
       : "gm-assistant";
   const parts = [
     `[${prefix}] ref=${ref}`,

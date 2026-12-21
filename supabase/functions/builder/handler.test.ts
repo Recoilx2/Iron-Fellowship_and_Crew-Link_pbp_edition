@@ -205,6 +205,8 @@ interface FakeOptions {
   /** Builder-document storage texts by path (#326), read with the caller's JWT. */
   documents?: Record<string, string>;
   chatDelayBetweenChunksMs?: number;
+  /** Assistant message saves (a reply or a proposal) fail with a 500 (#592). */
+  failAssistantMessageSaves?: boolean;
 }
 
 function makeFake(options: FakeOptions = {}): {
@@ -292,6 +294,12 @@ function makeFake(options: FakeOptions = {}): {
         );
       }
       if (url.includes("builder_messages") && call.method === "POST") {
+        if (
+          options.failAssistantMessageSaves &&
+          (body as { role?: unknown } | undefined)?.role === "assistant"
+        ) {
+          return Response.json({ message: "save failed" }, { status: 500 });
+        }
         savedMessageCount += 1;
         return Response.json([{ id: `saved-message-${savedMessageCount}` }], {
           status: 201,
@@ -1619,6 +1627,7 @@ describe("builder chat document-loop failure (#591)", () => {
       expect(
         logged.some(
           (line) =>
+            line.startsWith("[builder] ") &&
             line.includes(`ref=${String(ref)}`) &&
             line.includes("code=UPSTREAM_ERROR"),
         ),
@@ -1662,6 +1671,7 @@ describe("builder chat broken model stream (#599)", () => {
       expect(
         logged.some(
           (line) =>
+            line.startsWith("[builder] ") &&
             line.includes(`ref=${String(ref)}`) &&
             line.includes("code=UPSTREAM_ERROR"),
         ),
@@ -1719,6 +1729,7 @@ describe("builder chat broken model stream (#599)", () => {
       expect(
         logged.some(
           (line) =>
+            line.startsWith("[builder] ") &&
             line.includes(`ref=${String(ref)}`) &&
             line.includes("code=UPSTREAM_ERROR"),
         ),
@@ -1729,6 +1740,118 @@ describe("builder chat broken model stream (#599)", () => {
       expect(saves[0]?.body).toMatchObject({ role: "user" });
     } finally {
       errorSpy.mockRestore();
+    }
+  });
+});
+
+describe("builder failures log under the builder's name (#592)", () => {
+  function capturedLines(): { logged: string[]; restore: () => void } {
+    const logged: string[] = [];
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    return { logged, restore: () => errorSpy.mockRestore() };
+  }
+
+  it("logs a builder error response under [builder], through the handler", async () => {
+    const { logged, restore } = capturedLines();
+    try {
+      const { fetchImpl } = makeFake();
+      const handle = createBuilderHandler(baseEnv(), fetchImpl);
+      const res = await handle(
+        chatRequest({ conversationId: CONVERSATION_ID, message: "hi" }, null),
+      );
+      expect(res.status).toBe(401);
+      const body = (await res.json()) as { code: string; ref: string };
+      expect(
+        logged.some(
+          (line) =>
+            line.startsWith("[builder] ") &&
+            line.includes(`ref=${body.ref}`) &&
+            line.includes("code=UNAUTHORIZED") &&
+            line.includes("route=POST /builder/chat"),
+        ),
+      ).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it("logs a failed reply save under [builder], through the chat route", async () => {
+    const { logged, restore } = capturedLines();
+    try {
+      const { fetchImpl } = makeFake({ failAssistantMessageSaves: true });
+      const handle = createBuilderHandler(baseEnv(), fetchImpl);
+      const res = await handle(
+        chatRequest({
+          conversationId: CONVERSATION_ID,
+          message: "Summarise my rulebook",
+        }),
+      );
+      expect(res.status).toBe(200);
+      await readSseEvents(res);
+      // The reply save finishes after the stream closes, so wait for
+      // its log line rather than racing it.
+      await vi.waitFor(() => {
+        expect(
+          logged.some(
+            (line) =>
+              line.startsWith("[builder] ") &&
+              line.includes("code=REPLY_SAVE_FAILED") &&
+              line.includes("route=POST /builder/chat") &&
+              line.includes("detail=builder reply save failed"),
+          ),
+        ).toBe(true);
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it("logs a failed proposal save under [builder], through the chat route", async () => {
+    const { logged, restore } = capturedLines();
+    try {
+      const addSneakChange = {
+        kind: "move",
+        operation: "add",
+        targetId: "move:invented/combat/sneak",
+        parentId: "move_category:invented/combat",
+        object: {
+          _id: "move:invented/combat/sneak",
+          type: "move",
+          name: "Sneak",
+          text: "Avoid it.",
+        },
+      };
+      const { fetchImpl } = makeFake({
+        failAssistantMessageSaves: true,
+        chatChunks: ["Adding a move."],
+        chatToolCalls: [{ arguments: JSON.stringify(addSneakChange) }],
+      });
+      const handle = createBuilderHandler(baseEnv(), fetchImpl);
+      const res = await handle(
+        chatRequest({
+          conversationId: CONVERSATION_ID,
+          message: "Add a sneak move",
+        }),
+      );
+      expect(res.status).toBe(200);
+      const events = await readSseEvents(res);
+      // The proposal still goes out, with no saved row to apply from.
+      expect(events[1]).toMatchObject({ type: "proposal", messageId: null });
+      expect(
+        logged.some(
+          (line) =>
+            line.startsWith("[builder] ") &&
+            line.includes("code=REPLY_SAVE_FAILED") &&
+            line.includes("route=POST /builder/chat") &&
+            line.includes("detail=builder proposal save failed"),
+        ),
+      ).toBe(true);
+    } finally {
+      restore();
     }
   });
 });
