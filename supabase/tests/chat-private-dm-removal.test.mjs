@@ -75,6 +75,8 @@ describe("removed campaign members keep no private access migration (#117)", () 
       "20261225000000_playsets.sql",
       "20261226000000_world_npc_voice.sql",
       "20261227000000_world_introduction.sql",
+      "20261228000000_world_plot_steps.sql",
+      "20261229000000_world_plot_steps_broadcast.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) => /^\d{14}_.*\.sql$/.test(f) && f !== mine && !landedLater.has(f)

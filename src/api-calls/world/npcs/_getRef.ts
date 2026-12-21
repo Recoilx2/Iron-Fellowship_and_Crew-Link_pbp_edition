@@ -1,8 +1,9 @@
+import { rowPayloadToChange } from "api-calls/realtime/listenToRows";
 import type {
   PostgresChangePayload,
   RowChange,
 } from "api-calls/realtime/listenToRows";
-import { applyDocumentUpdate } from "api-calls/applyDocumentUpdate";
+import { buildUpdateColumns } from "api-calls/buildUpdateColumns";
 import { DocumentUpdate } from "api-calls/helpers.type";
 import { GMNPC, NPC } from "types/NPCs.type";
 
@@ -69,31 +70,17 @@ export function constructNPCIdFilter(npcId: string): string {
 export function npcPayloadToChange(
   payload: PostgresChangePayload<NPCRow>
 ): RowChange<NPCRow> | null {
-  if (payload.eventType === "DELETE") {
-    const old = payload.old as Partial<NPCRow>;
-    return typeof old.id === "string"
-      ? { kind: "remove", key: old.id }
-      : null;
-  }
-  const row = payload.new as Partial<NPCRow>;
-  return row && typeof row.id === "string"
-    ? { kind: "upsert", row: row as NPCRow }
-    : null;
+  return rowPayloadToChange(payload, (partial) =>
+    typeof partial.id === "string" ? partial.id : null
+  );
 }
 
 export function npcGMDetailsPayloadToChange(
   payload: PostgresChangePayload<NPCGMDetailsRow>
 ): RowChange<NPCGMDetailsRow> | null {
-  if (payload.eventType === "DELETE") {
-    const old = payload.old as Partial<NPCGMDetailsRow>;
-    return typeof old.npc_id === "string"
-      ? { kind: "remove", key: old.npc_id }
-      : null;
-  }
-  const row = payload.new as Partial<NPCGMDetailsRow>;
-  return row && typeof row.npc_id === "string"
-    ? { kind: "upsert", row: row as NPCGMDetailsRow }
-    : null;
+  return rowPayloadToChange(payload, (partial) =>
+    typeof partial.npc_id === "string" ? partial.npc_id : null
+  );
 }
 
 export function npcRowToDocument(row: NPCRow): NPC {
@@ -175,20 +162,9 @@ export function npcUpdateToColumns(
     callsign: row.callsign,
     voice: row.voice,
   };
-  const merged = applyDocumentUpdate(
+  return buildUpdateColumns(
     rowByDocumentField,
-    update as Record<string, unknown>
+    update as Record<string, unknown>,
+    npcFieldToColumn
   );
-  const touched = new Set(
-    Object.keys(update as Record<string, unknown>).map(
-      (path) => path.split(".")[0]
-    )
-  );
-  const columns: Record<string, unknown> = {};
-  for (const [field, column] of Object.entries(npcFieldToColumn)) {
-    if (touched.has(field)) {
-      columns[column] = merged[field] ?? null;
-    }
-  }
-  return columns;
 }

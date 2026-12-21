@@ -125,6 +125,26 @@ export function broadcastRowChange<T>(
   return key !== null ? { kind: "upsert", row } : null;
 }
 
+/**
+ * The one shared shape behind every per-table payload mapper: deletes
+ * map to a removal keyed by the row's key, anything else maps to an
+ * upsert when the key is present. Per-table wrappers only supply how
+ * to read the key; the branching stays here so copies cannot drift.
+ */
+export function rowPayloadToChange<Row>(
+  payload: PostgresChangePayload<Row>,
+  getKey: (partial: Partial<Row>) => string | null
+): RowChange<Row> | null {
+  if (payload.eventType === "DELETE") {
+    const key = getKey((payload.old ?? {}) as Partial<Row>);
+    return key !== null ? { kind: "remove", key } : null;
+  }
+  const partial = payload.new as Partial<Row>;
+  if (!partial) return null;
+  const key = getKey(partial);
+  return key !== null ? { kind: "upsert", row: payload.new as Row } : null;
+}
+
 /** A broadcast binding that streams full rows, key-only deletes and refresh. */
 export function broadcastRowsBinding<T>(params: {
   topic?: string;

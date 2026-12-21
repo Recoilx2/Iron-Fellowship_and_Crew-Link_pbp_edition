@@ -76,6 +76,8 @@ describe("chat image access rules (#118)", () => {
       "20261225000000_playsets.sql",
       "20261226000000_world_npc_voice.sql",
       "20261227000000_world_introduction.sql",
+      "20261228000000_world_plot_steps.sql",
+      "20261229000000_world_plot_steps_broadcast.sql",
     ]);
     const others = readdirSync(migrationsDir).filter(
       (f) => /^\d{14}_/.test(f) && f !== accessFile() && !landedLater.has(f)
