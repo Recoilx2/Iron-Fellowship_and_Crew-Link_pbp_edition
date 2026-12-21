@@ -33,6 +33,7 @@ export interface NPCRow {
   character_bond_progress: Record<string, number>;
   rank: string | null;
   callsign: string | null;
+  voice: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -121,6 +122,7 @@ export function npcRowToDocument(row: NPCRow): NPC {
       : {}),
     ...(row.rank ? { rank: row.rank as NPC["rank"] } : {}),
     ...(row.callsign ? { callsign: row.callsign } : {}),
+    ...(row.voice ? { voice: row.voice } : {}),
     updatedDate: new Date(row.updated_at),
     createdDate: new Date(row.created_at),
   };
@@ -148,6 +150,7 @@ const npcFieldToColumn: Record<string, string> = {
   lastLocationId: "last_location_id",
   rank: "rank",
   callsign: "callsign",
+  voice: "voice",
 };
 
 /**
@@ -170,6 +173,7 @@ export function npcUpdateToColumns(
     lastLocationId: row.last_location_id,
     rank: row.rank,
     callsign: row.callsign,
+    voice: row.voice,
   };
   const merged = applyDocumentUpdate(
     rowByDocumentField,
