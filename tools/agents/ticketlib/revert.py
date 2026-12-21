@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from .model import ContractError, is_test_file
-from .verify import run_verify_in, scratch_worktree
+from .verify import install_in, run_verify_in, scratch_worktree
 
 CANT_RUN = (126, 127)       # the shell couldn't run the command: no evidence either way
 TAIL_LINES = 5
@@ -98,6 +98,17 @@ def expand_merges(r, merges: list[tuple[str, str, str]]) -> list[tuple[str, str,
 PATHSPEC_CHUNK = 200        # paths per git command, so a huge commit can't overflow the argument list
 
 
+def generated(r, paths: list[str]) -> set[str]:
+    """The paths the checkout's .gitattributes marks `linguist-generated` (engine metadata, lockfiles): neither test
+    nor source, so a ticket changing only tests and generated files is test-only."""
+    made = set()
+    for i in range(0, len(paths), PATHSPEC_CHUNK):
+        code, out, _ = r.run_result(["git", "check-attr", "-z", "linguist-generated", "--", *paths[i:i + PATHSPEC_CHUNK]])
+        f = out.split("\0") if not code else []
+        made.update(f[j] for j in range(0, len(f) - 2, 3) if f[j + 2] in ("set", "true"))
+    return made
+
+
 def ticket_patch(ctx, base_ref: str, first: str, second: str) -> tuple[bool, list[bytes]]:
     """(has test files, reverse-ready patches of the ticket's non-test changes, newest commit first): built from
     the ticket's own non-merge commits that `base_ref` doesn't have, one `git show` each, so what a base merged
@@ -108,8 +119,10 @@ def ticket_patch(ctx, base_ref: str, first: str, second: str) -> tuple[bool, lis
     for c in commits:
         out = r.run(["git", "diff-tree", "--root", "--no-commit-id", "--no-renames", "-r", "--name-only", "-z", c])
         paths = [p for p in out.split("\0") if p]
-        source = [p for p in paths if not is_test_file(p, ctx.project)]
-        tests = tests or len(source) < len(paths)
+        tested = [p for p in paths if is_test_file(p, ctx.project)]
+        tests = tests or bool(tested)
+        made = generated(r, paths)
+        source = [p for p in paths if p not in tested and p not in made]
         patch = b""
         for i in range(0, len(source), PATHSPEC_CHUNK):
             code, out_b, err = r.run_bytes(["git", "show", "--no-renames", "--binary", "--format=", c, "--",
@@ -134,6 +147,7 @@ def revert_check_tickets(ctx, base_ref: str, tip: str, merges: list[tuple[str, s
         return 0, "Revert check: n/a (every merged ticket: no test files or no non-test files changed)", []
     proved, shown, unbuilt, unreversed, passed_there, cant_run = 0, [], [], [], [], []
     with scratch_worktree(ctx, f"revert-check-{name}", tip) as wt:
+        install_in(ctx, wt)
         on_tip, _ = run_verify_in(r, wt, verify)
         if on_tip:
             return 1, f"Revert check: FAILED: verify fails on the head (exit {on_tip})", []
@@ -210,6 +224,7 @@ def revert_check_unit(ctx, base_ref: str, oid: str, name: str) -> tuple[int, str
     if not source:
         return 0, "Revert check: n/a (no non-test files changed)", []
     with scratch_worktree(ctx, f"revert-check-{name}", oid) as wt:
+        install_in(ctx, wt)
         on_head, _ = run_verify_in(r, wt, verify)
         if on_head:
             return 1, f"Revert check: FAILED: verify fails on the head (exit {on_head})", []
