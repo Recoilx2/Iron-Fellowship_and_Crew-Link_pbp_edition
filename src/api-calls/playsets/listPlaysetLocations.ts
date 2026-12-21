@@ -1,16 +1,18 @@
 import { getSupabaseClient } from "config/supabase.config";
 import {
+  noteDocumentName,
+  noteDocumentStore,
+  playsetNoteRef,
+} from "api-calls/notes/noteDocument";
+import {
   PLAYSET_LOCATION_COLUMNS,
   PLAYSET_LOCATION_GM_DETAILS_COLUMNS,
   PLAYSET_LOCATION_GM_DETAILS_TABLE,
   PLAYSET_LOCATIONS_TABLE,
   PLAYSET_NOTE_COLUMNS,
-  PLAYSET_NOTE_CONTENTS_TABLE,
-  PLAYSET_NOTE_CONTENT_COLUMNS,
   PLAYSET_NOTES_TABLE,
   readPlaysetLocationGMDetailsRow,
   readPlaysetLocationRow,
-  readPlaysetNoteContentRow,
   readPlaysetNoteRow,
   type PlaysetLocationGMDetailsTableRow,
   type PlaysetLocationTableRow,
@@ -76,24 +78,28 @@ export async function listPlaysetLocations(params: {
     .map(readPlaysetNoteRow)
     .filter((row): row is PlaysetNoteTableRow => row !== undefined);
 
-  const contentsByNote = new Map<string, string | null>();
+  // Saved copies are read through the Note document module, the one
+  // place browser code queries a note contents table (#430): it hands
+  // back decoded Yjs bytes keyed by document name.
+  const contentsByNote = new Map<string, Uint8Array | null>();
   if (notes.length > 0) {
-    const { data: contentData, error: contentError } = await client
-      .from(PLAYSET_NOTE_CONTENTS_TABLE)
-      .select(PLAYSET_NOTE_CONTENT_COLUMNS)
-      .in(
-        "note_id",
-        notes.map((note) => note.id)
+    let saved: Map<string, Uint8Array | null>;
+    try {
+      saved = await noteDocumentStore.readSavedBytes(
+        notes.map((note) => playsetNoteRef(note.id))
       );
-    if (contentError) {
+    } catch (e) {
       throw new Error(
-        `playset_note_contents request failed: ${contentError.message}`
+        `playset_note_contents request failed: ${
+          e instanceof Error ? e.message : String(e)
+        }`
       );
     }
-    for (const row of (contentData ?? []).map(readPlaysetNoteContentRow)) {
-      if (row) {
-        contentsByNote.set(row.note_id, row.content);
-      }
+    for (const note of notes) {
+      contentsByNote.set(
+        note.id,
+        saved.get(noteDocumentName(playsetNoteRef(note.id))) ?? null
+      );
     }
   }
 

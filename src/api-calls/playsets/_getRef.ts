@@ -64,7 +64,6 @@ export const PLAYSET_LOCATION_GM_DETAILS_COLUMNS =
   "location_id,fields,descriptor,trouble,location_features,updated_at";
 export const PLAYSET_NOTE_COLUMNS =
   "id,playset_id,location_id,gm_only,created_at,updated_at";
-export const PLAYSET_NOTE_CONTENT_COLUMNS = "note_id,content,updated_at";
 
 /**
  * One row of the playset locations table (#363), mirroring a world
@@ -110,13 +109,6 @@ export interface PlaysetNoteTableRow {
   location_id: string | null;
   gm_only: boolean;
   created_at: string;
-  updated_at: string;
-}
-
-/** One row of the playset note contents table (#363): base64 Yjs beside its note. */
-export interface PlaysetNoteContentTableRow {
-  note_id: string;
-  content: string | null;
   updated_at: string;
 }
 
@@ -270,24 +262,6 @@ export function readPlaysetNoteRow(
   return { id, playset_id, location_id, gm_only, created_at, updated_at };
 }
 
-/** Reads one playset_note_contents row, or undefined when it is not shaped like one. */
-export function readPlaysetNoteContentRow(
-  value: unknown
-): PlaysetNoteContentTableRow | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-  const { note_id, content, updated_at } = value;
-  if (
-    typeof note_id !== "string" ||
-    !isStringOrNull(content) ||
-    typeof updated_at !== "string"
-  ) {
-    return undefined;
-  }
-  return { note_id, content, updated_at };
-}
-
 /**
  * The writable location fields, in the app's camelCase, shared by the
  * create and update calls (#363). A field left undefined is not sent;
@@ -378,10 +352,14 @@ export function playsetLocationGMDetailsInputToColumns(
   return columns;
 }
 
-/** One note of a location as the Locations section reads it: its row and saved base64 content. */
+/**
+ * One note of a location as the Locations section reads it: its row
+ * and its saved Yjs bytes (null where nothing is saved yet), read
+ * through the Note document module like every other note's saved copy.
+ */
 export interface PlaysetLocationNoteView {
   note: PlaysetNoteTableRow;
-  content: string | null;
+  content: Uint8Array | null;
 }
 
 /** One playset location with everything the creator's Locations section shows (#363). */

@@ -4,7 +4,6 @@ import { useConfirm } from "material-ui-confirm";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { listPlaysetLocations } from "api-calls/playsets/listPlaysetLocations";
 import { deletePlaysetLocation } from "api-calls/playsets/deletePlaysetLocation";
-import { decodeNoteContent } from "api-calls/notes/noteContent";
 import type { PlaysetLocationView } from "api-calls/playsets/_getRef";
 import { yjsUpdateToMarkdown } from "services/export/yjsToMarkdown";
 import { logError } from "functions/errorReference";
@@ -14,16 +13,9 @@ type LocationsState =
   | { status: "failed" }
   | { status: "ready"; views: PlaysetLocationView[] };
 
-function noteMarkdown(content: string | null): string {
-  if (!content) {
-    return "";
-  }
-  try {
-    return yjsUpdateToMarkdown(decodeNoteContent(content));
-  } catch (e) {
-    logError("PlaysetLocations noteMarkdown", e);
-    return "";
-  }
+/** A note's saved Yjs bytes as Markdown (the helper logs undecodable bytes itself). */
+function noteMarkdown(content: Uint8Array | null): string {
+  return yjsUpdateToMarkdown(content ?? undefined);
 }
 
 function LocationNotes(props: { view: PlaysetLocationView }) {

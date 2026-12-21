@@ -7,7 +7,6 @@ import { deletePlaysetLocation } from "api-calls/playsets/deletePlaysetLocation"
 import { ensurePlaysetLocationNotes } from "api-calls/playsets/ensurePlaysetLocationNotes";
 import { listPlaysetLocations } from "api-calls/playsets/listPlaysetLocations";
 import { setPlaysetLocationGMDetails } from "api-calls/playsets/setPlaysetLocationGMDetails";
-import { setPlaysetNoteContent } from "api-calls/playsets/setPlaysetNoteContent";
 import { updatePlaysetLocation } from "api-calls/playsets/updatePlaysetLocation";
 import {
   adminClient,
@@ -86,6 +85,20 @@ describe.skipIf(!config)("playset locations table", () => {
     return data!.id;
   }
 
+  // Note contents arrive through the builder or import (later
+  // tickets), which write the saved copy directly at insert time;
+  // this stands in for that write as the creator.
+  async function setNoteContentAs(
+    person: LivePerson,
+    noteId: string,
+    content: string
+  ): Promise<void> {
+    const { error } = await person.client
+      .from("playset_note_contents")
+      .upsert({ note_id: noteId, content }, { onConflict: "note_id" });
+    expect(error).toBeNull();
+  }
+
   async function readAsAdmin(table: string, column: string, value: string) {
     const { data } = await adminClient(cfg)
       .from(table)
@@ -152,22 +165,21 @@ describe.skipIf(!config)("playset locations table", () => {
       playsetId,
       locationId: location.id,
     });
-    await setPlaysetNoteContent({
-      noteId: notes.publicNoteId,
-      content: publicContent,
-    });
-    await setPlaysetNoteContent({
-      noteId: notes.gmNoteId,
-      content: gmContent,
-    });
+    await setNoteContentAs(creator, notes.publicNoteId, publicContent);
+    await setNoteContentAs(creator, notes.gmNoteId, gmContent);
 
     const listed = await listPlaysetLocations({ playsetId });
     expect(listed).toHaveLength(1);
     expect(listed[0].location.name).toBe("Harbour Town Renamed");
     expect(listed[0].location.shared_with_players).toBe(false);
     expect(listed[0].gmDetails?.descriptor).toBe("A busy harbour");
-    expect(listed[0].publicNote?.content).toBe(publicContent);
-    expect(listed[0].gmOnlyNote?.content).toBe(gmContent);
+    // The API reads saved copies back as decoded Yjs bytes.
+    expect(listed[0].publicNote?.content).toEqual(
+      new TextEncoder().encode("public note bytes")
+    );
+    expect(listed[0].gmOnlyNote?.content).toEqual(
+      new TextEncoder().encode("gm note bytes")
+    );
 
     // Another signed-in user (a GM elsewhere) reads none of the four
     // tables, directly or through the API.
@@ -244,14 +256,16 @@ describe.skipIf(!config)("playset locations table", () => {
       locationId: parent.id,
       descriptor: "Doomed details",
     });
-    await setPlaysetNoteContent({
-      noteId: notes.publicNoteId,
-      content: encodeNoteContent(new TextEncoder().encode("doomed public")),
-    });
-    await setPlaysetNoteContent({
-      noteId: notes.gmNoteId,
-      content: encodeNoteContent(new TextEncoder().encode("doomed gm")),
-    });
+    await setNoteContentAs(
+      creator,
+      notes.publicNoteId,
+      encodeNoteContent(new TextEncoder().encode("doomed public"))
+    );
+    await setNoteContentAs(
+      creator,
+      notes.gmNoteId,
+      encodeNoteContent(new TextEncoder().encode("doomed gm"))
+    );
 
     await deletePlaysetLocation({ locationId: parent.id });
 

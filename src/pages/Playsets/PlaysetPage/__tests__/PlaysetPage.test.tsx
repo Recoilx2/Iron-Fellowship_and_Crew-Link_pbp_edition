@@ -93,7 +93,6 @@ vi.mock("stores/store", () => ({
 }));
 
 import { PlaysetPage } from "../PlaysetPage";
-import { encodeNoteContent } from "api-calls/notes/noteContent";
 import { markdownToYjsUpdate } from "services/export/markdownToYjs";
 
 const theme = createTheme();
@@ -305,15 +304,11 @@ describe("PlaysetPage", () => {
         },
         publicNote: {
           note: { id: "note-1", gm_only: false },
-          content: encodeNoteContent(
-            markdownToYjsUpdate("Harbour **lights** are on.")
-          ),
+          content: markdownToYjsUpdate("Harbour **lights** are on."),
         },
         gmOnlyNote: {
           note: { id: "note-2", gm_only: true },
-          content: encodeNoteContent(
-            markdownToYjsUpdate("Ask for Miri at the tide gate.")
-          ),
+          content: markdownToYjsUpdate("Ask for Miri at the tide gate."),
         },
       },
     ]);
@@ -332,7 +327,7 @@ describe("PlaysetPage", () => {
       "The tide floods the lower streets"
     );
     expect(view.textContent).toContain("Old lighthouse");
-    // The notes arrive as base64 Yjs and show converted to Markdown.
+    // The notes arrive as saved Yjs bytes and show converted to Markdown.
     expect(view.textContent).toContain("**lights**");
     expect(view.textContent).toContain("Ask for Miri at the tide gate.");
 
