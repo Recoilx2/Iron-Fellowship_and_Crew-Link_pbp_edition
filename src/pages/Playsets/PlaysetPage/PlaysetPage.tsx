@@ -36,6 +36,9 @@ export function PlaysetPage() {
   const confirm = useConfirm();
   const [pageState, setPageState] = useState<PageState>({ status: "loading" });
   const [deleting, setDeleting] = useState(false);
+  // Bumped when a save fails, so the editors remount showing the row
+  // as it stands instead of the text that never landed.
+  const [saveRevision, setSaveRevision] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,7 +78,9 @@ export function PlaysetPage() {
           setPageState({ status: "ready", playset: row });
         })
         .catch(() => {
-          // updatePlayset already showed the generic failure message.
+          // updatePlayset already showed the generic failure message;
+          // reset the editors to the row as it stands.
+          setSaveRevision((revision) => revision + 1);
         });
     },
     [playsetId]
@@ -169,15 +174,19 @@ export function PlaysetPage() {
         description={`Playset page for ${playset.name}`}
       />
       <PlaysetHeader
+        // Remount on a save (or a failed one) so the name field shows
+        // the row as it stands.
+        key={`header-${playset.id}-${playset.updated_at}-${saveRevision}`}
         playset={playset}
         isCreator={isCreator}
         deleting={deleting}
         onDelete={handleDelete}
+        onRename={(name) => handleUpdate({ name })}
       />
       <PageContent isPaper>
         <PlaysetContent
           // Remount on a save so the editors show the row as it stands.
-          key={`${playset.id}-${playset.updated_at}`}
+          key={`${playset.id}-${playset.updated_at}-${saveRevision}`}
           playset={playset}
           isCreator={isCreator}
           onUpdate={handleUpdate}

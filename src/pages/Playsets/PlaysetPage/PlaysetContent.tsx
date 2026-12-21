@@ -17,9 +17,10 @@ export interface PlaysetContentProps {
 /**
  * The playset page's content area (#362): the description and the
  * introduction (Markdown) every signed-in user reads. Only the
- * creator edits them -- the name and description as fields saving on
- * blur, the introduction through the Markdown editor saving on blur.
- * Later tickets add one section each below the introduction.
+ * creator edits them -- the description as a field saving on blur,
+ * the introduction through the Markdown editor saving on blur (the
+ * name is edited in the header). Later tickets add one section each
+ * below the introduction.
  */
 export function PlaysetContent(props: PlaysetContentProps) {
   const { playset, isCreator, onUpdate } = props;
@@ -29,18 +30,6 @@ export function PlaysetContent(props: PlaysetContentProps) {
     <Stack spacing={3}>
       {isCreator ? (
         <>
-          <TextField
-            label={"Playset name"}
-            defaultValue={playset.name}
-            size={"small"}
-            fullWidth
-            onBlur={(e) => {
-              const name = e.currentTarget.value.trim();
-              if (name && name !== playset.name) {
-                onUpdate({ name });
-              }
-            }}
-          />
           <TextField
             label={"Description"}
             defaultValue={playset.description}

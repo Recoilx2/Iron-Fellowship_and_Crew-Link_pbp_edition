@@ -160,8 +160,9 @@ describe("PlaysetPage", () => {
     const view = await renderPage();
 
     expect(getPlaysetRow).toHaveBeenCalledWith({ playsetId: "playset-1" });
-    expect(view.textContent).toContain("My Playset");
-    expect(fieldByLabel(view, "Playset name")).not.toBeNull();
+    expect(
+      (fieldByLabel(view, "Playset name") as HTMLInputElement | null)?.value
+    ).toBe("My Playset");
     expect(fieldByLabel(view, "Description")).not.toBeNull();
     expect(
       view.querySelector("textarea[aria-label='Introduction']")
@@ -221,6 +222,32 @@ describe("PlaysetPage", () => {
       playsetId: "playset-1",
       description: "A new description.",
     });
+  });
+
+  it("shows the saved values again when an edit fails to save", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    updatePlayset.mockRejectedValue(new Error("playsets request failed: boom"));
+
+    const view = await renderPage();
+
+    const intro = view.querySelector<HTMLTextAreaElement>(
+      "textarea[aria-label='Introduction']"
+    );
+    expect(intro).not.toBeNull();
+    await act(async () => {
+      setTextareaValue(intro!, "Unsaved opening.");
+      intro!.dispatchEvent(new Event("focusout", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(updatePlayset).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+      introduction: "Unsaved opening.",
+    });
+    const resetIntro = view.querySelector<HTMLTextAreaElement>(
+      "textarea[aria-label='Introduction']"
+    );
+    expect(resetIntro?.value).toBe("Welcome to the opening.");
   });
 
   it("shows another signed-in user the name, description and introduction with no edit or delete controls", async () => {

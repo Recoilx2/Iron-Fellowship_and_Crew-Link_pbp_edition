@@ -65,9 +65,8 @@ test.describe("playset page", () => {
     playsetId = page.url().split("/").pop() ?? "";
     expect(playsetId.length).toBeGreaterThan(0);
 
-    await expect(
-      page.getByRole("heading", { name: playsetName, exact: true })
-    ).toBeVisible();
+    // The creator edits the name in the header itself.
+    await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
 
     const description = page.getByLabel("Description");
     await description.fill(descriptionText);
@@ -99,9 +98,7 @@ test.describe("playset page", () => {
       });
 
     await page.reload();
-    await expect(
-      page.getByRole("heading", { name: playsetName, exact: true })
-    ).toBeVisible();
+    await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
     await expect(page.getByLabel("Description")).toHaveValue(descriptionText);
     await expect(
       page.getByRole("textbox", { name: "Introduction" })
@@ -134,9 +131,7 @@ test.describe("playset page", () => {
   }) => {
     await signInAs(page, config, creator, `/playsets/${playsetId}`);
 
-    await expect(
-      page.getByRole("heading", { name: playsetName, exact: true })
-    ).toBeVisible();
+    await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
     await page.getByRole("button", { name: "Delete playset" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
 
