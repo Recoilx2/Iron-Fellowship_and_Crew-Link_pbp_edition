@@ -98,6 +98,8 @@ test.describe("playset images", () => {
   let mapPlaysetId: string;
   let mapLocationId: string;
   let mapLocationName: string;
+  let mapChildLocationId: string;
+  let childLocationName: string;
   let deletePlaysetId: string;
   let deletePlaysetName: string;
 
@@ -118,6 +120,21 @@ test.describe("playset images", () => {
     failOn("playset", mapPlayset.error?.message);
     mapPlaysetId = mapPlayset.data!.id;
 
+    // A child location placed in a hex of the mapped location's map.
+    childLocationName = `E2E Lantern Quay ${stamp}`;
+    const childLocation = await creator.client
+      .from("playset_locations")
+      .insert({
+        playset_id: mapPlaysetId,
+        name: childLocationName,
+        shared_with_players: false,
+        image_filenames: ["quay.png"],
+      })
+      .select("id")
+      .single();
+    failOn("child location", childLocation.error?.message);
+    mapChildLocationId = childLocation.data!.id;
+
     mapLocationName = `E2E Mapped Harbour ${stamp}`;
     const location = await creator.client
       .from("playset_locations")
@@ -129,7 +146,10 @@ test.describe("playset images", () => {
         map: {
           "0": {
             "0": { type: "path" },
-            "1": { type: "path" },
+            "1": {
+              type: "location",
+              locationIds: [mapChildLocationId],
+            },
           },
           "1": {
             "0": { type: "path" },
@@ -147,8 +167,22 @@ test.describe("playset images", () => {
     failOn("location", location.error?.message);
     mapLocationId = location.data!.id;
 
+    // The child sits in the mapped location's hex: its parent is that
+    // location (set now that the parent row exists).
+    const childParent = await creator.client
+      .from("playset_locations")
+      .update({ parent_location_id: mapLocationId })
+      .eq("id", mapChildLocationId);
+    failOn("child parent", childParent.error?.message);
+
     await uploadImage(creator, mapPlaysetId, mapLocationId, "map.png");
     await uploadImage(creator, mapPlaysetId, mapLocationId, "harbour.png");
+    await uploadImage(
+      creator,
+      mapPlaysetId,
+      mapChildLocationId,
+      "quay.png"
+    );
 
     // A second playset with one stored image, for the header delete.
     deletePlaysetName = `E2E Playset Images Delete ${stamp}`;
@@ -223,6 +257,13 @@ test.describe("playset images", () => {
     expect(await preview.locator("polygon").count()).toBeGreaterThan(0);
     // The seeded path cells join up with the map's path lines.
     expect(await preview.locator("line.path-line").count()).toBeGreaterThan(0);
+
+    // The hex holding the child location labels it by name and fills
+    // with the child's stored image, as on the world location map.
+    await expect(preview.getByText(childLocationName)).toBeVisible();
+    await expect(
+      preview.locator("image[clip-path][href^='blob:']")
+    ).toBeVisible();
 
     // Deleting the location removes its images from the bucket.
     await page
