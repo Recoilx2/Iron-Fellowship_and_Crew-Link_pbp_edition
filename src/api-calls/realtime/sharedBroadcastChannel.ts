@@ -18,8 +18,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * itself with a bounded exponential retry on the record, so listeners that
  * attach later do not inherit a dead channel. Retry waits for removeChannel
  * before creating the replacement, because realtime-js keeps returning the
- * same object by topic until teardown completes. Postgres Changes keep their
- * own per-subscription suffixed topics (issue #116).
+ * same object by topic until teardown completes. The release path waits the
+ * same way: a record whose last subscriber left stays registered while its
+ * removal is pending, and a subscriber who rejoins in that window reopens
+ * on a fresh channel once the removal settles instead of attaching to the
+ * dying one (whose subscribe() would be a no-op). Postgres Changes keep
+ * their own per-subscription suffixed topics (issue #116).
  */
 
 export interface BroadcastMessage {
@@ -54,6 +58,8 @@ interface SharedBroadcastChannel {
   retryTimer: ReturnType<typeof setTimeout> | undefined;
   retryInFlight: boolean;
   disposed: boolean;
+  /** The removeChannel promise of a release-initiated teardown, while pending. */
+  removal: Promise<unknown> | undefined;
 }
 
 const channelsByClient = new WeakMap<
@@ -171,6 +177,102 @@ async function retry(
   }
 }
 
+/**
+ * Starts (or returns) the tracked removal of the record's current channel.
+ * The promise never rejects: a failed removal still settles so continuations
+ * can decide what to do next.
+ */
+function trackRemoval(
+  client: SupabaseClient,
+  record: SharedBroadcastChannel
+): Promise<unknown> {
+  if (!record.removal) {
+    record.removal = Promise.resolve(
+      client.removeChannel(record.channel)
+    ).then(
+      () => undefined,
+      () => undefined
+    );
+  }
+  return record.removal;
+}
+
+/**
+ * Opens a fresh channel for a record whose previous channel's removal has
+ * settled and which gained subscribers again in the meantime. If
+ * client.channel() still returns the removed object (its removal timed out
+ * without teardown), removal is retried a bounded number of times before
+ * the failure is announced, mirroring retry()'s contract.
+ */
+/**
+ * Deletes the record from the registry once its removal has settled and
+ * nobody is listening, removing a replacement channel a retry may have
+ * opened in the meantime.
+ */
+function disposeRecord(
+  client: SupabaseClient,
+  record: SharedBroadcastChannel,
+  removedChannel: SharedBroadcastChannel["channel"]
+): void {
+  record.disposed = true;
+  cancelRetry(record);
+  const current = channelsByClient.get(client);
+  if (current?.get(record.topic) === record) {
+    current.delete(record.topic);
+    if (current.size === 0) channelsByClient.delete(client);
+  }
+  if (record.channel !== removedChannel) {
+    void client.removeChannel(record.channel);
+  }
+}
+
+function reopenAfterRemoval(
+  client: SupabaseClient,
+  record: SharedBroadcastChannel,
+  removedChannel: SharedBroadcastChannel["channel"]
+): void {
+  // A retry already replaced the channel while removal was pending:
+  // reopening here would double-open its replacement. An empty record is
+  // disposed instead of left registered on the dead channel.
+  if (record.channel !== removedChannel) {
+    if (record.subscribers.size === 0) {
+      disposeRecord(client, record, removedChannel);
+    }
+    return;
+  }
+  if (record.subscribers.size === 0) {
+    disposeRecord(client, record, removedChannel);
+    return;
+  }
+  if (record.disposed) return;
+  const fresh = client.channel(record.topic, { config: { private: true } });
+  if (fresh === removedChannel) {
+    record.attempts += 1;
+    if (record.attempts >= MAX_RETRIES) {
+      record.status = "CHANNEL_ERROR";
+      record.error = new Error("realtime channel removal timed out");
+      if (!record.failureAnnounced) {
+        record.failureAnnounced = true;
+        announce(record, "CHANNEL_ERROR", record.error);
+      }
+      return;
+    }
+    void trackRemoval(client, record).then(() => {
+      record.removal = undefined;
+      reopenAfterRemoval(client, record, removedChannel);
+    });
+    return;
+  }
+  record.channel = fresh;
+  record.generation += 1;
+  record.status = null;
+  record.error = undefined;
+  record.successAnnounced = false;
+  record.failureAnnounced = false;
+  record.attempts = 0;
+  openChannel(client, record, record.generation);
+}
+
 function openChannel(
   client: SupabaseClient,
   record: SharedBroadcastChannel,
@@ -248,6 +350,7 @@ export function subscribeBroadcast(
       retryTimer: undefined,
       retryInFlight: false,
       disposed: false,
+      removal: undefined,
     };
     byTopic.set(topic, record);
     openChannel(client, record, record.generation);
@@ -258,7 +361,10 @@ export function subscribeBroadcast(
   };
   record.subscribers.add(registered);
   const joined = record;
-  if (joined.status !== null) {
+  // While a release-initiated removal is pending the recorded status
+  // describes the dying channel: replaying it would fetch against a dead
+  // subscription. The subscriber is announced when the replacement joins.
+  if (joined.status !== null && !joined.removal) {
     queueMicrotask(() => {
       if (!joined.subscribers.has(registered) || joined.disposed) return;
       if (joined.status !== "SUBSCRIBED") registered.notifiedFailure = true;
@@ -266,20 +372,40 @@ export function subscribeBroadcast(
       registered.subscriber.onStatus(joined.status as string, joined.error);
     });
   }
-  if (joined.status !== null && joined.status !== "SUBSCRIBED") {
+  if (
+    joined.status !== null &&
+    joined.status !== "SUBSCRIBED" &&
+    !joined.removal
+  ) {
     ensureRetry(client, joined);
   }
 
   return () => {
     if (!joined.subscribers.delete(registered)) return;
     if (joined.subscribers.size > 0) return;
+    // A removal is already pending (a resubscriber came and went again):
+    // its continuation disposes or reopens by the subscriber count.
+    if (joined.removal) return;
     joined.disposed = true;
     cancelRetry(joined);
-    const current = channelsByClient.get(client);
-    if (current?.get(topic) === joined) {
-      current.delete(topic);
-      if (current.size === 0) channelsByClient.delete(client);
-    }
-    void client.removeChannel(joined.channel);
+    const removedChannel = joined.channel;
+    void trackRemoval(client, joined).then(() => {
+      joined.removal = undefined;
+      if (joined.channel !== removedChannel) {
+        // A retry already replaced the channel while removal was pending.
+        if (joined.subscribers.size > 0) {
+          joined.disposed = false;
+        } else {
+          disposeRecord(client, joined, removedChannel);
+        }
+        return;
+      }
+      if (joined.subscribers.size > 0) {
+        joined.disposed = false;
+        reopenAfterRemoval(client, joined, removedChannel);
+        return;
+      }
+      disposeRecord(client, joined, removedChannel);
+    });
   };
 }

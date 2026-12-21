@@ -23,4 +23,6 @@ export interface CampaignDocument {
   theme?: Themes;
   /** The catalogue id of the ruleset this campaign plays by; fixed at creation. */
   rulesetId?: string;
+  /** Whether players may move tokens; on by default, GMs switch it (#387). */
+  playersMoveTokens?: boolean;
 }

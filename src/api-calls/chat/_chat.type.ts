@@ -46,6 +46,13 @@ export interface PostDocument {
    * or null for a text-only post. A roll-only post carries empty text.
    */
   roll: Roll | null;
+  /**
+   * The move a journey prompt post (#346) asks the party to roll, as a
+   * structured field so the roll button renders from it rather than
+   * from parsing the text, or null for every other post. A journey
+   * prompt never carries a roll of its own.
+   */
+  journeyPromptMoveId: string | null;
   /** GM-only roll posts reach GMs alone; text-only posts stay open. */
   gmsOnly: boolean;
   createdAt: string;
