@@ -1,7 +1,8 @@
 /**
  * Identifiers for the playsets table and, since #363, a playset's
  * locations with their GM details and notes and, since #364, its NPCs
- * likewise and, since #365, its lore, plus their row shapes and row
+ * likewise, since #365, its lore likewise and, since #366, its random
+ * tables, plus their row shapes and row
  * parsing: this module owns the table names, what a row looks like
  * and how a raw row is read. The data layer is the only place that
  * names the backend tables; stores, pages and components stay

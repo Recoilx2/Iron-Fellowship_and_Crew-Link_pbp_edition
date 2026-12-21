@@ -136,8 +136,14 @@ export const updatePlaysetRandomTable = createApiFunction<
       if (!current) {
         throw new Error("Playset random table not found");
       }
-      dieSize ??= current.die_size;
-      rows ??= current.rows;
+      // Only an undefined half comes from the stored row: an explicit
+      // null die size means the default d100 and must be checked as such.
+      if (dieSize === undefined) {
+        dieSize = current.die_size;
+      }
+      if (rows === undefined) {
+        rows = current.rows;
+      }
     }
     refuseBadRanges({ dieSize, rows });
   }

@@ -51,6 +51,11 @@ beforeEach(() => {
           },
         }),
       }),
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: createdRow, error: null }),
+        }),
+      }),
       update: (payload: Record<string, unknown>) => ({
         eq: () => ({
           select: () => ({
@@ -96,6 +101,19 @@ describe("playset random tables API", () => {
     ).rejects.toThrow(/overlap/i);
 
     expect(mockedGetSupabaseClient).not.toHaveBeenCalled();
+    expect(state.updatedPayloads).toEqual([]);
+  });
+
+  it("refuses clearing the die size of a d6 table to the d100 default, naming the gap, and writes nothing", async () => {
+    // The stored table is the d6 createdRow; clearing its die size
+    // makes it a d100 whose rows end at 6, so rows 7-100 are a gap.
+    await expect(
+      updatePlaysetRandomTable({
+        randomTableId: "table-1",
+        dieSize: null,
+      })
+    ).rejects.toThrow(/gap/i);
+
     expect(state.updatedPayloads).toEqual([]);
   });
 
