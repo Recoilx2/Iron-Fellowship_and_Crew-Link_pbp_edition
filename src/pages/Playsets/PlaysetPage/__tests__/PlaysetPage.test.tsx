@@ -17,6 +17,10 @@ const listPlaysetNPCs = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const deletePlaysetNPC = vi.hoisted(() => vi.fn());
 const listPlaysetLore = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const deletePlaysetLore = vi.hoisted(() => vi.fn());
+const listPlaysetRandomTables = vi.hoisted(() =>
+  vi.fn().mockResolvedValue([])
+);
+const deletePlaysetRandomTable = vi.hoisted(() => vi.fn());
 const navigate = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
 
@@ -55,6 +59,10 @@ vi.mock("api-calls/playsets/listPlaysetLore", () => ({
 }));
 vi.mock("api-calls/playsets/deletePlaysetLore", () => ({
   deletePlaysetLore,
+}));
+vi.mock("api-calls/playsets/playsetRandomTables", () => ({
+  listPlaysetRandomTables,
+  deletePlaysetRandomTable,
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => confirm,
@@ -139,6 +147,7 @@ describe("PlaysetPage", () => {
     listPlaysetLocations.mockResolvedValue([]);
     listPlaysetNPCs.mockResolvedValue([]);
     listPlaysetLore.mockResolvedValue([]);
+    listPlaysetRandomTables.mockResolvedValue([]);
     state.auth.uid = "me";
     confirm.mockResolvedValue(undefined);
   });
@@ -305,6 +314,8 @@ describe("PlaysetPage", () => {
     expect(listPlaysetNPCs).not.toHaveBeenCalled();
     expect(view.textContent).not.toContain("Lore");
     expect(listPlaysetLore).not.toHaveBeenCalled();
+    expect(view.textContent).not.toContain("Random tables");
+    expect(listPlaysetRandomTables).not.toHaveBeenCalled();
   });
 
   it("shows the creator the Locations section with GM details and notes as Markdown, and deletes a location from it", async () => {
@@ -492,6 +503,54 @@ describe("PlaysetPage", () => {
     expect(deletePlaysetLore).toHaveBeenCalledWith({ loreId: "lore-1" });
     expect(view.textContent).not.toContain("The Sunken Vault");
     expect(view.textContent).toContain("No lore yet.");
+  });
+
+  it("shows the creator the Random tables section with its ranges, and deletes a table from it", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetRandomTables.mockResolvedValue([
+      {
+        id: "table-1",
+        playset_id: "playset-1",
+        name: "Weather",
+        shared_with_players: false,
+        die_size: 6,
+        rows: [
+          { low: 1, high: 3, result: "Calm" },
+          { low: 4, high: 6, result: "Storm" },
+        ],
+        created_at: "2026-12-20T00:00:00.000Z",
+        updated_at: "2026-12-20T00:00:00.000Z",
+      },
+    ]);
+    deletePlaysetRandomTable.mockResolvedValue(undefined);
+
+    const view = await renderPage();
+
+    expect(listPlaysetRandomTables).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+    expect(view.textContent).toContain("Random tables");
+    expect(view.textContent).toContain("Weather");
+    expect(view.textContent).toContain("Not shared with players");
+    expect(view.textContent).toContain("1-3: Calm");
+    expect(view.textContent).toContain("4-6: Storm");
+
+    const deleteButton = [...view.querySelectorAll("button")].find(
+      (b) => b.getAttribute("aria-label") === "Delete random table Weather"
+    );
+    expect(deleteButton).not.toBeUndefined();
+    await act(async () => {
+      deleteButton!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(deletePlaysetRandomTable).toHaveBeenCalledWith({
+      randomTableId: "table-1",
+    });
+    expect(view.textContent).not.toContain("Weather");
+    expect(view.textContent).toContain("No random tables yet.");
   });
 
   it("deletes the playset for its creator after confirmation and returns to the playsets list", async () => {

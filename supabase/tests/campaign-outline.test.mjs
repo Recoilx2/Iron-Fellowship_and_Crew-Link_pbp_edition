@@ -67,6 +67,7 @@ describe("campaign outline migration (#131)", () => {
       "20261231000000_playset_images.sql",
       "20270101000000_playset_npcs.sql",
       "20270102000000_playset_lore.sql",
+      "20270103000000_playset_random_tables.sql",
     ]);
     // Later migrations (the search trigram index among them) sort after the
     // outline, so they are excluded here. Each new migration re-adds this
