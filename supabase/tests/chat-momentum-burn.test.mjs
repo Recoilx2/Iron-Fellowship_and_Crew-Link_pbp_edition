@@ -67,6 +67,7 @@ describe("chat momentum burn hardening migration (#125)", () => {
       "20261215120000_builder_conversations.sql",
       "20261215120000_builder_documents.sql",
       "20261215130000_ruleset_changes.sql",
+      "20261225000000_playsets.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) =>
