@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import time
 from pathlib import Path
 
 import mirror
@@ -11,9 +10,9 @@ from harness import refused_commands
 
 from .model import (
     parent_of,
-    BATCH, CLOSE_ON_MAIN, ContractError, KW_BATCH, KW_LADDER, NOTE_KEYWORDS, RESERVED, add_blocker_line, is_held,
-    blocked_by_line, blocker_done, first_line, format_comment, is_wayfinder, keyword_comments, label_names,
-    label_problems, lint_handoff, lint_pr, lint_ticket, pr_kind, role_of, status_of, ticket_type, touch_clashes, verify_commands, worktree_path,
+    BATCH, ContractError, KW_BATCH, KW_LADDER, NOTE_KEYWORDS, RESERVED, add_blocker_line, is_held,
+    blocked_by_line, blocker_done, is_wayfinder, keyword_comments, label_names,
+    is_test_path, label_problems, lint_handoff, lint_pr, lint_ticket, pr_kind, role_of, ticket_type, touch_clashes, verify_commands, verify_script, worktree_path,
 )
 from .github import Runner, file_ticket, read_config, read_file, report
 from .claims import cmd_claim
@@ -39,6 +38,18 @@ def project_main() -> str:
         return "main"
 
 
+def warn_unwired_tests(ctx, body: str):
+    """Warn (never refuse) about a test path in the ticket's Verify that the project verify, and the repo file it runs, never
+    mention: the revert check runs only the project verify, so such a ticket's check fails."""
+    verify = " ".join(str(ctx.project.get("verify_command") or "").split()) if ctx else ""
+    script = ctx.root / verify_script(verify) if verify_script(verify) else None
+    ran = verify + (script.read_text(errors="ignore") if script and script.is_file() else "")
+    for path in sorted({w.removeprefix("res://") for c in verify_commands(body) if " ".join(c.split()) != verify for w in c.split()}):
+        if verify and re.search(r"\.\w+$", path) and is_test_path(path) and os.path.basename(path) not in ran:
+            print(f"WARN {path} is in the ticket's Verify but the project verify never mentions it: the revert check runs only "
+                  "the project verify, so wire the test in or expect the check to fail")
+
+
 def cmd_lint(ctx, a):
     text = read_file(a.file)
     if a.kind == "pr":
@@ -48,6 +59,8 @@ def cmd_lint(ctx, a):
     else:
         problems = lint_handoff(text)
     report(problems, f"{a.kind} {a.file}")
+    if a.kind == "ticket":
+        warn_unwired_tests(ctx, text)
     return 1 if problems else 0
 
 
@@ -60,6 +73,7 @@ def cmd_new(ctx, a):
     if problems:
         report(problems, a.file)
         raise ContractError("Ticket body doesn't match its template; not filed")
+    warn_unwired_tests(ctx, body)
     if a.parent is not None and not mapped and parent_of(body) != a.parent:
         raise ContractError(f"--parent {a.parent} but the body's `Part of:` says "
                             f"{('#%d' % parent_of(body)) if parent_of(body) else 'none'}; make them agree")
@@ -117,6 +131,7 @@ def cmd_quick(ctx, a):
     if problems:
         report(problems, "quick ticket")
         raise ContractError("The quick ticket doesn't match its template; not filed")
+    warn_unwired_tests(ctx, body)
     url = file_ticket(ctx, a.title, body, parent)
     if not url:
         return 0                                        # dry run
@@ -184,7 +199,7 @@ def check_problems(ctx, issue: dict) -> list[str]:
 def promote_issue(ctx, issue: dict, issues: list[dict], prs: list[dict]):
     """Give a checked ticket its first status (`issues` and `prs` are the open ones, for `promote_blockers`)."""
     ctx.need_role("orchestrator", "promote a ticket to ready-for-agent")
-    if blockers := promote_blockers(ctx, issue, issues, prs, staged=False):
+    if blockers := promote_blockers(ctx, issue, issues, prs):
         raise ContractError(blockers[0].why)
     if ticket_type(issue["body"]) == "decision":
         # Agents never claim a decision; it waits on the owner.
@@ -324,70 +339,6 @@ def cmd_worktree(ctx, a):
             raise ContractError("New branch: pass --base (the Base line `claim` printed)")
         ctx.r.run(["git", "worktree", "add", "-b", a.branch, str(path), f"origin/{a.base}"], write=True)
     return 0
-
-
-def cmd_lint_event(ctx, a):
-    """For the GitHub Action: check the issue or PR that triggered the event."""
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    name = os.environ.get("GITHUB_EVENT_NAME", "")
-    sig = "Contract check · GitHub Action"
-    problems, num, kind = [], None, "issue"
-    if name == "issues":
-        issue, action = event["issue"], event.get("action")
-        num, names = issue["number"], label_names(issue.get("labels"))
-        if issue.get("pull_request"):
-            return 0
-        body = issue.get("body") or ""
-        if action == "closed":
-            ttype = ticket_type(body)
-            if ttype in CLOSE_ON_MAIN and issue.get("state_reason") == "completed":
-                # GitHub closes a 'Closes #n' ticket the moment its PR merges into main,
-                # just before ticket.py posts 'Completed in <sha>'. Wait for it.
-                waits = int(os.environ.get("TICKET_EVENT_RETRIES", "6"))
-                pause = float(os.environ.get("TICKET_EVENT_RETRY_SECONDS", "20"))
-                ok = False
-                for attempt in range(waits + 1):
-                    comments = ctx.r.json(["gh", "issue", "view", str(num), "--json", "comments"])["comments"]
-                    done = [c for c in comments if first_line(c["body"]) in ("Completed", "Closed")]
-                    m = re.search(r"Completed in ([0-9a-f]{7,40})", done[-1]["body"]) if done else None
-                    if m and ctx.on_branch(m.group(1), ctx.main):
-                        ok = True
-                        break
-                    if attempt < waits:
-                        time.sleep(pause)
-                if not ok:
-                    problems.append(f"A {ttype} was closed as completed without its commit on {ctx.main}")
-                    if a.act:
-                        args = ["gh", "issue", "edit", str(num), "--add-label", "needs-info"]
-                        for s in status_of(names, ctx.labels):
-                            if s != "needs-info":
-                                args += ["--remove-label", s]
-                        ctx.r.run(["gh", "issue", "reopen", str(num)], write=True)
-                        ctx.r.run(args, write=True)
-        elif not ticket_type(body) and not names:
-            # A raw issue (the owner's or an outsider's): mark it for triage, don't scold it.
-            if a.act:
-                ctx.r.run(["gh", "issue", "edit", str(num), "--add-label", "needs-triage"], write=True)
-            report([], f"issue #{num} (raw; marked needs-triage)")
-            return 0
-        else:
-            exempt = "needs-triage" in names or is_wayfinder(names)
-            if not exempt:
-                problems += lint_ticket(body)
-            # New tickets wait for `check --promote` with no status; don't flag that.
-            problems += label_problems(names, ctx.labels, "OPEN", require_status=False)
-    elif name == "pull_request":
-        p = event["pull_request"]
-        kind, num = "pr", p["number"]
-        problems += lint_pr(p.get("body") or "", (p.get("head") or {}).get("ref"),
-                             base=(p.get("base") or {}).get("ref"), main=ctx.main)
-    report(problems, f"{kind} #{num}")
-    if problems and a.act and num:
-        text = format_comment("Contract check failed", "\n".join(f"- {p}" for p in problems), sig)
-        prev = ctx.r.json(["gh", kind, "view", str(num), "--json", "comments"])["comments"]
-        if not prev or prev[-1]["body"].strip() != text.strip():
-            ctx.r.run(["gh", kind, "comment", str(num), "--body-file", "-"], write=True, input=text)
-    return 1 if problems else 0
 
 
 def cmd_sync(ctx, a):

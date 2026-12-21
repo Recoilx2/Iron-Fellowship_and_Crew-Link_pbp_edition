@@ -141,7 +141,8 @@ export type RulesetSettingName =
   | "actionTotalCap"
   | "momentumBurn"
   | "progressTracks"
-  | "oracleThresholds";
+  | "oracleThresholds"
+  | "journeyPrompt";
 
 export interface RulesetSettingDefinition {
   name: RulesetSettingName;
@@ -210,6 +211,13 @@ export const RULESET_SETTINGS: readonly RulesetSettingDefinition[] = [
     description:
       "Ask-the-oracle odds overridden to Datasworn oracle table ids, merged over the shipped ids.",
     default: {},
+  },
+  {
+    name: "journeyPrompt",
+    type: "object",
+    description:
+      "Every N hexes the party token travels, prompt the party to roll this move. Off until a ruleset sets both.",
+    default: null,
   },
 ];
 

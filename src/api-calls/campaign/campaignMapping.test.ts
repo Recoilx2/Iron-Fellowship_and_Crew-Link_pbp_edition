@@ -118,6 +118,43 @@ describe("campaign row mapping", () => {
     expect(columns).toEqual({});
   });
 
+  it("carries the token movement switch both ways, false included", () => {
+    const off = assembleCampaignDocuments(
+      [makeRow({ players_move_tokens: false })],
+      [makeMember("camp-1", "user-1", "player")],
+      [],
+      "user-1"
+    );
+    expect(off[0].doc.playersMoveTokens).toBe(false);
+
+    const on = assembleCampaignDocuments(
+      [makeRow({ players_move_tokens: true })],
+      [makeMember("camp-1", "user-1", "player")],
+      [],
+      "user-1"
+    );
+    expect(on[0].doc.playersMoveTokens).toBe(true);
+
+    const unset = assembleCampaignDocuments(
+      [makeRow()],
+      [makeMember("camp-1", "user-1", "player")],
+      [],
+      "user-1"
+    );
+    expect(unset[0].doc.playersMoveTokens).toBeUndefined();
+
+    expect(
+      campaignUpdateToColumns(makeRow({ players_move_tokens: true }), {
+        playersMoveTokens: false,
+      })
+    ).toEqual({ players_move_tokens: false });
+    expect(
+      campaignUpdateToColumns(makeRow({ players_move_tokens: false }), {
+        playersMoveTokens: true,
+      })
+    ).toEqual({ players_move_tokens: true });
+  });
+
   it("ignores ruleset changes in campaign updates (a campaign's ruleset is fixed)", () => {
     const columns = campaignUpdateToColumns(makeRow(), {
       rulesetId: "starforged",
