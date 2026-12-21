@@ -66,6 +66,21 @@ describe("playset images migration (#485)", () => {
         `no creator-only ${operation} policy`
       );
     }
+    // Each named policy's own block carries the bucket and the creator
+    // check, so one policy cannot borrow another's clauses.
+    const blocks = sql.split(/CREATE POLICY\s+"/i).slice(1);
+    for (const [operation, policy] of [
+      ["SELECT", "playset_images_select_creator"],
+      ["INSERT", "playset_images_insert_creator"],
+      ["UPDATE", "playset_images_update_creator"],
+      ["DELETE", "playset_images_delete_creator"],
+    ]) {
+      const block = blocks.find((b) => b.startsWith(`${policy}"`));
+      assert.ok(block, `missing ${policy} block`);
+      assert.match(block, new RegExp(`FOR ${operation} TO authenticated`, "i"));
+      assert.match(block, /bucket_id\s*=\s*'playset-images'/i);
+      assert.match(block, /is_playset_creator/i);
+    }
     assert.match(
       sql,
       /GRANT SELECT, INSERT, UPDATE, DELETE ON storage\.objects TO authenticated/i

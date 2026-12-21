@@ -809,7 +809,7 @@ export function LocationMap(props: LocationMapProps) {
   );
 }
 
-const getConnections = (
+export const getConnections = (
   mapItems: ILocationMap,
   row: number,
   col: number,

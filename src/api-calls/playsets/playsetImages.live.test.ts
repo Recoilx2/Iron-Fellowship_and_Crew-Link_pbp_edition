@@ -55,21 +55,34 @@ describe.skipIf(!config)("playset images", () => {
     return person;
   };
 
+  async function listAllAsAdmin(
+    prefix: string
+  ): Promise<Array<{ name: string; id: string | null }>> {
+    const admin = adminClient(cfg);
+    const entries: Array<{ name: string; id: string | null }> = [];
+    let offset = 0;
+    for (;;) {
+      const { data } = await admin.storage
+        .from(PLAYSET_IMAGES_BUCKET)
+        .list(prefix, { limit: 100, offset });
+      const page = data ?? [];
+      entries.push(...page);
+      if (page.length < 100) {
+        return entries;
+      }
+      offset += page.length;
+    }
+  }
+
   async function removeFolderAsAdmin(playsetId: string): Promise<void> {
     const admin = adminClient(cfg);
-    const { data: entries } = await admin.storage
-      .from(PLAYSET_IMAGES_BUCKET)
-      .list(playsetId);
     const paths: string[] = [];
-    for (const entry of entries ?? []) {
+    for (const entry of await listAllAsAdmin(playsetId)) {
       if (entry.id) {
         paths.push(`${playsetId}/${entry.name}`);
         continue;
       }
-      const { data: nested } = await admin.storage
-        .from(PLAYSET_IMAGES_BUCKET)
-        .list(`${playsetId}/${entry.name}`);
-      for (const file of nested ?? []) {
+      for (const file of await listAllAsAdmin(`${playsetId}/${entry.name}`)) {
         paths.push(`${playsetId}/${entry.name}/${file.name}`);
       }
     }

@@ -62,18 +62,46 @@ export async function getPlaysetImageUrl(
   return URL.createObjectURL(data);
 }
 
+const STORAGE_LIST_PAGE_SIZE = 100;
+
+interface StorageListEntry {
+  name: string;
+  id: string | null;
+}
+
+/**
+ * Every entry under a storage prefix, page by page: a single list call
+ * caps at one page, so a folder holding more than a page would otherwise
+ * be only partly seen (and partly deleted).
+ */
+async function listAllStorageEntries(
+  prefix: string
+): Promise<StorageListEntry[]> {
+  const entries: StorageListEntry[] = [];
+  let offset = 0;
+  for (;;) {
+    const { data, error } = await getSupabaseClient()
+      .storage.from(PLAYSET_IMAGES_BUCKET)
+      .list(prefix, { limit: STORAGE_LIST_PAGE_SIZE, offset });
+    if (error) {
+      throw error;
+    }
+    const page = data ?? [];
+    entries.push(...page);
+    if (page.length < STORAGE_LIST_PAGE_SIZE) {
+      return entries;
+    }
+    offset += page.length;
+  }
+}
+
 /** The filenames stored under one playset item's folder. */
 export async function listPlaysetImageFiles(
   playsetId: string,
   itemId: string
 ): Promise<string[]> {
-  const { data, error } = await getSupabaseClient()
-    .storage.from(PLAYSET_IMAGES_BUCKET)
-    .list(`${playsetId}/${itemId}`);
-  if (error) {
-    throw error;
-  }
-  return (data ?? []).map((file) => file.name);
+  const files = await listAllStorageEntries(`${playsetId}/${itemId}`);
+  return files.map((file) => file.name);
 }
 
 export async function removePlaysetImageFile(
@@ -122,25 +150,17 @@ export async function deletePlaysetImageFolder(
   playsetId: string
 ): Promise<void> {
   const client = getSupabaseClient();
-  const { data: entries, error } = await client.storage
-    .from(PLAYSET_IMAGES_BUCKET)
-    .list(playsetId);
-  if (error) {
-    throw error;
-  }
+  const entries = await listAllStorageEntries(playsetId);
   const paths: string[] = [];
-  for (const entry of entries ?? []) {
+  for (const entry of entries) {
     if (entry.id) {
       paths.push(`${playsetId}/${entry.name}`);
       continue;
     }
-    const { data: nested, error: nestedError } = await client.storage
-      .from(PLAYSET_IMAGES_BUCKET)
-      .list(`${playsetId}/${entry.name}`);
-    if (nestedError) {
-      throw nestedError;
-    }
-    for (const file of nested ?? []) {
+    const nested = await listAllStorageEntries(
+      `${playsetId}/${entry.name}`
+    );
+    for (const file of nested) {
       paths.push(`${playsetId}/${entry.name}/${file.name}`);
     }
   }

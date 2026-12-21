@@ -12,9 +12,11 @@ import type { PlaysetLocationView } from "api-calls/playsets/_getRef";
 import { getPlaysetImageUrl } from "api-calls/playsets/playsetImages";
 import { logError } from "functions/errorReference";
 import type { LocationWithGMProperties } from "stores/world/currentWorld/locations/locations.slice.type";
+import { getConnections } from "components/features/worlds/Locations/LocationMap/LocationMap";
 import {
   LocationMap as ILocationMap,
   MapBackgroundImageFit,
+  MapEntryType,
   MapStrokeColors,
 } from "types/Locations.type";
 
@@ -28,28 +30,28 @@ function useResolvedPlaysetImageUrl(
   itemId: string,
   filename: string | null | undefined
 ): string | undefined {
-  const [url, setUrl] = useState<string | undefined>(undefined);
+  const [resolved, setResolved] = useState<
+    { key: string; url: string } | undefined
+  >(undefined);
+  const key = filename ? `${playsetId}/${itemId}/${filename}` : undefined;
 
   useEffect(() => {
-    if (!filename) {
+    if (!filename || !key) {
       return;
     }
     let cancelled = false;
     let objectUrl: string | undefined;
     getPlaysetImageUrl(playsetId, itemId, filename)
-      .then((resolved) => {
+      .then((url) => {
         if (cancelled) {
-          URL.revokeObjectURL(resolved);
+          URL.revokeObjectURL(url);
           return;
         }
-        objectUrl = resolved;
-        setUrl(resolved);
+        objectUrl = url;
+        setResolved({ key, url });
       })
       .catch((e) => {
         logError("PlaysetLocationImages", e);
-        if (!cancelled) {
-          setUrl(undefined);
-        }
       });
     return () => {
       cancelled = true;
@@ -57,9 +59,9 @@ function useResolvedPlaysetImageUrl(
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [playsetId, itemId, filename]);
+  }, [playsetId, itemId, filename, key]);
 
-  return filename ? url : undefined;
+  return key && resolved?.key === key ? resolved.url : undefined;
 }
 
 function PlaysetLocationImage(props: {
@@ -212,6 +214,7 @@ export function PlaysetLocationMapPreview(props: {
               hexSize +
               firstColOffset;
             const y = row * verticalSpacing + hexSize + firstRowOffset;
+            const mapEntry = map[row]?.[col] ?? undefined;
             return (
               <LocationHexagon
                 locationId={location.id}
@@ -220,7 +223,12 @@ export function PlaysetLocationMapPreview(props: {
                 y={y}
                 size={hexSize}
                 locationMap={locationMap}
-                mapEntry={map[row]?.[col] ?? undefined}
+                mapEntry={mapEntry}
+                pathConnections={
+                  mapEntry?.type === MapEntryType.Path
+                    ? getConnections(map, row, col, location.id, locationMap)
+                    : undefined
+                }
                 hasBackgroundImage={!!backgroundUrl}
                 mapStrokeColor={mapStrokeColor}
               />

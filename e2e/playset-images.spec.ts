@@ -48,24 +48,37 @@ async function uploadImage(
   failOn("playset image", error?.message);
 }
 
+async function listAll(
+  config: StackConfig,
+  prefix: string
+): Promise<Array<{ name: string; id: string | null }>> {
+  const admin = adminClient(config);
+  const entries: Array<{ name: string; id: string | null }> = [];
+  let offset = 0;
+  for (;;) {
+    const { data } = await admin.storage
+      .from("playset-images")
+      .list(prefix, { limit: 100, offset });
+    const page = data ?? [];
+    entries.push(...page);
+    if (page.length < 100) {
+      return entries;
+    }
+    offset += page.length;
+  }
+}
+
 async function folderPaths(
   config: StackConfig,
   prefix: string
 ): Promise<string[]> {
-  const admin = adminClient(config);
   const paths: string[] = [];
-  const { data: entries } = await admin.storage
-    .from("playset-images")
-    .list(prefix);
-  for (const entry of entries ?? []) {
+  for (const entry of await listAll(config, prefix)) {
     if (entry.id) {
       paths.push(`${prefix}/${entry.name}`);
       continue;
     }
-    const { data: nested } = await admin.storage
-      .from("playset-images")
-      .list(`${prefix}/${entry.name}`);
-    for (const file of nested ?? []) {
+    for (const file of await listAll(config, `${prefix}/${entry.name}`)) {
       paths.push(`${prefix}/${entry.name}/${file.name}`);
     }
   }
@@ -208,6 +221,8 @@ test.describe("playset images", () => {
     await expect(preview).toBeVisible();
     await expect(preview.locator("image[href^='blob:']")).toBeVisible();
     expect(await preview.locator("polygon").count()).toBeGreaterThan(0);
+    // The seeded path cells join up with the map's path lines.
+    expect(await preview.locator("line.path-line").count()).toBeGreaterThan(0);
 
     // Deleting the location removes its images from the bucket.
     await page

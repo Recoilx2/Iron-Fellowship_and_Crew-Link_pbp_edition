@@ -12,6 +12,9 @@ vi.mock("config/supabase.config");
 const state = {
   calls: [] as string[],
   deletedRows: [] as string[],
+  removedPaths: [] as string[],
+  folders: ["location-1"] as string[],
+  filesByFolder: { "location-1": ["map.png"] } as Record<string, string[]>,
   removeError: null as { message: string } | null,
   listError: null as { message: string } | null,
 };
@@ -21,24 +24,35 @@ const mockedGetSupabaseClient = vi.mocked(getSupabaseClient);
 beforeEach(() => {
   state.calls = [];
   state.deletedRows = [];
+  state.removedPaths = [];
+  state.folders = ["location-1"];
+  state.filesByFolder = { "location-1": ["map.png"] };
   state.removeError = null;
   state.listError = null;
   mockedGetSupabaseClient.mockReturnValue({
     storage: {
       from: (bucket: string) => ({
-        list: async (prefix: string) => {
+        list: async (
+          prefix: string,
+          options?: { limit?: number; offset?: number }
+        ) => {
           state.calls.push(`list:${bucket}:${prefix}`);
           if (state.listError) {
             return { data: null, error: state.listError };
           }
-          const entries =
+          const all =
             prefix === "playset-1"
-              ? [{ name: "location-1", id: null }]
-              : [{ name: "map.png", id: "file-1" }];
-          return { data: entries, error: null };
+              ? state.folders.map((name) => ({ name, id: null }))
+              : (state.filesByFolder[prefix.split("/")[1]] ?? []).map(
+                  (name) => ({ name, id: "file-1" })
+                );
+          const offset = options?.offset ?? 0;
+          const limit = options?.limit ?? 100;
+          return { data: all.slice(offset, offset + limit), error: null };
         },
         remove: async (paths: string[]) => {
           state.calls.push(`remove:${paths.join(",")}`);
+          state.removedPaths = paths;
           return { data: [], error: state.removeError };
         },
       }),
@@ -70,6 +84,23 @@ describe("deletePlayset", () => {
       "deleteRow:playset-1",
     ]);
     expect(state.deletedRows).toEqual(["playset-1"]);
+  });
+
+  it("removes objects past the first storage listing page too", async () => {
+    state.folders = Array.from({ length: 101 }, (_, i) => `location-${i}`);
+    state.filesByFolder = Object.fromEntries(
+      state.folders.map((folder) => [folder, ["map.png"]])
+    );
+
+    await expect(
+      deletePlayset({ playsetId: "playset-1" })
+    ).resolves.toBeUndefined();
+
+    expect(state.removedPaths).toHaveLength(101);
+    expect(state.removedPaths[0]).toBe("playset-1/location-0/map.png");
+    expect(state.removedPaths[100]).toBe("playset-1/location-100/map.png");
+    expect(state.deletedRows).toEqual(["playset-1"]);
+    expect(state.calls[state.calls.length - 1]).toBe("deleteRow:playset-1");
   });
 
   it("leaves the row standing when removing the folder fails", async () => {
