@@ -253,7 +253,9 @@ test.describe("playset images", () => {
       name: `Map preview for ${mapLocationName}`,
     });
     await expect(preview).toBeVisible();
-    await expect(preview.locator("image[href^='blob:']")).toBeVisible();
+    await expect(
+      preview.locator("image[href^='blob:']:not([clip-path])")
+    ).toBeVisible();
     expect(await preview.locator("polygon").count()).toBeGreaterThan(0);
     // The seeded path cells join up with the map's path lines.
     expect(await preview.locator("line.path-line").count()).toBeGreaterThan(0);
