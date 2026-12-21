@@ -23,6 +23,7 @@ export interface PostRow {
   image_paths: string[];
   /** The roll in its existing shape with an ISO timestamp, or null. */
   roll: Record<string, unknown> | null;
+  journey_prompt_move_id: string | null;
   gms_only: boolean;
   created_at: string;
   updated_at: string;
@@ -49,6 +50,7 @@ export function postRowToDocument(row: PostRow): PostDocument {
     // Like the roll log, the feed names the roller from the post's author
     // and speaker columns (postRowToLogRoll), never from the roll JSON.
     roll: postRowToLogRoll(row),
+    journeyPromptMoveId: row.journey_prompt_move_id ?? null,
     gmsOnly: row.gms_only,
     createdAt: row.created_at,
     editedAt: row.edited_at,
@@ -98,27 +100,30 @@ export function postRowToLogRoll(row: PostRow): PostDocument["roll"] {
 
 /**
  * Columns for inserting a post: text and image paths alongside the roll in
- * its existing shape with an ISO timestamp inside, plus the GM-only flag.
- * Text-only posts store no roll.
+ * its existing shape with an ISO timestamp inside, the journey prompt's
+ * move id, plus the GM-only flag. Text-only posts store no roll.
  */
 export function postDocumentToColumns(params: {
   text: string;
   imagePaths?: string[];
   roll?: Roll | null;
+  journeyPromptMoveId?: string | null;
   gmsOnly?: boolean;
 }): {
   text: string;
   image_paths: string[];
   roll: Record<string, unknown> | null;
+  journey_prompt_move_id: string | null;
   gms_only: boolean;
 } {
-  const { text, imagePaths, roll, gmsOnly } = params;
+  const { text, imagePaths, roll, journeyPromptMoveId, gmsOnly } = params;
   return {
     text,
     image_paths: imagePaths ?? [],
     roll: roll
       ? { ...roll, timestamp: roll.timestamp.toISOString() }
       : null,
+    journey_prompt_move_id: journeyPromptMoveId ?? null,
     gms_only: gmsOnly ?? false,
   };
 }

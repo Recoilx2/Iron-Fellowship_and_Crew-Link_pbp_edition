@@ -198,6 +198,7 @@ export const createCurrentCampaignSlice: CreateSliceType<
       state.notes.resetStore();
       state.settings.resetStore();
       state.gameLog.resetStore();
+      state.tokens.resetStore();
 
       set((store) => {
         store.campaigns.currentCampaign = {

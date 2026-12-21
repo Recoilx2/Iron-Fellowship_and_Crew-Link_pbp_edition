@@ -131,6 +131,7 @@ export async function fetchPostsAround(
       text: "",
       imagePaths: [],
       roll: null,
+      journeyPromptMoveId: null,
       gmsOnly: false,
       createdAt: target.createdAt,
       editedAt: null,
