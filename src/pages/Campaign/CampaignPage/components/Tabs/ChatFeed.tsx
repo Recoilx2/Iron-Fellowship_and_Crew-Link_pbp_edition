@@ -33,6 +33,7 @@ function timeLabel(iso: string): string {
 }
 
 import { ChatRollPost } from "./ChatRollPost";
+import { ChatJourneyPromptRollButton } from "./ChatJourneyPromptRollButton";
 import { resolveChatNameLine } from "functions/chatNameLine";
 
 /**
@@ -394,6 +395,9 @@ function ChatPost(props: {
         ) : (
           <>
             {post.text && <MarkdownRenderer markdown={post.text} />}
+            {post.journeyPromptMoveId && (
+              <ChatJourneyPromptRollButton moveId={post.journeyPromptMoveId} />
+            )}
             {post.imagePaths.length > 0 && (
               <ChatPostImages paths={post.imagePaths} />
             )}

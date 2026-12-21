@@ -19,6 +19,16 @@ export interface MomentumBurnSettings {
   negativeMomentumCancels: boolean;
 }
 
+/**
+ * The journey prompt (#341/#346): every `hexes` hexes the party token
+ * travels within a location, prompt the party to roll the move named
+ * by `moveId`.
+ */
+export interface JourneyPromptSetting {
+  hexes: number;
+  moveId: string;
+}
+
 /** Every value a ruleset setting can hold, keyed by the setting's name. */
 export interface RulesetSettingsValues {
   actionTotalCap: number;
@@ -26,6 +36,8 @@ export interface RulesetSettingsValues {
   progressTracks: string[];
   /** Ask-the-oracle odds to Datasworn oracle table ids. */
   oracleThresholds: Partial<Record<AskTheOracle, string>>;
+  /** The journey prompt, or null when the ruleset turns it off. */
+  journeyPrompt: JourneyPromptSetting | null;
 }
 
 export type RulesetSettingName = keyof RulesetSettingsValues;
@@ -124,6 +136,26 @@ function normalizeOracleThresholds(
   return thresholds;
 }
 
+function normalizeJourneyPrompt(
+  stored: unknown,
+  fallback: JourneyPromptSetting | null,
+): JourneyPromptSetting | null {
+  if (!isRecord(stored)) {
+    return fallback;
+  }
+  const { hexes, moveId } = stored;
+  if (
+    typeof hexes !== "number" ||
+    !Number.isInteger(hexes) ||
+    hexes <= 0 ||
+    typeof moveId !== "string" ||
+    moveId.trim().length === 0
+  ) {
+    return fallback;
+  }
+  return { hexes, moveId };
+}
+
 /**
  * How each setting's stored value is read back, keyed by name. These stay
  * browser-side with the accessor: normalizing `oracleThresholds` knows
@@ -151,6 +183,7 @@ const normalizeByName: {
       ? [...(stored as string[])]
       : fallback,
   oracleThresholds: normalizeOracleThresholds,
+  journeyPrompt: normalizeJourneyPrompt,
 };
 
 /**
@@ -193,6 +226,7 @@ export const RULESET_SETTINGS: readonly AnyRulesetSettingDefinition[] = [
   definitionFor("momentumBurn"),
   definitionFor("progressTracks"),
   definitionFor("oracleThresholds"),
+  definitionFor("journeyPrompt"),
 ];
 
 if (RULESET_SETTINGS.length !== RULESET_SETTING_DEFINITIONS.length) {
