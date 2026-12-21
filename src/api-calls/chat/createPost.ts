@@ -24,6 +24,7 @@ export const createPost = createApiFunction<
     imagePaths?: string[];
     postId?: string;
     roll?: Roll | null;
+    journeyPromptMoveId?: string | null;
     gmsOnly?: boolean;
   },
   string
@@ -36,6 +37,7 @@ export const createPost = createApiFunction<
     imagePaths,
     postId,
     roll,
+    journeyPromptMoveId,
     gmsOnly,
   } = params;
   if (!channelId) {
@@ -64,7 +66,13 @@ export const createPost = createApiFunction<
     author_id: authorId,
     speaker_character_id: speakerCharacterId ?? null,
     speaker_npc_id: speakerNpcId ?? null,
-    ...postDocumentToColumns({ text: trimmed, imagePaths: paths, roll, gmsOnly }),
+    ...postDocumentToColumns({
+      text: trimmed,
+      imagePaths: paths,
+      roll,
+      journeyPromptMoveId,
+      gmsOnly,
+    }),
   });
   if (error) {
     throw error;
