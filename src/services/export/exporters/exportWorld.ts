@@ -95,6 +95,7 @@ export class WorldExporter implements Exporter {
       name: world.name,
       settingKey: world.settingKey,
       ownerIds: world.ownerIds,
+      introduction: world.introduction,
       newTruths: world.newTruths,
       descriptionMarkdown: yjsUpdateToMarkdown(world.worldDescription ?? null),
     };

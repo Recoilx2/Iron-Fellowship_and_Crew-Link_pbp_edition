@@ -54,6 +54,7 @@ describe("assistant proposal state migration (#148)", () => {
       "20261215130000_ruleset_changes.sql",
       "20261225000000_playsets.sql",
       "20261226000000_world_npc_voice.sql",
+      "20261227000000_world_introduction.sql",
     ]);
     for (const other of readdirSync(dir).filter(
       (f) => /^\d{14}_/.test(f) && f !== stateFile() && !landedLater.has(f)

@@ -23,6 +23,7 @@ export interface WorldRow {
   setting_key: string;
   name: string;
   description: string | null;
+  introduction: string | null;
   new_truths: Record<string, unknown>;
   owner_ids: string[];
   created_at: string;
@@ -55,6 +56,9 @@ export function worldRowToDocument(row: WorldRow): World {
     name: row.name,
     ownerIds: row.owner_ids ?? [],
   };
+  if (row.introduction) {
+    doc.introduction = row.introduction;
+  }
   const seed = worldDescriptionSeedBytes(row.description);
   if (seed) {
     doc.worldDescription = seed;
@@ -68,6 +72,7 @@ export function worldRowToDocument(row: WorldRow): World {
 const documentFieldToColumn: Record<string, string> = {
   settingKey: "setting_key",
   name: "name",
+  introduction: "introduction",
   newTruths: "new_truths",
 };
 

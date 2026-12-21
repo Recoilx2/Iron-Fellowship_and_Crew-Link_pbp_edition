@@ -40,6 +40,7 @@ describe("tokens migration (#335)", () => {
       "20261224000000_journey_counter_holder_switch.sql",
       "20261225000000_playsets.sql",
       "20261226000000_world_npc_voice.sql",
+      "20261227000000_world_introduction.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) =>
