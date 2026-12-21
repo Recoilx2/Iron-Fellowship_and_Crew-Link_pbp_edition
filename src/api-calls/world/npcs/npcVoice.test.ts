@@ -8,7 +8,7 @@ import {
 
 // Seam under test: the world NPC row mapping (ticket #360). A voice
 // written through npcUpdateToColumns must come back through
-// npcRowToDocument, and clearing it must write null.
+// npcRowToDocument, and an empty voice is omitted on read-back.
 const NOW = "2026-12-08T00:00:00.000Z";
 
 function npcRow(overrides: Partial<NPCRow> = {}): NPCRow {
