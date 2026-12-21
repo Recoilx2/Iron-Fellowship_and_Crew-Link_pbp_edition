@@ -11,6 +11,8 @@ import { ThemeProvider, createTheme } from "@mui/material";
 const getPlaysetRow = vi.hoisted(() => vi.fn());
 const updatePlayset = vi.hoisted(() => vi.fn());
 const deletePlayset = vi.hoisted(() => vi.fn());
+const listPlaysetLocations = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const deletePlaysetLocation = vi.hoisted(() => vi.fn());
 const navigate = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
 
@@ -31,6 +33,12 @@ vi.mock("api-calls/playsets/updatePlayset", () => ({
 }));
 vi.mock("api-calls/playsets/deletePlayset", () => ({
   deletePlayset,
+}));
+vi.mock("api-calls/playsets/listPlaysetLocations", () => ({
+  listPlaysetLocations,
+}));
+vi.mock("api-calls/playsets/deletePlaysetLocation", () => ({
+  deletePlaysetLocation,
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => confirm,
@@ -85,6 +93,8 @@ vi.mock("stores/store", () => ({
 }));
 
 import { PlaysetPage } from "../PlaysetPage";
+import { encodeNoteContent } from "api-calls/notes/noteContent";
+import { markdownToYjsUpdate } from "services/export/markdownToYjs";
 
 const theme = createTheme();
 
@@ -111,6 +121,7 @@ describe("PlaysetPage", () => {
     root = undefined;
     container = undefined;
     vi.clearAllMocks();
+    listPlaysetLocations.mockResolvedValue([]);
     state.auth.uid = "me";
     confirm.mockResolvedValue(undefined);
   });
@@ -268,6 +279,79 @@ describe("PlaysetPage", () => {
       (b) => b.getAttribute("aria-label") ?? b.textContent
     );
     expect(buttons).not.toContain("Delete playset");
+    // The Locations section is the creator's alone (#363): it is not
+    // rendered and its locations are never even read.
+    expect(view.textContent).not.toContain("Locations");
+    expect(listPlaysetLocations).not.toHaveBeenCalled();
+  });
+
+  it("shows the creator the Locations section with GM details and notes as Markdown, and deletes a location from it", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetLocations.mockResolvedValue([
+      {
+        location: {
+          id: "location-1",
+          playset_id: "playset-1",
+          name: "Harbour Town",
+          shared_with_players: false,
+        },
+        gmDetails: {
+          location_id: "location-1",
+          fields: { danger: "low" },
+          descriptor: "A busy harbour",
+          trouble: "The tide floods the lower streets",
+          location_features: "Old lighthouse",
+          updated_at: "2026-12-20T00:00:00.000Z",
+        },
+        publicNote: {
+          note: { id: "note-1", gm_only: false },
+          content: encodeNoteContent(
+            markdownToYjsUpdate("Harbour **lights** are on.")
+          ),
+        },
+        gmOnlyNote: {
+          note: { id: "note-2", gm_only: true },
+          content: encodeNoteContent(
+            markdownToYjsUpdate("Ask for Miri at the tide gate.")
+          ),
+        },
+      },
+    ]);
+    deletePlaysetLocation.mockResolvedValue(undefined);
+
+    const view = await renderPage();
+
+    expect(listPlaysetLocations).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+    expect(view.textContent).toContain("Locations");
+    expect(view.textContent).toContain("Harbour Town");
+    expect(view.textContent).toContain("Not shared with players");
+    expect(view.textContent).toContain("A busy harbour");
+    expect(view.textContent).toContain(
+      "The tide floods the lower streets"
+    );
+    expect(view.textContent).toContain("Old lighthouse");
+    // The notes arrive as base64 Yjs and show converted to Markdown.
+    expect(view.textContent).toContain("**lights**");
+    expect(view.textContent).toContain("Ask for Miri at the tide gate.");
+
+    const deleteButton = [...view.querySelectorAll("button")].find(
+      (b) => b.getAttribute("aria-label") === "Delete location Harbour Town"
+    );
+    expect(deleteButton).not.toBeUndefined();
+    await act(async () => {
+      deleteButton!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(deletePlaysetLocation).toHaveBeenCalledWith({
+      locationId: "location-1",
+    });
+    expect(view.textContent).not.toContain("Harbour Town");
+    expect(view.textContent).toContain("No locations yet.");
   });
 
   it("deletes the playset for its creator after confirmation and returns to the playsets list", async () => {

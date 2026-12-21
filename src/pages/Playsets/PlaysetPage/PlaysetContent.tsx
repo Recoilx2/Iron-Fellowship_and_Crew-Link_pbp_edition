@@ -3,6 +3,7 @@ import { useState } from "react";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { MarkdownEditor } from "components/shared/RichTextEditor/MarkdownEditor";
 import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
+import { PlaysetLocations } from "./PlaysetLocations";
 
 export interface PlaysetContentProps {
   playset: PlaysetTableRow;
@@ -19,8 +20,9 @@ export interface PlaysetContentProps {
  * introduction (Markdown) every signed-in user reads. Only the
  * creator edits them -- the description as a field saving on blur,
  * the introduction through the Markdown editor saving on blur (the
- * name is edited in the header). Later tickets add one section each
- * below the introduction.
+ * name is edited in the header). Below the introduction, the creator
+ * alone sees the Locations section (#363). Later tickets add one
+ * section each below the introduction.
  */
 export function PlaysetContent(props: PlaysetContentProps) {
   const { playset, isCreator, onUpdate } = props;
@@ -83,6 +85,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
           </Typography>
         )}
       </Box>
+      {isCreator && <PlaysetLocations playsetId={playset.id} />}
     </Stack>
   );
 }
