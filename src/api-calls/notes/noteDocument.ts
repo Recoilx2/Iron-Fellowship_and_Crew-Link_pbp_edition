@@ -7,6 +7,7 @@ import {
   getCharacterNoteDocumentName,
   getHocuspocusToken,
   getHocuspocusUrl,
+  getPlaysetNoteDocumentName,
   getWorldDescriptionDocumentName,
   getWorldNoteDocumentName,
 } from "config/hocuspocus.config";
@@ -34,11 +35,14 @@ import {
   WORLD_NOTE_CONTENTS_TABLE,
 } from "api-calls/world/worldNotes";
 import { listenToWorld } from "api-calls/world/listenToWorld";
+import { PLAYSET_NOTE_CONTENTS_TABLE } from "api-calls/playsets/_getRef";
 
 /**
  * The Note document module (ticket #425): the one place in the browser
  * that reads and writes a note's text — character notes, campaign notes,
  * world item notes and the world description — through the note server.
+ * Playset notes (#363) join it as saved-copy reads only, until the note
+ * server learns their scope.
  *
  * A write opens a short session on the note server as one more
  * collaborator, applies the change, waits until the server has it, and
@@ -61,7 +65,12 @@ import { listenToWorld } from "api-calls/world/listenToWorld";
  * assistant, which reads saved copies on the server, may too.
  */
 
-export type NoteKind = "character" | "campaign" | "world" | "worldDescription";
+export type NoteKind =
+  | "character"
+  | "campaign"
+  | "world"
+  | "worldDescription"
+  | "playset";
 
 /** A named note: its kind, and its id (the world id for a world description). */
 export interface NoteRef {
@@ -88,6 +97,17 @@ export function worldNoteRef(noteId: string): NoteRef {
   return noteRef("world", noteId);
 }
 
+/**
+ * Names a playset note (#363). Playset notes are saved-copy reads
+ * only for now: their content arrives through the builder or import
+ * (later tickets) and the note server has no playset-notes scope yet,
+ * so no session is opened on these refs -- bulk saved reads are their
+ * entry point, and a session read would fall back to the saved copy.
+ */
+export function playsetNoteRef(noteId: string): NoteRef {
+  return noteRef("playset", noteId);
+}
+
 /** Names a world's description by the world id. */
 export function worldDescriptionRef(worldId: string): NoteRef {
   return noteRef("worldDescription", worldId);
@@ -102,6 +122,8 @@ export function noteDocumentName(ref: NoteRef): string {
       return getCampaignNoteDocumentName(ref.id);
     case "world":
       return getWorldNoteDocumentName(ref.id);
+    case "playset":
+      return getPlaysetNoteDocumentName(ref.id);
     case "worldDescription":
       return getWorldDescriptionDocumentName(ref.id);
   }
@@ -321,6 +343,7 @@ const CONTENTS_TABLE_BY_KIND: Partial<Record<NoteKind, string>> = {
   character: CHARACTER_NOTE_CONTENTS_TABLE,
   campaign: CAMPAIGN_NOTE_CONTENTS_TABLE,
   world: WORLD_NOTE_CONTENTS_TABLE,
+  playset: PLAYSET_NOTE_CONTENTS_TABLE,
 };
 
 function decodeSavedContent(content: string | null): Uint8Array | null {
@@ -450,6 +473,16 @@ function followSavedBytesFromTables(
         onError,
         isGM
       );
+    case "playset": {
+      // No live topic carries playset saved copies yet (#363): emit
+      // the saved bytes once.
+      readSavedBytesFromTables([ref])
+        .then((saved) =>
+          onBytes(saved.get(noteDocumentName(ref)) ?? undefined)
+        )
+        .catch(onError);
+      return () => {};
+    }
   }
 }
 
