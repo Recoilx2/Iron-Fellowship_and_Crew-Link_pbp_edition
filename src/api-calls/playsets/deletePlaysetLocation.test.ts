@@ -5,7 +5,7 @@ import {
   createDeletePlaysetItemHarnessState,
   installDeletePlaysetItemHarness,
   resetDeletePlaysetItemHarness,
-} from "./deletePlaysetItemHarness";
+} from "api-calls/testing/deletePlaysetItemHarness";
 
 vi.mock("config/supabase.config");
 
