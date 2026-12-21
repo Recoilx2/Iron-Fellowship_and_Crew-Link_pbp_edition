@@ -1,0 +1,247 @@
+import { test, expect } from "@playwright/test";
+import {
+  adminClient,
+  createPerson,
+  deletePerson,
+  signInAs,
+  stackConfig,
+  type E2EPerson,
+  type StackConfig,
+} from "./fixtures";
+
+/**
+ * A playset's images (#485, spec #250): a location with a hex map and a
+ * background image uploaded through the API shows its map preview drawn
+ * on that background in the creator's Locations section, alongside the
+ * location's stored images; deleting the location removes its images.
+ * Deleting the playset from its header leaves no object under its
+ * folder. Object checks use the service-role client.
+ *
+ * Nothing here may skip: setup throws without a running stack copy.
+ */
+
+const stamp = Date.now();
+const tinypng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+  "base64"
+);
+
+function failOn(what: string, message: string | undefined) {
+  if (message) {
+    throw new Error(`e2e: could not insert ${what}: ${message}`);
+  }
+}
+
+async function uploadImage(
+  person: E2EPerson,
+  playsetId: string,
+  itemId: string,
+  filename: string
+) {
+  const { error } = await person.client.storage
+    .from("playset-images")
+    .upload(
+      `${playsetId}/${itemId}/${filename}`,
+      new Blob([tinypng], { type: "image/png" }),
+      { contentType: "image/png", upsert: true }
+    );
+  failOn("playset image", error?.message);
+}
+
+async function folderPaths(
+  config: StackConfig,
+  prefix: string
+): Promise<string[]> {
+  const admin = adminClient(config);
+  const paths: string[] = [];
+  const { data: entries } = await admin.storage
+    .from("playset-images")
+    .list(prefix);
+  for (const entry of entries ?? []) {
+    if (entry.id) {
+      paths.push(`${prefix}/${entry.name}`);
+      continue;
+    }
+    const { data: nested } = await admin.storage
+      .from("playset-images")
+      .list(`${prefix}/${entry.name}`);
+    for (const file of nested ?? []) {
+      paths.push(`${prefix}/${entry.name}/${file.name}`);
+    }
+  }
+  return paths;
+}
+
+async function removeFolder(config: StackConfig, playsetId: string) {
+  const paths = await folderPaths(config, playsetId);
+  if (paths.length > 0) {
+    await adminClient(config).storage.from("playset-images").remove(paths);
+  }
+}
+
+test.describe("playset images", () => {
+  let config: StackConfig;
+  let creator: E2EPerson;
+  let mapPlaysetId: string;
+  let mapLocationId: string;
+  let mapLocationName: string;
+  let deletePlaysetId: string;
+  let deletePlaysetName: string;
+
+  test.beforeAll(async () => {
+    config = stackConfig();
+    creator = await createPerson(config, "e2e-playset-images-creator");
+
+    // One playset holding a located hex map on a background image, plus
+    // a stored location image, inserted through the API as its creator.
+    const mapPlayset = await creator.client
+      .from("playsets")
+      .insert({
+        name: `E2E Playset Images Map ${stamp}`,
+        creator: creator.userId,
+      })
+      .select("id")
+      .single();
+    failOn("playset", mapPlayset.error?.message);
+    mapPlaysetId = mapPlayset.data!.id;
+
+    mapLocationName = `E2E Mapped Harbour ${stamp}`;
+    const location = await creator.client
+      .from("playset_locations")
+      .insert({
+        playset_id: mapPlaysetId,
+        name: mapLocationName,
+        shared_with_players: false,
+        image_filenames: ["harbour.png"],
+        map: {
+          "0": {
+            "0": { type: "path" },
+            "1": { type: "path" },
+          },
+          "1": {
+            "0": { type: "path" },
+          },
+        },
+        map_rows: 3,
+        map_cols: 4,
+        map_hex_size: 20,
+        map_background_image_filename: "map.png",
+        map_background_image_fit: "contain",
+        show_map: true,
+      })
+      .select("id")
+      .single();
+    failOn("location", location.error?.message);
+    mapLocationId = location.data!.id;
+
+    await uploadImage(creator, mapPlaysetId, mapLocationId, "map.png");
+    await uploadImage(creator, mapPlaysetId, mapLocationId, "harbour.png");
+
+    // A second playset with one stored image, for the header delete.
+    deletePlaysetName = `E2E Playset Images Delete ${stamp}`;
+    const deletePlayset = await creator.client
+      .from("playsets")
+      .insert({ name: deletePlaysetName, creator: creator.userId })
+      .select("id")
+      .single();
+    failOn("playset", deletePlayset.error?.message);
+    deletePlaysetId = deletePlayset.data!.id;
+
+    const deleteLocation = await creator.client
+      .from("playset_locations")
+      .insert({
+        playset_id: deletePlaysetId,
+        name: `E2E Doomed Harbour ${stamp}`,
+        shared_with_players: false,
+        image_filenames: ["doomed.png"],
+      })
+      .select("id")
+      .single();
+    failOn("location", deleteLocation.error?.message);
+
+    await uploadImage(
+      creator,
+      deletePlaysetId,
+      deleteLocation.data!.id,
+      "doomed.png"
+    );
+  });
+
+  test.afterAll(async () => {
+    if (config && mapPlaysetId) {
+      await removeFolder(config, mapPlaysetId).catch(() => {});
+      await adminClient(config)
+        .from("playsets")
+        .delete()
+        .eq("id", mapPlaysetId);
+    }
+    if (config && deletePlaysetId) {
+      await removeFolder(config, deletePlaysetId).catch(() => {});
+      await adminClient(config)
+        .from("playsets")
+        .delete()
+        .eq("id", deletePlaysetId);
+    }
+    if (creator) {
+      await deletePerson(config, creator.userId).catch(() => {});
+    }
+  });
+
+  test("a location's hex map previews on its background image in the creator's Locations section, and deleting the location removes its images", async ({
+    page,
+  }) => {
+    await signInAs(page, config, creator, `/playsets/${mapPlaysetId}`);
+
+    await expect(page.getByText(mapLocationName)).toBeVisible();
+
+    // The stored location image shows.
+    await expect(
+      page.locator(
+        `img[alt^="${mapLocationName} image"][src^="blob:"]`
+      )
+    ).toBeVisible();
+
+    // The hex map is drawn on the background image.
+    const preview = page.getByRole("img", {
+      name: `Map preview for ${mapLocationName}`,
+    });
+    await expect(preview).toBeVisible();
+    await expect(preview.locator("image[href^='blob:']")).toBeVisible();
+    expect(await preview.locator("polygon").count()).toBeGreaterThan(0);
+
+    // Deleting the location removes its images from the bucket.
+    await page
+      .getByRole("button", { name: `Delete location ${mapLocationName}` })
+      .click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+
+    await expect(page.getByText(mapLocationName)).toHaveCount(0);
+    expect(
+      await folderPaths(config, `${mapPlaysetId}/${mapLocationId}`)
+    ).toEqual([]);
+  });
+
+  test("the creator deletes the playset from its header and no object remains under its folder", async ({
+    page,
+  }) => {
+    await signInAs(page, config, creator, `/playsets/${deletePlaysetId}`);
+
+    await expect(page.getByLabel("Playset name")).toHaveValue(
+      deletePlaysetName
+    );
+    expect(await folderPaths(config, deletePlaysetId)).toHaveLength(1);
+
+    await page.getByRole("button", { name: "Delete playset" }).click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+
+    await expect(page).toHaveURL(/\/playsets$/);
+    expect(await folderPaths(config, deletePlaysetId)).toEqual([]);
+
+    const { data } = await adminClient(config)
+      .from("playsets")
+      .select("id")
+      .eq("id", deletePlaysetId)
+      .maybeSingle();
+    expect(data).toBeNull();
+  });
+});
