@@ -30,7 +30,10 @@ vi.mock("components/shared/Layout/PageContent", () => ({
 type TestState = {
   auth: { uid: string };
   users: {
-    userMap: Record<string, { doc?: { displayName: string } }>;
+    userMap: Record<
+      string,
+      { loading?: boolean; doc?: { displayName: string } }
+    >;
     loadUserDocuments: (ids: string[]) => void;
   };
 };
@@ -98,6 +101,7 @@ describe("PlaysetsPage", () => {
     state.users.userMap = {
       me: { doc: { displayName: "Me Myself" } },
       "other-id": { doc: { displayName: "Ada Other" } },
+      "unknown-id": { loading: false },
     };
     listPlaysets.mockResolvedValue([
       playsetRow({ id: "own-1", name: "Own Playset", description: "Mine." }),
@@ -127,6 +131,25 @@ describe("PlaysetsPage", () => {
       "other-id",
       "unknown-id",
     ]);
+  });
+
+  it("shows no creator label while the creator's profile is still loading", async () => {
+    state.users.userMap = {
+      "loading-id": { loading: true },
+    };
+    listPlaysets.mockResolvedValue([
+      playsetRow({
+        id: "loading-1",
+        name: "Loading Creator Playset",
+        creator: "loading-id",
+      }),
+    ]);
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("Loading Creator Playset");
+    expect(view.textContent).not.toContain("creator unknown");
+    expect(view.textContent).not.toContain("by ");
   });
 
   it("creates a playset from the name and reloads the list", async () => {

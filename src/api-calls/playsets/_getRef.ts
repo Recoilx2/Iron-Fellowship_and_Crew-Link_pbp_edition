@@ -6,6 +6,8 @@
  * backend-free.
  */
 
+import { isRecord } from "functions/isRecord";
+
 export const PLAYSETS_TABLE = "playsets";
 
 /** One row of the playsets table (#389). */
@@ -17,10 +19,6 @@ export interface PlaysetTableRow {
   introduction: string;
   created_at: string;
   updated_at: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Reads one playsets-table row, or undefined when it is not shaped like one. */

@@ -2,83 +2,52 @@ import {
   Alert,
   Box,
   Button,
-  LinearProgress,
   Stack,
   TextField,
   Typography,
 } from "@mui/material";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
 import { PageHeader } from "components/shared/Layout/PageHeader";
+import { PageLoadingBar } from "components/shared/PageLoadingBar";
 import { createPlayset } from "api-calls/playsets/createPlayset";
 import { listPlaysets } from "api-calls/playsets/listPlaysets";
 import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
+import { useLoadCreatorDocuments, useLoadList } from "hooks/useLoadList";
 import { useStore } from "stores/store";
-import { logError } from "functions/errorReference";
 
 /**
  * Every playset on the server (#389): its name, its description and who
- * created it (or "creator removed" when their account is gone). Any
- * signed-in user creates a playset from a name; the new playset is its
- * creator's. The playset's own page arrives in a later ticket.
+ * created it -- "creator removed" when their account is gone, "creator
+ * unknown" once their profile has been read and holds no name, and no
+ * label while that read is still in flight. Any signed-in user creates
+ * a playset from a name; the new playset is its creator's. The
+ * playset's own page arrives in a later ticket.
  */
 export function PlaysetsPage() {
   const uid = useStore((store) => store.auth.uid);
   const userMap = useStore((store) => store.users.userMap);
-  const loadUserDocuments = useStore(
-    (store) => store.users.loadUserDocuments
-  );
 
-  const [playsets, setPlaysets] = useState<PlaysetTableRow[] | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const {
+    items: playsets,
+    loadFailed,
+    reload: loadPlaysets,
+  } = useLoadList(listPlaysets, "PlaysetsPage");
+  useLoadCreatorDocuments(playsets);
+
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
 
-  const loadPlaysets = useCallback(
-    async (isCancelled: () => boolean = () => false) => {
-      try {
-        const loaded = await listPlaysets();
-        if (!isCancelled()) {
-          setLoadFailed(false);
-          setPlaysets(loaded);
-        }
-      } catch (e) {
-        logError("PlaysetsPage", e);
-        if (!isCancelled()) {
-          setLoadFailed(true);
-          setPlaysets([]);
-        }
-      }
-    },
-    []
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    loadPlaysets(() => cancelled);
-    return () => {
-      cancelled = true;
-    };
-  }, [loadPlaysets]);
-
-  useEffect(() => {
-    if (!playsets) {
-      return;
-    }
-    const creatorIds = playsets
-      .map((playset) => playset.creator)
-      .filter((creator): creator is string => creator !== null);
-    if (creatorIds.length > 0) {
-      loadUserDocuments(creatorIds);
-    }
-  }, [playsets, loadUserDocuments]);
-
-  const creatorLabel = (playset: PlaysetTableRow): string => {
+  const creatorLabel = (playset: PlaysetTableRow): string | null => {
     if (playset.creator === null) {
       return "creator removed";
     }
-    const creatorName = userMap[playset.creator]?.doc?.displayName;
+    const creator = userMap[playset.creator];
+    if (!creator || creator.loading) {
+      return null;
+    }
+    const creatorName = creator.doc?.displayName;
     return creatorName ? `by ${creatorName}` : "creator unknown";
   };
 
@@ -101,16 +70,7 @@ export function PlaysetsPage() {
   };
 
   if (playsets === null) {
-    return (
-      <LinearProgress
-        sx={{
-          width: "100vw",
-          position: "absolute",
-          left: 0,
-          marginTop: -3,
-        }}
-      />
-    );
+    return <PageLoadingBar />;
   }
 
   return (
@@ -174,7 +134,7 @@ export function PlaysetsPage() {
                         {playset.description}
                       </Typography>
                     )}
-                    {label && (
+                    {label !== null && (
                       <Typography variant={"body2"} color={"text.secondary"}>
                         {label}
                       </Typography>
