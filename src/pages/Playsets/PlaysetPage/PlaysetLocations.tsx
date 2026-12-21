@@ -7,6 +7,10 @@ import { deletePlaysetLocation } from "api-calls/playsets/deletePlaysetLocation"
 import type { PlaysetLocationView } from "api-calls/playsets/_getRef";
 import { yjsUpdateToMarkdown } from "services/export/yjsToMarkdown";
 import { logError } from "functions/errorReference";
+import {
+  PlaysetLocationImages,
+  PlaysetLocationMapPreview,
+} from "./PlaysetLocationMapPreview";
 
 type LocationsState =
   | { status: "loading" }
@@ -88,10 +92,10 @@ function LocationGMDetails(props: { view: PlaysetLocationView }) {
  * playset with its name, shared flag, GM details and its public and
  * GM-only notes as Markdown, shown to the playset's creator only (the
  * content area only renders this for them). The creator deletes a
- * location here; its GM details and notes go with it. Content arrives
- * through the builder or import (later tickets) -- there is no editing
- * by hand. The hex map preview arrives with the playset-images bucket
- * (#485).
+ * location here; its GM details, notes and stored images go with it.
+ * Content arrives through the builder or import (later tickets) --
+ * there is no editing by hand. Each location's images and a read-only
+ * preview of its hex map on its map background image show here (#485).
  */
 export function PlaysetLocations(props: { playsetId: string }) {
   const { playsetId } = props;
@@ -124,7 +128,7 @@ export function PlaysetLocations(props: { playsetId: string }) {
       confirm({
         title: `Delete ${name}`,
         description:
-          "Are you sure you want to delete this location? Its GM details and notes will be deleted too. This cannot be undone.",
+          "Are you sure you want to delete this location? Its GM details, notes and images will be deleted too. This cannot be undone.",
         confirmationText: "Delete",
         confirmationButtonProps: {
           variant: "contained",
@@ -203,6 +207,17 @@ export function PlaysetLocations(props: { playsetId: string }) {
                   Delete location
                 </Button>
               </Stack>
+              <PlaysetLocationImages
+                playsetId={playsetId}
+                locationId={view.location.id}
+                filenames={view.location.image_filenames ?? []}
+                name={view.location.name}
+              />
+              <PlaysetLocationMapPreview
+                playsetId={playsetId}
+                view={view}
+                views={state.views}
+              />
               <LocationGMDetails view={view} />
               <LocationNotes view={view} />
             </Box>
