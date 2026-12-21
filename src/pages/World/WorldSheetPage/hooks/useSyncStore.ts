@@ -4,6 +4,7 @@ import { useStore } from "stores/store";
 import { useListenToLocations } from "stores/world/currentWorld/locations/useListenToLocations";
 import { useListenToLoreDocuments } from "stores/world/currentWorld/lore/useListenToLoreDocuments";
 import { useListenToNPCs } from "stores/world/currentWorld/npcs/useListenToNPCs";
+import { useListenToPlotSteps } from "stores/world/currentWorld/plotSteps/useListenToPlotSteps";
 import { profileForSettingKey } from "config/rulesetProfile";
 import { logError } from "functions/errorReference";
 
@@ -39,4 +40,5 @@ export function useSyncStore() {
   useListenToLocations();
   useListenToNPCs();
   useListenToLoreDocuments();
+  useListenToPlotSteps();
 }
