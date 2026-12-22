@@ -44,6 +44,43 @@ describe("logServerError", () => {
     ]);
   });
 
+  it("logs builder errors under the builder's name, not the assistant's", () => {
+    const lines = capturedLines();
+    const ref = logServerError("UPSTREAM_ERROR", "builder upstream failed", {
+      status: 502,
+      route: "POST /builder/chat",
+      ref: "ABC234",
+    });
+    expect(ref).toBe("ABC234");
+    expect(lines).toEqual([
+      "[builder] ref=ABC234 code=UPSTREAM_ERROR status=502 route=POST /builder/chat detail=builder upstream failed",
+    ]);
+  });
+
+  it("names the prefix from the route's first path segment, not a later segment", () => {
+    const lines = capturedLines();
+    logServerError("UPSTREAM_ERROR", "assistant upstream failed", {
+      status: 502,
+      route: "POST /gm-assistant/builder/odd",
+      ref: "ABC234",
+    });
+    expect(lines).toEqual([
+      "[gm-assistant] ref=ABC234 code=UPSTREAM_ERROR status=502 route=POST /gm-assistant/builder/odd detail=assistant upstream failed",
+    ]);
+  });
+
+  it("names the prefix from a future function's route segment", () => {
+    const lines = capturedLines();
+    logServerError("UPSTREAM_ERROR", "future upstream failed", {
+      status: 502,
+      route: "POST /future-fn/chat",
+      ref: "ABC234",
+    });
+    expect(lines).toEqual([
+      "[future-fn] ref=ABC234 code=UPSTREAM_ERROR status=502 route=POST /future-fn/chat detail=future upstream failed",
+    ]);
+  });
+
   it("omits the detail field when the caller passes no detail", () => {
     const lines = capturedLines();
     logServerError("REPLY_SAVE_FAILED", "");

@@ -2,6 +2,7 @@ import { Alert, Box, Stack, Typography } from "@mui/material";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   approximateTokensForChars,
+  BuilderRequestError,
   fetchBuilderModels,
   streamBuilderChat,
   type BuilderModelOption,
@@ -133,7 +134,9 @@ function rememberLastConversationId(rulesetId: string, id: string | null): void 
  * assistant panel does) and every message is sent with the pick
  * showing. When the model list cannot be loaded there is no picker
  * and the conversation works as before: the server's own answer to a
- * send carries any not-set-up or upstream failure.
+ * send carries any not-set-up or upstream failure. A not-set-up
+ * refusal here is that expected state, so it is not logged as a
+ * failure (#610); any other model-list failure still logs.
  *
  * A reply carrying a proposal (#319) hosts its proposal card (#329,
  * ticket #321), computed against the ruleset snapshot the page read
@@ -291,7 +294,13 @@ export function BuilderConversationArea(props: {
         setSavedModel(saved?.model ?? null);
       })
       .catch((e) => {
-        logError("BuilderConversationArea", e);
+        // NOT_SET_UP is the expected state when the operator has not
+        // configured a model server (#610): no picker shows and a send
+        // carries the refusal to the creator, so it is not logged as a
+        // failure here. Every other failure keeps logging.
+        if (!(e instanceof BuilderRequestError && e.code === "NOT_SET_UP")) {
+          logError("BuilderConversationArea", e);
+        }
         if (!cancelled) {
           setModels([]);
         }
@@ -486,6 +495,7 @@ export function BuilderConversationArea(props: {
     return (
       <ProposalCard
         change={saved.change}
+        before={saved.before}
         content={rulesetContent}
         settings={rulesetSettings}
         state={{

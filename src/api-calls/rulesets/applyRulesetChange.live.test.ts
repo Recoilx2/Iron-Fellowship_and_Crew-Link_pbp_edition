@@ -391,6 +391,42 @@ describe.skipIf(!config)("applying a ruleset change (#320)", () => {
     ]);
   });
 
+  it("stores content keys in jsonb order, not the order they were sent in (#594)", { timeout: 120000 }, async () => {
+    const { creator } = await setUpPeople();
+    const row = await createUserRuleset(creator);
+
+    // jsonb does not keep a JS object's key order: it stores keys by
+    // length, then bytewise. Sent zeta/alpha/mid, storage reads back
+    // mid (3 letters), zeta (4), alpha (5) — so a position in a
+    // dictionary is a recorded index, never an order storage keeps.
+    const sent = {
+      _id: "mine",
+      type: "ruleset",
+      moves: {
+        zeta: { _id: "move_zeta", name: "Zeta" },
+        alpha: { _id: "move_alpha", name: "Alpha" },
+        mid: { _id: "move_mid", name: "Mid" },
+      },
+    };
+
+    await signInAs(creator);
+    await applyRulesetChange({
+      rulesetId: row.id,
+      content: sent,
+      settings: row.settings,
+      change: addMove,
+      before: null,
+      after: move,
+      expectedUpdatedAt: row.updated_at,
+    });
+
+    const after = await readRuleset(row.id);
+    expect(after.content).toEqual(sent);
+    expect(
+      Object.keys(after.content.moves as Record<string, unknown>)
+    ).toEqual(["mid", "zeta", "alpha"]);
+  });
+
   async function insertProposal(
     creator: LivePerson,
     rulesetId: string,
@@ -422,14 +458,24 @@ describe.skipIf(!config)("applying a ruleset change (#320)", () => {
     return message.id as string;
   }
 
-  async function readProposalState(messageId: string): Promise<string> {
+  async function readProposal(messageId: string): Promise<{
+    proposalState: string;
+    proposal: Record<string, unknown>;
+  }> {
     const { data, error } = await adminClient(cfg)
       .from("builder_messages")
-      .select("proposal_state")
+      .select("proposal_state,proposal")
       .eq("id", messageId)
       .single();
     if (error) throw error;
-    return data.proposal_state as string;
+    return {
+      proposalState: data.proposal_state as string,
+      proposal: data.proposal as Record<string, unknown>,
+    };
+  }
+
+  async function readProposalState(messageId: string): Promise<string> {
+    return (await readProposal(messageId)).proposalState;
   }
 
   it("marks the proposal's message applied in the same step as applying its change", { timeout: 120000 }, async () => {
@@ -443,13 +489,22 @@ describe.skipIf(!config)("applying a ruleset change (#320)", () => {
       content: { _id: "mine", type: "ruleset", moves: { move_1: move } },
       settings: row.settings,
       change: addMove,
-      before: null,
+      before: { _id: "move_0", name: "Replaced Move" },
       after: move,
       expectedUpdatedAt: row.updated_at,
       proposalMessageId: messageId,
     });
 
     expect(await readProposalState(messageId)).toBe("applied");
+    // The before is recorded beside the saved proposal (#593), so
+    // the card a reload re-reads can preview what the change
+    // replaced; the saved change itself is untouched.
+    const saved = await readProposal(messageId);
+    expect(saved.proposal.before).toEqual({
+      _id: "move_0",
+      name: "Replaced Move",
+    });
+    expect(saved.proposal.kind).toBe("move");
     expect(await readChanges(row.id)).toHaveLength(1);
   });
 

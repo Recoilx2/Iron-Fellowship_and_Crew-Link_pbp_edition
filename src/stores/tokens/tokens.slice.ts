@@ -221,6 +221,30 @@ export const createTokensSlice: CreateSliceType<TokensSlice> = (
           campaignId,
           locationId
         )[tokenId];
+      // A player still shown here as the party token's holder may
+      // already have been relieved of it: the GM's reassignment
+      // reaches this slice over realtime, which lags the click that
+      // follows the GM's own map. Moving then matches no writable
+      // row (the database allows only the current holder), and the
+      // API call logs that expected refusal as a failure (#631).
+      // So a non-GM party move re-reads the holder first and refuses
+      // locally — thrown here, never through the API wrapper, so no
+      // failure is logged and the caller's catch stays silent.
+      const uid = getState().auth?.uid;
+      if (
+        before?.kind === TokenKind.Party &&
+        uid &&
+        !currentUserIsGm(getState())
+      ) {
+        const current = await getPartyToken({ campaignId });
+        if (
+          !current ||
+          current.id !== tokenId ||
+          current.holderId !== uid
+        ) {
+          throw new Error("Party token holder changed.");
+        }
+      }
       const token = await moveToken({ tokenId, row, col });
       keepToken(campaignId, token, locationId);
       // Only a party token's move counts toward the journey, and
