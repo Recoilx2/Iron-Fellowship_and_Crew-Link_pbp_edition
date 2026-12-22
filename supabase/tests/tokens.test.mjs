@@ -26,23 +26,17 @@ describe("tokens migration (#335)", () => {
   it("follows the <UTC timestamp>_<short-name>.sql convention on a later stamp", () => {
     assert.match(tokensFile(), /^\d{14}_tokens\.sql$/);
     const stamp = tokensFile().slice(0, 14);
-    // Migrations landing after this one join this set as they arrive.
-    const landedLater = new Set([
-      "20261128000002_realtime_shared_broadcasts.sql",
-      "20261216000000_npc_token_visibility.sql",
-      "20261217000000_token_broadcasts.sql",
-      "20261218000000_token_player_policies.sql",
-      "20261219000000_party_token.sql",
-      "20261220000000_token_party_holder.sql",
-      "20261220120000_proposal_before_on_apply.sql",
-      "20261221000000_token_movement_switch.sql",
-      "20261222000000_journey_counter.sql",
-      "20261223000000_journey_prompt_post.sql",
-      "20261224000000_journey_counter_holder_switch.sql",
-    ]);
+    // Only migrations at or below this cutoff existed when this migration
+    // was written, so only those must sort before it. Later migrations
+    // sort after it by design and need no entry here.
+    const cutoff = "20261215130000";
+    assert.ok(
+      stamp > cutoff,
+      "does not sort after the newest migration that existed when it was written"
+    );
     const others = readdirSync(dir).filter(
       (f) =>
-        /^\d{14}_/.test(f) && f !== tokensFile() && !landedLater.has(f)
+        /^\d{14}_/.test(f) && f !== tokensFile() && f.slice(0, 14) <= cutoff
     );
     assert.ok(others.length > 0, "no earlier migrations to sort after");
     for (const other of others) {
