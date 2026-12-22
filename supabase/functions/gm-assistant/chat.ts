@@ -11,6 +11,7 @@
  * correlation ID.
  */
 import {
+  GM_ASSISTANT_CHAT_PATH,
   OUTLINE_PROPOSAL_BEGIN,
   OUTLINE_PROPOSAL_END,
   type AssistantRequestMode,
@@ -27,7 +28,7 @@ import {
 import { campaignRulesetName } from "./security.ts";
 import { postgrest } from "../_shared/ai/postgrest.ts";
 import { fetchUpstreamChatCompletion, fetchUpstreamModels } from "../_shared/ai/upstream.ts";
-import { sseChunk, upstreamChatDeltaContent } from "../_shared/ai/streaming.ts";
+import { sseChunk, sseEvent, upstreamChatDeltaContent } from "../_shared/ai/streaming.ts";
 import {
   buildAssistantContext,
   readSavedContext,
@@ -390,6 +391,12 @@ export async function handleChat(
   // Assigned when the stream starts; lets `cancel()` unblock a parked
   // `reader.read()` even where aborting the upstream fetch is not enough.
   let cancelReader: (() => void) | undefined;
+  // The caller is gone: their request aborted, the response stream
+  // was cancelled, or an enqueue to them failed. Declared here, not
+  // inside `start()`, so `cancel()` can set it too — an abort-driven
+  // stream error is then read as this hang-up, never logged (#609,
+  // as the builder's #599).
+  let clientGone = false;
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -401,7 +408,10 @@ export async function handleChat(
       const decoder = new TextDecoder();
       let buffer = "";
       let reply = "";
-      let clientGone = false;
+      let loopFailed = false;
+      // Why the read loop failed, for the log line the error
+      // event's reference points at (#609).
+      let loopFailureDetail = "";
       // The runtime only learns that the browser hung up when the function
       // next writes, so a stalled upstream would leave this stream parked in
       // `reader.read()` forever. Heartbeat comments force a write every few
@@ -451,13 +461,38 @@ export async function handleChat(
           if (clientGone) break;
         }
         buffer += decoder.decode();
-      } catch {
-        // eslint-disable-next-line no-restricted-syntax -- a cancelled or aborted read is a hang-up; other read failures are filed as #609
-        clientGone = true;
+      } catch (error) {
+        // Only the caller's hang-up may count as clientGone: their
+        // abort, a cancelled response stream, or a failed enqueue to
+        // them. Any other error in the loop (a connection reset
+        // while reading a 200 streaming body) is an upstream failure
+        // for the finally below to log and show — ending silently
+        // here saved it as a hang-up with no log and no reference
+        // (#609, as the builder's #599).
+        if (clientGone || req.signal.aborted) {
+          clientGone = true;
+        } else {
+          loopFailed = true;
+          loopFailureDetail = `upstream stream failed (${errorName(error)})`;
+        }
       } finally {
         stopHeartbeat();
         cancelReader = undefined;
         req.signal.removeEventListener("abort", onAbort);
+        // A broken upstream stream: the stream already opened with
+        // 200, so no status can carry this failure — send it as an
+        // error event with the logged reference, as a first-call
+        // failure reaches the GM. A caller who hung up is not
+        // logged: their abort is what failed the read (#609).
+        if (loopFailed && !clientGone && !req.signal.aborted) {
+          const ref = mintReference();
+          logServerError("UPSTREAM_ERROR", loopFailureDetail, {
+            status: 502,
+            route: `${req.method} ${GM_ASSISTANT_CHAT_PATH}`,
+            ref,
+          });
+          enqueue(sseEvent({ type: "error", code: "UPSTREAM_ERROR", ref }));
+        }
         try {
           if (!clientGone) enqueue("data: [DONE]\n\n");
           controller.close();
@@ -465,13 +500,17 @@ export async function handleChat(
           // eslint-disable-next-line no-restricted-syntax -- a close that throws means the caller already hung up and the stream is gone
           clientGone = true;
         }
-        await finish(reply, clientGone || req.signal.aborted);
+        await finish(reply, clientGone || req.signal.aborted || loopFailed);
       }
     },
     cancel() {
       // Fires when the runtime drops the response stream (browser hang-up
       // noticed on a heartbeat write). Abort the upstream so the fake (and
       // the live test) observes the hang-up and the partial reply is kept.
+      // Record the hang-up first: aborting the upstream errors the
+      // model stream, and the parked read's AbortError must count as the
+      // caller leaving, not as an upstream failure to log (#609).
+      clientGone = true;
       stopHeartbeat();
       upstreamAbort.abort();
       cancelReader?.();
