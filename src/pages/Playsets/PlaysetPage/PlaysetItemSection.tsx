@@ -162,8 +162,12 @@ export function PlaysetItemSection<View>(props: {
   deleteItem: (view: View) => Promise<void>;
   itemIdOf: (view: View) => string;
   itemNameOf: (view: View) => string;
-  /** The shared-with-players line; omitted by a creator-only kind (plot steps). */
-  sharedWithPlayersOf?: (view: View) => boolean;
+  /**
+   * The shared-with-players line; return undefined for a creator-only
+   * kind with no sharing flag (plot steps), which omits the line. The
+   * prop stays required so a kind with a flag cannot forget it silently.
+   */
+  sharedWithPlayersOf: (view: View) => boolean | undefined;
   /** Extra beside the name in the row header, e.g. a plot step's done marker. */
   renderHeaderExtra?: (view: View) => ReactNode;
   /**
@@ -244,37 +248,36 @@ export function PlaysetItemSection<View>(props: {
     [confirm, props]
   );
 
-  const handleMove = (
-    view: View,
-    views: View[],
-    direction: "up" | "down"
-  ) => {
-    if (!props.moveItem || moving) {
-      return;
-    }
-    const index = views.findIndex(
-      (candidate) => props.itemIdOf(candidate) === props.itemIdOf(view)
-    );
-    const swapWith = direction === "up" ? index - 1 : index + 1;
-    if (index < 0 || swapWith < 0 || swapWith >= views.length) {
-      return;
-    }
-    const reordered = [...views];
-    const [moved] = reordered.splice(index, 1);
-    reordered.splice(swapWith, 0, moved);
-    setMoving(true);
-    props
-      .moveItem(reordered)
-      .then((updated) => {
-        setState({ status: "ready", views: updated ?? reordered });
-      })
-      .catch((e) => {
-        logError(props.logTag, e);
-      })
-      .finally(() => {
-        setMoving(false);
-      });
-  };
+  const handleMove = useCallback(
+    (view: View, views: View[], direction: "up" | "down") => {
+      if (!props.moveItem || moving) {
+        return;
+      }
+      const index = views.findIndex(
+        (candidate) => props.itemIdOf(candidate) === props.itemIdOf(view)
+      );
+      const swapWith = direction === "up" ? index - 1 : index + 1;
+      if (index < 0 || swapWith < 0 || swapWith >= views.length) {
+        return;
+      }
+      const reordered = [...views];
+      const [moved] = reordered.splice(index, 1);
+      reordered.splice(swapWith, 0, moved);
+      setMoving(true);
+      props
+        .moveItem(reordered)
+        .then((updated) => {
+          setState({ status: "ready", views: updated ?? reordered });
+        })
+        .catch((e) => {
+          logError(props.logTag, e);
+        })
+        .finally(() => {
+          setMoving(false);
+        });
+    },
+    [moving, props]
+  );
 
   return (
     <Box>
@@ -310,7 +313,7 @@ export function PlaysetItemSection<View>(props: {
                   {props.itemNameOf(view)}
                 </Typography>
                 {props.renderHeaderExtra?.(view)}
-                {props.sharedWithPlayersOf && (
+                {props.sharedWithPlayersOf(view) !== undefined && (
                   <Typography variant={"body2"} color={"text.secondary"}>
                     {props.sharedWithPlayersOf(view)
                       ? "Shared with players"

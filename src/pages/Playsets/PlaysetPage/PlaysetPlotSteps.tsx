@@ -36,6 +36,7 @@ export function PlaysetPlotSteps(props: { playsetId: string }) {
       deleteItem={(view) => deletePlaysetPlotStep({ plotStepId: view.id })}
       itemIdOf={(view) => view.id}
       itemNameOf={(view) => view.title}
+      sharedWithPlayersOf={() => undefined}
       renderHeaderExtra={(view) =>
         view.done ? (
           <Typography variant={"body2"} color={"text.secondary"}>
