@@ -123,6 +123,33 @@ describe("filtered asset selector (#374)", () => {
     expect(listedAssetIds(filtered)).toEqual([plainAsset._id]);
   });
 
+  it("falls back to the ruleset id with no package loaded, and to the loaded package with no campaign", () => {
+    // No package loaded: a shipped ruleset id still decides on its own.
+    const byId = selectFilteredAssetCollectionMap(
+      assetCollectionMap,
+      { presetId: "no-supernatural" },
+      contentFilterPresetSource("starforged", "starforged", undefined),
+    );
+    expect(listedAssetIds(byId)).toEqual([plainAsset._id]);
+
+    // No campaign id (the picker's campaign is the current one): the
+    // loaded package for the active ruleset decides.
+    const loadedPackage = {
+      _id: "starforged",
+      assets: {
+        collection: {
+          contents: { [supernaturalAsset._id]: supernaturalAsset },
+        },
+      },
+    } as unknown as Datasworn.Ruleset;
+    const byPackage = selectFilteredAssetCollectionMap(
+      assetCollectionMap,
+      { presetId: "no-supernatural" },
+      contentFilterPresetSource(undefined, "some-copy-id", loadedPackage),
+    );
+    expect(listedAssetIds(byPackage)).toEqual([plainAsset._id]);
+  });
+
   it("ignores a preset the ruleset does not offer, but still applies the rule lines (#396)", () => {
     const filtered = selectFilteredAssetCollectionMap(
       assetCollectionMap,
