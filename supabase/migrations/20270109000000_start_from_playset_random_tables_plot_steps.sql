@@ -14,7 +14,8 @@
 -- rows directly, so this function
 -- reads them as the function owner, and every copied id is derived
 -- from the new world's id, the item kind and the playset row's id
--- (private.playset_copy_id, redefined here unchanged). Signed out,
+-- by private.playset_copy_id, reused as redefined with SHA-256 in
+-- 20270108000000_playset_copy_id_sha256.sql (#649). Signed out,
 -- the function refuses before creating anything, exactly as
 -- before. The whole copy runs in the caller's transaction, so a
 -- failure leaves no campaign or world behind.
@@ -27,20 +28,6 @@
 -- (images, filters) in new migrations.
 
 BEGIN;
-
--- Derives the copy id for one playset row in one new world: the md5 of
--- the three parts, read as a uuid. Deterministic per (world, kind,
--- row), so the copy function can remap a reference anywhere by
--- recomputing it instead of keeping a mapping table.
-CREATE OR REPLACE FUNCTION private.playset_copy_id(copy_world uuid, item_kind text, old_id uuid)
-RETURNS uuid
-LANGUAGE sql
-IMMUTABLE
-STRICT
-SET search_path = ''
-AS $$
-  SELECT (md5(copy_world::text || ':' || item_kind || ':' || old_id::text))::uuid;
-$$;
 
 CREATE OR REPLACE FUNCTION public.start_campaign_from_playset(
   pid text,

@@ -41,6 +41,22 @@ describe("start from playset copies random tables and plot steps migration (#372
       stamp > "20270107000000",
       `${copyFile()} would run before the copy function it replaces`
     );
+    assert.ok(
+      stamp > "20270108000000",
+      `${copyFile()} would run before (or clash with) 20270108000000_playset_copy_id_sha256.sql (#649)`
+    );
+  });
+
+  it("reuses the SHA-256 copy-id helper as landed, never redefining it with a weaker hash", () => {
+    const sql = text();
+    assert.ok(
+      !/CREATE OR REPLACE FUNCTION private\.playset_copy_id/i.test(sql),
+      "this migration redefines private.playset_copy_id instead of reusing the SHA-256 helper (#649)"
+    );
+    assert.ok(
+      !/\bmd5\b|\bsha1\b/i.test(sql),
+      "this migration uses a forbidden hash for copy ids"
+    );
   });
 
   it("replaces start_campaign_from_playset whole, as a signed-in-only security definer", () => {

@@ -31,8 +31,23 @@ import {
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
+import { createHash } from "node:crypto";
 
 const config = liveStackConfig();
+
+// The copy-id derivation (#649), recomputed independently of Postgres:
+// the first 128 bits of the SHA-256 of `${world}:${kind}:${oldId}`,
+// hyphenated as a uuid. Asserting copied ids against this through the
+// real start-from-playset path proves the database helper derives
+// them this way — deterministic for the same inputs, and different
+// when the world or the item kind differs.
+const sha256CopyId = (worldId: string, kind: string, oldId: string) => {
+  const hex = createHash("sha256")
+    .update(`${worldId}:${kind}:${oldId}`, "utf8")
+    .digest("hex")
+    .slice(0, 32);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+};
 
 interface SeededPlayset {
   playsetId: string;
@@ -45,6 +60,7 @@ interface SeededPlayset {
   // Playset plot step ids in story order (lowest sort order first).
   plotStepIdsInOrder: string[];
   contents: Record<string, string>;
+  noteIds: Record<string, string>;
 }
 
 // Seam under test: starting a campaign from a playset (#371, #372). A
@@ -272,6 +288,16 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       omenTableId: omens.id,
       plotStepIdsInOrder: [firstStep.id, secondStep.id, thirdStep.id],
       contents,
+      noteIds: {
+        parentPublic: parentNotes.publicNoteId,
+        parentGm: parentNotes.gmNoteId,
+        childPublic: childNotes.publicNoteId,
+        childGm: childNotes.gmNoteId,
+        npcPublic: npcNotes.publicNoteId,
+        npcGm: npcNotes.gmNoteId,
+        lorePublic: loreNotes.publicNoteId,
+        loreGm: loreNotes.gmNoteId,
+      },
     };
   }
 
@@ -359,6 +385,14 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     expect(childCopy).toBeTruthy();
     expect(parentCopy.id).not.toBe(seeded.parentLocationId);
     expect(childCopy.id).not.toBe(seeded.childLocationId);
+    // Each copied id is the SHA-256 derivation for its kind (#649):
+    // recomputing it here must give the id the copy landed on.
+    expect(parentCopy.id).toBe(
+      sha256CopyId(result.worldId, "location", seeded.parentLocationId)
+    );
+    expect(childCopy.id).toBe(
+      sha256CopyId(result.worldId, "location", seeded.childLocationId)
+    );
     // Sharing flags keep their values, and the child's parent names the
     // copied parent, never the playset row.
     expect(parentCopy.shared_with_players).toBe(true);
@@ -400,6 +434,9 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     const npcs = await readAsAdmin(cfg, "world_npcs", "world_id", result.worldId);
     expect(npcs).toHaveLength(1);
     expect(npcs[0].id).not.toBe(seeded.npcId);
+    expect(npcs[0].id).toBe(
+      sha256CopyId(result.worldId, "npc", seeded.npcId)
+    );
     expect(npcs[0]).toMatchObject({
       name: "Miri",
       image_filenames: [],
@@ -430,6 +467,9 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     const loreRows = await readAsAdmin(cfg, "world_lore", "world_id", result.worldId);
     expect(loreRows).toHaveLength(1);
     expect(loreRows[0].id).not.toBe(seeded.loreId);
+    expect(loreRows[0].id).toBe(
+      sha256CopyId(result.worldId, "lore", seeded.loreId)
+    );
     expect(loreRows[0]).toMatchObject({
       name: "The Sunken Vault",
       image_filenames: [],
@@ -513,6 +553,32 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     const loreNotes = await copiedNotes(result.worldId, "lore_id", loreRows[0].id);
     expect(await noteContentOf(loreNotes.pub.id)).toBe(seeded.contents.lorePublic);
     expect(await noteContentOf(loreNotes.gm.id)).toBe(seeded.contents.loreGm);
+
+    // The copied notes' ids use the same derivation, with kind "note".
+    expect(parentNotes.pub.id).toBe(
+      sha256CopyId(result.worldId, "note", seeded.noteIds.parentPublic)
+    );
+    expect(parentNotes.gm.id).toBe(
+      sha256CopyId(result.worldId, "note", seeded.noteIds.parentGm)
+    );
+    expect(childNotes.pub.id).toBe(
+      sha256CopyId(result.worldId, "note", seeded.noteIds.childPublic)
+    );
+    expect(childNotes.gm.id).toBe(
+      sha256CopyId(result.worldId, "note", seeded.noteIds.childGm)
+    );
+    expect(npcNotes.pub.id).toBe(
+      sha256CopyId(result.worldId, "note", seeded.noteIds.npcPublic)
+    );
+    expect(npcNotes.gm.id).toBe(
+      sha256CopyId(result.worldId, "note", seeded.noteIds.npcGm)
+    );
+    expect(loreNotes.pub.id).toBe(
+      sha256CopyId(result.worldId, "note", seeded.noteIds.lorePublic)
+    );
+    expect(loreNotes.gm.id).toBe(
+      sha256CopyId(result.worldId, "note", seeded.noteIds.loreGm)
+    );
 
     // GM-only stays GM-only in the copy: a campaign player reads the
     // shared parent location and its public note, but neither the
@@ -608,6 +674,11 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
 
     // Changing the copy leaves the playset unchanged.
     const firstParent = firstLocations.find((row) => row.name === "Harbour Town");
+    // The same playset row derives a different copy id in the second
+    // world, each matching its own world's SHA-256 derivation (#649).
+    expect(firstParent.id).toBe(
+      sha256CopyId(first.worldId, "location", seeded.parentLocationId)
+    );
     const { error: renameError } = await adminClient(cfg)
       .from("world_locations")
       .update({ name: "Renamed Copy" })
@@ -636,6 +707,10 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     expect(renamedCopy[0].name).toBe("Renamed Copy");
     const secondParent = secondLocations.find((row) => row.name === "Harbour Town");
     expect(secondParent).toBeTruthy();
+    expect(secondParent.id).toBe(
+      sha256CopyId(second.worldId, "location", seeded.parentLocationId)
+    );
+    expect(secondParent.id).not.toBe(firstParent.id);
   });
 
   it("leaves no campaign or world behind when the start fails", { timeout: 60000 }, async () => {
