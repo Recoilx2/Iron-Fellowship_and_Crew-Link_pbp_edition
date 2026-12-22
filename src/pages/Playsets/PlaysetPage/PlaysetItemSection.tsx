@@ -1,4 +1,6 @@
-import { Box, Button, Stack, Typography } from "@mui/material";
+import { Box, Button, IconButton, Stack, Typography } from "@mui/material";
+import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
+import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useConfirm } from "material-ui-confirm";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
@@ -8,10 +10,12 @@ import { useResolvedPlaysetImageUrl } from "./useResolvedPlaysetImageUrl";
 
 /**
  * The pieces every playset item section shares (#363 locations,
- * #364 NPCs, #365 lore, #366 random tables, later plot steps): the load/confirm-delete
- * section shell, GM detail lines, note rendering and stored images.
- * Each kind's section supplies its list/delete calls, its labels and
- * whatever only it shows (a location's map preview, an NPC's voice).
+ * #364 NPCs, #365 lore, #366 random tables, #367 plot steps): the
+ * load/confirm-delete section shell (with optional move controls
+ * for an ordered kind), GM detail lines, note rendering and stored
+ * images. Each kind's section supplies its list/delete calls, its
+ * labels and whatever only it shows (a location's map preview, an
+ * NPC's voice, a plot step's done marker).
  */
 
 type ItemSectionState<View> =
@@ -134,10 +138,14 @@ export function PlaysetItemImages(props: {
 
 /**
  * A playset item kind's section: its heading, loading/failed/empty
- * lines, and one row per item (name, shared flag, delete button)
- * followed by whatever `renderDetails` adds for that kind. The
- * creator deletes an item here; its GM details, notes and stored
- * images go with it.
+ * lines, and one row per item (name, shared flag where the kind has
+ * one, `renderHeaderExtra`, move buttons where `moveItem` is given,
+ * delete button) followed by whatever `renderDetails` adds for that
+ * kind. The creator deletes an item here; its GM details, notes and
+ * stored images go with it. An ordered kind's move swaps the item
+ * with its neighbour, persists the whole new order through
+ * `moveItem`, and only then shows it; every move button is disabled
+ * while a move is in flight, so none reads stale order.
  */
 export function PlaysetItemSection<View>(props: {
   playsetId: string;
@@ -154,7 +162,21 @@ export function PlaysetItemSection<View>(props: {
   deleteItem: (view: View) => Promise<void>;
   itemIdOf: (view: View) => string;
   itemNameOf: (view: View) => string;
-  sharedWithPlayersOf: (view: View) => boolean;
+  /**
+   * The shared-with-players line; return undefined for a creator-only
+   * kind with no sharing flag (plot steps), which omits the line. The
+   * prop stays required so a kind with a flag cannot forget it silently.
+   */
+  sharedWithPlayersOf: (view: View) => boolean | undefined;
+  /** Extra beside the name in the row header, e.g. a plot step's done marker. */
+  renderHeaderExtra?: (view: View) => ReactNode;
+  /**
+   * Persists the whole new order after a move; returning the views
+   * as they now stand (e.g. with positions renumbered) replaces them.
+   * Given only by an ordered kind (plot steps); its presence shows
+   * the move up/down buttons.
+   */
+  moveItem?: (orderedViews: View[]) => Promise<View[] | void>;
   renderDetails: (view: View, views: View[]) => ReactNode;
 }) {
   const { playsetId } = props;
@@ -163,6 +185,7 @@ export function PlaysetItemSection<View>(props: {
     status: "loading",
   });
   const [deletingId, setDeletingId] = useState<string | undefined>(undefined);
+  const [moving, setMoving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -225,6 +248,37 @@ export function PlaysetItemSection<View>(props: {
     [confirm, props]
   );
 
+  const handleMove = useCallback(
+    (view: View, views: View[], direction: "up" | "down") => {
+      if (!props.moveItem || moving) {
+        return;
+      }
+      const index = views.findIndex(
+        (candidate) => props.itemIdOf(candidate) === props.itemIdOf(view)
+      );
+      const swapWith = direction === "up" ? index - 1 : index + 1;
+      if (index < 0 || swapWith < 0 || swapWith >= views.length) {
+        return;
+      }
+      const reordered = [...views];
+      const [moved] = reordered.splice(index, 1);
+      reordered.splice(swapWith, 0, moved);
+      setMoving(true);
+      props
+        .moveItem(reordered)
+        .then((updated) => {
+          setState({ status: "ready", views: updated ?? reordered });
+        })
+        .catch((e) => {
+          logError(props.logTag, e);
+        })
+        .finally(() => {
+          setMoving(false);
+        });
+    },
+    [moving, props]
+  );
+
   return (
     <Box>
       <Typography variant={"h6"} component={"h2"}>
@@ -247,7 +301,7 @@ export function PlaysetItemSection<View>(props: {
       )}
       {state.status === "ready" && (
         <Stack spacing={2} sx={{ mt: 1 }}>
-          {state.views.map((view) => (
+          {state.views.map((view, index) => (
             <Box key={props.itemIdOf(view)}>
               <Stack
                 direction={"row"}
@@ -258,11 +312,32 @@ export function PlaysetItemSection<View>(props: {
                 <Typography variant={"subtitle1"} component={"h3"}>
                   {props.itemNameOf(view)}
                 </Typography>
-                <Typography variant={"body2"} color={"text.secondary"}>
-                  {props.sharedWithPlayersOf(view)
-                    ? "Shared with players"
-                    : "Not shared with players"}
-                </Typography>
+                {props.renderHeaderExtra?.(view)}
+                {props.sharedWithPlayersOf(view) !== undefined && (
+                  <Typography variant={"body2"} color={"text.secondary"}>
+                    {props.sharedWithPlayersOf(view)
+                      ? "Shared with players"
+                      : "Not shared with players"}
+                  </Typography>
+                )}
+                {props.moveItem && (
+                  <>
+                    <IconButton
+                      aria-label={`Move ${props.itemNameOf(view)} up`}
+                      disabled={index === 0 || moving}
+                      onClick={() => handleMove(view, state.views, "up")}
+                    >
+                      <ArrowUpwardIcon />
+                    </IconButton>
+                    <IconButton
+                      aria-label={`Move ${props.itemNameOf(view)} down`}
+                      disabled={index === state.views.length - 1 || moving}
+                      onClick={() => handleMove(view, state.views, "down")}
+                    >
+                      <ArrowDownwardIcon />
+                    </IconButton>
+                  </>
+                )}
                 <Button
                   size={"small"}
                   color={"error"}

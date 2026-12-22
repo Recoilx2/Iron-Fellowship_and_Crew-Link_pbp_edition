@@ -21,6 +21,13 @@ const listPlaysetRandomTables = vi.hoisted(() =>
   vi.fn().mockResolvedValue([])
 );
 const deletePlaysetRandomTable = vi.hoisted(() => vi.fn());
+const listPlaysetPlotSteps = vi.hoisted(() =>
+  vi.fn().mockResolvedValue([])
+);
+const deletePlaysetPlotStep = vi.hoisted(() => vi.fn());
+const reorderPlaysetPlotSteps = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined)
+);
 const navigate = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
 
@@ -63,6 +70,11 @@ vi.mock("api-calls/playsets/deletePlaysetLore", () => ({
 vi.mock("api-calls/playsets/playsetRandomTables", () => ({
   listPlaysetRandomTables,
   deletePlaysetRandomTable,
+}));
+vi.mock("api-calls/playsets/playsetPlotSteps", () => ({
+  listPlaysetPlotSteps,
+  deletePlaysetPlotStep,
+  reorderPlaysetPlotSteps,
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => confirm,
@@ -148,6 +160,8 @@ describe("PlaysetPage", () => {
     listPlaysetNPCs.mockResolvedValue([]);
     listPlaysetLore.mockResolvedValue([]);
     listPlaysetRandomTables.mockResolvedValue([]);
+    listPlaysetPlotSteps.mockResolvedValue([]);
+    reorderPlaysetPlotSteps.mockResolvedValue(undefined);
     state.auth.uid = "me";
     confirm.mockResolvedValue(undefined);
   });
@@ -316,6 +330,8 @@ describe("PlaysetPage", () => {
     expect(listPlaysetLore).not.toHaveBeenCalled();
     expect(view.textContent).not.toContain("Random tables");
     expect(listPlaysetRandomTables).not.toHaveBeenCalled();
+    expect(view.textContent).not.toContain("Plot steps");
+    expect(listPlaysetPlotSteps).not.toHaveBeenCalled();
   });
 
   it("shows the creator the Locations section with GM details and notes as Markdown, and deletes a location from it", async () => {
@@ -551,6 +567,85 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).not.toContain("Weather");
     expect(view.textContent).toContain("No random tables yet.");
+  });
+
+  it("shows the creator the Plot steps section in order, moves the third step to first, and deletes a step from it", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    const step = (
+      id: string,
+      title: string,
+      sortOrder: number,
+      extra: Record<string, unknown> = {}
+    ) => ({
+      id,
+      playset_id: "playset-1",
+      title,
+      summary: `${title} summary`,
+      details: "",
+      sort_order: sortOrder,
+      done: false,
+      created_at: "2026-12-20T00:00:00.000Z",
+      updated_at: "2026-12-20T00:00:00.000Z",
+      ...extra,
+    });
+    listPlaysetPlotSteps.mockResolvedValue([
+      step("step-1", "The tide floods", 0, {
+        details: "Miri knows a way up to the lighthouse.",
+      }),
+      step("step-2", "The lights go out", 1),
+      step("step-3", "Miri's confession", 2),
+    ]);
+    deletePlaysetPlotStep.mockResolvedValue(undefined);
+
+    const view = await renderPage();
+
+    expect(listPlaysetPlotSteps).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+    expect(view.textContent).toContain("Plot steps");
+    expect(view.textContent).toContain("The tide floods summary");
+    // The GM-only details show to the creator under their heading.
+    expect(view.textContent).toContain("GM details");
+    expect(view.textContent).toContain(
+      "Miri knows a way up to the lighthouse."
+    );
+
+    const clickByLabel = async (label: string) => {
+      const button = [...view.querySelectorAll("button")].find(
+        (b) => b.getAttribute("aria-label") === label
+      );
+      expect(button).not.toBeUndefined();
+      await act(async () => {
+        button!.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true })
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+
+    // Move the third step up twice: after the first move it stands
+    // second, after the second it stands first.
+    await clickByLabel("Move Miri's confession up");
+    expect(reorderPlaysetPlotSteps).toHaveBeenLastCalledWith({
+      playsetId: "playset-1",
+      orderedPlotStepIds: ["step-1", "step-3", "step-2"],
+    });
+    await clickByLabel("Move Miri's confession up");
+    expect(reorderPlaysetPlotSteps).toHaveBeenLastCalledWith({
+      playsetId: "playset-1",
+      orderedPlotStepIds: ["step-3", "step-1", "step-2"],
+    });
+    const titles = [...view.querySelectorAll("h3")].map((h) => h.textContent);
+    expect(titles.indexOf("Miri's confession")).toBeLessThan(
+      titles.indexOf("The tide floods")
+    );
+
+    await clickByLabel("Delete plot step The tide floods");
+    expect(deletePlaysetPlotStep).toHaveBeenCalledWith({
+      plotStepId: "step-1",
+    });
+    expect(view.textContent).not.toContain("The tide floods");
+    expect(view.textContent).toContain("Miri's confession");
   });
 
   it("deletes the playset for its creator after confirmation and returns to the playsets list", async () => {
