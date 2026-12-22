@@ -219,10 +219,67 @@ describe.skipIf(!config)("world random tables end to end", () => {
       [restoredHidden.id, "Ambushes"],
     ]);
 
+    // Positive control: the campaign GM's listener (isGM) hears
+    // unshared tables live on the GM topics, including a live
+    // insert and a live delete of a hidden table.
+    await signOut();
+    await signInAs(campaignGM);
+    let gmLatest: WorldRandomTableRow[] = [];
+    const stopGMListener = listenToWorldRandomTables(
+      worldId,
+      (tables) => {
+        gmLatest = tables;
+      },
+      () => {},
+      true
+    );
+    unsubscribes.push(stopGMListener);
+    await waitFor(() => (gmLatest.length >= 2 ? gmLatest : null));
+    expect(gmLatest.map((table) => table.id)).toEqual([
+      shared.id,
+      restoredHidden.id,
+    ]);
+    const gmLiveInsert = await owner.client
+      .from("world_random_tables")
+      .insert({
+        world_id: worldId,
+        name: "GM-only live",
+        shared_with_players: false,
+        die_size: 6,
+        rows: weatherRows,
+      })
+      .select("id")
+      .single();
+    expect(gmLiveInsert.error).toBeNull();
+    if (!gmLiveInsert.data) throw new Error("live insert returned no row");
+    await waitFor(
+      () =>
+        gmLatest.some((table) => table.id === gmLiveInsert.data.id)
+          ? gmLatest
+          : null,
+      8000
+    );
+    const gmLiveDelete = await owner.client
+      .from("world_random_tables")
+      .delete()
+      .eq("id", gmLiveInsert.data.id);
+    expect(gmLiveDelete.error).toBeNull();
+    await waitFor(
+      () =>
+        !gmLatest.some((table) => table.id === gmLiveInsert.data.id) &&
+        gmLatest.some((table) => table.id === shared.id)
+          ? gmLatest
+          : null,
+      8000
+    );
+    stopGMListener();
+
     // The player's listener starts from the shared table only. A
     // table the GM inserts unshared is never delivered; the moment
     // the GM shares it, it arrives live, and unsharing it again
     // drops it live. A second table left unshared never arrives.
+    await signOut();
+    await signInAs(player);
     let latest: WorldRandomTableRow[] = [];
     const seenIds = new Set<string>();
     const stopPlayerListener = listenToWorldRandomTables(

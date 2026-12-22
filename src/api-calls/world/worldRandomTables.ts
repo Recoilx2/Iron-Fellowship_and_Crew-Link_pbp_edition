@@ -321,8 +321,9 @@ export const deleteWorldRandomTable = createApiFunction<
  * on the first fetch and every later change. Rows ride the linked
  * campaigns' broadcast topics like the other world items: shared
  * rows on `campaign-shared:<cid>:world_random_tables`, every other
- * row on the GM topic (joined optionally, so a player's denied join
- * stays silent while a GM hears unshared changes live), and the
+ * row on the GM topic -- bound only when `isGM` (callers derive it
+ * from the current campaign roster, like the lore listener, so a
+ * player's denied GM-topic join is never attempted) -- and the
  * database filters the fetch -- world GMs receive all tables,
  * viewers in a linked campaign only shared ones, outsiders none. A
  * world with no linked campaign has no topic; the listener's fetch
@@ -333,7 +334,8 @@ export const deleteWorldRandomTable = createApiFunction<
 export function listenToWorldRandomTables(
   worldId: string,
   onChange: (tables: WorldRandomTableRow[]) => void,
-  onError?: (error: unknown) => void
+  onError?: (error: unknown) => void,
+  isGM = false
 ): Unsubscribe {
   const client = getSupabaseClient();
 
@@ -352,10 +354,7 @@ export function listenToWorldRandomTables(
                   table: WORLD_RANDOM_TABLES_TABLE,
                   getKey: (row) => row.id,
                 }),
-              // Always bind the GM topic optionally: GMs hear
-              // unshared tables live, a player's denied join is
-              // silent, and the fetch still filters every row.
-              true
+              isGM
             )
         ),
       ],
