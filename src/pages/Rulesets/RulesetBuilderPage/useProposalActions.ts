@@ -26,13 +26,14 @@ export interface AppliedRulesetSnapshot {
 
 /**
  * The proposal a saved message carries (#319): the change it saved,
- * plus the server's problem for an invalid one. A proposal saved in
+ * plus the server's problem for an invalid one and the before
+ * recorded when it was applied (#593). A proposal saved in
  * any other shape is read as the change itself, so the card refuses
  * what it cannot read instead of the conversation area throwing.
  */
 export function savedProposalOf(
   message: BuilderMessageWithId
-): { change: unknown; problem?: string } | null {
+): { change: unknown; problem?: string; before?: unknown } | null {
   if (message.proposal === null || message.proposal === undefined) {
     return null;
   }
@@ -42,7 +43,10 @@ export function savedProposalOf(
       typeof saved.problem === "string" && saved.problem.trim().length > 0
         ? saved.problem
         : undefined;
-    return { change: saved.change, ...(problem ? { problem } : {}) };
+    // The before recorded when the proposal was applied (#593), so
+    // an applied remove's card still previews what it removed.
+    const recorded = "before" in saved ? { before: saved.before } : {};
+    return { change: saved.change, ...(problem ? { problem } : {}), ...recorded };
   }
   return { change: message.proposal };
 }

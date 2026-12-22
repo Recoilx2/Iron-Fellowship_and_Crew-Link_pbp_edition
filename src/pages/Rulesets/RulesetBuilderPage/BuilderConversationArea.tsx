@@ -495,6 +495,7 @@ export function BuilderConversationArea(props: {
     return (
       <ProposalCard
         change={saved.change}
+        before={saved.before}
         content={rulesetContent}
         settings={rulesetSettings}
         state={{
