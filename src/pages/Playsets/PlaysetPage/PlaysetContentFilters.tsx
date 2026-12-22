@@ -24,37 +24,37 @@ export interface PlaysetContentFiltersProps {
   onSave: (contentFilter: PlaysetContentFilter) => void;
 }
 
-/** Every built-in preset, asked of every built-in ruleset and expansion through presetsFor (#361). */
-function allBuiltInPresets(): ContentFilterPreset[] {
+/**
+ * Every built-in preset, asked of every built-in ruleset and
+ * expansion through presetsFor (#361), grouped by the ruleset each
+ * preset belongs to, with the name that ruleset goes by for its
+ * group heading.
+ */
+function builtInPresetCatalogue(): {
+  groups: Array<[string, ContentFilterPreset[]]>;
+  names: Map<string, string>;
+} {
   const configs = [
     ...Object.values(includedRulesets),
     ...Object.values(includedExpansions).flatMap((group) =>
       Object.values(group),
     ),
   ];
-  const byId = new Map<string, ContentFilterPreset>();
+  const names = new Map(configs.map((config) => [config.id, config.name]));
+  const groups = new Map<string, ContentFilterPreset[]>();
+  const seen = new Set<string>();
   for (const config of configs) {
     for (const preset of presetsFor(config.id)) {
-      if (!byId.has(preset.id)) {
-        byId.set(preset.id, preset);
+      if (seen.has(preset.id)) {
+        continue;
       }
+      seen.add(preset.id);
+      const group = groups.get(preset.rulesetId) ?? [];
+      group.push(preset);
+      groups.set(preset.rulesetId, group);
     }
   }
-  return [...byId.values()];
-}
-
-/** The name a preset's ruleset goes by, for its group heading. */
-function rulesetNames(): Map<string, string> {
-  const names = new Map<string, string>();
-  for (const config of Object.values(includedRulesets)) {
-    names.set(config.id, config.name);
-  }
-  for (const group of Object.values(includedExpansions)) {
-    for (const config of Object.values(group)) {
-      names.set(config.id, config.name);
-    }
-  }
-  return names;
+  return { groups: [...groups.entries()], names };
 }
 
 /**
@@ -69,28 +69,29 @@ function rulesetNames(): Map<string, string> {
  * the campaign (#488).
  */
 export function PlaysetContentFilters(props: PlaysetContentFiltersProps) {
-  const { contentFilter, onSave } = props;
+  const { onSave } = props;
+  const contentFilter = props.contentFilter ?? {};
   const [presetId, setPresetId] = useState(contentFilter.presetId ?? "");
   const [rulesText, setRulesText] = useState(
     (contentFilter.lines ?? []).join("\n"),
   );
 
-  const presetGroups = useMemo(() => {
-    const groups = new Map<string, ContentFilterPreset[]>();
-    for (const preset of allBuiltInPresets()) {
-      const group = groups.get(preset.rulesetId) ?? [];
-      group.push(preset);
-      groups.set(preset.rulesetId, group);
-    }
-    return [...groups.entries()];
-  }, []);
-  const names = useMemo(rulesetNames, []);
+  const { groups: presetGroups, names } = useMemo(
+    builtInPresetCatalogue,
+    [],
+  );
 
   const errors = parseFilter(rulesText).errors;
 
   const handleSave = () => {
+    // Trailing blank lines carry no rules (a final newline must not
+    // store an empty line); interior blanks stay, so saved line
+    // numbers match the editor's.
     const lines =
       rulesText === "" ? [] : rulesText.split(/\r\n|\r|\n/);
+    while (lines.length > 0 && lines[lines.length - 1].trim() === "") {
+      lines.pop();
+    }
     onSave({
       ...(presetId ? { presetId } : {}),
       ...(lines.length > 0 ? { lines } : {}),

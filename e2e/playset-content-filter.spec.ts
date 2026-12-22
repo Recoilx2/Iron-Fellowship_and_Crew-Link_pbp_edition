@@ -74,6 +74,8 @@ test.describe("playset content filters", () => {
     ).toBeVisible();
 
     // Every built-in preset is offered, grouped by its ruleset.
+    await expect(page.getByText("Sundered Isles", { exact: true })).toBeVisible();
+    await expect(page.getByText("Starforged", { exact: true })).toBeVisible();
     await expect(
       page.getByRole("radio", { name: "Recommended for Sundered Isles" })
     ).toBeVisible();
@@ -108,6 +110,32 @@ test.describe("playset content filters", () => {
     await expect(
       page.getByRole("radio", { name: "No supernatural" })
     ).toBeChecked();
+    await expect(page.getByLabel("Content filter rules")).toHaveValue(
+      ruleLines.join("\n")
+    );
+
+    // Choosing no preset and saving clears just the preset; the rule
+    // lines stay.
+    await page.getByRole("radio", { name: "No preset" }).click();
+    await page
+      .getByRole("button", { name: "Save content filters" })
+      .click();
+    await expect
+      .poll(
+        async () => {
+          const { data } = await adminClient(config)
+            .from("playsets")
+            .select("content_filter")
+            .eq("id", playsetId)
+            .maybeSingle();
+          return data?.content_filter;
+        },
+        { timeout: 15_000 }
+      )
+      .toEqual({ lines: ruleLines });
+
+    await page.reload();
+    await expect(page.getByRole("radio", { name: "No preset" })).toBeChecked();
     await expect(page.getByLabel("Content filter rules")).toHaveValue(
       ruleLines.join("\n")
     );

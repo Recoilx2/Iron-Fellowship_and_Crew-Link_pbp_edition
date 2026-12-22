@@ -1,9 +1,9 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { createApiFunction } from "api-calls/createApiFunction";
+import { normalizeContentFilterSelection } from "functions/contentFilter";
 import {
   PLAYSETS_TABLE,
   PLAYSET_ROW_COLUMNS,
-  playsetContentFilterFromRow,
   readPlaysetRow,
   type PlaysetContentFilter,
   type PlaysetTableRow,
@@ -48,7 +48,7 @@ export const updatePlayset = createApiFunction<
     payload.introduction = params.introduction;
   }
   if (params.contentFilter !== undefined) {
-    payload.content_filter = playsetContentFilterFromRow(
+    payload.content_filter = normalizeContentFilterSelection(
       params.contentFilter,
     );
   }
