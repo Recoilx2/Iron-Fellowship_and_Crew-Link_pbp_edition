@@ -5,6 +5,7 @@ import {
   completePlaysetImageCopy,
   PlaysetImageCopy,
 } from "api-calls/playsets/startFromPlayset";
+import { logError } from "functions/errorReference";
 
 export interface CopyPlaysetStartImagesResult {
   /** The copies that did not land in this attempt, for the caller's retry. */
@@ -51,7 +52,8 @@ export async function copyPlaysetStartImages(params: {
       if (uploadError) {
         throw uploadError;
       }
-    } catch {
+    } catch (e) {
+      logError("copyPlaysetStartImages", e);
       failedCopies.push(copy);
     }
   }
@@ -62,7 +64,8 @@ export async function copyPlaysetStartImages(params: {
     await completePlaysetImageCopy({
       playsetStartId: params.playsetStartId,
     });
-  } catch {
+  } catch (e) {
+    logError("copyPlaysetStartImages", e);
     return { failedCopies, completed: false };
   }
   return { failedCopies, completed: true };

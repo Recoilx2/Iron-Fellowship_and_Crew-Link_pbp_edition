@@ -228,9 +228,16 @@ describe("CreateCampaignDialog", () => {
     });
 
     // The GM stays in the form, told which image is missing, with a
-    // Retry that offers only that copy again.
+    // Retry that offers only that copy again. Cancel is unavailable
+    // while the copy is incomplete, so the started campaign cannot
+    // be abandoned with its grant still open and no way back (#373
+    // review).
     expect(navigate).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("portrait.png");
+    const cancelButton = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Cancel"
+    ) as HTMLButtonElement | undefined;
+    expect(cancelButton?.disabled).toBe(true);
     const retryButton = Array.from(document.querySelectorAll("button")).find(
       (button) => button.textContent?.trim() === "Retry"
     );
@@ -248,6 +255,62 @@ describe("CreateCampaignDialog", () => {
       imageCopies: [portraitCopy],
     });
     expect(startFromPlayset).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith("/campaigns/campaign-from-playset");
+  });
+
+  it("offers a Retry that only records completion when the copies landed but recording it failed (#373)", async () => {
+    listRulesets.mockResolvedValue([
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+    ]);
+    const portraitCopy = {
+      sourcePath: "playset-1/npc-1/portrait.png",
+      targetPath: "world-from-playset/npc-copy-1/portrait.png",
+    };
+    startFromPlayset.mockResolvedValue({
+      campaignId: "campaign-from-playset",
+      worldId: "world-from-playset",
+      playsetStartId: "start-1",
+      imageCopies: [portraitCopy],
+    });
+    copyPlaysetStartImages
+      .mockResolvedValueOnce({ failedCopies: [], completed: false })
+      .mockResolvedValue({ failedCopies: [], completed: true });
+
+    await renderDialog("playset-1");
+    await fillCampaignName("Harbour Campaign");
+
+    await act(async () => {
+      createButton()?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      "recording that didn't finish"
+    );
+
+    const retryButton = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Retry"
+    );
+    await act(async () => {
+      retryButton?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(copyPlaysetStartImages).toHaveBeenLastCalledWith({
+      playsetStartId: "start-1",
+      imageCopies: [],
+    });
     expect(navigate).toHaveBeenCalledWith("/campaigns/campaign-from-playset");
   });
 

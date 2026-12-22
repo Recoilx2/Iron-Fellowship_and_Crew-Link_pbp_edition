@@ -23,10 +23,13 @@ import {
   PlaysetImageCopy,
 } from "api-calls/playsets/startFromPlayset";
 import { copyPlaysetStartImages } from "api-calls/playsets/copyPlaysetStartImages";
+import { logError } from "functions/errorReference";
 
 /** A started campaign whose images did not all copy yet (#373): the
- *  GM stays in this form, is told which images are missing, and Retry
- *  copies only those before landing on the campaign. */
+ *  GM stays in this form (Cancel is unavailable while incomplete, so
+ *  the start cannot be abandoned with its read grant still open),
+ *  is told which images are missing, and Retry copies only those
+ *  before landing on the campaign. */
 interface PendingImageCopy {
   campaignId: string;
   playsetStartId: string;
@@ -83,7 +86,8 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
       } else {
         setPendingCopy({ ...pending, failedCopies: result.failedCopies });
       }
-    } catch {
+    } catch (e) {
+      logError("CreateCampaignDialog", e);
       // The copy attempt itself blew up before reporting per-image
       // failures: offer the same copies again rather than landing
       // on a campaign whose images may be missing.
@@ -187,7 +191,7 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
       <DialogActions>
         <Button
           color={"inherit"}
-          disabled={loading}
+          disabled={loading || pendingCopy !== null}
           onClick={() => handleCloseDialog()}
         >
           Cancel
