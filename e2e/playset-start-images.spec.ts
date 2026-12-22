@@ -308,11 +308,12 @@ test.describe("starting from a playset copies its images", () => {
       .toEqual([harbourFilename, mapFilename, portraitFilename].sort());
 
     // The creator deletes the playset from its header: its row and
-    // its stored images go with it.
+    // its stored images go with it. (For the creator the header
+    // shows the name as an editable field, not a heading.)
     await signInAs(page, config, creator, `/playsets/${deleteSeed.playsetId}`);
-    await expect(
-      page.getByRole("heading", { name: deleteSeed.playsetName, exact: true })
-    ).toBeVisible();
+    await expect(page.getByLabel("Playset name")).toHaveValue(
+      deleteSeed.playsetName
+    );
     await page.getByRole("button", { name: "Delete playset" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(page).toHaveURL(/\/playsets$/);
