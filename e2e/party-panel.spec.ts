@@ -153,8 +153,8 @@ test.describe("party panel on the campaign page", () => {
     // its box ends before the Moves tab begins.
     const movesTab = page.getByRole("tab", { name: "Moves" });
     await expect(movesTab).toBeVisible();
-    const panelBox = await panel(page).boundingBox();
-    const movesTabBox = await movesTab.boundingBox();
+    const panelBox = await panel(page).boundingBox(); // eslint-disable-line no-restricted-syntax -- static layout read after both elements are visible; no move re-render is pending
+    const movesTabBox = await movesTab.boundingBox(); // eslint-disable-line no-restricted-syntax -- static layout read after both elements are visible; no move re-render is pending
     expect(panelBox).not.toBeNull();
     expect(movesTabBox).not.toBeNull();
     if (panelBox && movesTabBox) {
