@@ -1,0 +1,105 @@
+import { Datasworn } from "@datasworn-community/core";
+import type { CampaignContentFilter } from "api-calls/campaign/_campaign.type";
+import {
+  isShown,
+  parseFilter,
+  presetsFor,
+  type ContentFilterRulesetSource,
+} from "functions/contentFilter";
+
+/**
+ * What a campaign's preset is checked against. A campaign carries its
+ * ruleset's catalogue id, which is not the package's Datasworn id: a
+ * user copy of a ruleset has a catalogue id of its own, so looking the
+ * preset up by that id finds nothing and the preset would silently
+ * vanish. When the campaign's ruleset is the one loaded in the store,
+ * the loaded package decides instead — presetsFor scans its content,
+ * so a copy (or a mounted ruleset) offers the presets its tagged
+ * content carries. While another ruleset is loaded (or none is), there
+ * is no package to scan and the campaign's ruleset id decides on its
+ * own, as it did before.
+ */
+export function contentFilterPresetSource(
+  campaignRulesetId: string | undefined,
+  activeRulesetId: string,
+  baseRuleset: Datasworn.Ruleset | undefined,
+): ContentFilterRulesetSource {
+  const rulesetId = campaignRulesetId ?? activeRulesetId;
+  if (baseRuleset && rulesetId === activeRulesetId) {
+    return baseRuleset as unknown as ContentFilterRulesetSource;
+  }
+  return rulesetId;
+}
+
+/**
+ * The rule lines a campaign's content filter applies (#374, decision
+ * #396): the chosen preset's lines first (only when the campaign's
+ * ruleset offers that preset), then the campaign's own rule lines, so
+ * a rule line can override the preset. An empty filter resolves to no
+ * lines and changes nothing.
+ */
+export function contentFilterLines(
+  filter: CampaignContentFilter | undefined,
+  ruleset?: ContentFilterRulesetSource,
+): string[] {
+  if (!filter) {
+    return [];
+  }
+  const lines: string[] = [];
+  if (filter.presetId) {
+    const preset = presetsFor(ruleset).find(
+      (candidate) => candidate.id === filter.presetId,
+    );
+    if (preset) {
+      lines.push(...preset.lines);
+    }
+  }
+  if (filter.lines) {
+    lines.push(...filter.lines);
+  }
+  return lines;
+}
+
+/**
+ * The filtered asset collections a picker offers: every collection of
+ * the rules store's asset map, with the assets the campaign's content
+ * filter hides removed (#374). Id lookups stay unfiltered — the rules
+ * store's asset map is untouched, so an asset a character already has
+ * still resolves by id and shows on their sheet. With no filter (or a
+ * filter resolving to no lines) the input map is returned as-is.
+ */
+export function selectFilteredAssetCollectionMap(
+  assetCollectionMap: Record<string, Datasworn.AssetCollection>,
+  filter: CampaignContentFilter | undefined,
+  ruleset?: ContentFilterRulesetSource,
+): Record<string, Datasworn.AssetCollection> {
+  const lines = contentFilterLines(filter, ruleset);
+  if (lines.length === 0) {
+    return assetCollectionMap;
+  }
+  const parsed = parseFilter(lines);
+  if (parsed.rules.length === 0) {
+    return assetCollectionMap;
+  }
+
+  const filtered: Record<string, Datasworn.AssetCollection> = {};
+  for (const [collectionId, collection] of Object.entries(
+    assetCollectionMap,
+  )) {
+    if (!collection.contents) {
+      filtered[collectionId] = collection;
+      continue;
+    }
+    const contents = Object.fromEntries(
+      Object.entries(collection.contents).filter(([, asset]) =>
+        isShown(parsed, asset),
+      ),
+    );
+    filtered[collectionId] =
+      Object.keys(contents).length ===
+      Object.keys(collection.contents).length
+        ? collection
+        : { ...collection, contents };
+  }
+  return filtered;
+}
