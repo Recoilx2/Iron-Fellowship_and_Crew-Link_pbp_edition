@@ -1,9 +1,6 @@
 import type {
-  BuilderConversationDocument,
-  BuilderMessageDocument,
   BuilderMessageRole,
   BuilderProposalState,
-  BuilderSettingsDocument,
 } from "api-calls/builder/_builder.type";
 
 /**
@@ -47,48 +44,12 @@ export interface BuilderSettingsRow {
   updated_at: string;
 }
 
-export function conversationRowToDocument(
-  row: BuilderConversationRow
-): BuilderConversationDocument {
-  return {
-    title: row.title,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-function roleOf(row: BuilderMessageRow): BuilderMessageRole {
-  if (row.role === "assistant") {
-    return "assistant";
-  }
-  if (row.role === "user") {
-    return "user";
-  }
-  throw new Error(
-    `Unknown builder message role: ${String(
-      (row as { role?: unknown }).role
-    )}`
-  );
-}
-
-export function messageRowToDocument(
-  row: BuilderMessageRow
-): BuilderMessageDocument {
-  return {
-    role: roleOf(row),
-    content: row.content,
-    stoppedPartway: row.stopped_partway,
-    proposal: row.proposal ?? null,
-    proposalState: row.proposal_state ?? null,
-    createdAt: row.created_at,
-  };
-}
-
-export function settingsRowToDocument(
-  row: BuilderSettingsRow
-): BuilderSettingsDocument {
-  return {
-    model: row.model,
-    updatedAt: row.updated_at,
-  };
-}
+// The conversation, message and settings row mappings are shared with
+// the GM assistant: one definition in
+// `api-calls/conversation/conversationRow`, re-exported here so builder
+// callers keep their imports and document shapes (#605).
+export {
+  conversationRowToDocument,
+  messageRowToDocument,
+  settingsRowToDocument,
+} from "api-calls/conversation/conversationRow";

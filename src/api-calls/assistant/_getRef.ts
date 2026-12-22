@@ -4,11 +4,8 @@ import type {
 } from "api-calls/realtime/listenToRows";
 import type {
   AssistantContextChoice,
-  AssistantConversationDocument,
-  AssistantMessageDocument,
   AssistantMessageRole,
   AssistantProposalState,
-  AssistantSettingsDocument,
 } from "api-calls/assistant/_assistant.type";
 
 /**
@@ -171,52 +168,15 @@ export function constructAssistantMessagesFilter(
 // saved over REST, and the realtime allowlist dropped the speculative
 // entry (migration 20261121000007_realtime_assistant_prune_settings.sql).
 
-export function conversationRowToDocument(
-  row: AssistantConversationRow
-): AssistantConversationDocument {
-  return {
-    title: row.title,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-function roleOf(row: AssistantMessageRow): AssistantMessageRole {
-  if (row.role === "assistant") {
-    return "assistant";
-  }
-  if (row.role === "user") {
-    return "user";
-  }
-  throw new Error(
-    `Unknown assistant message role: ${String(
-      (row as { role?: unknown }).role
-    )}`
-  );
-}
-
-export function messageRowToDocument(
-  row: AssistantMessageRow
-): AssistantMessageDocument {
-  return {
-    role: roleOf(row),
-    content: row.content,
-    stoppedPartway: row.stopped_partway,
-    proposalState: row.proposal_state ?? null,
-    appliedVersionId: row.applied_version_id ?? null,
-    createdAt: row.created_at,
-  };
-}
-
-export function settingsRowToDocument(
-  row: AssistantSettingsRow
-): AssistantSettingsDocument {
-  return {
-    model: row.model,
-    context: row.context,
-    updatedAt: row.updated_at,
-  };
-}
+// The conversation, message and settings row mappings are shared with
+// the ruleset builder: one definition in
+// `api-calls/conversation/conversationRow`, re-exported here so assistant
+// callers keep their imports and document shapes (#605).
+export {
+  conversationRowToDocument,
+  messageRowToDocument,
+  settingsRowToDocument,
+} from "api-calls/conversation/conversationRow";
 
 /**
  * Columns for saving a GM's settings: the chosen model (or null until they
