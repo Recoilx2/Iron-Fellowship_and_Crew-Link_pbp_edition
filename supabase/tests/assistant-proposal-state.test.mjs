@@ -69,6 +69,7 @@ describe("assistant proposal state migration (#148)", () => {
       "20270108000000_playset_copy_id_sha256.sql",
       "20270109000000_start_from_playset_random_tables_plot_steps.sql",
       "20270110000000_playset_start_image_copy.sql",
+      "20270111000000_playset_start_copies_image_filenames.sql",
     ]);
     for (const other of readdirSync(dir).filter(
       (f) => /^\d{14}_/.test(f) && f !== stateFile() && !landedLater.has(f)

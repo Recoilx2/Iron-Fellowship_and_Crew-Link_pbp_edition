@@ -11,12 +11,16 @@ import { ThemeProvider, createTheme } from "@mui/material";
 const listRulesets = vi.hoisted(() => vi.fn());
 const navigate = vi.hoisted(() => vi.fn());
 const startFromPlayset = vi.hoisted(() => vi.fn());
+const copyPlaysetStartImages = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
   useNavigate: () => navigate,
 }));
 vi.mock("api-calls/playsets/startFromPlayset", () => ({
   startFromPlayset,
+}));
+vi.mock("api-calls/playsets/copyPlaysetStartImages", () => ({
+  copyPlaysetStartImages,
 }));
 vi.mock("data/rulesetCatalogue", () => ({
   list: listRulesets,
@@ -147,6 +151,17 @@ describe("CreateCampaignDialog", () => {
     startFromPlayset.mockResolvedValue({
       campaignId: "campaign-from-playset",
       worldId: "world-from-playset",
+      playsetStartId: "start-1",
+      imageCopies: [
+        {
+          sourcePath: "playset-1/location-1/map.png",
+          targetPath: "world-from-playset/location-copy-1/map.png",
+        },
+      ],
+    });
+    copyPlaysetStartImages.mockResolvedValue({
+      failedCopies: [],
+      completed: true,
     });
 
     await renderDialog("playset-1");
@@ -165,7 +180,74 @@ describe("CreateCampaignDialog", () => {
       campaignType: "guided",
       rulesetId: "classic",
     });
+    expect(copyPlaysetStartImages).toHaveBeenCalledWith({
+      playsetStartId: "start-1",
+      imageCopies: [
+        {
+          sourcePath: "playset-1/location-1/map.png",
+          targetPath: "world-from-playset/location-copy-1/map.png",
+        },
+      ],
+    });
     expect(state.campaigns.createCampaign).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith("/campaigns/campaign-from-playset");
+  });
+
+  it("names the images that did not copy and retries only those before landing on the campaign (#373)", async () => {
+    listRulesets.mockResolvedValue([
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+    ]);
+    const portraitCopy = {
+      sourcePath: "playset-1/npc-1/portrait.png",
+      targetPath: "world-from-playset/npc-copy-1/portrait.png",
+    };
+    startFromPlayset.mockResolvedValue({
+      campaignId: "campaign-from-playset",
+      worldId: "world-from-playset",
+      playsetStartId: "start-1",
+      imageCopies: [portraitCopy],
+    });
+    copyPlaysetStartImages
+      .mockResolvedValueOnce({ failedCopies: [portraitCopy], completed: false })
+      .mockResolvedValue({ failedCopies: [], completed: true });
+
+    await renderDialog("playset-1");
+    await fillCampaignName("Harbour Campaign");
+
+    await act(async () => {
+      createButton()?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The GM stays in the form, told which image is missing, with a
+    // Retry that offers only that copy again.
+    expect(navigate).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("portrait.png");
+    const retryButton = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Retry"
+    );
+    expect(retryButton).toBeDefined();
+
+    await act(async () => {
+      retryButton?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(copyPlaysetStartImages).toHaveBeenLastCalledWith({
+      playsetStartId: "start-1",
+      imageCopies: [portraitCopy],
+    });
+    expect(startFromPlayset).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith("/campaigns/campaign-from-playset");
   });
 
