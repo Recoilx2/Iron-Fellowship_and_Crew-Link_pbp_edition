@@ -4,7 +4,12 @@
 -- playset, owned by the caller and linked to the campaign, and copies
 -- the playset's locations (hex maps included), NPCs (voice included),
 -- lore, their GM details, their public and GM-only notes with note
--- contents, sharing flags and introduction into that world. Every id
+-- contents, sharing flags and introduction into that world. The
+-- playset description is not copied: worlds.description holds a base64
+-- Yjs document while the playset description is plain text, so the new
+-- world starts with a null description like any app-created world.
+-- Image filenames are not copied either; #373 copies the image files
+-- and sets those columns. Every id
 -- is remapped: a location's parent, the location ids inside a
 -- location's hex map cells, an NPC's last location, and each note's
 -- item link. The copy is a straight insert into the world tables, so
@@ -69,7 +74,6 @@ AS $$
 DECLARE
   caller uuid := (select auth.uid());
   playset_name text;
-  playset_description text;
   playset_introduction text;
   campaign_ruleset text;
   new_campaign_id uuid;
@@ -80,8 +84,8 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  SELECT p.name, p.description, p.introduction
-    INTO playset_name, playset_description, playset_introduction
+  SELECT p.name, p.introduction
+    INTO playset_name, playset_introduction
     FROM public.playsets p
    WHERE p.id = pid;
   IF NOT FOUND THEN
@@ -100,10 +104,10 @@ BEGIN
   -- as every app-created world does (decision #277): starforged
   -- campaigns start in the Forge, every other ruleset in the
   -- Ironlands.
-  INSERT INTO public.worlds (setting_key, name, description, introduction, owner_ids)
+  INSERT INTO public.worlds (setting_key, name, introduction, owner_ids)
   VALUES (
     CASE WHEN campaign_ruleset = 'starforged' THEN 'the_forge' ELSE 'ironlands' END,
-    playset_name, playset_description, playset_introduction, ARRAY[caller]
+    playset_name, playset_introduction, ARRAY[caller]
   )
   RETURNING id INTO new_world_id;
 
@@ -115,9 +119,9 @@ BEGIN
   -- Each hex map cell's location ids are remapped to the copies;
   -- ids naming no location of this playset drop out.
   INSERT INTO public.world_locations (
-    id, world_id, name, parent_location_id, image_filenames, icon,
+    id, world_id, name, parent_location_id, icon,
     shared_with_players, character_bonds, type, fields, map, map_rows,
-    map_cols, map_hex_size, map_background_image_filename,
+    map_cols, map_hex_size,
     map_background_image_fit, map_stroke_color, show_map
   )
   SELECT
@@ -125,7 +129,6 @@ BEGIN
     new_world_id,
     src.name,
     NULL,
-    src.image_filenames,
     src.icon,
     src.shared_with_players,
     src.character_bonds,
@@ -156,7 +159,6 @@ BEGIN
     src.map_rows,
     src.map_cols,
     src.map_hex_size,
-    src.map_background_image_filename,
     src.map_background_image_fit,
     src.map_stroke_color,
     src.show_map
@@ -183,7 +185,7 @@ BEGIN
   -- NPCs, with the last location remapped to its copy (cleared when it
   -- names no location of this playset).
   INSERT INTO public.world_npcs (
-    id, world_id, name, image_filenames, icon, shared_with_players,
+    id, world_id, name, icon, shared_with_players,
     pronouns, species, last_location_id, character_connections,
     character_bonds, character_bond_progress, rank, callsign, voice
   )
@@ -191,7 +193,6 @@ BEGIN
     private.playset_copy_id(new_world_id, 'npc', src.id),
     new_world_id,
     src.name,
-    src.image_filenames,
     src.icon,
     src.shared_with_players,
     src.pronouns,
@@ -223,10 +224,10 @@ BEGIN
    WHERE item.playset_id = pid;
 
   INSERT INTO public.world_lore (
-    id, world_id, name, image_filenames, icon, shared_with_players, tags
+    id, world_id, name, icon, shared_with_players, tags
   )
   SELECT private.playset_copy_id(new_world_id, 'lore', src.id),
-         new_world_id, src.name, src.image_filenames,
+         new_world_id, src.name,
          src.icon, src.shared_with_players, src.tags
     FROM public.playset_lore src
    WHERE src.playset_id = pid;

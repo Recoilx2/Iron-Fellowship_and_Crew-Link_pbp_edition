@@ -123,6 +123,8 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     const parent = await createPlaysetLocation({
       playsetId,
       name: "Harbour Town",
+      imageFilenames: ["harbour.png"],
+      mapBackgroundImageFilename: "harbour-map.png",
       sharedWithPlayers: true,
       mapRows: 4,
       mapCols: 5,
@@ -156,6 +158,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     const npc = await createPlaysetNPC({
       playsetId,
       name: "Miri",
+      imageFilenames: ["miri.png"],
       voice: "Low and unhurried",
       pronouns: "she/her",
       species: "Human",
@@ -177,6 +180,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     const lore = await createPlaysetLore({
       playsetId,
       name: "The Sunken Vault",
+      imageFilenames: ["vault.png"],
       sharedWithPlayers: false,
       tags: ["harbour", "old"],
     });
@@ -282,7 +286,10 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     const worlds = await readAsAdmin(cfg, "worlds", "id", result.worldId);
     expect(worlds).toHaveLength(1);
     expect(worlds[0].name).toBe("Harbour Playset");
-    expect(worlds[0].description).toBe("A harbour mystery");
+    // The playset description is plain text, but worlds.description
+    // holds a base64 Yjs document, so the copy leaves it null like
+    // any app-created world (review of PR #647).
+    expect(worlds[0].description).toBeNull();
     // The world's setting follows the campaign's ruleset profile, as
     // every app-created world does (#277).
     expect(worlds[0].setting_key).toBe("ironlands");
@@ -301,6 +308,10 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     // copied parent, never the playset row.
     expect(parentCopy.shared_with_players).toBe(true);
     expect(childCopy.shared_with_players).toBe(false);
+    // Image filenames stay behind until #373 copies the files: a
+    // playset filename names nothing under the new world's folders.
+    expect(parentCopy.image_filenames).toEqual([]);
+    expect(parentCopy.map_background_image_filename).toBeNull();
     expect(parentCopy).toMatchObject({
       map_rows: 4,
       map_cols: 5,
@@ -336,6 +347,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     expect(npcs[0].id).not.toBe(seeded.npcId);
     expect(npcs[0]).toMatchObject({
       name: "Miri",
+      image_filenames: [],
       voice: "Low and unhurried",
       pronouns: "she/her",
       species: "Human",
@@ -365,6 +377,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     expect(loreRows[0].id).not.toBe(seeded.loreId);
     expect(loreRows[0]).toMatchObject({
       name: "The Sunken Vault",
+      image_filenames: [],
       shared_with_players: false,
       tags: ["harbour", "old"],
     });
@@ -493,15 +506,31 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     const gm = track(await createPerson(cfg, "starting-gm"));
     const seeded = await seedPlayset(creator);
 
-    const countOf = async (table: string) => {
-      const { count, error } = await adminClient(cfg)
-        .from(table)
-        .select("id", { count: "exact", head: true });
-      if (error) throw error;
-      return count;
+    // Count only this test's rows: the live files run in parallel and
+    // create and delete campaigns and worlds throughout, so whole
+    // table counts race with them (review of PR #647).
+    const doomedNames = [
+      "Doomed Campaign",
+      "Doomed Ruleset",
+      "Doomed Midcopy",
+    ];
+    const scopedCounts = async () => {
+      const { count: campaignCount, error: campaignError } =
+        await adminClient(cfg)
+          .from("campaigns")
+          .select("id", { count: "exact", head: true })
+          .eq("created_by", gm.userId)
+          .in("name", doomedNames);
+      if (campaignError) throw campaignError;
+      const { count: worldCount, error: worldError } = await adminClient(cfg)
+        .from("worlds")
+        .select("id", { count: "exact", head: true })
+        .contains("owner_ids", [gm.userId])
+        .eq("name", "Harbour Playset");
+      if (worldError) throw worldError;
+      return { campaigns: campaignCount, worlds: worldCount };
     };
-    const campaignsBefore = await countOf("campaigns");
-    const worldsBefore = await countOf("worlds");
+    const before = await scopedCounts();
 
     // Signed out, the RPC refuses outright: the copy reads playset
     // contents its caller could never read directly, so anon gets no
@@ -513,7 +542,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       ctype: "guided",
       cruleset: "classic",
     });
-    expect(anonError).toBeTruthy();
+    expect(anonError?.code).toBe("42501");
 
     await signSingletonInAs(gm);
     await expect(
@@ -532,7 +561,22 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       })
     ).rejects.toThrow();
 
-    expect(await countOf("campaigns")).toBe(campaignsBefore);
-    expect(await countOf("worlds")).toBe(worldsBefore);
+    // A failure mid-copy (after the campaign and world rows exist)
+    // rolls both back: a malformed hex map makes the location copy
+    // throw inside the same transaction.
+    const { error: breakError } = await adminClient(cfg)
+      .from("playset_locations")
+      .update({ map: "not-a-hex-map" })
+      .eq("id", seeded.parentLocationId);
+    expect(breakError).toBeNull();
+    await expect(
+      startFromPlayset({
+        playsetId: seeded.playsetId,
+        campaignName: "Doomed Midcopy",
+        campaignType: CampaignType.Guided,
+      })
+    ).rejects.toThrow();
+
+    expect(await scopedCounts()).toEqual(before);
   });
 });
