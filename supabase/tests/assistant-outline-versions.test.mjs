@@ -75,6 +75,7 @@ describe("assistant outline versions migration (#133)", () => {
       "20270106000000_campaign_content_filter.sql",
       "20270107000000_start_campaign_from_playset.sql",
       "20270108000000_playset_copy_id_sha256.sql",
+      "20270109000000_start_from_playset_random_tables_plot_steps.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) =>
