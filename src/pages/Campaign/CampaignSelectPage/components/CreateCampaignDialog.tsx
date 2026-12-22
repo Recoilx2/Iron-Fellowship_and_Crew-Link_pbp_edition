@@ -18,14 +18,18 @@ import { CampaignType } from "api-calls/campaign/_campaign.type";
 import { CampaignTypeChooser } from "components/features/campaigns/CampaignTypeChooser";
 import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
 import { RulesetPicker } from "components/features/rulesets/RulesetPicker";
+import { startFromPlayset } from "api-calls/playsets/startFromPlayset";
 
 export interface CreateCampaignDialogProps {
   open: boolean;
   handleClose: () => void;
+  /** When set (#391), Create starts a campaign from this playset,
+   * copying it into a new world (#371), instead of an empty campaign. */
+  playsetId?: string;
 }
 
 export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
-  const { open, handleClose } = props;
+  const { open, handleClose, playsetId } = props;
   const navigate = useNavigate();
 
   const createCampaign = useStore((store) => store.campaigns.createCampaign);
@@ -45,7 +49,15 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
 
   const handleCreate = () => {
     setLoading(true);
-    createCampaign(label, type, rulesetId)
+    const creating = playsetId
+      ? startFromPlayset({
+          playsetId,
+          campaignName: label,
+          campaignType: type,
+          rulesetId,
+        }).then(({ campaignId }) => campaignId)
+      : createCampaign(label, type, rulesetId);
+    creating
       .then((campaignId) => {
         navigate(constructCampaignSheetPath(campaignId, CAMPAIGN_ROUTES.SHEET));
       })
