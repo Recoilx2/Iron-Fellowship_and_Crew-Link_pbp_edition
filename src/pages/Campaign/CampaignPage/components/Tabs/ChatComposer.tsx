@@ -28,6 +28,8 @@ import {
 } from "api-calls/chat/chatImages";
 import { rollDice } from "stores/appState/rollers/rollDice";
 import { rollDie } from "stores/appState/rollers/rollDie";
+import { contentFilterPresetSource } from "stores/rules/helpers/filteredAssetCollections";
+import { contentFilterPredicate } from "stores/rules/helpers/filteredOracles";
 import type { Roll } from "types/DieRolls.type";
 import { ROLL_TYPE } from "types/DieRolls.type";
 import { RollDisplay } from "components/features/charactersAndCampaigns/RollDisplay";
@@ -117,6 +119,14 @@ export function ChatComposer(props: {
   const worldId = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign?.worldId
   );
+  const contentFilter = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.contentFilter
+  );
+  const campaignRulesetId = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
+  );
+  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const baseRuleset = useStore((store) => store.rules.baseRuleset);
   const npcMap = useStore(
     (store) => store.worlds.currentWorld.currentWorldNPCs.npcMap ?? {}
   );
@@ -291,11 +301,27 @@ export function ChatComposer(props: {
     [theme, hide3dDice]
   );
 
+  // Oracle rolls from the composer skip what this campaign's content
+  // filter hides (#392), as the sheet roller's do.
+  const isContentShown = useMemo(
+    () =>
+      contentFilterPredicate(
+        contentFilter,
+        contentFilterPresetSource(
+          campaignRulesetId,
+          activeRulesetId,
+          baseRuleset,
+        ),
+      ),
+    [contentFilter, campaignRulesetId, activeRulesetId, baseRuleset],
+  );
+
   const context: ChatRollContext = {
     characterId: speaker.characterId,
     uid,
     gmsOnly: isGM && !shareRolls,
     momentum: activeCharacter?.momentum,
+    isContentShown,
   };
 
   const attachRoll = (roll: Roll) => {

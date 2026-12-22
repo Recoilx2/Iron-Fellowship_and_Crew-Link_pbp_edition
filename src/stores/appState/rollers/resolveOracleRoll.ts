@@ -1,6 +1,7 @@
 import { Datasworn, IdParser } from "@datasworn-community/core";
 
 import { idMap } from "data/idMap";
+import type { ContentFilterItem } from "functions/contentFilter";
 import { OracleTableRoll, ROLL_TYPE } from "types/DieRolls.type";
 
 /**
@@ -19,6 +20,15 @@ export interface OracleRollMeta {
   characterId: string | null;
   uid: string;
   gmsOnly: boolean;
+  /**
+   * The campaign content filter's verdict (#392), when this roll is
+   * made in a campaign with one: a roll landing on a hidden row
+   * re-rolls, a table with no shown row rolls nothing, and a hidden
+   * table rolls nothing. Undefined (no campaign, or an empty filter)
+   * leaves every roll as it was. Id lookup stays unfiltered — this
+   * only governs what a fresh roll may return, never past rolls.
+   */
+  isContentShown?: (item: ContentFilterItem) => boolean;
 }
 
 /** A legacy id resolves the way the game log roller always has. */
@@ -37,21 +47,45 @@ export function lookupRollableOracle(
   }
 }
 
+/**
+ * How many times a roll may land on hidden rows before it gives up
+ * (#392). A shown row exists by the time this loop runs, so real dice
+ * land on one long before this bound; it only stops a roller that
+ * never produces one from spinning forever.
+ */
+const MAX_HIDDEN_ROW_REROLLS = 1000;
+
 async function resolveOracleColumn(
   column: Datasworn.OracleRollable,
-  roller: OracleDieRoller
+  roller: OracleDieRoller,
+  isContentShown?: (item: ContentFilterItem) => boolean
 ): Promise<{ roll: number; result: Datasworn.OracleRollableRow } | undefined> {
-  const roll = await roller.rollExpression(column.dice);
-  if (roll === undefined) {
+  if (isContentShown && !isContentShown(column)) {
     return undefined;
   }
-  const result = column.rows.find(
-    (row) => row.roll && row.roll.min <= roll && row.roll.max >= roll
-  );
-  if (!result) {
+  if (
+    isContentShown &&
+    !column.rows.some((row) => isContentShown(row as ContentFilterItem))
+  ) {
     return undefined;
   }
-  return { roll, result };
+  for (let attempt = 0; attempt <= MAX_HIDDEN_ROW_REROLLS; attempt += 1) {
+    const roll = await roller.rollExpression(column.dice);
+    if (roll === undefined) {
+      return undefined;
+    }
+    const result = column.rows.find(
+      (row) => row.roll && row.roll.min <= roll && row.roll.max >= roll
+    );
+    if (!result) {
+      return undefined;
+    }
+    if (isContentShown && !isContentShown(result as ContentFilterItem)) {
+      continue;
+    }
+    return { roll, result };
+  }
+  return undefined;
 }
 
 export async function resolveOracleRoll(
@@ -75,14 +109,35 @@ export async function resolveOracleRoll(
   let result2: string | undefined;
   let result3: string | undefined;
 
+  const isContentShown = meta.isContentShown;
+  if (isContentShown && !isContentShown(oracle)) {
+    return undefined;
+  }
+
   if (oracle.oracle_type === "table_shared_rolls") {
     const tmpRolls: number[] = [];
     const lines: string[] = [];
     const columns = Object.values(oracle.contents ?? {}).sort((left, right) =>
       left.name.localeCompare(right.name)
     );
+    if (
+      isContentShown &&
+      !columns.some(
+        (column) =>
+          isContentShown(column) &&
+          column.rows.some((row) =>
+            isContentShown(row as ContentFilterItem),
+          ),
+      )
+    ) {
+      return undefined;
+    }
     for (const column of columns) {
-      const rolled = await resolveOracleColumn(column, roller);
+      const rolled = await resolveOracleColumn(
+        column,
+        roller,
+        isContentShown,
+      );
       if (rolled) {
         tmpRolls.push(rolled.roll);
         lines.push(`* ${column.name}: ${rolled.result.text}`);
@@ -93,7 +148,8 @@ export async function resolveOracleRoll(
   } else {
     const rolled = await resolveOracleColumn(
       oracle as Datasworn.OracleRollable,
-      roller
+      roller,
+      isContentShown,
     );
     if (rolled) {
       rolls = rolled.roll;
