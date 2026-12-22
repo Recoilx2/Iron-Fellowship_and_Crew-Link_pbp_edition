@@ -48,21 +48,45 @@ export function savedProposalOf(
 }
 
 /**
+ * The builder's fixed failure text with its reference, for a failure
+ * that carries no wording of its own to show (#592): Dismiss shows
+ * it directly, and `refusalText` shows it for every failure that is
+ * not a database refusal.
+ */
+function builderFailureText(error: unknown): string {
+  const failure = toBuilderFailure(error);
+  return withReference(failure.message, failure.ref);
+}
+
+/**
  * The wording of an apply refusal for the card: the database error's
  * own message -- naming the stale ruleset, say -- which the apply
- * call carries through for exactly this (#320), or a fixed sentence
- * when the failure carries none. Shared with the ruleset view's undo
- * refusals (#322), which are worded the same way.
+ * call carries through for exactly this (#320), or the builder's
+ * fixed failure text with its reference for any other failure
+ * (#592), as Dismiss already shows. A database refusal is the
+ * PostgREST error the apply call throws: a non-Error object whose
+ * `code` is the refusal's SQLSTATE. A network failure arrives in
+ * the same plain-object shape but with an empty code (postgrest-js
+ * builds it client-side), and any other thrown error carries no
+ * SQLSTATE at all; neither reaches the screen in its own wording.
+ * Shared with the ruleset view's undo refusals (#322), which are
+ * worded the same way.
  */
 export function refusalText(error: unknown): string {
-  const message = asRecord(error)?.message;
-  if (typeof message === "string" && message.trim().length > 0) {
-    return message;
+  if (!(error instanceof Error)) {
+    const record = asRecord(error);
+    const message = record?.message;
+    const code = record?.code;
+    if (
+      typeof message === "string" &&
+      message.trim().length > 0 &&
+      typeof code === "string" &&
+      code.trim().length > 0
+    ) {
+      return message;
+    }
   }
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
-  }
-  return "The change couldn't be applied.";
+  return builderFailureText(error);
 }
 
 /**
@@ -224,11 +248,7 @@ export function useProposalActions(args: {
       clearProposalProblem(message.id);
       showProposalState(message.id, "dismissed");
     } catch (error) {
-      const failure = toBuilderFailure(error);
-      setProposalProblem(
-        message.id,
-        withReference(failure.message, failure.ref)
-      );
+      setProposalProblem(message.id, builderFailureText(error));
     } finally {
       proposalBusyRef.current.delete(message.id);
     }
