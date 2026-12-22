@@ -28,25 +28,5 @@
     "name": "checkIfMatch",
     "reason": "Two copies (RollDisplay.tsx and stores/appState/useRoller.ts) deciding a roll match; to review for one shared helper (incident: spec #247, #525).",
     "review": true
-  },
-  {
-    "name": "conversationRowToDocument",
-    "reason": "Two copies (api-calls/assistant/_getRef.ts and api-calls/builder/_getRef.ts) arrived from prod's ruleset builder (#248); to review for one shared helper (found merging prod into spec #264).",
-    "review": true
-  },
-  {
-    "name": "messageRowToDocument",
-    "reason": "Two copies (api-calls/assistant/_getRef.ts and api-calls/builder/_getRef.ts) arrived from prod's ruleset builder (#248); to review for one shared helper (found merging prod into spec #264).",
-    "review": true
-  },
-  {
-    "name": "roleOf",
-    "reason": "Two copies (api-calls/assistant/_getRef.ts and api-calls/builder/_getRef.ts) arrived from prod's ruleset builder (#248); to review for one shared helper (found merging prod into spec #264).",
-    "review": true
-  },
-  {
-    "name": "settingsRowToDocument",
-    "reason": "Two copies (api-calls/assistant/_getRef.ts and api-calls/builder/_getRef.ts) arrived from prod's ruleset builder (#248); to review for one shared helper (found merging prod into spec #264).",
-    "review": true
   }
 ]
