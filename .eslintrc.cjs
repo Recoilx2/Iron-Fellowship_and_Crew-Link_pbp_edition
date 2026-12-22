@@ -199,6 +199,25 @@ module.exports = {
       },
     },
     {
+      // A one-shot boundingBox() read can land mid re-render and return
+      // null (the moved-token race behind #600). The polling helper in
+      // the shared token-map module (#603) is the only place a bare
+      // boundingBox() may live; anywhere else, poll, or disable this
+      // line with why a single read is safe (e.g. the element is static).
+      files: ["e2e/**/*.{ts,tsx}"],
+      excludedFiles: ["e2e/token-map.ts"],
+      rules: {
+        "no-restricted-syntax": [
+          "error",
+          {
+            selector: "CallExpression[callee.property.name='boundingBox']",
+            message:
+              "Do not use a one-shot boundingBox() read outside the polling helper: it can race a re-render and return null (#600). Use expectTokenInHex/expectTokenInHexSoon from e2e/token-map.ts, the only place a bare boundingBox() may live, or mark this line eslint-disable-line with why a single read is safe (e.g. the element is static).",
+          },
+        ],
+      },
+    },
+    {
       // Browser specs import `test` only from the shared fixture
       // (e2e/test.ts), which fails a test on any page console error
       // (ticket #532). Type-only imports from @playwright/test stay

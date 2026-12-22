@@ -49,7 +49,7 @@ async function settled(locator: Locator): Promise<void> {
   await expect
     .poll(
       async () => {
-        const box = await locator.boundingBox();
+        const box = await locator.boundingBox(); // eslint-disable-line no-restricted-syntax -- polling read inside expect.poll here, not a one-shot
         const current = JSON.stringify(box);
         const equal = box !== null && current === previous;
         previous = current;
@@ -63,7 +63,7 @@ async function settled(locator: Locator): Promise<void> {
 async function boxOf(
   locator: Locator
 ): Promise<{ x: number; y: number; width: number; height: number }> {
-  const box = await locator.boundingBox();
+  const box = await locator.boundingBox(); // eslint-disable-line no-restricted-syntax -- every caller runs settled() on this locator first, so its layout has stopped moving
   if (!box) {
     throw new Error("e2e: element has no bounding box");
   }
