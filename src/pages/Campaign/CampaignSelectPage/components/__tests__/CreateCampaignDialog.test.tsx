@@ -56,7 +56,7 @@ describe("CreateCampaignDialog", () => {
     vi.clearAllMocks();
   });
 
-  async function renderDialog(playsetId?: string) {
+  async function renderDialog(playsetId?: string, onClose?: () => void) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -65,7 +65,7 @@ describe("CreateCampaignDialog", () => {
         <ThemeProvider theme={theme}>
           <CreateCampaignDialog
             open
-            handleClose={() => {}}
+            handleClose={onClose ?? (() => {})}
             playsetId={playsetId}
           />
         </ThemeProvider>
@@ -256,6 +256,75 @@ describe("CreateCampaignDialog", () => {
     });
     expect(startFromPlayset).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith("/campaigns/campaign-from-playset");
+  });
+
+  it("closes on Escape normally, but not while an image copy is incomplete (#373 review)", async () => {
+    const handleClose = vi.fn();
+    listRulesets.mockResolvedValue([
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+    ]);
+    const portraitCopy = {
+      sourcePath: "playset-1/npc-1/portrait.png",
+      targetPath: "world-from-playset/npc-copy-1/portrait.png",
+    };
+    startFromPlayset.mockResolvedValue({
+      campaignId: "campaign-from-playset",
+      worldId: "world-from-playset",
+      playsetStartId: "start-1",
+      imageCopies: [portraitCopy],
+    });
+    copyPlaysetStartImages.mockResolvedValue({
+      failedCopies: [portraitCopy],
+      completed: false,
+    });
+
+    await renderDialog("playset-1", handleClose);
+
+    async function pressEscape() {
+      const dialog = document.querySelector('[role="dialog"]');
+      expect(dialog).not.toBeNull();
+      await act(async () => {
+        dialog?.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    // Before any copy is pending, Escape dismisses the form like Cancel.
+    await pressEscape();
+    expect(handleClose).toHaveBeenCalledTimes(1);
+
+    handleClose.mockClear();
+    await fillCampaignName("Harbour Campaign");
+    await act(async () => {
+      createButton()?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.body.textContent).toContain("portrait.png");
+
+    // With the copy incomplete, Escape must not dismiss the form: the
+    // missing-images alert and Retry stay instead of the started
+    // campaign being abandoned with its read grant still open.
+    await pressEscape();
+    expect(handleClose).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("portrait.png");
+    const retryButton = Array.from(document.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Retry"
+    );
+    expect(retryButton).toBeDefined();
   });
 
   it("offers a Retry that only records completion when the copies landed but recording it failed (#373)", async () => {

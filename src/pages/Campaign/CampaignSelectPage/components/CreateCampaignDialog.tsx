@@ -26,10 +26,11 @@ import { copyPlaysetStartImages } from "api-calls/playsets/copyPlaysetStartImage
 import { logError } from "functions/errorReference";
 
 /** A started campaign whose images did not all copy yet (#373): the
- *  GM stays in this form (Cancel is unavailable while incomplete, so
- *  the start cannot be abandoned with its read grant still open),
- *  is told which images are missing, and Retry copies only those
- *  before landing on the campaign. */
+ *  GM stays in this form (Cancel and dialog dismissal — Escape or a
+ *  backdrop click — are unavailable while incomplete, so the start
+ *  cannot be abandoned with its read grant still open), is told
+ *  which images are missing, and Retry copies only those before
+ *  landing on the campaign. */
 interface PendingImageCopy {
   campaignId: string;
   playsetStartId: string;
@@ -97,11 +98,6 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
     }
   };
 
-  const handleCloseDialog = () => {
-    setPendingCopy(null);
-    handleClose();
-  };
-
   const handleCreate = async () => {
     if (pendingCopy) {
       await copyImagesAndLand(pendingCopy);
@@ -133,7 +129,12 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
   };
 
   return (
-    <Dialog open={open} onClose={() => handleClose} maxWidth={"sm"} fullWidth>
+    <Dialog
+      open={open}
+      onClose={loading || pendingCopy ? undefined : handleClose}
+      maxWidth={"sm"}
+      fullWidth
+    >
       <DialogTitle>Create a Campaign</DialogTitle>
       <DialogContent>
         <TextField
@@ -192,7 +193,7 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
         <Button
           color={"inherit"}
           disabled={loading || pendingCopy !== null}
-          onClick={() => handleCloseDialog()}
+          onClick={() => handleClose()}
         >
           Cancel
         </Button>
