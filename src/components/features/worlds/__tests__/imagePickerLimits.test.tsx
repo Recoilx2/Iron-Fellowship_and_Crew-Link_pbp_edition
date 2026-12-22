@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@mui/material";
 import type { ReactNode } from "react";
 
@@ -217,7 +218,11 @@ describe("image pickers refuse over-limit files", () => {
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
-      root?.render(<ThemeProvider theme={theme}>{node}</ThemeProvider>);
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <MemoryRouter>{node}</MemoryRouter>
+        </ThemeProvider>
+      );
     });
     return container;
   }

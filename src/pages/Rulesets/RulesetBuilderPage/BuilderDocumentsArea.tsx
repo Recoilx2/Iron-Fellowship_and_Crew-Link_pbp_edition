@@ -107,17 +107,21 @@ export function BuilderDocumentsArea({
       await uploadBuilderDocument(uid, rulesetId, file);
       await loadDocuments();
     } catch (e) {
-      logError("BuilderDocumentsArea", e);
       // The upload's own refusals carry fixed client text the creator may
       // see (a PDF with no text to read, extracted text over the cap);
-      // anything else stays generic, never the raw error's wording.
-      setFileError(
+      // they are expected refusals shown below, so they log nothing
+      // (#610). Anything else stays generic, never the raw error's
+      // wording, and keeps logging.
+      const refusal =
         e instanceof Error &&
-          (e.message === PDF_NO_TEXT_MESSAGE ||
-            e.message === BUILDER_DOCUMENT_TOO_LARGE_MESSAGE)
+        (e.message === PDF_NO_TEXT_MESSAGE ||
+          e.message === BUILDER_DOCUMENT_TOO_LARGE_MESSAGE)
           ? e.message
-          : "Error uploading document."
-      );
+          : null;
+      if (!refusal) {
+        logError("BuilderDocumentsArea", e);
+      }
+      setFileError(refusal ?? "Error uploading document.");
     } finally {
       setUploading(false);
     }
