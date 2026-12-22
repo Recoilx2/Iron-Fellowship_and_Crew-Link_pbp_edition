@@ -1,8 +1,8 @@
 /**
  * Identifiers for the playsets table and, since #363, a playset's
  * locations with their GM details and notes and, since #364, its NPCs
- * likewise, since #365, its lore likewise and, since #366, its random
- * tables, plus their row shapes and row
+ * likewise, since #365, its lore likewise, since #366, its random
+ * tables and, since #367, its plot steps, plus their row shapes and row
  * parsing: this module owns the table names, what a row looks like
  * and how a raw row is read. The data layer is the only place that
  * names the backend tables; stores, pages and components stay
@@ -87,6 +87,9 @@ export const PLAYSET_LORE_COLUMNS =
 export const PLAYSET_RANDOM_TABLES_TABLE = "playset_random_tables";
 export const PLAYSET_RANDOM_TABLE_COLUMNS =
   "id,playset_id,name,shared_with_players,die_size,rows,created_at,updated_at";
+export const PLAYSET_PLOT_STEPS_TABLE = "playset_plot_steps";
+export const PLAYSET_PLOT_STEP_COLUMNS =
+  "id,playset_id,title,summary,details,sort_order,done,created_at,updated_at";
 
 /**
  * One row of the playset locations table (#363), mirroring a world
@@ -165,6 +168,23 @@ export interface PlaysetRandomTableTableRow {
   shared_with_players: boolean;
   die_size: number | null;
   rows: RandomTableRow[];
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * One row of the playset plot steps table (#367): an ordered step of
+ * the story -- a title, a summary, GM-only details and a done flag.
+ * The whole step is creator-only here, as it is GM-only in a world.
+ */
+export interface PlaysetPlotStepTableRow {
+  id: string;
+  playset_id: string;
+  title: string;
+  summary: string;
+  details: string;
+  sort_order: number;
+  done: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -425,6 +445,50 @@ export function readPlaysetRandomTableRow(
     return undefined;
   }
   return { ...fields, playset_id: playsetId };
+}
+
+/** Reads one playset_plot_steps row, or undefined when it is not shaped like one. */
+export function readPlaysetPlotStepRow(
+  value: unknown
+): PlaysetPlotStepTableRow | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const {
+    id,
+    playset_id,
+    title,
+    summary,
+    details,
+    sort_order,
+    done,
+    created_at,
+    updated_at,
+  } = value;
+  if (
+    typeof id !== "string" ||
+    typeof playset_id !== "string" ||
+    typeof title !== "string" ||
+    typeof summary !== "string" ||
+    typeof details !== "string" ||
+    typeof sort_order !== "number" ||
+    typeof done !== "boolean" ||
+    typeof created_at !== "string" ||
+    typeof updated_at !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    id,
+    playset_id,
+    title,
+    summary,
+    details,
+    sort_order,
+    done,
+    created_at,
+    updated_at,
+  };
 }
 
 function isNumberRecord(value: unknown): value is Record<string, number> {
@@ -814,4 +878,36 @@ export function playsetRandomTableInputToColumns(
   input: PlaysetRandomTableInput
 ): Record<string, unknown> {
   return randomTableInputToColumns(input);
+}
+
+/**
+ * The writable plot step fields, in the app's camelCase, shared by
+ * the create and update calls (#367). A field left undefined is not
+ * sent.
+ */
+export interface PlaysetPlotStepInput {
+  title?: string;
+  summary?: string;
+  details?: string;
+  sortOrder?: number;
+  done?: boolean;
+}
+
+const playsetPlotStepFieldToColumn: Record<keyof PlaysetPlotStepInput, string> =
+  {
+    title: "title",
+    summary: "summary",
+    details: "details",
+    sortOrder: "sort_order",
+    done: "done",
+  };
+
+/** The plot step columns one input names; fields left undefined stay unsent. */
+export function playsetPlotStepInputToColumns(
+  input: PlaysetPlotStepInput
+): Record<string, unknown> {
+  return definedPlaysetColumns(
+    input as Record<string, unknown>,
+    playsetPlotStepFieldToColumn
+  );
 }
