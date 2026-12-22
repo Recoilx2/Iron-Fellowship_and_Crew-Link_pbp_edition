@@ -78,20 +78,16 @@ describe("playset copy id migration (#649)", () => {
       /substring\([\s\S]*?FROM\s+1\s+FOR\s+16\)/i,
       "the helper does not take the first 16 bytes (128 bits) of the digest"
     );
-    assert.match(body, /encode\(/i, "the digest bytes are not hex-encoded for reading as a uuid");
-    for (const [at, len] of [
-      [1, 8],
-      [9, 4],
-      [13, 4],
-      [17, 4],
-      [21, 12],
-    ]) {
-      assert.match(
-        body,
-        new RegExp(`substr\\(\\w+,\\s*${at},\\s*${len}\\)`, "i"),
-        `the hex digest is not split ${at},${len} into uuid groups`
-      );
-    }
+    assert.match(
+      body,
+      /encode\(\s*substring\([\s\S]*?FROM\s+1\s+FOR\s+16\)\s*,\s*'hex'\s*\)/i,
+      "the first 16 digest bytes are not hex-encoded for reading as a uuid"
+    );
+    assert.match(
+      body,
+      /substr\(\w+,\s*1,\s*8\)\s*\|\|\s*'-'\s*\|\|\s*substr\(\w+,\s*9,\s*4\)\s*\|\|\s*'-'\s*\|\|\s*substr\(\w+,\s*13,\s*4\)\s*\|\|\s*'-'\s*\|\|\s*substr\(\w+,\s*17,\s*4\)\s*\|\|\s*'-'\s*\|\|\s*substr\(\w+,\s*21,\s*12\)/i,
+      "the hex digest is not split 8-4-4-4-12, in order, into uuid groups"
+    );
     assert.ok(!/md5|sha1|uuid_generate_v5/i.test(sql), "the migration still uses a forbidden hash");
   });
 

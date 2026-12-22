@@ -2,10 +2,9 @@
 -- that derives each copied row's id when a campaign starts from a
 -- playset (20270107000000_start_campaign_from_playset.sql) now reads
 -- the first 128 bits of the SHA-256 digest of (new world, item kind,
--- old id) as a uuid, instead of hashing the whole digest text. The
--- signature, inputs and determinism are unchanged, so every remap in
--- the copy still recomputes the same new id and two starts from one
--- playset still never collide.
+-- old id) as a uuid. The signature, inputs and determinism are
+-- unchanged, so every remap in the copy still recomputes the same
+-- new id and two starts from one playset still never collide.
 --
 -- Conventions: see supabase/migrations/README.md. This file runs once
 -- against a database that already has the start-from-playset helper;
