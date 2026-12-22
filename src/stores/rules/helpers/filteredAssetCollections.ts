@@ -8,6 +8,30 @@ import {
 } from "functions/contentFilter";
 
 /**
+ * What a campaign's preset is checked against. A campaign carries its
+ * ruleset's catalogue id, which is not the package's Datasworn id: a
+ * user copy of a ruleset has a catalogue id of its own, so looking the
+ * preset up by that id finds nothing and the preset would silently
+ * vanish. When the campaign's ruleset is the one loaded in the store,
+ * the loaded package decides instead — presetsFor scans its content,
+ * so a copy (or a mounted ruleset) offers the presets its tagged
+ * content carries. While another ruleset is loaded (or none is), there
+ * is no package to scan and the campaign's ruleset id decides on its
+ * own, as it did before.
+ */
+export function contentFilterPresetSource(
+  campaignRulesetId: string | undefined,
+  activeRulesetId: string,
+  baseRuleset: Datasworn.Ruleset | undefined,
+): ContentFilterRulesetSource {
+  const rulesetId = campaignRulesetId ?? activeRulesetId;
+  if (baseRuleset && rulesetId === activeRulesetId) {
+    return baseRuleset as unknown as ContentFilterRulesetSource;
+  }
+  return rulesetId;
+}
+
+/**
  * The rule lines a campaign's content filter applies (#374, decision
  * #396): the chosen preset's lines first (only when the campaign's
  * ruleset offers that preset), then the campaign's own rule lines, so

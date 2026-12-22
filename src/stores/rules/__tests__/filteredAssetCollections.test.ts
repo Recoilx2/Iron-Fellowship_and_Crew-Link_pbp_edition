@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { Datasworn } from "@datasworn-community/core";
 
-import { selectFilteredAssetCollectionMap } from "../helpers/filteredAssetCollections";
+import {
+  contentFilterPresetSource,
+  selectFilteredAssetCollectionMap,
+} from "../helpers/filteredAssetCollections";
 import { parseAssetsIntoMaps } from "../helpers/parseAssetsIntoMaps";
 
 // Seam under test: the rules store's filtered asset selector (#374). A
@@ -66,6 +69,55 @@ describe("filtered asset selector (#374)", () => {
       assetCollectionMap,
       { presetId: "no-supernatural" },
       "starforged",
+    );
+
+    expect(listedAssetIds(filtered)).toEqual([plainAsset._id]);
+  });
+
+  it("applies a preset for a campaign on a copied ruleset, whose catalogue id is not a package id", () => {
+    // A user copy of a ruleset carries its own catalogue id (a generated
+    // uuid in production) while its loaded package keeps the original's
+    // content — supernatural tags included. The preset source for such a
+    // campaign must be that loaded package, not the catalogue id, or the
+    // preset lines vanish and supernatural assets are still offered.
+    const copiedRulesetId = "b8f3e2a4-1234-4abc-9def-0123456789ab";
+    const loadedPackage = {
+      _id: "starforged",
+      assets: {
+        collection: {
+          contents: { [supernaturalAsset._id]: supernaturalAsset },
+        },
+      },
+    } as unknown as Datasworn.Ruleset;
+
+    const filtered = selectFilteredAssetCollectionMap(
+      assetCollectionMap,
+      { presetId: "no-supernatural" },
+      contentFilterPresetSource(
+        copiedRulesetId,
+        copiedRulesetId,
+        loadedPackage,
+      ),
+    );
+
+    expect(listedAssetIds(filtered)).toEqual([plainAsset._id]);
+  });
+
+  it("falls back to the campaign's ruleset id while another ruleset is loaded", () => {
+    // The loaded package is a different ruleset's, so it must not vouch
+    // for this campaign's preset; the campaign's own (package) id decides,
+    // and a shipped Starforged campaign still gets the preset.
+    const loadedPackage = {
+      _id: "classic",
+      assets: {
+        collection: { contents: { asset: plainAsset } },
+      },
+    } as unknown as Datasworn.Ruleset;
+
+    const filtered = selectFilteredAssetCollectionMap(
+      assetCollectionMap,
+      { presetId: "no-supernatural" },
+      contentFilterPresetSource("starforged", "classic", loadedPackage),
     );
 
     expect(listedAssetIds(filtered)).toEqual([plainAsset._id]);
