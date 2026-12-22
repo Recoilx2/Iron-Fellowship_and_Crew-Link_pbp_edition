@@ -12,6 +12,13 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import {
+  clickHexWithTokenTool,
+  expectTokenInHex,
+  expectTokenInHexSoon,
+  openLocationMap,
+  tokenOnMap,
+} from "./token-map";
 
 /**
  * Tokens on a location's hex map (tickets #335, #343, #353, #337, #338,
@@ -192,87 +199,11 @@ test.describe("tokens on a location map", () => {
     people = [];
   });
 
-  function tokenOnMap(page: Page, tokenName: string) {
-    return page.locator("g.token").filter({ hasText: tokenName });
-  }
-
-  // The token stands on the hex it was placed on: its box sits inside
-  // that hexagon's box. Polls like expectTokenInHexSoon below: after a
-  // move the token is already visible on its old hex, and a one-shot
-  // boundingBox() can land mid re-render of the moved token, where
-  // Playwright reports no box for the SVG g (CI run 50657705438,
-  // tokens.spec.ts:294). Polling until the centre sits in the target
-  // hex keeps the same assertion without racing the re-render.
-  async function expectTokenInHex(
-    page: Page,
-    tokenName: string,
-    hexIndex: number
-  ) {
-    await expect(tokenOnMap(page, tokenName)).toBeVisible();
-    await expectTokenInHexSoon(page, tokenName, hexIndex);
-  }
-
-  // The token reaches this page's open map live: by default the wait
-  // bounds at 6 s, well under the listener's 10 s reconcile tick, so a
-  // pass cannot rest on that backstop alone (the #337 live tests). A
-  // caller may pass a longer bound only for a sacrificial sighting
-  // that makes no live claim (see the second-location leg below).
-  async function expectTokenInHexSoon(
-    page: Page,
-    tokenName: string,
-    hexIndex: number,
-    timeoutMs = 6_000
-  ) {
-    await expect
-      .poll(
-        async () => {
-          const hexBox = await page
-            .locator("polygon.hexagon")
-            .nth(hexIndex)
-            .boundingBox();
-          const tokenBox = await tokenOnMap(page, tokenName).boundingBox();
-          if (!hexBox || !tokenBox) return false;
-          const centerX = tokenBox.x + tokenBox.width / 2;
-          const centerY = tokenBox.y + tokenBox.height / 2;
-          return (
-            centerX >= hexBox.x &&
-            centerX <= hexBox.x + hexBox.width &&
-            centerY >= hexBox.y &&
-            centerY <= hexBox.y + hexBox.height
-          );
-        },
-        { timeout: timeoutMs }
-      )
-      .toBe(true);
-  }
-
-  async function openLocationMap(page: Page, locationName = LOCATION_NAME) {
-    const sections = page.getByRole("tablist", {
-      name: "Campaign sections",
-    });
-    await sections.getByRole("tab", { name: "Locations" }).click();
-    await expect(page.getByText(locationName).first()).toBeVisible();
-    await page.getByText(locationName).first().click();
-    await expect(page.locator("polygon.hexagon").first()).toBeVisible();
-  }
-
-  async function clickHexWithTokenTool(
-    page: Page,
-    tokenName: string,
-    hexIndex: number
-  ) {
-    await page.getByRole("button", { name: "Place Token" }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: tokenName }).click();
-    await page.locator("polygon.hexagon").nth(hexIndex).click();
-  }
-
   test("a GM places two tokens, moves one, removes it, reloads to see the other; a character sheet shows none", async ({
     page,
   }) => {
     await signInAs(page, config, gm, campaignUrl(campaignId));
-    await openLocationMap(page);
+    await openLocationMap(page, LOCATION_NAME);
 
     await clickHexWithTokenTool(page, ALDA, 0);
     await expectTokenInHex(page, ALDA, 0);
@@ -289,7 +220,7 @@ test.describe("tokens on a location map", () => {
 
     // The move persists: after a reload Alda stands on her new cell.
     await page.reload();
-    await openLocationMap(page);
+    await openLocationMap(page, LOCATION_NAME);
     await expectTokenInHex(page, ALDA, 2);
     await expectTokenInHex(page, BORIN, 1);
 
@@ -301,7 +232,7 @@ test.describe("tokens on a location map", () => {
 
     // The remaining token is still there after a reload.
     await page.reload();
-    await openLocationMap(page);
+    await openLocationMap(page, LOCATION_NAME);
     await expectTokenInHex(page, BORIN, 1);
     await expect(tokenOnMap(page, ALDA)).toHaveCount(0);
 
@@ -319,7 +250,7 @@ test.describe("tokens on a location map", () => {
     page,
   }) => {
     await signInAs(page, config, gm, campaignUrl(campaignId));
-    await openLocationMap(page);
+    await openLocationMap(page, LOCATION_NAME);
 
     // The NPC picker offers the world's NPCs beside the characters.
     await clickHexWithTokenTool(page, NPC_NAME, 3);
@@ -333,7 +264,7 @@ test.describe("tokens on a location map", () => {
 
     // The move persists: after a reload the NPC stands on her new cell.
     await page.reload();
-    await openLocationMap(page);
+    await openLocationMap(page, LOCATION_NAME);
     await expectTokenInHex(page, NPC_NAME, 4);
     await expect(tokenOnMap(page, NPC_NAME)).toHaveCount(1);
 
@@ -352,14 +283,14 @@ test.describe("tokens on a location map", () => {
     const playerPage = await playerContext.newPage();
     try {
       await signInAs(gmPage, config, gm, campaignUrl(campaignId));
-      await openLocationMap(gmPage);
+      await openLocationMap(gmPage, LOCATION_NAME);
       await clickHexWithTokenTool(gmPage, ALDA, 5);
       await expectTokenInHex(gmPage, ALDA, 5);
 
       // The player opens the same shared location and sees the token
       // where it stands; their listener is live from here on.
       await signInAs(playerPage, config, player, campaignUrl(campaignId));
-      await openLocationMap(playerPage);
+      await openLocationMap(playerPage, LOCATION_NAME);
       await expectTokenInHex(playerPage, ALDA, 5);
       // Seeing the placed token means the player's listener has
       // subscribed and fetched; its 10 s reconcile tick runs from
@@ -402,13 +333,13 @@ test.describe("tokens on a location map", () => {
     try {
       // The GM places an NPC token the player must not be able to move.
       await signInAs(gmPage, config, gm, campaignUrl(campaignId));
-      await openLocationMap(gmPage);
+      await openLocationMap(gmPage, LOCATION_NAME);
       await clickHexWithTokenTool(gmPage, NPC_NAME, 7);
       await expectTokenInHex(gmPage, NPC_NAME, 7);
 
       // The player opens the same shared map and sees the NPC token.
       await signInAs(playerPage, config, player, campaignUrl(campaignId));
-      await openLocationMap(playerPage);
+      await openLocationMap(playerPage, LOCATION_NAME);
       await expectTokenInHex(playerPage, NPC_NAME, 7);
 
       // The player's token picker offers only their own character:
@@ -471,7 +402,7 @@ test.describe("tokens on a location map", () => {
       // The GM places the campaign's party token from the picker,
       // beside the characters and NPCs.
       await signInAs(gmPage, config, gm, campaignUrl(campaignId));
-      await openLocationMap(gmPage);
+      await openLocationMap(gmPage, LOCATION_NAME);
       await clickHexWithTokenTool(gmPage, "Party", 5);
       await expectTokenInHex(gmPage, "Party", 5);
       await expect(tokenOnMap(gmPage, "Party")).toHaveCount(1);
@@ -479,7 +410,7 @@ test.describe("tokens on a location map", () => {
       // The player opens the same shared map and sees it there; their
       // listener is live from here on.
       await signInAs(playerPage, config, player, campaignUrl(campaignId));
-      await openLocationMap(playerPage);
+      await openLocationMap(playerPage, LOCATION_NAME);
       await expectTokenInHex(playerPage, "Party", 5);
       // Seeing the placed token means the player's listener has
       // subscribed and fetched; its 10 s reconcile tick runs from
@@ -590,15 +521,15 @@ test.describe("tokens on a location map", () => {
       // The GM places the party token; nobody holds it yet, so its
       // label is plain "Party" on every open map.
       await signInAs(gmPage, config, gm, campaignUrl(campaignId));
-      await openLocationMap(gmPage);
+      await openLocationMap(gmPage, LOCATION_NAME);
       await clickHexWithTokenTool(gmPage, "Party", 5);
       await expectTokenInHex(gmPage, "Party", 5);
 
       await signInAs(playerPage, config, player, campaignUrl(campaignId));
-      await openLocationMap(playerPage);
+      await openLocationMap(playerPage, LOCATION_NAME);
       await expectTokenInHex(playerPage, "Party", 5);
       await signInAs(player2Page, config, player2, campaignUrl(campaignId));
-      await openLocationMap(player2Page);
+      await openLocationMap(player2Page, LOCATION_NAME);
       await expectTokenInHex(player2Page, "Party", 5);
       // Both players' listeners are live from here: waiting out a
       // holder move on each open map proves it within the 6 s bound.
@@ -728,9 +659,9 @@ test.describe("tokens on a location map", () => {
     const playerPage = await playerContext.newPage();
     try {
       await signInAs(gmPage, config, gm, campaignUrl(campaignId));
-      await openLocationMap(gmPage);
+      await openLocationMap(gmPage, LOCATION_NAME);
       await signInAs(playerPage, config, player, campaignUrl(campaignId));
-      await openLocationMap(playerPage);
+      await openLocationMap(playerPage, LOCATION_NAME);
 
       // The player places their own token, and the GM's open map sees
       // it live, so both listeners are proven live before the switch
