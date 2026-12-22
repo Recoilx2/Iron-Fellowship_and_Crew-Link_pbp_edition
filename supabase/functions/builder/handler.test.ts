@@ -26,6 +26,7 @@ const CREATOR_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_ID = "99999999-9999-4999-8999-999999999999";
 const CONVERSATION_ID = "33333333-3333-4333-8333-333333333333";
 const RULESET_ID = "44444444-4444-4444-8444-444444444444";
+const PLAYSET_ID = "55555555-5555-4555-8555-555555555555";
 const API_KEY = "sk-test-secret-KEY-abcdef123456";
 
 function baseEnv(overrides: Partial<BuilderEnv> = {}): BuilderEnv {
@@ -166,11 +167,19 @@ interface RecordedCall {
 }
 
 interface FakeOptions {
-  conversation?: { id: string; ruleset_id: string; owner_id: string } | null;
+  conversation?: {
+    id: string;
+    ruleset_id?: string | null;
+    playset_id?: string | null;
+    owner_id: string;
+  } | null;
   /** Creator/source overrides for the rulesets row; null hides the row. */
   creatorId?: string;
   source?: string;
   rulesetRow?: Record<string, unknown> | null;
+  /** Creator override for the playsets row; null hides the row. */
+  playsetCreatorId?: string;
+  playsetRow?: Record<string, unknown> | null;
   storedSettings?: Record<string, unknown>;
   history?: Array<{ role: string; content: string }>;
   savedModel?: string | null;
@@ -256,6 +265,16 @@ function makeFake(options: FakeOptions = {}): {
             id: CONVERSATION_ID,
             ruleset_id: RULESET_ID,
             owner_id: CREATOR_ID,
+          },
+        ]);
+      }
+      if (url.includes("/playsets?")) {
+        if (options.playsetRow === null) return Response.json([]);
+        return Response.json([
+          options.playsetRow ?? {
+            id: PLAYSET_ID,
+            name: "Sunken Vale",
+            creator: options.playsetCreatorId ?? CREATOR_ID,
           },
         ]);
       }
@@ -569,6 +588,111 @@ describe("builder handler access", () => {
     expect(body.code).toBe("CONVERSATION_NOT_FOUND");
     expect(body.ref).toMatch(/^[0-9A-Z]{6}$/);
     expect(JSON.stringify(body)).not.toContain(OTHER_ID);
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("streams a reply to the playset's creator on a playset conversation (#487)", async () => {
+    const { fetchImpl, calls } = makeFake({
+      conversation: {
+        id: CONVERSATION_ID,
+        ruleset_id: null,
+        playset_id: PLAYSET_ID,
+        owner_id: CREATOR_ID,
+      },
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Set up the vale.",
+        targetKind: "playset",
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await readSseContents(res)).toEqual(["Hello", " there"]);
+    const upstream = upstreamChatCall(calls);
+    expect(upstream).toBeDefined();
+    const body = upstream?.body as {
+      tools?: unknown;
+      messages: Array<{ role?: unknown; content?: unknown }>;
+    };
+    // No proposals or documents are offered for a playset target yet
+    // (#378/#377); the prompt names the playset, never a ruleset.
+    expect(body.tools).toBeUndefined();
+    expect(JSON.stringify(body.messages)).toContain("Sunken Vale");
+    expect(JSON.stringify(body.messages)).not.toContain("Frontier Voyages");
+    // The creator's message and the reply are both saved.
+    expect(messageSaves(calls)).toHaveLength(2);
+  });
+
+  it("refuses anyone but the playset's creator with a generic refusal and a correlation id (#487)", async () => {
+    const { fetchImpl, calls } = makeFake({
+      conversation: {
+        id: CONVERSATION_ID,
+        ruleset_id: null,
+        playset_id: PLAYSET_ID,
+        owner_id: CREATOR_ID,
+      },
+      playsetCreatorId: OTHER_ID,
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "hi",
+        targetKind: "playset",
+      }),
+    );
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as {
+      code: string;
+      message: string;
+      ref: string;
+    };
+    expect(body.code).toBe("CONVERSATION_NOT_FOUND");
+    expect(body.message).toBe("That conversation was not found.");
+    expect(body.ref).toMatch(/^[0-9A-Z]{6}$/);
+    expect(JSON.stringify(body)).not.toContain(OTHER_ID);
+    expect(JSON.stringify(body)).not.toContain(PLAYSET_ID);
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("refuses a target kind that does not match the conversation, and an unknown kind (#487)", async () => {
+    const { fetchImpl, calls } = makeFake({
+      conversation: {
+        id: CONVERSATION_ID,
+        ruleset_id: null,
+        playset_id: PLAYSET_ID,
+        owner_id: CREATOR_ID,
+      },
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+
+    const mismatched = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "hi",
+        targetKind: "ruleset",
+      }),
+    );
+    expect(mismatched.status).toBe(404);
+    expect(await mismatched.json()).toMatchObject({
+      code: "CONVERSATION_NOT_FOUND",
+    });
+
+    const unknown = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "hi",
+        targetKind: "campaign",
+      }),
+    );
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toMatchObject({
+      code: "INVALID_REQUEST",
+    });
     expect(upstreamChatCall(calls)).toBeUndefined();
     expect(messageSaves(calls)).toHaveLength(0);
   });

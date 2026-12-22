@@ -178,6 +178,72 @@ describe("builder conversations migration (#315)", () => {
     );
   });
 
+  it("lets conversations and settings name a playset target, exactly one target at a time (#487)", () => {
+    const file = "20270111000000_builder_playset_target.sql";
+    const sql = readFileSync(join(dir, file), "utf8");
+    assert.ok(
+      /ADD COLUMN IF NOT EXISTS playset_id text NULL[\s\S]*?REFERENCES public\.playsets \(id\) ON DELETE CASCADE/i.test(
+        sql
+      ),
+      "builder conversations cannot name a playset"
+    );
+    assert.ok(
+      /builder_conversations_exactly_one_target CHECK \(\s*\(ruleset_id IS NULL\) <> \(playset_id IS NULL\)\s*\)/.test(
+        sql
+      ),
+      "a conversation naming both targets or neither is not refused"
+    );
+    assert.ok(
+      /builder_settings_at_most_one_target CHECK \(\s*NOT \(ruleset_id IS NOT NULL AND playset_id IS NOT NULL\)\s*\)/.test(
+        sql
+      ),
+      "a settings row naming both targets is not refused"
+    );
+    assert.ok(
+      /CREATE INDEX IF NOT EXISTS builder_conversations_by_playset_owner\s+ON public\.builder_conversations \(playset_id, owner_id\)/i.test(
+        sql
+      ),
+      "no playset-owner index on builder conversations"
+    );
+    assert.match(file, /^\d{14}_builder_playset_target\.sql$/);
+    assert.ok(
+      file.slice(0, 14) > builderFile().slice(0, 14),
+      "the playset target migration does not sort after builder conversations"
+    );
+    assert.ok(
+      file.slice(0, 14) > "20270110000000",
+      "the playset target migration does not sort after the latest landed migration"
+    );
+  });
+
+  it("lets only the playset's creator, as owner, read and write its conversations (#487)", () => {
+    const sql = readFileSync(
+      join(dir, "20270111000000_builder_playset_target.sql"),
+      "utf8"
+    );
+    for (const operation of ["select", "insert", "update", "delete"]) {
+      assert.ok(
+        new RegExp(
+          `builder_conversations_${operation}_owner[\\s\\S]*?is_playset_creator\\(playset_id\\)`,
+          "i"
+        ).test(sql),
+        `builder_conversations ${operation} is not playset-creator-owner only`
+      );
+    }
+    assert.ok(
+      /is_builder_conversation_owner\(cid uuid\)[\s\S]*?c\.owner_id = \(select auth\.uid\(\)\)[\s\S]*?private\.is_playset_creator\(c\.playset_id\)/i.test(
+        sql
+      ),
+      "messages do not read through the conversation's playset creator-owner"
+    );
+    assert.ok(
+      /is_builder_conversation_owner\(cid uuid\)[\s\S]*?private\.is_ruleset_creator\(c\.ruleset_id\)/i.test(
+        sql
+      ),
+      "messages lost their ruleset creator-owner check"
+    );
+  });
+
   it("keeps updated_at fresh and removes nothing", () => {
     const sql = text();
     for (const table of [

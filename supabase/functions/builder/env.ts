@@ -38,6 +38,25 @@ export interface BuilderEnv {
  * it suggests a change it proposes it through the `propose_change`
  * tool (#319), whose card the creator applies or dismisses.
  */
+/**
+ * The system prompt naming the creator's playset (#487): the builder
+ * for a playset is this one builder aimed at a playset target, so it
+ * answers about that playset alone. Playset proposals and documents
+ * arrive in later tickets (#378, #377); until then the reply is plain
+ * conversation and the server offers the model no tools.
+ */
+export function playsetSystemPrompt(playsetName: string): string {
+  const label = playsetName.trim();
+  const named = label ? ` "${label}"` : "";
+  return (
+    `You are the builder assistant for the playset${named}. ` +
+    `You help its creator set up and understand their own playset: ` +
+    `answer questions about it and discuss what it should hold. You ` +
+    `never change the playset yourself; the creator decides what to ` +
+    `use.`
+  );
+}
+
 export function systemPrompt(rulesetName: string): string {
   const label = rulesetName.trim();
   const named = label ? ` "${label}"` : "";

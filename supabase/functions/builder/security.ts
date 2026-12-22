@@ -1,17 +1,19 @@
 /**
- * The builder's own access check (spec #248, ticket #316): only the
- * creator of a user ruleset may use its builder, checked server-side
- * on every route before anything is read beyond the ruleset row
- * itself. The sign-in check (verifying the caller's token) is shared
- * by every AI function and lives in `../_shared/ai/caller.ts`
- * (ticket #312); what a verified caller may do stays here.
+ * The builder's own access check (spec #248, ticket #316; playset
+ * target #487): only the creator of the conversation's target may use
+ * its builder -- the creator of a user ruleset, or the creator of a
+ * playset -- checked server-side on every route before anything is
+ * read beyond the target row itself. The sign-in check (verifying the
+ * caller's token) is shared by every AI function and lives in
+ * `../_shared/ai/caller.ts` (ticket #312); what a verified caller may
+ * do stays here.
  *
- * The rulesets catalogue is readable by every signed-in user, so this
- * in-code creator check is the gate for the builder routes; the
- * conversation and message tables' row-level security (ticket #315)
- * is the second gate on the data itself. Both reads carry the
- * caller's JWT, so row-level security stays the only other gate and
- * the service role is never used.
+ * The rulesets catalogue and the playsets list are readable by every
+ * signed-in user, so this in-code creator check is the gate for the
+ * builder routes; the conversation and message tables' row-level
+ * security (ticket #315) is the second gate on the data itself. Both
+ * reads carry the caller's JWT, so row-level security stays the only
+ * other gate and the service role is never used.
  */
 import type { BuilderEnv, UpstreamFetch } from "./env.ts";
 import { postgrest } from "../_shared/ai/postgrest.ts";
@@ -78,5 +80,62 @@ export async function readCreatorRuleset(
 ): Promise<BuilderRulesetRow | null> {
   const row = await readRuleset(env, callerToken, rulesetId, fetchImpl);
   if (!row || row.source !== "user" || row.creator !== userId) return null;
+  return row;
+}
+
+/** One playsets row, as the builder reads it. */
+export interface BuilderPlaysetRow {
+  id: string;
+  name: string;
+  creator: string | null;
+}
+
+function playsetRowFrom(
+  raw: Record<string, unknown>,
+): BuilderPlaysetRow | null {
+  if (typeof raw.id !== "string" || !raw.id) return null;
+  return {
+    id: raw.id,
+    name:
+      typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : raw.id,
+    creator: typeof raw.creator === "string" ? raw.creator : null,
+  };
+}
+
+/**
+ * The playset row named by `playsetId`, whoever the caller is, or null
+ * when there is no such readable row (or the read failed).
+ */
+export async function readPlayset(
+  env: BuilderEnv,
+  callerToken: string,
+  playsetId: string,
+  fetchImpl: UpstreamFetch,
+): Promise<BuilderPlaysetRow | null> {
+  const { status, rows } = await postgrest(
+    env,
+    callerToken,
+    `playsets?id=eq.${encodeURIComponent(playsetId)}&select=id,name,creator`,
+    fetchImpl,
+  );
+  if (status !== 200 || rows.length === 0) return null;
+  return playsetRowFrom(rows[0]);
+}
+
+/**
+ * The playset row only when the caller created this playset: another
+ * user's row names someone else, so it reads as null and is refused
+ * by the caller. Failing closed on a failed read, as the ruleset
+ * check does.
+ */
+export async function readCreatorPlayset(
+  env: BuilderEnv,
+  callerToken: string,
+  userId: string,
+  playsetId: string,
+  fetchImpl: UpstreamFetch,
+): Promise<BuilderPlaysetRow | null> {
+  const row = await readPlayset(env, callerToken, playsetId, fetchImpl);
+  if (!row || row.creator !== userId) return null;
   return row;
 }

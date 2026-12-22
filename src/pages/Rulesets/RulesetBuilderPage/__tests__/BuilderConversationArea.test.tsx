@@ -85,6 +85,7 @@ function conversationRow(
   return {
     id: "conv-1",
     rulesetId: "ruleset-1",
+    playsetId: null,
     ownerId: "me",
     title: "Moves",
     createdAt: "2026-12-15T12:00:00.000Z",

@@ -89,6 +89,7 @@ describe("chat image hardening migration (#118 points 1-3)", () => {
       "20270108000000_playset_copy_id_sha256.sql",
       "20270109000000_start_from_playset_random_tables_plot_steps.sql",
       "20270110000000_playset_start_image_copy.sql",
+      "20270111000000_builder_playset_target.sql",
     ]);
     const others = readdirSync(migrationsDir).filter(
       (f) => /^\d{14}_/.test(f) && f !== hardeningFile() && !landedLater.has(f)
