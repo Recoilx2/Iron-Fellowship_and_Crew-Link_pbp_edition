@@ -2,6 +2,7 @@ import type {
   PostgresChangePayload,
   RowChange,
 } from "api-calls/realtime/listenToRows";
+import { definedColumns } from "api-calls/definedColumns";
 import { worldDescriptionSeedBytes } from "api-calls/notes/noteDocument";
 import { World } from "api-calls/world/_world.type";
 
@@ -89,14 +90,10 @@ const documentFieldToColumn: Record<string, string> = {
 export function worldUpdateToColumns(
   update: Partial<World>
 ): Record<string, unknown> {
-  const columns: Record<string, unknown> = {};
-  for (const [field, column] of Object.entries(documentFieldToColumn)) {
-    const value = (update as Record<string, unknown>)[field];
-    if (value !== undefined) {
-      columns[column] = value;
-    }
-  }
-  return columns;
+  return definedColumns(
+    update as Record<string, unknown>,
+    documentFieldToColumn
+  );
 }
 
 export function worldPayloadToChange(

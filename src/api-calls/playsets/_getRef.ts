@@ -9,7 +9,14 @@
  * backend-free.
  */
 
+import { definedColumns } from "api-calls/definedColumns";
+import { isNumberOrNull } from "functions/isNumberOrNull";
 import { isRecord } from "functions/isRecord";
+import {
+  randomTableInputToColumns,
+  readRandomTableRowFields,
+  type RandomTableInput,
+} from "api-calls/randomTableShared";
 import type { RandomTableRow } from "../../../supabase/functions/shared/randomTableRanges";
 
 export const PLAYSETS_TABLE = "playsets";
@@ -201,10 +208,6 @@ export interface PlaysetNPCGMDetailsTableRow {
 
 function isStringOrNull(value: unknown): value is string | null {
   return value === null || typeof value === "string";
-}
-
-function isNumberOrNull(value: unknown): value is number | null {
-  return value === null || typeof value === "number";
 }
 
 function isBooleanOrNull(value: unknown): value is boolean | null {
@@ -412,58 +415,16 @@ export function readPlaysetLoreRow(
   };
 }
 
-function isRandomTableRows(value: unknown): value is RandomTableRow[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item) =>
-        isRecord(item) &&
-        typeof item.low === "number" &&
-        typeof item.high === "number" &&
-        typeof item.result === "string"
-    )
-  );
-}
-
 /** Reads one playset_random_tables row, or undefined when it is not shaped like one. */
 export function readPlaysetRandomTableRow(
   value: unknown
 ): PlaysetRandomTableTableRow | undefined {
-  if (!isRecord(value)) {
+  const fields = readRandomTableRowFields(value);
+  const playsetId = (value as Record<string, unknown> | null)?.playset_id;
+  if (!fields || typeof playsetId !== "string") {
     return undefined;
   }
-  const {
-    id,
-    playset_id,
-    name,
-    shared_with_players,
-    die_size,
-    rows,
-    created_at,
-    updated_at,
-  } = value;
-  if (
-    typeof id !== "string" ||
-    typeof playset_id !== "string" ||
-    typeof name !== "string" ||
-    typeof shared_with_players !== "boolean" ||
-    !isNumberOrNull(die_size) ||
-    !isRandomTableRows(rows) ||
-    typeof created_at !== "string" ||
-    typeof updated_at !== "string"
-  ) {
-    return undefined;
-  }
-  return {
-    id,
-    playset_id,
-    name,
-    shared_with_players,
-    die_size,
-    rows,
-    created_at,
-    updated_at,
-  };
+  return { ...fields, playset_id: playsetId };
 }
 
 function isNumberRecord(value: unknown): value is Record<string, number> {
@@ -640,14 +601,7 @@ export function definedPlaysetColumns(
   input: Record<string, unknown>,
   fieldToColumn: Record<string, string>
 ): Record<string, unknown> {
-  const columns: Record<string, unknown> = {};
-  for (const [field, column] of Object.entries(fieldToColumn)) {
-    const value = input[field];
-    if (value !== undefined) {
-      columns[column] = value;
-    }
-  }
-  return columns;
+  return definedColumns(input, fieldToColumn);
 }
 
 /** The location columns one input names; fields left undefined stay unsent. */
@@ -852,34 +806,12 @@ export interface PlaysetLoreView {
   gmOnlyNote: PlaysetLoreNoteView | undefined;
 }
 
-/**
- * The writable random table fields, in the app's camelCase (#366). A
- * field left undefined is not sent; null die size clears back to the
- * default d100.
- */
-export interface PlaysetRandomTableInput {
-  name?: string;
-  sharedWithPlayers?: boolean;
-  dieSize?: number | null;
-  rows?: RandomTableRow[];
-}
-
-const playsetRandomTableFieldToColumn: Record<
-  keyof PlaysetRandomTableInput,
-  string
-> = {
-  name: "name",
-  sharedWithPlayers: "shared_with_players",
-  dieSize: "die_size",
-  rows: "rows",
-};
+/** The writable playset random table fields, in the app's camelCase (#366). */
+export type PlaysetRandomTableInput = RandomTableInput;
 
 /** The random table columns one input names; fields left undefined stay unsent. */
 export function playsetRandomTableInputToColumns(
   input: PlaysetRandomTableInput
 ): Record<string, unknown> {
-  return definedPlaysetColumns(
-    input as Record<string, unknown>,
-    playsetRandomTableFieldToColumn
-  );
+  return randomTableInputToColumns(input);
 }

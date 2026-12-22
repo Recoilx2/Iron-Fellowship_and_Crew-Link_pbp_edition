@@ -1,6 +1,6 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { createApiFunction } from "api-calls/createApiFunction";
-import { checkRanges } from "../../../supabase/functions/shared/randomTableRanges";
+import { refuseBadRandomTableRanges } from "api-calls/randomTableShared";
 import {
   PLAYSET_RANDOM_TABLE_COLUMNS,
   PLAYSET_RANDOM_TABLES_TABLE,
@@ -28,19 +28,6 @@ export type {
  * creator-only, so only the playset's creator ever reads or writes
  * these rows.
  */
-
-function refuseBadRanges(input: {
-  dieSize?: number | null;
-  rows?: readonly { low: number; high: number; result: string }[];
-}): void {
-  const check = checkRanges({
-    dieSize: input.dieSize,
-    rows: input.rows ?? [],
-  });
-  if ("problem" in check) {
-    throw new Error(`Random table ranges are invalid: ${check.problem}`);
-  }
-}
 
 /**
  * Every random table of one playset (#366), oldest first -- everything
@@ -82,7 +69,7 @@ export const createPlaysetRandomTable = createApiFunction<
   if (!name) {
     throw new Error("A playset random table needs a name.");
   }
-  refuseBadRanges(input);
+  refuseBadRandomTableRanges(input);
   const columns = playsetRandomTableInputToColumns({ ...input, name });
   const { data, error } = await getSupabaseClient()
     .from(PLAYSET_RANDOM_TABLES_TABLE)
@@ -145,7 +132,7 @@ export const updatePlaysetRandomTable = createApiFunction<
         rows = current.rows;
       }
     }
-    refuseBadRanges({ dieSize, rows });
+    refuseBadRandomTableRanges({ dieSize, rows });
   }
   const columns = playsetRandomTableInputToColumns(input);
   if (Object.keys(columns).length === 0) {
