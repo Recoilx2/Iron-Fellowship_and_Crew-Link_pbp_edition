@@ -32,13 +32,6 @@ export interface BuilderEnv {
 }
 
 /**
- * The system prompt naming the creator's ruleset. The builder only ever
- * answers about the ruleset in this conversation, so it must say
- * plainly that it changes nothing itself and the creator decides: when
- * it suggests a change it proposes it through the `propose_change`
- * tool (#319), whose card the creator applies or dismisses.
- */
-/**
  * The system prompt naming the creator's playset (#487): the builder
  * for a playset is this one builder aimed at a playset target, so it
  * answers about that playset alone. Playset proposals and documents
@@ -57,6 +50,13 @@ export function playsetSystemPrompt(playsetName: string): string {
   );
 }
 
+/**
+ * The system prompt naming the creator's ruleset. The builder only ever
+ * answers about the ruleset in this conversation, so it must say
+ * plainly that it changes nothing itself and the creator decides: when
+ * it suggests a change it proposes it through the `propose_change`
+ * tool (#319), whose card the creator applies or dismisses.
+ */
 export function systemPrompt(rulesetName: string): string {
   const label = rulesetName.trim();
   const named = label ? ` "${label}"` : "";

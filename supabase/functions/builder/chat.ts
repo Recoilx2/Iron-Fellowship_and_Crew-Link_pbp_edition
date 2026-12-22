@@ -171,24 +171,49 @@ async function readHistory(
 
 /**
  * The creator's saved builder model pick (one per user, decision #307):
- * used when the request names no model. A failed read reads as no
- * pick; the allowed-list check on the chosen model still runs either
- * way, so a stale pick outside the list is refused, never sent.
+ * used when the request names no model. A pick saved naming a
+ * different target than this conversation's (#487) is not this
+ * conversation's pick and reads as none; a pick naming no target
+ * reads for any target, as picks saved before targets existed did.
+ * A failed read reads as no pick; the allowed-list check on the
+ * chosen model still runs either way, so a stale pick outside the
+ * list is refused, never sent.
  */
 async function readSavedModel(
   env: BuilderEnv,
   callerToken: string,
   userId: string,
+  target: { rulesetId: string | null; playsetId: string | null },
   fetchImpl: UpstreamFetch,
 ): Promise<string | null> {
   const { status, rows } = await postgrest(
     env,
     callerToken,
-    `builder_settings?user_id=eq.${encodeURIComponent(userId)}&select=model`,
+    `builder_settings?user_id=eq.${encodeURIComponent(userId)}&select=model,ruleset_id,playset_id`,
     fetchImpl,
   );
   if (status !== 200 || rows.length === 0) return null;
-  const model = (rows[0] as { model?: unknown }).model;
+  const row = rows[0] as {
+    model?: unknown;
+    ruleset_id?: unknown;
+    playset_id?: unknown;
+  };
+  const namedTarget = (value: unknown): string | null | undefined =>
+    value === null || value === undefined
+      ? null
+      : typeof value === "string" && value
+        ? value
+        : undefined;
+  const namedRuleset = namedTarget(row.ruleset_id);
+  const namedPlayset = namedTarget(row.playset_id);
+  if (namedRuleset === undefined || namedPlayset === undefined) return null;
+  if (
+    (namedRuleset !== null && namedRuleset !== target.rulesetId) ||
+    (namedPlayset !== null && namedPlayset !== target.playsetId)
+  ) {
+    return null;
+  }
+  const model = row.model;
   return typeof model === "string" && model.trim() ? model.trim() : null;
 }
 
@@ -392,7 +417,14 @@ export async function handleChat(
     return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, modelsResult.detail);
   }
   const requestedModel =
-    chat.model ?? (await readSavedModel(env, callerToken, caller.sub, fetchImpl));
+    chat.model ??
+    (await readSavedModel(
+      env,
+      callerToken,
+      caller.sub,
+      { rulesetId: conversation.rulesetId, playsetId: conversation.playsetId },
+      fetchImpl,
+    ));
   const chosenModel = requestedModel
     ? modelsResult.models.find((model) => model.id === requestedModel)
     : modelsResult.models[0];

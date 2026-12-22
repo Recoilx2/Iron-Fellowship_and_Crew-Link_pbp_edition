@@ -183,6 +183,8 @@ interface FakeOptions {
   storedSettings?: Record<string, unknown>;
   history?: Array<{ role: string; content: string }>;
   savedModel?: string | null;
+  /** The settings row returned for the caller, target columns included. */
+  savedModelRow?: Record<string, unknown> | null;
   models?: Array<Record<string, unknown>>;
   modelsStatus?: number;
   chatStatus?: number;
@@ -317,6 +319,9 @@ function makeFake(options: FakeOptions = {}): {
         });
       }
       if (url.includes("builder_settings")) {
+        if (options.savedModelRow) {
+          return Response.json([options.savedModelRow]);
+        }
         if (options.savedModel) {
           return Response.json([{ model: options.savedModel }]);
         }
@@ -624,6 +629,62 @@ describe("builder handler access", () => {
     expect(JSON.stringify(body.messages)).not.toContain("Frontier Voyages");
     // The creator's message and the reply are both saved.
     expect(messageSaves(calls)).toHaveLength(2);
+  });
+
+  it("uses the saved model pick only when it names this conversation's target (#487)", async () => {
+    const playsetConversation = {
+      id: CONVERSATION_ID,
+      ruleset_id: null,
+      playset_id: PLAYSET_ID,
+      owner_id: CREATOR_ID,
+    };
+
+    // A pick saved for a ruleset is not the playset conversation's
+    // pick: the server falls back to the first allowed model.
+    const forRuleset = makeFake({
+      conversation: playsetConversation,
+      savedModelRow: {
+        model: "other-model",
+        ruleset_id: RULESET_ID,
+        playset_id: null,
+      },
+    });
+    const res1 = await createBuilderHandler(baseEnv(), forRuleset.fetchImpl)(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "hi",
+        targetKind: "playset",
+      }),
+    );
+    expect(res1.status).toBe(200);
+    await res1.text();
+    expect(
+      (upstreamChatCall(forRuleset.calls)?.body as { model?: unknown })
+        ?.model,
+    ).toBe("test-chat-model");
+
+    // A pick saved for this playset is used.
+    const forPlayset = makeFake({
+      conversation: playsetConversation,
+      savedModelRow: {
+        model: "other-model",
+        ruleset_id: null,
+        playset_id: PLAYSET_ID,
+      },
+    });
+    const res2 = await createBuilderHandler(baseEnv(), forPlayset.fetchImpl)(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "hi",
+        targetKind: "playset",
+      }),
+    );
+    expect(res2.status).toBe(200);
+    await res2.text();
+    expect(
+      (upstreamChatCall(forPlayset.calls)?.body as { model?: unknown })
+        ?.model,
+    ).toBe("other-model");
   });
 
   it("refuses anyone but the playset's creator with a generic refusal and a correlation id (#487)", async () => {

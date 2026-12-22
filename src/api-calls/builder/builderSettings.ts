@@ -61,9 +61,10 @@ export const fetchBuilderSettings = createApiFunction<
 
 /**
  * Saves the signed-in user's builder model pick (or null to clear it),
- * naming the target it was saved for when one is given. One row per
- * user (decision #307); saving again replaces the user's own row,
- * never another user's.
+ * naming the target it was saved for when one is given; saved without
+ * a target, the pick names none and reads for any target (the ruleset
+ * builder page saves this way). One row per user (decision #307);
+ * saving again replaces the user's own row, never another user's.
  */
 export const saveBuilderSettings = createApiFunction<
   { model: string | null; target?: BuilderTarget },

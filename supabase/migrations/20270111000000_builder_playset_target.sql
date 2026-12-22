@@ -1,7 +1,8 @@
 -- The builder gains a playset target (ticket #487, spec #250; decision
 -- #359: one builder with a target, a ruleset or a playset): builder
--- conversations and the per-user builder settings may name a playset
--- as well as a ruleset, exactly one target at a time.
+-- conversations name exactly one target, and the per-user builder
+-- settings may name a playset as well as a ruleset (at most one; see
+-- below).
 --
 -- A conversation names exactly one target -- a ruleset or a playset,
 -- never both and never neither -- checked below. Only the target's
@@ -16,7 +17,12 @@
 -- columns record which target that user's model pick was saved for.
 -- At most one target may be named. Rows saved before targets existed
 -- name neither and read as a pick for any target, so the ruleset
--- builder's existing picks keep working unchanged.
+-- builder's existing picks keep working unchanged. Deleting the
+-- named target clears the naming (ON DELETE SET NULL below) rather
+-- than deleting the user's only settings row: the pick falls back
+-- to naming no target, as a pre-target pick did. Any signed-in user
+-- may name any target in their own row, so a cascade here would let
+-- a third party deleting their playset destroy another user's pick.
 --
 -- Conventions: see supabase/migrations/README.md. This file runs once
 -- against a database that already has the builder and playsets
@@ -43,10 +49,10 @@ CREATE INDEX IF NOT EXISTS builder_conversations_by_playset_owner
 
 ALTER TABLE public.builder_settings
   ADD COLUMN IF NOT EXISTS ruleset_id text NULL
-    REFERENCES public.rulesets (id) ON DELETE CASCADE;
+    REFERENCES public.rulesets (id) ON DELETE SET NULL;
 ALTER TABLE public.builder_settings
   ADD COLUMN IF NOT EXISTS playset_id text NULL
-    REFERENCES public.playsets (id) ON DELETE CASCADE;
+    REFERENCES public.playsets (id) ON DELETE SET NULL;
 
 ALTER TABLE public.builder_settings
   DROP CONSTRAINT IF EXISTS builder_settings_at_most_one_target;

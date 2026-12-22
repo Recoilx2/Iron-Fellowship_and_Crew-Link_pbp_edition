@@ -199,6 +199,19 @@ describe("builder conversations migration (#315)", () => {
       ),
       "a settings row naming both targets is not refused"
     );
+    // Deleting a named target clears the settings naming instead of
+    // deleting the user's only settings row.
+    for (const [column, table] of [
+      ["ruleset_id", "rulesets"],
+      ["playset_id", "playsets"],
+    ]) {
+      assert.ok(
+        new RegExp(
+          `builder_settings[\\s\\S]*?ADD COLUMN IF NOT EXISTS ${column} text NULL\\s+REFERENCES public\\.${table} \\(id\\) ON DELETE SET NULL`
+        ).test(sql),
+        `builder_settings.${column} does not clear on target delete`
+      );
+    }
     assert.ok(
       /CREATE INDEX IF NOT EXISTS builder_conversations_by_playset_owner\s+ON public\.builder_conversations \(playset_id, owner_id\)/i.test(
         sql

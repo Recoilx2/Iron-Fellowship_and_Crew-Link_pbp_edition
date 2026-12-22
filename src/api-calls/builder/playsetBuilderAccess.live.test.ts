@@ -307,5 +307,17 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
     await expect(listBuilderConversations({ rulesetId })).resolves.toEqual(
       []
     );
+
+    // Deleting the named playset clears the settings naming instead
+    // of deleting the user's only settings row: the pick survives,
+    // naming no target.
+    await saveBuilderSettings({
+      model: "surviving-model",
+      target: { playsetId },
+    });
+    await adminClient(cfg).from("playsets").delete().eq("id", playsetId);
+    await expect(fetchBuilderSettings()).resolves.toMatchObject({
+      model: "surviving-model",
+    });
   });
 });
