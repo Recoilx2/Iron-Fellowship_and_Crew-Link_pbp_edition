@@ -21,6 +21,49 @@ import type { RandomTableRow } from "../../../supabase/functions/shared/randomTa
 
 export const PLAYSETS_TABLE = "playsets";
 
+/** The playsets-row columns every read selects. */
+export const PLAYSET_ROW_COLUMNS =
+  "id,name,creator,description,introduction,content_filter,created_at,updated_at";
+
+/**
+ * A playset's content filter (#375): at most one built-in preset id
+ * and/or rule lines, empty by default -- the same shape a campaign's
+ * content filter carries (#374), so starting a campaign from the
+ * playset copies it across (#488). It hides matching ruleset content
+ * in pickers only; content a character already has is never filtered
+ * (decision #396).
+ */
+export interface PlaysetContentFilter {
+  presetId?: string;
+  lines?: string[];
+}
+
+/**
+ * Reads a stored or supplied content filter as the row shape: a
+ * preset id only when a non-empty string, rule lines only when
+ * strings, and {} when nothing usable remains, so an empty filter
+ * changes nothing. A row read without the column (an older select)
+ * also reads as {}.
+ */
+export function playsetContentFilterFromRow(
+  value: unknown,
+): PlaysetContentFilter {
+  if (!isRecord(value)) {
+    return {};
+  }
+  const lines = Array.isArray(value.lines)
+    ? value.lines.filter((line): line is string => typeof line === "string")
+    : [];
+  const presetId =
+    typeof value.presetId === "string" && value.presetId !== ""
+      ? value.presetId
+      : undefined;
+  return {
+    ...(presetId ? { presetId } : {}),
+    ...(lines.length > 0 ? { lines } : {}),
+  };
+}
+
 /** One row of the playsets table (#389). */
 export interface PlaysetTableRow {
   id: string;
@@ -28,6 +71,7 @@ export interface PlaysetTableRow {
   creator: string | null;
   description: string;
   introduction: string;
+  content_filter: PlaysetContentFilter;
   created_at: string;
   updated_at: string;
 }
@@ -37,8 +81,16 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const { id, name, creator, description, introduction, created_at, updated_at } =
-    value;
+  const {
+    id,
+    name,
+    creator,
+    description,
+    introduction,
+    content_filter,
+    created_at,
+    updated_at,
+  } = value;
   if (typeof id !== "string" || typeof name !== "string") {
     return undefined;
   }
@@ -57,6 +109,7 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
     creator: creator as string | null,
     description,
     introduction,
+    content_filter: playsetContentFilterFromRow(content_filter),
     created_at,
     updated_at,
   };

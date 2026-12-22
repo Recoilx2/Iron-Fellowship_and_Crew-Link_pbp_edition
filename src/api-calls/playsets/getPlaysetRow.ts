@@ -1,14 +1,16 @@
 import { getSupabaseClient } from "config/supabase.config";
 import {
   PLAYSETS_TABLE,
+  PLAYSET_ROW_COLUMNS,
   readPlaysetRow,
   type PlaysetTableRow,
 } from "./_getRef";
 
 /**
- * One playsets-table row by id (#362) -- name, description and
- * introduction included, so the playset page can show them to every
- * signed-in user -- or undefined when no such row exists. A failed
+ * One playsets-table row by id (#362) -- name, description,
+ * introduction and content filter (#375) included, so the playset
+ * page can show them to every signed-in user -- or undefined when no
+ * such row exists. A failed
  * read rejects: callers must not mistake a failure for a missing row.
  */
 export async function getPlaysetRow(params: {
@@ -16,7 +18,7 @@ export async function getPlaysetRow(params: {
 }): Promise<PlaysetTableRow | undefined> {
   const { data, error } = await getSupabaseClient()
     .from(PLAYSETS_TABLE)
-    .select("id,name,creator,description,introduction,created_at,updated_at")
+    .select(PLAYSET_ROW_COLUMNS)
     .eq("id", params.playsetId)
     .maybeSingle();
   if (error) {
