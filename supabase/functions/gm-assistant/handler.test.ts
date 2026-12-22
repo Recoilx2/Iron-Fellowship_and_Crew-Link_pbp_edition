@@ -215,6 +215,9 @@ function makeFake(options: FakeOptions = {}): {
               ),
             );
             if (options.failChatAfterChunks) {
+              // Let the handler read the chunk just enqueued before
+              // breaking, so the failure lands mid-reply, not before it.
+              await new Promise((resolve) => setTimeout(resolve, 10));
               controller.error(new Error("upstream mid-stream boom"));
               return;
             }
@@ -850,16 +853,20 @@ describe("gm assistant chat endpoint", () => {
       // The partial reply is kept and marked stopped, but the GM was told
       // it failed (error event + reference above), so it is not saved
       // silently as a caller hang-up (#609, as the builder's #599).
-      const saves = restCalls(calls).filter(
-        (call) => call.url.includes("assistant_messages") && call.method === "POST",
-      );
-      const partial = saves.find(
-        (call) => (call.body as { role: string }).role === "assistant",
-      );
-      expect(partial?.body).toMatchObject({
-        role: "assistant",
-        content: "Part one ",
-        stopped_partway: true,
+      // The reply save finishes after the stream closes, so wait for
+      // it rather than racing it.
+      await vi.waitFor(() => {
+        const saves = restCalls(calls).filter(
+          (call) => call.url.includes("assistant_messages") && call.method === "POST",
+        );
+        const partial = saves.find(
+          (call) => (call.body as { role: string }).role === "assistant",
+        );
+        expect(partial?.body).toMatchObject({
+          role: "assistant",
+          content: "Part one ",
+          stopped_partway: true,
+        });
       });
     } finally {
       errorSpy.mockRestore();
