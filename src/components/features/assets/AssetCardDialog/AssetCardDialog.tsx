@@ -8,7 +8,7 @@ import {
   Tab,
   Tabs,
 } from "@mui/material";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AssetDocument } from "api-calls/assets/_asset.type";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithCloseButton";
@@ -16,6 +16,7 @@ import { AssetCardSearch } from "./AssetCardSearch";
 import { AssetCardDialogCard } from "./AssetCardDialogCard";
 import { Datasworn } from "@datasworn-community/core";
 import { useStore } from "stores/store";
+import { selectFilteredAssetCollectionMap } from "stores/rules/helpers/filteredAssetCollections";
 
 export interface AssetCardDialogProps {
   open: boolean;
@@ -29,17 +30,38 @@ export interface AssetCardDialogProps {
 export function AssetCardDialog(props: AssetCardDialogProps) {
   const { open, loading, handleClose, handleAssetSelection, actionIsHide = false, campaignId } = props;
 
-  const assetGroups = useStore(
+  const allAssetGroups = useStore(
     (store) => store.rules.assetMaps.assetCollectionMap
   );
+  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
   let hiddenAssets = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign?.hiddenAssetIds
+  );
+  let contentFilter = useStore(
+    (store) =>
+      store.campaigns.currentCampaign.currentCampaign?.contentFilter
   );
   const campaigns = useStore((store) => store.campaigns.campaignMap);
 
   if (!hiddenAssets && campaignId && Object.keys(campaigns).includes(campaignId)) {
     hiddenAssets = campaigns[campaignId].hiddenAssetIds;
   }
+  if (!contentFilter && campaignId && Object.keys(campaigns).includes(campaignId)) {
+    contentFilter = campaigns[campaignId].contentFilter;
+  }
+
+  // The campaign's content filter hides matching assets from this
+  // picker (and its search), on top of the hidden-asset list above;
+  // id lookups elsewhere stay unfiltered (#374).
+  const assetGroups = useMemo(
+    () =>
+      selectFilteredAssetCollectionMap(
+        allAssetGroups,
+        contentFilter,
+        activeRulesetId
+      ),
+    [allAssetGroups, contentFilter, activeRulesetId]
+  );
 
   const [selectedTabId, setSelectedTabId] = useState<string>(
     Object.keys(assetGroups)[0]
@@ -69,7 +91,10 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
         onClose={handleClose}
         actions={
           <Box display={{ xs: "none", sm: "block" }}>
-            <AssetCardSearch handleSearch={handleSearch} />
+            <AssetCardSearch
+              handleSearch={handleSearch}
+              assetGroups={assetGroups}
+            />
           </Box>
         }
       >
@@ -78,7 +103,10 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
       <DialogContent>
         <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
           <Box display={{ xs: "block", sm: "none" }}>
-            <AssetCardSearch handleSearch={handleSearch} />
+            <AssetCardSearch
+              handleSearch={handleSearch}
+              assetGroups={assetGroups}
+            />
           </Box>
           <Tabs
             value={selectedTabId}

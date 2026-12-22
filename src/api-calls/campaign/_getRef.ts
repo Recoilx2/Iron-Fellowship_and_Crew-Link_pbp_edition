@@ -4,6 +4,7 @@ import type {
 } from "api-calls/realtime/listenToRows";
 import { applyDocumentUpdate } from "api-calls/applyDocumentUpdate";
 import {
+  CampaignContentFilter,
   CampaignDocument,
   CampaignType,
 } from "api-calls/campaign/_campaign.type";
@@ -37,6 +38,7 @@ export interface CampaignRow {
   expansion_ids: string[];
   hidden_asset_ids: string[];
   hidden_oracle_ids: string[];
+  content_filter?: CampaignContentFilter;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -70,6 +72,33 @@ export function constructUserCampaignCharactersChannelName(
 
 function sorted<T>(values: T[]): T[] {
   return [...values].sort();
+}
+
+/**
+ * Reads a stored content filter (#374) as the document shape, or
+ * undefined when it is missing or empty: an empty filter changes
+ * nothing, so the document simply carries none.
+ */
+function contentFilterFromRow(
+  value: CampaignContentFilter | undefined,
+): CampaignContentFilter | undefined {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+  const lines = Array.isArray(value.lines)
+    ? value.lines.filter((line): line is string => typeof line === "string")
+    : [];
+  const presetId =
+    typeof value.presetId === "string" && value.presetId !== ""
+      ? value.presetId
+      : undefined;
+  if (!presetId && lines.length === 0) {
+    return undefined;
+  }
+  return {
+    ...(presetId ? { presetId } : {}),
+    ...(lines.length > 0 ? { lines } : {}),
+  };
 }
 
 /**
@@ -146,6 +175,10 @@ export function assembleCampaignDocuments(
       if (row.hidden_oracle_ids && row.hidden_oracle_ids.length > 0) {
         doc.hiddenOracleIds = row.hidden_oracle_ids;
       }
+      const contentFilter = contentFilterFromRow(row.content_filter);
+      if (contentFilter) {
+        doc.contentFilter = contentFilter;
+      }
       if (row.custom_tracks && Object.keys(row.custom_tracks).length > 0) {
         doc.customTracks = row.custom_tracks as CampaignDocument["customTracks"];
       }
@@ -176,6 +209,7 @@ const campaignFieldToColumn: Record<string, string> = {
   expansionIds: "expansion_ids",
   hiddenAssetIds: "hidden_asset_ids",
   hiddenOracleIds: "hidden_oracle_ids",
+  contentFilter: "content_filter",
 };
 
 /**
@@ -200,6 +234,7 @@ export function campaignUpdateToColumns(
     expansionIds: row.expansion_ids,
     hiddenAssetIds: row.hidden_asset_ids,
     hiddenOracleIds: row.hidden_oracle_ids,
+    contentFilter: row.content_filter ?? {},
   };
   const update = { ...(campaign as Record<string, unknown>) };
   delete update.users;
