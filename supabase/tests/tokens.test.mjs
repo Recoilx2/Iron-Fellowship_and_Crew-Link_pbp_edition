@@ -34,6 +34,7 @@ describe("tokens migration (#335)", () => {
       "20261218000000_token_player_policies.sql",
       "20261219000000_party_token.sql",
       "20261220000000_token_party_holder.sql",
+      "20261220120000_proposal_before_on_apply.sql",
       "20261221000000_token_movement_switch.sql",
       "20261222000000_journey_counter.sql",
       "20261223000000_journey_prompt_post.sql",
