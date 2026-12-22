@@ -84,6 +84,37 @@ describe("convertWorldRandomTablesToOracleCollections (#369)", () => {
     ]);
   });
 
+  it("keeps a valid table's die size: ranges covering die_size roll that die", () => {
+    // Written tables are checked to cover 1..die_size exactly (#483),
+    // so the converted oracle's die is the table's die_size and its
+    // ranges sum to it. If that drifted, these assertions fail.
+    const collections = convertWorldRandomTablesToOracleCollections(
+      "world-1",
+      "Ember Coast",
+      [
+        table({
+          die_size: 20,
+          rows: [
+            { low: 1, high: 17, result: "Path" },
+            { low: 18, high: 20, result: "Peril" },
+          ],
+        }),
+      ],
+    );
+
+    const oracle = Object.values(
+      Object.values(collections)[0].contents ?? {},
+    )[0] as unknown as {
+      dice: string;
+      rows: { roll: { min: number; max: number }; text: string }[];
+    };
+    expect(oracle.dice).toBe("1d20");
+    expect(oracle.rows.map((row) => [row.roll.min, row.roll.max, row.text])).toEqual([
+      [1, 17, "Path"],
+      [18, 20, "Peril"],
+    ]);
+  });
+
   it("returns no collection for a world without tables", () => {
     expect(
       convertWorldRandomTablesToOracleCollections("world-1", "Ember Coast", []),

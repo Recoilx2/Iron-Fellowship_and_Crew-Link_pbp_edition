@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorldRandomTableRow } from "api-calls/world/worldRandomTables";
-import { createCurrentWorldSlice } from "../currentWorld.slice";
+import type { World } from "api-calls/world/_world.type";
+import { createWorldSlice } from "stores/world/world.slice";
 import { createRulesSlice } from "stores/rules/rules.slice";
 import { lookupRollableOracle } from "stores/appState/rollers/resolveOracleRoll";
 
@@ -19,6 +20,33 @@ vi.mock("api-calls/world/worldRandomTables", () => ({
     ) => {
       listener.onChange = onChange;
       return listener.unsubscribe;
+    },
+  ),
+}));
+
+const ownedWorldsListener = vi.hoisted(() => ({
+  handlers: undefined as
+    | {
+        onDocChange: (id: string, data: World) => void;
+        onDocRemove: (id: string) => void;
+        onLoaded: () => void;
+      }
+    | undefined,
+  unsubscribe: vi.fn(),
+}));
+
+vi.mock("api-calls/world/listenToUsersWorlds", () => ({
+  listenToUsersWorlds: vi.fn(
+    (
+      _uid: string | undefined,
+      handlers: {
+        onDocChange: (id: string, data: World) => void;
+        onDocRemove: (id: string) => void;
+        onLoaded: () => void;
+      },
+    ) => {
+      ownedWorldsListener.handlers = handlers;
+      return ownedWorldsListener.unsubscribe;
     },
   ),
 }));
@@ -46,10 +74,7 @@ const baseRuleset = {
 };
 
 type TestState = {
-  worlds: {
-    worldMap: Record<string, unknown>;
-    currentWorld: ReturnType<typeof createCurrentWorldSlice>;
-  };
+  worlds: ReturnType<typeof createWorldSlice>;
   homebrew: { collections: Record<string, unknown>; expansions: Record<string, unknown> };
   rules: ReturnType<typeof createRulesSlice>;
   auth: { uid: string };
@@ -71,15 +96,15 @@ function table(id: string, name: string): WorldRandomTableRow {
   };
 }
 
+function seededWorldMap() {
+  return {
+    "world-1": { name: "Ember Coast", settingKey: "classic", ownerIds: [] },
+    "world-2": { name: "Ashen Vale", settingKey: "classic", ownerIds: [] },
+  } as unknown as TestState["worlds"]["worldMap"];
+}
+
 function createTestState() {
   const state = {
-    worlds: {
-      worldMap: {
-        "world-1": { name: "Ember Coast", settingKey: "classic", ownerIds: [] },
-        "world-2": { name: "Ashen Vale", settingKey: "classic", ownerIds: [] },
-      },
-      currentWorld: undefined,
-    },
     homebrew: { collections: {}, expansions: {} },
     rules: undefined,
     auth: { uid: "gm-1" },
@@ -92,7 +117,7 @@ function createTestState() {
     (() => state) as never,
     undefined as never,
   );
-  state.worlds.currentWorld = createCurrentWorldSlice(
+  state.worlds = createWorldSlice(
     set as never,
     (() => state) as never,
     undefined as never,
@@ -104,6 +129,8 @@ describe("current-world random tables (#369)", () => {
   beforeEach(() => {
     listener.onChange = undefined;
     listener.unsubscribe.mockClear();
+    ownedWorldsListener.handlers = undefined;
+    ownedWorldsListener.unsubscribe.mockClear();
     rulesetsMock.defaultExpansions = {};
     rulesetsMock.thirdPartyExpansions = {};
   });
@@ -114,6 +141,7 @@ describe("current-world random tables (#369)", () => {
     state.rules.activeRulesetId = "classic";
     state.rules.expansionIds = [];
     state.rules.rebuildRules();
+    state.worlds.worldMap = seededWorldMap();
 
     const currentWorld = state.worlds.currentWorld;
     currentWorld.setCurrentWorldId("world-1");
@@ -171,5 +199,64 @@ describe("current-world random tables (#369)", () => {
 
     unsubscribe();
     expect(listener.unsubscribe).toHaveBeenCalled();
+  });
+
+  it("adds the world's group when the world document arrives after the tables, renames it live, and drops it when the world goes away", () => {
+    const state = createTestState();
+    state.rules.baseRuleset = baseRuleset as never;
+    state.rules.activeRulesetId = "classic";
+    state.rules.expansionIds = [];
+    state.rules.rebuildRules();
+
+    const currentWorld = state.worlds.currentWorld;
+    // The world is not in worldMap yet: its document arrives later,
+    // after the tables snapshot has already been delivered.
+    currentWorld.setCurrentWorldId("world-1");
+    state.worlds.subscribeToOwnedWorlds("gm-1");
+    expect(ownedWorldsListener.handlers).toBeDefined();
+
+    currentWorld.currentWorldRandomTables.subscribe("world-1");
+    listener.onChange!([table("table-1", "Weather")]);
+
+    // No world name yet, so no group: the tables alone cannot label it.
+    expect(state.rules.rootOracleCollectionIds).not.toContain(
+      "oracle_collection:world-1/world-random-tables",
+    );
+
+    // The world document lands: the group appears without a reload,
+    // even though the table listener will not emit again.
+    ownedWorldsListener.handlers!.onDocChange("world-1", {
+      name: "Ember Coast",
+      settingKey: "classic",
+      ownerIds: [],
+    } as World);
+    expect(
+      state.rules.oracleMaps.oracleCollectionMap[
+        "oracle_collection:world-1/world-random-tables"
+      ]?.name,
+    ).toBe("Ember Coast");
+    expect(
+      lookupRollableOracle(
+        "oracle_rollable:world-1/world-random-tables/table-1",
+      )?.name,
+    ).toBe("Weather");
+
+    // A rename while the campaign is open relabels the group at once.
+    ownedWorldsListener.handlers!.onDocChange("world-1", {
+      name: "Renamed Coast",
+      settingKey: "classic",
+      ownerIds: [],
+    } as World);
+    expect(
+      state.rules.oracleMaps.oracleCollectionMap[
+        "oracle_collection:world-1/world-random-tables"
+      ]?.name,
+    ).toBe("Renamed Coast");
+
+    // Losing the world document drops the group again.
+    ownedWorldsListener.handlers!.onDocRemove("world-1");
+    expect(state.rules.rootOracleCollectionIds).not.toContain(
+      "oracle_collection:world-1/world-random-tables",
+    );
   });
 });

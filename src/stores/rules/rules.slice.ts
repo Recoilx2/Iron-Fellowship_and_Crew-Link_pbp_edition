@@ -148,11 +148,14 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
         currentWorldState?.currentWorldId &&
         currentWorldState.currentWorld?.name &&
         worldTables.length > 0
-          ? convertWorldRandomTablesToOracleCollections(
-              currentWorldState.currentWorldId,
-              currentWorldState.currentWorld.name,
-              worldTables,
-            )
+          ? {
+              worldId: currentWorldState.currentWorldId,
+              collections: convertWorldRandomTablesToOracleCollections(
+                currentWorldState.currentWorldId,
+                currentWorldState.currentWorld.name,
+                worldTables,
+              ),
+            }
           : undefined;
 
       const resolved = resolveRules({

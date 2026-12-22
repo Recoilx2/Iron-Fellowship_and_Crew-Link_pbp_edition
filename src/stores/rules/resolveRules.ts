@@ -36,11 +36,15 @@ export interface ResolveRulesInput {
   expansions: ResolveRulesExpansion[];
   /**
    * One world's random tables as oracle collections (#369), already
-   * converted by the caller. They join the oracles last, as a root
-   * group of their own, and are absent for a campaign with no world
-   * or a world without tables.
+   * converted by the caller, with the world id the caller converted
+   * them under (the Datasworn package key below). They join the
+   * oracles last, as a root group of their own, and are absent for a
+   * campaign with no world or a world without tables.
    */
-  worldOracleCollections?: Record<string, Datasworn.OracleTablesCollection>;
+  worldOracleCollections?: {
+    worldId: string;
+    collections: Record<string, Datasworn.OracleTablesCollection>;
+  };
   homebrew: ResolveRulesHomebrew;
   /** The base ruleset's raw setting values, as the catalogue loaded them. */
   settings: Record<string, unknown>;
@@ -165,25 +169,24 @@ export function resolveRules({
 
   if (worldOracleCollections) {
     // Rolling resolves oracles through the Datasworn tree (#369):
-    // the world's collections sit under a package named by the world
+    // the world's collections sit under a package keyed by the world
     // id they were converted with, the way homebrew oracles sit under
-    // their expansion.
-    const [worldCollection] = Object.values(worldOracleCollections);
+    // their expansion. Only the oracles are read back through the
+    // tree, so the package stays partial.
+    const { worldId, collections: worldCollections } = worldOracleCollections;
+    const [worldCollection] = Object.values(worldCollections);
     if (worldCollection) {
-      const worldId = worldCollection._id
-        .replace(/^oracle_collection:/, "")
-        .split("/")[0];
       tree[worldId] = {
         _id: worldId,
         type: "expansion",
         title: worldCollection.name,
-        oracles: worldOracleCollections,
+        oracles: worldCollections,
       } as unknown as Datasworn.Expansion;
     }
-    const worldOracleMaps = parseOraclesIntoMaps(worldOracleCollections, false, tree);
+    const worldOracleMaps = parseOraclesIntoMaps(worldCollections, false, tree);
     oracleMaps = mergeOracleMaps(oracleMaps, worldOracleMaps, tree);
     rootOracleCollectionIds = rootOracleCollectionIds.concat(
-      Object.values(worldOracleCollections)
+      Object.values(worldCollections)
         .filter((oracle) => !oracle.replaces && !oracle.enhances)
         .map((oracle) => oracle._id)
     );
