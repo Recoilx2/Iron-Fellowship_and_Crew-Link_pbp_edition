@@ -1,4 +1,3 @@
-import { type Page } from "@playwright/test";
 import { test, expect } from "./test";
 import {
   campaignUrl,
@@ -12,6 +11,12 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import {
+  clickHexWithTokenTool,
+  expectTokenInHex,
+  openLocationMap,
+  tokenOnMap,
+} from "./token-map";
 
 /**
  * The journey prompt (spec #249, ticket #346): the mounted Frontier
@@ -135,51 +140,6 @@ test.describe("journey prompt on the party token", () => {
     people = [];
   });
 
-  function tokenOnMap(page: Page, tokenName: string) {
-    return page.locator("g.token").filter({ hasText: tokenName });
-  }
-
-  async function expectTokenInHex(
-    page: Page,
-    tokenName: string,
-    hexIndex: number
-  ) {
-    const token = tokenOnMap(page, tokenName);
-    await expect(token).toBeVisible();
-    const hexBox = await page
-      .locator("polygon.hexagon")
-      .nth(hexIndex)
-      .boundingBox();
-    const tokenBox = await token.boundingBox();
-    expect(hexBox).not.toBeNull();
-    expect(tokenBox).not.toBeNull();
-    if (!hexBox || !tokenBox) return;
-    const tokenCenterX = tokenBox.x + tokenBox.width / 2;
-    const tokenCenterY = tokenBox.y + tokenBox.height / 2;
-    expect(tokenCenterX).toBeGreaterThanOrEqual(hexBox.x);
-    expect(tokenCenterX).toBeLessThanOrEqual(hexBox.x + hexBox.width);
-    expect(tokenCenterY).toBeGreaterThanOrEqual(hexBox.y);
-    expect(tokenCenterY).toBeLessThanOrEqual(hexBox.y + hexBox.height);
-  }
-
-  async function openLocationMap(page: Page) {
-    const sections = page.getByRole("tablist", {
-      name: "Campaign sections",
-    });
-    await sections.getByRole("tab", { name: "Locations" }).click();
-    await expect(page.getByText(LOCATION_NAME).first()).toBeVisible();
-    await page.getByText(LOCATION_NAME).first().click();
-    await expect(page.locator("polygon.hexagon").first()).toBeVisible();
-  }
-
-  async function clickHexWithPartyTool(page: Page, hexIndex: number) {
-    await page.getByRole("button", { name: "Place Token" }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "Party" }).click();
-    await page.locator("polygon.hexagon").nth(hexIndex).click();
-  }
-
   // This campaign's channel ids: both database searches below stay
   // inside them.
   async function campaignChannelIds(): Promise<string[]> {
@@ -264,8 +224,8 @@ test.describe("journey prompt on the party token", () => {
       // The GM places the party token, hands it to the player as its
       // holder, and rests on the Chat tab's starting in-character
       // channel: the second user watching the prompt arrive live.
-      await openLocationMap(gmPage);
-      await clickHexWithPartyTool(gmPage, 5);
+      await openLocationMap(gmPage, LOCATION_NAME);
+      await clickHexWithTokenTool(gmPage, "Party", 5);
       await expectTokenInHex(gmPage, "Party", 5);
       await gmPage
         .getByRole("combobox", { name: "Party token holder" })
@@ -284,9 +244,9 @@ test.describe("journey prompt on the party token", () => {
       // The holder opens the same map and moves the party token two
       // hexes along the first row: hexes 5 -> 7 is the setting's N,
       // so the counter resets and only this mover's client posts.
-      await openLocationMap(playerPage);
+      await openLocationMap(playerPage, LOCATION_NAME);
       await expectTokenInHex(playerPage, `Party (${player.tag})`, 5);
-      await clickHexWithPartyTool(playerPage, 7);
+      await clickHexWithTokenTool(playerPage, "Party", 7);
       await expectTokenInHex(playerPage, `Party (${player.tag})`, 7);
 
       // Exactly one prompt naming the move reaches the second user's
@@ -361,11 +321,11 @@ test.describe("journey prompt on the party token", () => {
       await expect(gmDialog).toHaveCount(0);
 
       // Back on the map for the next move: the holder reopens it.
-      await openLocationMap(playerPage);
+      await openLocationMap(playerPage, LOCATION_NAME);
 
       // One more hex (7 -> 8) only takes the fresh counter to 1:
       // no second prompt appears, for either user.
-      await clickHexWithPartyTool(playerPage, 8);
+      await clickHexWithTokenTool(playerPage, "Party", 8);
       await expectTokenInHex(playerPage, `Party (${player.tag})`, 8);
       await expect.poll(async () => journeyCounter()).toBe(1);
       await gmPage.waitForTimeout(2_000);
