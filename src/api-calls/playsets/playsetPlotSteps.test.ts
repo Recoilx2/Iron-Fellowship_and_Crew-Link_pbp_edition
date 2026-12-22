@@ -53,11 +53,22 @@ beforeEach(() => {
         }),
       }),
       select: () => ({
+        // The read chain is thenable, as the real builder is: a
+        // reorder reads every step id the playset holds straight
+        // after the eq.
         eq: () => ({
           in: async () => ({
             data: state.foundIds.map((id) => ({ id })),
             error: null,
           }),
+          then: (
+            onFulfilled: (value: unknown) => unknown,
+            onRejected?: (reason: unknown) => unknown
+          ) =>
+            Promise.resolve({
+              data: state.foundIds.map((id) => ({ id })),
+              error: null,
+            }).then(onFulfilled, onRejected),
         }),
       }),
       update: (payload: Record<string, unknown>) => ({
@@ -108,13 +119,27 @@ describe("playset plot steps API", () => {
   });
 
   it("refuses a reorder that does not name every step, writing nothing", async () => {
-    // The playset holds three steps; the reorder names only two.
-    state.foundIds = ["step-1", "step-2"];
+    // The playset holds three steps; a subset reorder would leave
+    // the unnamed step standing where it was while its neighbours
+    // renumber around it, so it is refused before anything moves.
+    state.foundIds = ["step-1", "step-2", "step-3"];
 
     await expect(
       reorderPlaysetPlotSteps({
         playsetId: "playset-1",
-        orderedPlotStepIds: ["step-2", "step-1", "step-3"],
+        orderedPlotStepIds: ["step-3", "step-1"],
+      })
+    ).rejects.toThrow(/reorder/i);
+    await expect(
+      reorderPlaysetPlotSteps({
+        playsetId: "playset-1",
+        orderedPlotStepIds: [],
+      })
+    ).rejects.toThrow(/reorder/i);
+    await expect(
+      reorderPlaysetPlotSteps({
+        playsetId: "playset-1",
+        orderedPlotStepIds: ["step-3", "step-1", "step-x"],
       })
     ).rejects.toThrow(/reorder/i);
 

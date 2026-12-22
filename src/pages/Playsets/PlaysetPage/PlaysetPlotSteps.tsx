@@ -169,9 +169,7 @@ export function PlaysetPlotSteps(props: { playsetId: string }) {
                 )}
                 <IconButton
                   aria-label={`Move ${step.title} up`}
-                  disabled={
-                    index === 0 || movingId === step.id
-                  }
+                  disabled={index === 0 || movingId !== undefined}
                   onClick={() => handleMove(step, "up")}
                 >
                   <ArrowUpwardIcon />
@@ -179,7 +177,8 @@ export function PlaysetPlotSteps(props: { playsetId: string }) {
                 <IconButton
                   aria-label={`Move ${step.title} down`}
                   disabled={
-                    index === state.steps.length - 1 || movingId === step.id
+                    index === state.steps.length - 1 ||
+                    movingId !== undefined
                   }
                   onClick={() => handleMove(step, "down")}
                 >

@@ -147,12 +147,13 @@ export const deletePlaysetPlotStep = createApiFunction<
 /**
  * Sets each step's sort order from its place in the given order:
  * the first id gets 0, the next 1, and so on (#367). Reordering
- * keeps every step and changes only positions. Every id is checked
- * against the playset before the first write, so a step from
- * another playset (or a truncated list) fails the reorder before
- * anything moves; the writes themselves then apply in order, one
- * row at a time. Row-level security allows the writes only on the
- * caller's own playsets.
+ * keeps every step and changes only positions, so the given order
+ * must name every step the playset holds, each once: every id the
+ * playset holds is read before the first write, and a list that
+ * omits a step, names a stranger's step or repeats one fails the
+ * reorder before anything moves. The writes themselves then apply
+ * in order, one row at a time. Row-level security allows the
+ * writes only on the caller's own playsets.
  */
 export const reorderPlaysetPlotSteps = createApiFunction<
   { playsetId: string; orderedPlotStepIds: string[] },
@@ -160,12 +161,18 @@ export const reorderPlaysetPlotSteps = createApiFunction<
 >(async (params) => {
   const { playsetId, orderedPlotStepIds } = params;
   const client = getSupabaseClient();
-  const { data: found, error: readError } = await client
+  const { data: held, error: readError } = await client
     .from(PLAYSET_PLOT_STEPS_TABLE)
     .select("id")
-    .eq("playset_id", playsetId)
-    .in("id", orderedPlotStepIds);
-  if (readError || !found || found.length !== orderedPlotStepIds.length) {
+    .eq("playset_id", playsetId);
+  const heldIds = new Set((held ?? []).map((row) => row.id));
+  const namesEveryStep =
+    held !== null &&
+    !readError &&
+    new Set(orderedPlotStepIds).size === orderedPlotStepIds.length &&
+    orderedPlotStepIds.length === heldIds.size &&
+    orderedPlotStepIds.every((id) => heldIds.has(id));
+  if (!namesEveryStep) {
     throw readError ?? new Error("Failed to reorder playset plot steps.");
   }
   for (const [index, plotStepId] of orderedPlotStepIds.entries()) {
