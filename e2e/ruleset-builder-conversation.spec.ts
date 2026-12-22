@@ -1,10 +1,10 @@
 import { type Page } from "@playwright/test";
 import { test, expect } from "./test";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   adminClient,
   createPerson,
   deletePerson,
+  resolveEnvFile,
   signInAs,
   stackConfig,
   type E2EPerson,
@@ -55,20 +55,6 @@ import { asRecord as asRec } from "../src/pages/Rulesets/RulesetBuilderPage/asRe
 
 const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4017);
 const TEST_API_KEY = "sk-e2e-builder-conversation-key-001";
-
-/**
- * Where the stack copy's env file is. Playwright runs from the repo
- * root while `ENV_FILE` is written for `supabase/` (which `e2e.sh`
- * enforces and absolutizes before exporting): anchor a relative value
- * at the `supabase/` dir beside the `e2e/` dir instead of the test
- * runner's working directory, so the lookup works from anywhere.
- */
-function resolveEnvFile(value: string): string {
-  if (isAbsolute(value)) {
-    return value;
-  }
-  return resolve(dirname(__dirname), "supabase", basename(value));
-}
 
 test.describe("ruleset builder conversation", () => {
   let config: StackConfig;
