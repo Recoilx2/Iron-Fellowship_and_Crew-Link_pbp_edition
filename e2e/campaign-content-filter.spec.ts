@@ -138,7 +138,11 @@ test.describe("campaign content filter", () => {
     // The sheet's asset picker offers no Devotant: not on its Path
     // tab, and not in its search — while search still finds the
     // unfiltered Demolitionist.
-    await page.getByRole("button", { name: "Add Asset" }).click();
+    // Exact: the sheet also offers "Add Shared Asset" (Starforged
+    // shared assets), which a substring match would hit as well.
+    await page
+      .getByRole("button", { name: "Add Asset", exact: true })
+      .click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await dialog.getByRole("tab", { name: "Path Assets" }).click();
@@ -169,7 +173,9 @@ test.describe("campaign content filter", () => {
     await expect(
       page.getByRole("heading", { name: "Create your Character" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Add Asset" }).click();
+    await page
+      .getByRole("button", { name: "Add Asset", exact: true })
+      .click();
     const createDialog = page.getByRole("dialog");
     await expect(createDialog).toBeVisible();
     await createDialog.getByRole("tab", { name: "Path Assets" }).click();
