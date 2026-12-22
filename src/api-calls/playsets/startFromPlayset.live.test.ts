@@ -492,6 +492,12 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     expect(omenCopy).toBeTruthy();
     expect(weatherCopy.id).not.toBe(seeded.weatherTableId);
     expect(omenCopy.id).not.toBe(seeded.omenTableId);
+    expect(weatherCopy.id).toBe(
+      sha256CopyId(result.worldId, "random_table", seeded.weatherTableId)
+    );
+    expect(omenCopy.id).toBe(
+      sha256CopyId(result.worldId, "random_table", seeded.omenTableId)
+    );
     expect(weatherCopy).toMatchObject({
       shared_with_players: true,
       die_size: 6,
@@ -539,6 +545,11 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     for (const playsetStepId of seeded.plotStepIdsInOrder) {
       expect(copiedStepIds.has(playsetStepId)).toBe(false);
     }
+    expect(stepsInOrder.map((row) => row.id)).toEqual(
+      seeded.plotStepIdsInOrder.map((playsetStepId) =>
+        sha256CopyId(result.worldId, "plot_step", playsetStepId)
+      )
+    );
 
     // Every item's public and GM-only notes copied with their contents.
     const parentNotes = await copiedNotes(result.worldId, "location_id", parentCopy.id);
