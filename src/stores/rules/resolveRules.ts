@@ -34,6 +34,13 @@ export interface ResolveRulesInput {
   ruleset: Datasworn.Ruleset;
   /** The selected expansion packages, in selection order. */
   expansions: ResolveRulesExpansion[];
+  /**
+   * One world's random tables as oracle collections (#369), already
+   * converted by the caller. They join the oracles last, as a root
+   * group of their own, and are absent for a campaign with no world
+   * or a world without tables.
+   */
+  worldOracleCollections?: Record<string, Datasworn.OracleTablesCollection>;
   homebrew: ResolveRulesHomebrew;
   /** The base ruleset's raw setting values, as the catalogue loaded them. */
   settings: Record<string, unknown>;
@@ -67,6 +74,7 @@ export interface ResolvedRules {
 export function resolveRules({
   ruleset,
   expansions,
+  worldOracleCollections,
   homebrew,
   settings,
 }: ResolveRulesInput): ResolvedRules {
@@ -154,6 +162,32 @@ export function resolveRules({
     impacts = { ...impacts, ...expansion.rules?.impacts };
     worldTruths = { ...worldTruths, ...expansion.truths };
   });
+
+  if (worldOracleCollections) {
+    // Rolling resolves oracles through the Datasworn tree (#369):
+    // the world's collections sit under a package named by the world
+    // id they were converted with, the way homebrew oracles sit under
+    // their expansion.
+    const [worldCollection] = Object.values(worldOracleCollections);
+    if (worldCollection) {
+      const worldId = worldCollection._id
+        .replace(/^oracle_collection:/, "")
+        .split("/")[0];
+      tree[worldId] = {
+        _id: worldId,
+        type: "expansion",
+        title: worldCollection.name,
+        oracles: worldOracleCollections,
+      } as unknown as Datasworn.Expansion;
+    }
+    const worldOracleMaps = parseOraclesIntoMaps(worldOracleCollections, false, tree);
+    oracleMaps = mergeOracleMaps(oracleMaps, worldOracleMaps, tree);
+    rootOracleCollectionIds = rootOracleCollectionIds.concat(
+      Object.values(worldOracleCollections)
+        .filter((oracle) => !oracle.replaces && !oracle.enhances)
+        .map((oracle) => oracle._id)
+    );
+  }
 
   ({ moveMaps, oracleMaps } = collectEmbeddedContent(
     moveMaps,

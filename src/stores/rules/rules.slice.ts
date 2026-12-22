@@ -10,6 +10,7 @@ import {
 } from "data/rulesets";
 import { load as loadRuleset } from "data/rulesetCatalogue";
 import { logError } from "functions/errorReference";
+import { convertWorldRandomTablesToOracleCollections } from "functions/convertWorldRandomTablesToOracleCollections";
 import {
   resolveNonLinearMeters,
   resolveRules,
@@ -135,9 +136,29 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
         }
       });
 
+      // The loaded world's random tables roll as oracles (#369): one
+      // collection grouped under the world's name, rebuilt whenever
+      // the tables or the world change. No world, or no tables, adds
+      // no group.
+      const currentWorldState = state.worlds?.currentWorld;
+      const worldTables = Object.values(
+        currentWorldState?.currentWorldRandomTables?.randomTableMap ?? {},
+      );
+      const worldOracleCollections =
+        currentWorldState?.currentWorldId &&
+        currentWorldState.currentWorld?.name &&
+        worldTables.length > 0
+          ? convertWorldRandomTablesToOracleCollections(
+              currentWorldState.currentWorldId,
+              currentWorldState.currentWorld.name,
+              worldTables,
+            )
+          : undefined;
+
       const resolved = resolveRules({
         ruleset: baseRuleset,
         expansions,
+        worldOracleCollections,
         homebrew: {
           nonLinearMeters: collectHomebrewNonLinearMeters(
             expansionIds,
