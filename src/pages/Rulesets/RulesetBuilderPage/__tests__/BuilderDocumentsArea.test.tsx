@@ -11,6 +11,7 @@ import { ThemeProvider, createTheme } from "@mui/material";
 const listBuilderDocuments = vi.hoisted(() => vi.fn());
 const uploadBuilderDocument = vi.hoisted(() => vi.fn());
 const removeBuilderDocument = vi.hoisted(() => vi.fn());
+const logError = vi.hoisted(() => vi.fn());
 
 // The storage calls are the boundary this suite mocks; the file rules
 // (types, cap, messages) stay the real client's, as page tests keep the
@@ -24,6 +25,11 @@ vi.mock("api-calls/rulesets/builderDocuments", async (importOriginal) => {
     uploadBuilderDocument,
     removeBuilderDocument,
   };
+});
+vi.mock("functions/errorReference", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("functions/errorReference")>();
+  return { ...actual, logError };
 });
 
 import { PDF_NO_TEXT_MESSAGE } from "api-calls/rulesets/pdfText";
@@ -207,6 +213,7 @@ describe("BuilderDocumentsArea", () => {
 
     expect(view.textContent).toContain(PDF_NO_TEXT_MESSAGE);
     expect(view.textContent).not.toContain("Error uploading document.");
+    expect(logError).not.toHaveBeenCalled();
   });
 
   it("keeps other upload failures generic", async () => {
@@ -223,6 +230,10 @@ describe("BuilderDocumentsArea", () => {
 
     expect(view.textContent).toContain("Error uploading document.");
     expect(view.textContent).not.toContain("storage exploded");
+    expect(logError).toHaveBeenCalledWith(
+      "BuilderDocumentsArea",
+      expect.any(Error)
+    );
   });
 
   it("offers PDF files in the picker", async () => {
