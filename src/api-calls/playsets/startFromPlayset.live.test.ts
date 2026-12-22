@@ -1,0 +1,582 @@
+import { afterEach, describe, expect, it } from "vitest";
+
+import { CampaignType } from "api-calls/campaign/_campaign.type";
+import { encodeNoteContent } from "api-calls/notes/noteContent";
+import { createPlaysetLocation } from "api-calls/playsets/createPlaysetLocation";
+import { createPlaysetLore } from "api-calls/playsets/createPlaysetLore";
+import { createPlaysetNPC } from "api-calls/playsets/createPlaysetNPC";
+import { ensurePlaysetLocationNotes } from "api-calls/playsets/ensurePlaysetLocationNotes";
+import { ensurePlaysetLoreNotes } from "api-calls/playsets/ensurePlaysetLoreNotes";
+import { ensurePlaysetNPCNotes } from "api-calls/playsets/ensurePlaysetNPCNotes";
+import { setPlaysetLocationGMDetails } from "api-calls/playsets/setPlaysetLocationGMDetails";
+import { setPlaysetNPCGMDetails } from "api-calls/playsets/setPlaysetNPCGMDetails";
+import { startFromPlayset } from "api-calls/playsets/startFromPlayset";
+import { updatePlaysetLocation } from "api-calls/playsets/updatePlaysetLocation";
+import {
+  adminClient,
+  createPerson,
+  deletePerson,
+  grantMembership,
+  liveStackConfig,
+  personClient,
+  type LivePerson,
+  type LiveStackConfig,
+} from "api-calls/testing/liveHarness";
+import {
+  insertPlaysetAs,
+  readAsAdmin,
+  setNoteContentAs,
+  signSingletonInAs,
+  signSingletonOut,
+} from "api-calls/testing/playsetLiveHarness";
+
+const config = liveStackConfig();
+
+interface SeededPlayset {
+  playsetId: string;
+  parentLocationId: string;
+  childLocationId: string;
+  npcId: string;
+  loreId: string;
+  contents: Record<string, string>;
+}
+
+// Seam under test: starting a campaign from a playset (#371). A GM who
+// did not create the playset starts from it through
+// startFromPlayset and gets a campaign linked to a new world holding
+// copies of its locations (hex maps and parents remapped), NPCs (voice
+// and last location remapped), lore, GM details, public and GM-only
+// notes with their contents, sharing flags and introduction. The copy
+// is independent in both directions, two starts give two worlds, and
+// a failure leaves no campaign or world behind.
+describe.skipIf(!config)("starting a campaign from a playset", () => {
+  const cfg = config as LiveStackConfig;
+  let people: LivePerson[] = [];
+  let playsetIds: string[] = [];
+  let campaignIds: string[] = [];
+  let worldIds: string[] = [];
+
+  const track = (person: LivePerson) => {
+    people.push(person);
+    return person;
+  };
+
+  const trackStart = (result: { campaignId: string; worldId: string }) => {
+    campaignIds.push(result.campaignId);
+    worldIds.push(result.worldId);
+    return result;
+  };
+
+  afterEach(async () => {
+    await signSingletonOut().catch(() => {});
+    if (worldIds.length > 0) {
+      await adminClient(cfg).from("worlds").delete().in("id", worldIds);
+      worldIds = [];
+    }
+    if (campaignIds.length > 0) {
+      await adminClient(cfg)
+        .from("campaigns")
+        .delete()
+        .in("id", campaignIds);
+      campaignIds = [];
+    }
+    if (playsetIds.length > 0) {
+      await adminClient(cfg).from("playsets").delete().in("id", playsetIds);
+      playsetIds = [];
+    }
+    await Promise.all(
+      people.map((person) => deletePerson(cfg, person.userId).catch(() => {}))
+    );
+    people = [];
+  });
+
+  const encoded = (text: string) =>
+    encodeNoteContent(new TextEncoder().encode(text));
+
+  async function seedPlayset(creator: LivePerson): Promise<SeededPlayset> {
+    const playsetId = await insertPlaysetAs(
+      creator,
+      "Harbour Playset",
+      playsetIds
+    );
+    const { error: introError } = await creator.client
+      .from("playsets")
+      .update({
+        description: "A harbour mystery",
+        introduction: "Welcome to the harbour.",
+      })
+      .eq("id", playsetId);
+    if (introError) throw introError;
+
+    const contents = {
+      parentPublic: encoded("parent public note"),
+      parentGm: encoded("parent gm note"),
+      childPublic: encoded("child public note"),
+      childGm: encoded("child gm note"),
+      npcPublic: encoded("npc public note"),
+      npcGm: encoded("npc gm note"),
+      lorePublic: encoded("lore public note"),
+      loreGm: encoded("lore gm note"),
+    };
+
+    await signSingletonInAs(creator);
+    const parent = await createPlaysetLocation({
+      playsetId,
+      name: "Harbour Town",
+      imageFilenames: ["harbour.png"],
+      mapBackgroundImageFilename: "harbour-map.png",
+      sharedWithPlayers: true,
+      mapRows: 4,
+      mapCols: 5,
+      mapHexSize: 42,
+    });
+    const child = await createPlaysetLocation({
+      playsetId,
+      name: "Lighthouse",
+      parentLocationId: parent.id,
+      sharedWithPlayers: false,
+    });
+    // The parent's hex map names the child in one cell.
+    await updatePlaysetLocation({
+      locationId: parent.id,
+      map: {
+        "0": {
+          "1": { type: "location", locationIds: [child.id] },
+          "2": { type: "path" },
+          "3": null,
+        },
+      },
+    });
+    await setPlaysetLocationGMDetails({
+      locationId: parent.id,
+      fields: { danger: "low" },
+      descriptor: "A busy harbour",
+      trouble: "The tide floods the lower streets",
+      locationFeatures: "Old lighthouse",
+    });
+
+    const npc = await createPlaysetNPC({
+      playsetId,
+      name: "Miri",
+      imageFilenames: ["miri.png"],
+      voice: "Low and unhurried",
+      pronouns: "she/her",
+      species: "Human",
+      callsign: "Lantern",
+      sharedWithPlayers: false,
+      lastLocationId: child.id,
+    });
+    await setPlaysetNPCGMDetails({
+      npcId: npc.id,
+      goal: "Keep the harbour lights lit",
+      role: "Harbour master",
+      descriptor: "Salt-stained coat",
+      disposition: "Wary",
+      activity: "Patrolling the quay",
+      firstLook: "A lantern over one shoulder",
+      revealedAspect: "She was once a pirate",
+    });
+
+    const lore = await createPlaysetLore({
+      playsetId,
+      name: "The Sunken Vault",
+      imageFilenames: ["vault.png"],
+      sharedWithPlayers: false,
+      tags: ["harbour", "old"],
+    });
+
+    const parentNotes = await ensurePlaysetLocationNotes({
+      playsetId,
+      locationId: parent.id,
+    });
+    await setNoteContentAs(creator, parentNotes.publicNoteId, contents.parentPublic);
+    await setNoteContentAs(creator, parentNotes.gmNoteId, contents.parentGm);
+    const childNotes = await ensurePlaysetLocationNotes({
+      playsetId,
+      locationId: child.id,
+    });
+    await setNoteContentAs(creator, childNotes.publicNoteId, contents.childPublic);
+    await setNoteContentAs(creator, childNotes.gmNoteId, contents.childGm);
+    const npcNotes = await ensurePlaysetNPCNotes({
+      playsetId,
+      npcId: npc.id,
+    });
+    await setNoteContentAs(creator, npcNotes.publicNoteId, contents.npcPublic);
+    await setNoteContentAs(creator, npcNotes.gmNoteId, contents.npcGm);
+    const loreNotes = await ensurePlaysetLoreNotes({
+      playsetId,
+      loreId: lore.id,
+    });
+    await setNoteContentAs(creator, loreNotes.publicNoteId, contents.lorePublic);
+    await setNoteContentAs(creator, loreNotes.gmNoteId, contents.loreGm);
+
+    return {
+      playsetId,
+      parentLocationId: parent.id,
+      childLocationId: child.id,
+      npcId: npc.id,
+      loreId: lore.id,
+      contents,
+    };
+  }
+
+  async function noteContentOf(noteId: string) {
+    const rows = await readAsAdmin(cfg, "world_note_contents", "note_id", noteId);
+    expect(rows).toHaveLength(1);
+    return rows[0].content;
+  }
+
+  async function copiedNotes(worldId: string, column: string, itemId: string) {
+    const rows = await readAsAdmin(cfg, "world_notes", column, itemId);
+    const inWorld = rows.filter((row) => row.world_id === worldId);
+    expect(inWorld).toHaveLength(2);
+    const bySide = new Map(inWorld.map((row) => [row.gm_only, row]));
+    return { pub: bySide.get(false), gm: bySide.get(true) };
+  }
+
+  it("copies a non-creator's playset into a new world with every id remapped", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const gm = track(await createPerson(cfg, "starting-gm"));
+    const player = track(await createPerson(cfg, "player"));
+    const seeded = await seedPlayset(creator);
+
+    await signSingletonInAs(gm);
+    const result = trackStart(
+      await startFromPlayset({
+        playsetId: seeded.playsetId,
+        campaignName: "Harbour Campaign",
+        campaignType: CampaignType.Guided,
+        rulesetId: "classic",
+      })
+    );
+
+    const campaigns = await readAsAdmin(cfg, "campaigns", "id", result.campaignId);
+    expect(campaigns).toHaveLength(1);
+    expect(campaigns[0]).toMatchObject({
+      name: "Harbour Campaign",
+      type: "guided",
+      ruleset_id: "classic",
+      world_id: result.worldId,
+      created_by: gm.userId,
+    });
+    // The campaign came through the create-campaign path (#284): its
+    // founder membership and starting channels bootstrapped with it.
+    const members = await readAsAdmin(
+      cfg,
+      "campaign_members",
+      "campaign_id",
+      result.campaignId
+    );
+    expect(members).toEqual([
+      expect.objectContaining({ user_id: gm.userId, role: "player" }),
+    ]);
+    const channels = await readAsAdmin(
+      cfg,
+      "chat_channels",
+      "campaign_id",
+      result.campaignId
+    );
+    expect(channels).toHaveLength(2);
+    expect(channels.map((row) => row.name).sort()).toEqual([
+      "In character",
+      "Out of character",
+    ]);
+    expect(channels.every((row) => row.is_starting)).toBe(true);
+
+    const worlds = await readAsAdmin(cfg, "worlds", "id", result.worldId);
+    expect(worlds).toHaveLength(1);
+    expect(worlds[0].name).toBe("Harbour Playset");
+    // The playset description is plain text, but worlds.description
+    // holds a base64 Yjs document, so the copy leaves it null like
+    // any app-created world (review of PR #647).
+    expect(worlds[0].description).toBeNull();
+    // The world's setting follows the campaign's ruleset profile, as
+    // every app-created world does (#277).
+    expect(worlds[0].setting_key).toBe("ironlands");
+    expect(worlds[0].introduction).toBe("Welcome to the harbour.");
+    expect(worlds[0].owner_ids).toEqual([gm.userId]);
+
+    const locations = await readAsAdmin(cfg, "world_locations", "world_id", result.worldId);
+    expect(locations).toHaveLength(2);
+    const parentCopy = locations.find((row) => row.name === "Harbour Town");
+    const childCopy = locations.find((row) => row.name === "Lighthouse");
+    expect(parentCopy).toBeTruthy();
+    expect(childCopy).toBeTruthy();
+    expect(parentCopy.id).not.toBe(seeded.parentLocationId);
+    expect(childCopy.id).not.toBe(seeded.childLocationId);
+    // Sharing flags keep their values, and the child's parent names the
+    // copied parent, never the playset row.
+    expect(parentCopy.shared_with_players).toBe(true);
+    expect(childCopy.shared_with_players).toBe(false);
+    // Image filenames stay behind until #373 copies the files: a
+    // playset filename names nothing under the new world's folders.
+    expect(parentCopy.image_filenames).toEqual([]);
+    expect(parentCopy.map_background_image_filename).toBeNull();
+    expect(parentCopy).toMatchObject({
+      map_rows: 4,
+      map_cols: 5,
+      map_hex_size: 42,
+    });
+    expect(childCopy.parent_location_id).toBe(parentCopy.id);
+    expect(parentCopy.parent_location_id).toBeNull();
+    // The hex map cell names the copied child; the path and empty
+    // cells ride through unchanged.
+    expect(parentCopy.map["0"]["1"]).toEqual({
+      type: "location",
+      locationIds: [childCopy.id],
+    });
+    expect(parentCopy.map["0"]["2"]).toEqual({ type: "path" });
+    expect(parentCopy.map["0"]["3"]).toBeNull();
+
+    const locationDetails = await readAsAdmin(
+      cfg,
+      "world_location_gm_details",
+      "location_id",
+      parentCopy.id
+    );
+    expect(locationDetails).toHaveLength(1);
+    expect(locationDetails[0]).toMatchObject({
+      fields: { danger: "low" },
+      descriptor: "A busy harbour",
+      trouble: "The tide floods the lower streets",
+      location_features: "Old lighthouse",
+    });
+
+    const npcs = await readAsAdmin(cfg, "world_npcs", "world_id", result.worldId);
+    expect(npcs).toHaveLength(1);
+    expect(npcs[0].id).not.toBe(seeded.npcId);
+    expect(npcs[0]).toMatchObject({
+      name: "Miri",
+      image_filenames: [],
+      voice: "Low and unhurried",
+      pronouns: "she/her",
+      species: "Human",
+      callsign: "Lantern",
+      shared_with_players: false,
+      last_location_id: childCopy.id,
+    });
+    const npcDetails = await readAsAdmin(
+      cfg,
+      "world_npc_gm_details",
+      "npc_id",
+      npcs[0].id
+    );
+    expect(npcDetails).toHaveLength(1);
+    expect(npcDetails[0]).toMatchObject({
+      goal: "Keep the harbour lights lit",
+      role: "Harbour master",
+      descriptor: "Salt-stained coat",
+      disposition: "Wary",
+      activity: "Patrolling the quay",
+      first_look: "A lantern over one shoulder",
+      revealed_aspect: "She was once a pirate",
+    });
+
+    const loreRows = await readAsAdmin(cfg, "world_lore", "world_id", result.worldId);
+    expect(loreRows).toHaveLength(1);
+    expect(loreRows[0].id).not.toBe(seeded.loreId);
+    expect(loreRows[0]).toMatchObject({
+      name: "The Sunken Vault",
+      image_filenames: [],
+      shared_with_players: false,
+      tags: ["harbour", "old"],
+    });
+
+    // Every item's public and GM-only notes copied with their contents.
+    const parentNotes = await copiedNotes(result.worldId, "location_id", parentCopy.id);
+    expect(await noteContentOf(parentNotes.pub.id)).toBe(seeded.contents.parentPublic);
+    expect(await noteContentOf(parentNotes.gm.id)).toBe(seeded.contents.parentGm);
+    const childNotes = await copiedNotes(result.worldId, "location_id", childCopy.id);
+    expect(await noteContentOf(childNotes.pub.id)).toBe(seeded.contents.childPublic);
+    expect(await noteContentOf(childNotes.gm.id)).toBe(seeded.contents.childGm);
+    const npcNotes = await copiedNotes(result.worldId, "npc_id", npcs[0].id);
+    expect(await noteContentOf(npcNotes.pub.id)).toBe(seeded.contents.npcPublic);
+    expect(await noteContentOf(npcNotes.gm.id)).toBe(seeded.contents.npcGm);
+    const loreNotes = await copiedNotes(result.worldId, "lore_id", loreRows[0].id);
+    expect(await noteContentOf(loreNotes.pub.id)).toBe(seeded.contents.lorePublic);
+    expect(await noteContentOf(loreNotes.gm.id)).toBe(seeded.contents.loreGm);
+
+    // GM-only stays GM-only in the copy: a campaign player reads the
+    // shared parent location and its public note, but neither the
+    // unshared child nor any GM-only note.
+    await grantMembership(cfg, result.campaignId, player.userId, "player");
+    const { data: playerLocations } = await player.client
+      .from("world_locations")
+      .select("id")
+      .eq("world_id", result.worldId);
+    expect((playerLocations ?? []).map((row) => row.id)).toEqual([parentCopy.id]);
+    const { data: playerNotes, error: playerNotesError } = await player.client
+      .from("world_notes")
+      .select("id,gm_only")
+      .eq("world_id", result.worldId);
+    expect(playerNotesError).toBeNull();
+    expect(playerNotes ?? []).toEqual([
+      expect.objectContaining({ id: parentNotes.pub.id, gm_only: false }),
+    ]);
+  });
+
+  it("keeps the copy independent both ways, and two starts give two worlds", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const gm = track(await createPerson(cfg, "starting-gm"));
+    const seeded = await seedPlayset(creator);
+
+    await signSingletonInAs(gm);
+    const first = trackStart(
+      await startFromPlayset({
+        playsetId: seeded.playsetId,
+        campaignName: "First Harbour",
+        campaignType: CampaignType.Guided,
+      })
+    );
+    const second = trackStart(
+      await startFromPlayset({
+        playsetId: seeded.playsetId,
+        campaignName: "Second Harbour",
+        campaignType: CampaignType.Guided,
+        rulesetId: "starforged",
+      })
+    );
+    expect(second.worldId).not.toBe(first.worldId);
+    expect(second.campaignId).not.toBe(first.campaignId);
+    // A starforged start lands in the Forge setting, like any
+    // app-created world under that ruleset (#277).
+    const secondWorlds = await readAsAdmin(cfg, "worlds", "id", second.worldId);
+    expect(secondWorlds[0].setting_key).toBe("the_forge");
+    const secondCampaigns = await readAsAdmin(
+      cfg,
+      "campaigns",
+      "id",
+      second.campaignId
+    );
+    expect(secondCampaigns[0].ruleset_id).toBe("starforged");
+
+    const firstLocations = await readAsAdmin(
+      cfg,
+      "world_locations",
+      "world_id",
+      first.worldId
+    );
+    const secondLocations = await readAsAdmin(
+      cfg,
+      "world_locations",
+      "world_id",
+      second.worldId
+    );
+    expect(firstLocations).toHaveLength(2);
+    expect(secondLocations).toHaveLength(2);
+    const firstIds = new Set(firstLocations.map((row) => row.id));
+    for (const row of secondLocations) {
+      expect(firstIds.has(row.id)).toBe(false);
+    }
+
+    // Changing the copy leaves the playset unchanged.
+    const firstParent = firstLocations.find((row) => row.name === "Harbour Town");
+    const { error: renameError } = await adminClient(cfg)
+      .from("world_locations")
+      .update({ name: "Renamed Copy" })
+      .eq("id", firstParent.id);
+    expect(renameError).toBeNull();
+    const playsetParent = await readAsAdmin(
+      cfg,
+      "playset_locations",
+      "id",
+      seeded.parentLocationId
+    );
+    expect(playsetParent[0].name).toBe("Harbour Town");
+
+    // Changing the playset afterwards leaves the world unchanged.
+    const { error: playsetRenameError } = await adminClient(cfg)
+      .from("playset_locations")
+      .update({ name: "Renamed Playset Location" })
+      .eq("id", seeded.parentLocationId);
+    expect(playsetRenameError).toBeNull();
+    const renamedCopy = await readAsAdmin(
+      cfg,
+      "world_locations",
+      "id",
+      firstParent.id
+    );
+    expect(renamedCopy[0].name).toBe("Renamed Copy");
+    const secondParent = secondLocations.find((row) => row.name === "Harbour Town");
+    expect(secondParent).toBeTruthy();
+  });
+
+  it("leaves no campaign or world behind when the start fails", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const gm = track(await createPerson(cfg, "starting-gm"));
+    const seeded = await seedPlayset(creator);
+
+    // Count only this test's rows: the live files run in parallel and
+    // create and delete campaigns and worlds throughout, so whole
+    // table counts race with them (review of PR #647).
+    const doomedNames = [
+      "Doomed Campaign",
+      "Doomed Ruleset",
+      "Doomed Midcopy",
+    ];
+    const scopedCounts = async () => {
+      const { count: campaignCount, error: campaignError } =
+        await adminClient(cfg)
+          .from("campaigns")
+          .select("id", { count: "exact", head: true })
+          .eq("created_by", gm.userId)
+          .in("name", doomedNames);
+      if (campaignError) throw campaignError;
+      const { count: worldCount, error: worldError } = await adminClient(cfg)
+        .from("worlds")
+        .select("id", { count: "exact", head: true })
+        .contains("owner_ids", [gm.userId])
+        .eq("name", "Harbour Playset");
+      if (worldError) throw worldError;
+      return { campaigns: campaignCount, worlds: worldCount };
+    };
+    const before = await scopedCounts();
+
+    // Signed out, the RPC refuses outright: the copy reads playset
+    // contents its caller could never read directly, so anon gets no
+    // execute on it at all.
+    const anon = personClient(cfg);
+    const { error: anonError } = await anon.rpc("start_campaign_from_playset", {
+      pid: seeded.playsetId,
+      cname: "Anon Campaign",
+      ctype: "guided",
+      cruleset: "classic",
+    });
+    expect(anonError?.code).toBe("42501");
+
+    await signSingletonInAs(gm);
+    await expect(
+      startFromPlayset({
+        playsetId: "no-such-playset",
+        campaignName: "Doomed Campaign",
+        campaignType: CampaignType.Guided,
+      })
+    ).rejects.toThrow();
+    await expect(
+      startFromPlayset({
+        playsetId: seeded.playsetId,
+        campaignName: "Doomed Ruleset",
+        campaignType: CampaignType.Guided,
+        rulesetId: "no-such-ruleset",
+      })
+    ).rejects.toThrow();
+
+    // A failure mid-copy (after the campaign and world rows exist)
+    // rolls both back: a malformed hex map makes the location copy
+    // throw inside the same transaction.
+    const { error: breakError } = await adminClient(cfg)
+      .from("playset_locations")
+      .update({ map: "not-a-hex-map" })
+      .eq("id", seeded.parentLocationId);
+    expect(breakError).toBeNull();
+    await expect(
+      startFromPlayset({
+        playsetId: seeded.playsetId,
+        campaignName: "Doomed Midcopy",
+        campaignType: CampaignType.Guided,
+      })
+    ).rejects.toThrow();
+
+    expect(await scopedCounts()).toEqual(before);
+  });
+});
