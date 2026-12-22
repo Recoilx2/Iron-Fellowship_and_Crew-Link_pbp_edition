@@ -145,13 +145,10 @@ test.describe("party panel next to an open location map", () => {
   async function panelBesideMap(page: Page) {
     const all = panels(page);
     await expect(all).toHaveCount(2);
-    const hexBox = await page
-      .locator("polygon.hexagon")
-      .first()
-      .boundingBox();
+    const hexBox = await page.locator("polygon.hexagon").first().boundingBox(); // eslint-disable-line no-restricted-syntax -- static map geometry once the hexagon is visible and both panels exist
     expect(hexBox).not.toBeNull();
     for (let i = 0; i < (await all.count()); i++) {
-      const box = await all.nth(i).boundingBox();
+      const box = await all.nth(i).boundingBox(); // eslint-disable-line no-restricted-syntax -- static panel geometry once the map and both panels are settled
       if (
         box &&
         hexBox &&
