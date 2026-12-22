@@ -8,9 +8,10 @@
 -- rows kept) and its plot steps (order, summaries and GM-only
 -- details kept, done flags cleared: a step the playset marked done
 -- starts undone in play). Image filenames are still not copied;
--- see the file above for the rest of the copy and for why the copy
--- runs as SECURITY DEFINER: a starter who did not create the
--- playset may not read its content rows directly, so this function
+-- see 20270107000000_start_campaign_from_playset.sql for the rest
+-- of the copy and for why the copy runs as SECURITY DEFINER: a
+-- starter who did not create the playset may not read its content
+-- rows directly, so this function
 -- reads them as the function owner, and every copied id is derived
 -- from the new world's id, the item kind and the playset row's id
 -- (private.playset_copy_id, redefined here unchanged). Signed out,
