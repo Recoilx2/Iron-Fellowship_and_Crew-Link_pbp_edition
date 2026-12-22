@@ -1,3 +1,5 @@
+import { definedColumns } from "api-calls/definedColumns";
+import { isNumberOrNull } from "functions/isNumberOrNull";
 import { isRecord } from "functions/isRecord";
 import {
   checkRanges,
@@ -54,18 +56,10 @@ const randomTableFieldToColumn: Record<keyof RandomTableInput, string> = {
 export function randomTableInputToColumns(
   input: RandomTableInput
 ): Record<string, unknown> {
-  const columns: Record<string, unknown> = {};
-  for (const [field, column] of Object.entries(randomTableFieldToColumn)) {
-    const value = (input as Record<string, unknown>)[field];
-    if (value !== undefined) {
-      columns[column] = value;
-    }
-  }
-  return columns;
-}
-
-function isNumberOrNull(value: unknown): value is number | null {
-  return value === null || typeof value === "number";
+  return definedColumns(
+    input as Record<string, unknown>,
+    randomTableFieldToColumn
+  );
 }
 
 function isRandomTableRows(value: unknown): value is RandomTableRow[] {

@@ -31,6 +31,7 @@ const state = {
   insertedInto: [] as string[],
   payloads: [] as Record<string, unknown>[],
   updatedPayloads: [] as Record<string, unknown>[],
+  storedRow: createdRow as typeof createdRow,
 };
 
 const mockedGetSupabaseClient = vi.mocked(getSupabaseClient);
@@ -39,6 +40,7 @@ beforeEach(() => {
   state.insertedInto = [];
   state.payloads = [];
   state.updatedPayloads = [];
+  state.storedRow = createdRow;
   vi.clearAllMocks();
   mockedGetSupabaseClient.mockReturnValue({
     from: (table: string) => ({
@@ -53,7 +55,7 @@ beforeEach(() => {
       }),
       select: () => ({
         eq: () => ({
-          maybeSingle: async () => ({ data: createdRow, error: null }),
+          maybeSingle: async () => ({ data: state.storedRow, error: null }),
         }),
       }),
       update: (payload: Record<string, unknown>) => ({
@@ -101,6 +103,50 @@ describe("world random tables API", () => {
     ).rejects.toThrow(/overlap/i);
 
     expect(mockedGetSupabaseClient).not.toHaveBeenCalled();
+    expect(state.updatedPayloads).toEqual([]);
+  });
+
+  it("checks a rows-only update against the stored die size and writes only the rows", async () => {
+    // The stored table is a d6; rows ending at 6 pass only when the
+    // stored die size is fetched (against the d100 default they
+    // would leave a gap).
+    const rows = [
+      { low: 1, high: 2, result: "Calm" },
+      { low: 3, high: 6, result: "Storm" },
+    ];
+    await expect(
+      updateWorldRandomTable({ randomTableId: "table-1", rows })
+    ).resolves.toEqual(createdRow);
+
+    expect(state.updatedPayloads).toEqual([{ rows }]);
+  });
+
+  it("refuses clearing the die size of a d6 table to the d100 default, naming the gap, and writes nothing", async () => {
+    // The stored rows end at 6; clearing the die size makes it a
+    // d100 with rows 7-100 missing. Only the fetched stored rows
+    // catch this.
+    await expect(
+      updateWorldRandomTable({
+        randomTableId: "table-1",
+        dieSize: null,
+      })
+    ).rejects.toThrow(/gap/i);
+
+    expect(state.updatedPayloads).toEqual([]);
+  });
+
+  it("refuses a die-size-only update whose stored rows overlap, naming it, and writes nothing", async () => {
+    state.storedRow = {
+      ...createdRow,
+      rows: [
+        { low: 1, high: 3, result: "Calm" },
+        { low: 3, high: 6, result: "Storm" },
+      ],
+    };
+    await expect(
+      updateWorldRandomTable({ randomTableId: "table-1", dieSize: 6 })
+    ).rejects.toThrow(/overlap/i);
+
     expect(state.updatedPayloads).toEqual([]);
   });
 

@@ -68,8 +68,8 @@ CREATE INDEX IF NOT EXISTS world_random_tables_by_world
 
 ALTER TABLE public.world_random_tables ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "world_random_tables_select_gm_or_shared" ON public.world_random_tables;
-CREATE POLICY "world_random_tables_select_gm_or_shared" ON public.world_random_tables
+DROP POLICY IF EXISTS "world_random_tables_select_shared_or_gm" ON public.world_random_tables;
+CREATE POLICY "world_random_tables_select_shared_or_gm" ON public.world_random_tables
   FOR SELECT TO authenticated USING (
     private.is_world_gm(world_id)
     OR (shared_with_players AND private.is_world_viewer(world_id))

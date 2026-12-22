@@ -26,6 +26,17 @@ const tablesFile = () => {
 
 const text = () => readFileSync(join(dir, tablesFile()), "utf8");
 
+// One policy's own CREATE POLICY statement, up to its terminating
+// semicolon, so a predicate can never be matched across into a
+// following policy.
+const policyBody = (sql, name) => {
+  const match = sql.match(
+    new RegExp(`CREATE POLICY "${name}"[\\s\\S]*?;`, "i")
+  );
+  assert.ok(match, `no CREATE POLICY named ${name}`);
+  return match[0];
+};
+
 describe("world random tables migration (#390)", () => {
   it("follows the <UTC timestamp>_<short-name>.sql convention on a later stamp", () => {
     assert.match(tablesFile(), /^\d{14}_world_random_tables\.sql$/);
@@ -77,27 +88,46 @@ describe("world random tables migration (#390)", () => {
       !/\bTO\s+(anon|PUBLIC)\b/i.test(sql),
       "world_random_tables names the anon role or PUBLIC"
     );
-    assert.ok(
-      /FOR SELECT[\s\S]*?private\.is_world_gm\(world_id\)[\s\S]*?shared_with_players\s+AND\s+private\.is_world_viewer\(world_id\)/i.test(
-        sql
-      ),
+    const select = policyBody(sql, "world_random_tables_select_shared_or_gm");
+    assert.match(select, /\bFOR SELECT\b/i);
+    assert.match(
+      select,
+      /private\.is_world_gm\(world_id\)[\s\S]*?shared_with_players\s+AND\s+private\.is_world_viewer\(world_id\)/i,
       "the select policy does not admit world GMs and shared-row viewers"
     );
     for (const op of ["INSERT", "UPDATE", "DELETE"]) {
-      assert.ok(
-        new RegExp(`FOR ${op}\\b[\\s\\S]*?private\\.is_world_gm\\(world_id\\)`, "i").test(
-          sql
-        ),
+      const body = policyBody(sql, `world_random_tables_${op.toLowerCase()}_gm`);
+      assert.match(
+        body,
+        new RegExp(`\\bFOR ${op}\\b`, "i"),
+        `the ${op} policy is not a FOR ${op} policy`
+      );
+      assert.match(
+        body,
+        /private\.is_world_gm\(world_id\)/i,
         `${op} on world_random_tables does not require a world GM`
       );
     }
+    // UPDATE must require a GM on both sides: existing rows and the
+    // row as written.
+    const update = policyBody(sql, "world_random_tables_update_gm");
+    assert.equal(
+      update.match(/private\.is_world_gm\(world_id\)/gi)?.length,
+      2,
+      "the update policy does not require a world GM in USING and WITH CHECK"
+    );
   });
 
   it("refuses moving a random table to another world", () => {
     const sql = text();
     assert.match(
       sql,
-      /CREATE TRIGGER\s+world_random_tables_world_immutable/i,
+      /CREATE OR REPLACE FUNCTION\s+private\.reject_world_random_table_world_change\(\)[\s\S]*?OLD\.world_id IS DISTINCT FROM NEW\.world_id[\s\S]*?RAISE EXCEPTION 'a world random table cannot move to another world'/i,
+      "the immutability function does not refuse a world_id change"
+    );
+    assert.match(
+      sql,
+      /CREATE TRIGGER\s+world_random_tables_world_immutable[\s\S]*?BEFORE UPDATE OF world_id ON public\.world_random_tables[\s\S]*?EXECUTE FUNCTION private\.reject_world_random_table_world_change\(\)/i,
       "no guard refuses moving a random table to another world"
     );
   });

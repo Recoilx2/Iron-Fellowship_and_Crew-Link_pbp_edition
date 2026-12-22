@@ -9,6 +9,8 @@
  * backend-free.
  */
 
+import { definedColumns } from "api-calls/definedColumns";
+import { isNumberOrNull } from "functions/isNumberOrNull";
 import { isRecord } from "functions/isRecord";
 import {
   randomTableInputToColumns,
@@ -206,10 +208,6 @@ export interface PlaysetNPCGMDetailsTableRow {
 
 function isStringOrNull(value: unknown): value is string | null {
   return value === null || typeof value === "string";
-}
-
-function isNumberOrNull(value: unknown): value is number | null {
-  return value === null || typeof value === "number";
 }
 
 function isBooleanOrNull(value: unknown): value is boolean | null {
@@ -603,14 +601,7 @@ export function definedPlaysetColumns(
   input: Record<string, unknown>,
   fieldToColumn: Record<string, string>
 ): Record<string, unknown> {
-  const columns: Record<string, unknown> = {};
-  for (const [field, column] of Object.entries(fieldToColumn)) {
-    const value = input[field];
-    if (value !== undefined) {
-      columns[column] = value;
-    }
-  }
-  return columns;
+  return definedColumns(input, fieldToColumn);
 }
 
 /** The location columns one input names; fields left undefined stay unsent. */
