@@ -29,6 +29,29 @@ export function isBuilderPath(pathname: string): boolean {
   return (BUILDER_PATHS as readonly string[]).includes(pathname);
 }
 
+// -- Target kind (#487, decision #359) --------------------------------------
+
+/**
+ * Which kind of target a builder conversation belongs to: the one
+ * builder serves a ruleset or a playset, exactly one per conversation.
+ * A chat request may name the kind; the server refuses a kind that
+ * does not match the conversation's own target, exactly as it refuses
+ * a conversation the caller cannot read.
+ */
+export type BuilderTargetKind = "ruleset" | "playset";
+
+/** Every target kind a chat request may name. */
+export const BUILDER_TARGET_KINDS = ["ruleset", "playset"] as const;
+
+/** True when the value is a target kind a chat request may name. */
+export function isBuilderTargetKind(
+  value: unknown,
+): value is BuilderTargetKind {
+  return (
+    value === "ruleset" || value === "playset"
+  );
+}
+
 // -- Proposals (ticket #319, decision #309) ---------------------------------
 
 /**

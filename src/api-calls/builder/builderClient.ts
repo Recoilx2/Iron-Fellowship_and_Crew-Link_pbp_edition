@@ -68,6 +68,11 @@ export async function fetchBuilderModels(
 export async function streamBuilderChat(args: {
   conversationId: string;
   message: string;
+  /**
+   * Which kind of target the conversation belongs to (a ruleset or a
+   * playset, #487); omitted, the server reads it from the conversation.
+   */
+  targetKind?: "ruleset" | "playset";
   /** The picker's chosen model; omitted to use the server's fallback. */
   model?: string;
   /**
@@ -79,12 +84,13 @@ export async function streamBuilderChat(args: {
   signal: AbortSignal;
   onChunk: (content: string) => void;
 }) {
-  const { conversationId, message, model, documentIds, signal, onChunk } = args;
+  const { conversationId, message, targetKind, model, documentIds, signal, onChunk } = args;
   return streamChatCompletion({
     path: BUILDER_CHAT_PATH,
     body: {
       conversationId,
       message,
+      ...(targetKind ? { targetKind } : {}),
       ...(model ? { model } : {}),
       ...(documentIds && documentIds.length > 0 ? { documentIds } : {}),
     },

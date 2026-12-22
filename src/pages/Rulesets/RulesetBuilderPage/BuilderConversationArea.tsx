@@ -325,6 +325,7 @@ export function BuilderConversationArea(props: {
       {
         id: created,
         rulesetId,
+        playsetId: null,
         ownerId: uid,
         title: "New conversation",
         createdAt: now,
