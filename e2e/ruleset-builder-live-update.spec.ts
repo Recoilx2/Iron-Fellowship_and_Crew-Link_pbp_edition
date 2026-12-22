@@ -1,11 +1,11 @@
 import { test, expect } from "./test";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   adminClient,
   campaignUrl,
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
+  resolveEnvFile,
   signInAs,
   stackConfig,
   type E2EPerson,
@@ -50,20 +50,6 @@ const TEST_API_KEY = "sk-e2e-builder-live-update-key-001";
 const stamp = Date.now();
 const campaignName = `E2E Builder Live Campaign ${stamp}`;
 const proposedMoveName = `Builder Live Move ${stamp}`;
-
-/**
- * Where the stack copy's env file is. Playwright runs from the repo
- * root while `ENV_FILE` is written for `supabase/` (which `e2e.sh`
- * enforces and absolutizes before exporting): anchor a relative value
- * at the `supabase/` dir beside the `e2e/` dir instead of the test
- * runner's working directory, so the lookup works from anywhere.
- */
-function resolveEnvFile(value: string): string {
-  if (isAbsolute(value)) {
-    return value;
-  }
-  return resolve(dirname(__dirname), "supabase", basename(value));
-}
 
 test.describe("an applied builder change reaches an open campaign live", () => {
   let config: StackConfig;

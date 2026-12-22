@@ -1,5 +1,4 @@
 import { test, expect } from "./test";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   campaignUrl,
   createCampaignAs,
@@ -7,6 +6,7 @@ import {
   deleteCampaignAsAdmin,
   deletePerson,
   joinCampaignAs,
+  resolveEnvFile,
   signInAs,
   stackConfig,
   waitForSavedNoteText,
@@ -44,13 +44,6 @@ const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4012);
 const TEST_API_KEY = "sk-e2e-gm-assistant-revision-key-001";
 const ORIGINAL = `E2E original plan ${Date.now()} the bell rings twice`;
 const PROPOSED = "E2E revised plan: the bell cracks in act one.";
-
-function resolveEnvFile(value: string): string {
-  if (isAbsolute(value)) {
-    return value;
-  }
-  return resolve(dirname(__dirname), "supabase", basename(value));
-}
 
 test.describe("outline revisions", () => {
   let config: StackConfig;
