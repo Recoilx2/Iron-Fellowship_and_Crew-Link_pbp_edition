@@ -433,10 +433,11 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     // copied parent, never the playset row.
     expect(parentCopy.shared_with_players).toBe(true);
     expect(childCopy.shared_with_players).toBe(false);
-    // Image filenames stay behind until #373 copies the files: a
-    // playset filename names nothing under the new world's folders.
-    expect(parentCopy.image_filenames).toEqual([]);
-    expect(parentCopy.map_background_image_filename).toBeNull();
+    // Image filenames ride along onto the copied rows (#373): the
+    // same names under the new world's folders, where the browser
+    // copies the files right after the start.
+    expect(parentCopy.image_filenames).toEqual(["harbour.png"]);
+    expect(parentCopy.map_background_image_filename).toBe("harbour-map.png");
     expect(parentCopy).toMatchObject({
       map_rows: 4,
       map_cols: 5,
@@ -475,7 +476,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     );
     expect(npcs[0]).toMatchObject({
       name: "Miri",
-      image_filenames: [],
+      image_filenames: ["miri.png"],
       voice: "Low and unhurried",
       pronouns: "she/her",
       species: "Human",
@@ -508,7 +509,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     );
     expect(loreRows[0]).toMatchObject({
       name: "The Sunken Vault",
-      image_filenames: [],
+      image_filenames: ["vault.png"],
       shared_with_players: false,
       tags: ["harbour", "old"],
     });

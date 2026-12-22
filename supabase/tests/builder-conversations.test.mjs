@@ -179,7 +179,7 @@ describe("builder conversations migration (#315)", () => {
   });
 
   it("lets conversations and settings name a playset target, exactly one target at a time (#487)", () => {
-    const file = "20270111000000_builder_playset_target.sql";
+    const file = "20270112000000_builder_playset_target.sql";
     const sql = readFileSync(join(dir, file), "utf8");
     assert.ok(
       /ADD COLUMN IF NOT EXISTS playset_id text NULL[\s\S]*?REFERENCES public\.playsets \(id\) ON DELETE CASCADE/i.test(
@@ -231,7 +231,7 @@ describe("builder conversations migration (#315)", () => {
 
   it("lets only the playset's creator, as owner, read and write its conversations (#487)", () => {
     const sql = readFileSync(
-      join(dir, "20270111000000_builder_playset_target.sql"),
+      join(dir, "20270112000000_builder_playset_target.sql"),
       "utf8"
     );
     for (const operation of ["select", "insert", "update", "delete"]) {
