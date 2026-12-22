@@ -89,6 +89,7 @@ describe("chat image access rules (#118)", () => {
       "20270107000000_start_campaign_from_playset.sql",
       "20270108000000_playset_copy_id_sha256.sql",
       "20270109000000_start_from_playset_random_tables_plot_steps.sql",
+      "20270110000000_playset_start_image_copy.sql",
     ]);
     const others = readdirSync(migrationsDir).filter(
       (f) => /^\d{14}_/.test(f) && f !== accessFile() && !landedLater.has(f)

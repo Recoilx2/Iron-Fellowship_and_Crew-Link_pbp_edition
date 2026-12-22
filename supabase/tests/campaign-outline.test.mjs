@@ -74,6 +74,7 @@ describe("campaign outline migration (#131)", () => {
       "20270107000000_start_campaign_from_playset.sql",
       "20270108000000_playset_copy_id_sha256.sql",
       "20270109000000_start_from_playset_random_tables_plot_steps.sql",
+      "20270110000000_playset_start_image_copy.sql",
     ]);
     // Later migrations (the search trigram index among them) sort after the
     // outline, so they are excluded here. Each new migration re-adds this

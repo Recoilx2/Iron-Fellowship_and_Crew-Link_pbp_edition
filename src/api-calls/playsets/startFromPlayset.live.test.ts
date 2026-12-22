@@ -12,7 +12,11 @@ import { ensurePlaysetLoreNotes } from "api-calls/playsets/ensurePlaysetLoreNote
 import { ensurePlaysetNPCNotes } from "api-calls/playsets/ensurePlaysetNPCNotes";
 import { setPlaysetLocationGMDetails } from "api-calls/playsets/setPlaysetLocationGMDetails";
 import { setPlaysetNPCGMDetails } from "api-calls/playsets/setPlaysetNPCGMDetails";
-import { startFromPlayset } from "api-calls/playsets/startFromPlayset";
+import { PLAYSET_IMAGES_BUCKET } from "api-calls/playsets/playsetImages";
+import {
+  completePlaysetImageCopy,
+  startFromPlayset,
+} from "api-calls/playsets/startFromPlayset";
 import { updatePlaysetLocation } from "api-calls/playsets/updatePlaysetLocation";
 import {
   adminClient,
@@ -79,20 +83,52 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
   let playsetIds: string[] = [];
   let campaignIds: string[] = [];
   let worldIds: string[] = [];
+  let uploadedImagePaths: string[] = [];
 
   const track = (person: LivePerson) => {
     people.push(person);
     return person;
   };
 
-  const trackStart = (result: { campaignId: string; worldId: string }) => {
+  const trackStart = <T extends { campaignId: string; worldId: string }>(
+    result: T
+  ) => {
     campaignIds.push(result.campaignId);
     worldIds.push(result.worldId);
     return result;
   };
 
+  // Stores one object in the playset-images bucket as the creator's
+  // uploads would land there (#485), so the read grant checks below
+  // download real bytes, not just names.
+  const uploadPlaysetImageAsAdmin = async (path: string) => {
+    const { error } = await adminClient(cfg)
+      .storage.from(PLAYSET_IMAGES_BUCKET)
+      .upload(
+        path,
+        new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+        { contentType: "image/png", upsert: true }
+      );
+    if (error) throw error;
+    uploadedImagePaths.push(path);
+  };
+
+  const canReadPlaysetImage = async (person: LivePerson, path: string) => {
+    const { data, error } = await person.client.storage
+      .from(PLAYSET_IMAGES_BUCKET)
+      .download(path);
+    return !error && data !== null;
+  };
+
   afterEach(async () => {
     await signSingletonOut().catch(() => {});
+    if (uploadedImagePaths.length > 0) {
+      await adminClient(cfg)
+        .storage.from(PLAYSET_IMAGES_BUCKET)
+        .remove(uploadedImagePaths)
+        .catch(() => {});
+      uploadedImagePaths = [];
+    }
     if (worldIds.length > 0) {
       await adminClient(cfg).from("worlds").delete().in("id", worldIds);
       worldIds = [];
@@ -801,5 +837,180 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     ).rejects.toThrow();
 
     expect(await scopedCounts()).toEqual(before);
+  });
+
+  // The seeded playset's image paths: the parent location's image and
+  // map background, the NPC's image and the lore's image.
+  const seededSourcePaths = (seeded: SeededPlayset) => [
+    `${seeded.playsetId}/${seeded.parentLocationId}/harbour.png`,
+    `${seeded.playsetId}/${seeded.parentLocationId}/harbour-map.png`,
+    `${seeded.playsetId}/${seeded.npcId}/miri.png`,
+    `${seeded.playsetId}/${seeded.loreId}/vault.png`,
+  ];
+
+  it("returns every playset image paired with its world target and lets only the starting GM read them until the copy is recorded complete", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const gm = track(await createPerson(cfg, "starting-gm"));
+    const outsider = track(await createPerson(cfg, "outsider"));
+    const seeded = await seedPlayset(creator);
+    const sourcePaths = seededSourcePaths(seeded);
+    for (const path of sourcePaths) {
+      await uploadPlaysetImageAsAdmin(path);
+    }
+
+    // Before anyone starts from the playset, neither the GM who will
+    // start nor an outsider can read its images: only the creator can.
+    for (const path of sourcePaths) {
+      await expect(canReadPlaysetImage(gm, path)).resolves.toBe(false);
+      await expect(canReadPlaysetImage(outsider, path)).resolves.toBe(false);
+    }
+
+    await signSingletonInAs(gm);
+    const result = trackStart(
+      await startFromPlayset({
+        playsetId: seeded.playsetId,
+        campaignName: "Imaged Harbour",
+        campaignType: CampaignType.Guided,
+        rulesetId: "classic",
+      })
+    );
+
+    // The copy returns each seeded image paired with the same filename
+    // under the copied item's folder in the new world, map background
+    // included.
+    const expectedCopies = [
+      {
+        sourcePath: sourcePaths[0],
+        targetPath: `${result.worldId}/${sha256CopyId(result.worldId, "location", seeded.parentLocationId)}/harbour.png`,
+      },
+      {
+        sourcePath: sourcePaths[1],
+        targetPath: `${result.worldId}/${sha256CopyId(result.worldId, "location", seeded.parentLocationId)}/harbour-map.png`,
+      },
+      {
+        sourcePath: sourcePaths[2],
+        targetPath: `${result.worldId}/${sha256CopyId(result.worldId, "npc", seeded.npcId)}/miri.png`,
+      },
+      {
+        sourcePath: sourcePaths[3],
+        targetPath: `${result.worldId}/${sha256CopyId(result.worldId, "lore", seeded.loreId)}/vault.png`,
+      },
+    ];
+    const bySourcePath = (
+      a: { sourcePath: string },
+      b: { sourcePath: string }
+    ) => a.sourcePath.localeCompare(b.sourcePath);
+    expect([...result.imageCopies].sort(bySourcePath)).toEqual(
+      [...expectedCopies].sort(bySourcePath)
+    );
+
+    // Right after starting, the starting GM reads every playset image;
+    // a GM who never started from it still reads none.
+    for (const path of sourcePaths) {
+      await expect(canReadPlaysetImage(gm, path)).resolves.toBe(true);
+      await expect(canReadPlaysetImage(outsider, path)).resolves.toBe(false);
+    }
+
+    // The start row is the starter's alone to read, recording the
+    // playset, campaign, world and starter with no completion yet.
+    const { data: ownStarts, error: ownStartsError } = await gm.client
+      .from("playset_starts")
+      .select("*")
+      .eq("id", result.playsetStartId);
+    expect(ownStartsError).toBeNull();
+    expect(ownStarts ?? []).toEqual([
+      expect.objectContaining({
+        id: result.playsetStartId,
+        playset_id: seeded.playsetId,
+        campaign_id: result.campaignId,
+        world_id: result.worldId,
+        starting_gm_id: gm.userId,
+        copy_completed_at: null,
+      }),
+    ]);
+    const { data: outsiderStarts, error: outsiderStartsError } =
+      await outsider.client.from("playset_starts").select("*");
+    expect(outsiderStartsError).toBeNull();
+    expect(outsiderStarts ?? []).toEqual([]);
+
+    // Recording the copy complete ends the starter's read grant.
+    await completePlaysetImageCopy({
+      playsetStartId: result.playsetStartId,
+    });
+    for (const path of sourcePaths) {
+      await expect(canReadPlaysetImage(gm, path)).resolves.toBe(false);
+    }
+    const completed = await readAsAdmin(
+      cfg,
+      "playset_starts",
+      "id",
+      result.playsetStartId
+    );
+    expect(completed).toHaveLength(1);
+    expect(completed[0].copy_completed_at).not.toBeNull();
+
+    // Recording it again changes nothing.
+    await completePlaysetImageCopy({
+      playsetStartId: result.playsetStartId,
+    });
+    const completedAgain = await readAsAdmin(
+      cfg,
+      "playset_starts",
+      "id",
+      result.playsetStartId
+    );
+    expect(completedAgain[0].copy_completed_at).toBe(
+      completed[0].copy_completed_at
+    );
+  });
+
+  it("keeps a creator who started from their own playset reading its images after completion, and refuses anyone else recording it", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const outsider = track(await createPerson(cfg, "outsider"));
+    const seeded = await seedPlayset(creator);
+    const sourcePaths = seededSourcePaths(seeded);
+    for (const path of sourcePaths) {
+      await uploadPlaysetImageAsAdmin(path);
+    }
+
+    await signSingletonInAs(creator);
+    const result = trackStart(
+      await startFromPlayset({
+        playsetId: seeded.playsetId,
+        campaignName: "Creator Harbour",
+        campaignType: CampaignType.Guided,
+      })
+    );
+    await expect(
+      canReadPlaysetImage(creator, sourcePaths[0])
+    ).resolves.toBe(true);
+
+    // Another user cannot record someone else's start complete: the
+    // attempt fails and the completion time stays empty.
+    await signSingletonInAs(outsider);
+    await expect(
+      completePlaysetImageCopy({
+        playsetStartId: result.playsetStartId,
+      })
+    ).rejects.toThrow();
+    const stillIncomplete = await readAsAdmin(
+      cfg,
+      "playset_starts",
+      "id",
+      result.playsetStartId
+    );
+    expect(stillIncomplete).toHaveLength(1);
+    expect(stillIncomplete[0].copy_completed_at).toBeNull();
+
+    // The creator records it complete and still reads the images
+    // afterwards, through the creator's own policy.
+    await signSingletonInAs(creator);
+    await completePlaysetImageCopy({
+      playsetStartId: result.playsetStartId,
+    });
+    for (const path of sourcePaths) {
+      await expect(canReadPlaysetImage(creator, path)).resolves.toBe(true);
+      await expect(canReadPlaysetImage(outsider, path)).resolves.toBe(false);
+    }
   });
 });
