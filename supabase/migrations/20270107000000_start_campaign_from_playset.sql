@@ -71,6 +71,7 @@ DECLARE
   playset_name text;
   playset_description text;
   playset_introduction text;
+  campaign_ruleset text;
   new_campaign_id uuid;
   new_world_id uuid;
 BEGIN
@@ -91,8 +92,19 @@ BEGIN
   -- its founder membership and starting channels bootstrap as usual.
   new_campaign_id := public.create_campaign(cname, ctype, cruleset);
 
-  INSERT INTO public.worlds (name, description, introduction, owner_ids)
-  VALUES (playset_name, playset_description, playset_introduction, ARRAY[caller])
+  SELECT c.ruleset_id INTO campaign_ruleset
+    FROM public.campaigns c
+   WHERE c.id = new_campaign_id;
+
+  -- The world takes its setting from the campaign's ruleset profile,
+  -- as every app-created world does (decision #277): starforged
+  -- campaigns start in the Forge, every other ruleset in the
+  -- Ironlands.
+  INSERT INTO public.worlds (setting_key, name, description, introduction, owner_ids)
+  VALUES (
+    CASE WHEN campaign_ruleset = 'starforged' THEN 'the_forge' ELSE 'ironlands' END,
+    playset_name, playset_description, playset_introduction, ARRAY[caller]
+  )
   RETURNING id INTO new_world_id;
 
   UPDATE public.campaigns c
@@ -122,14 +134,14 @@ BEGIN
     CASE
       WHEN src.map IS NULL THEN NULL
       ELSE COALESCE((
-        SELECT jsonb_object_agg(row_entry.key, (
+        SELECT jsonb_object_agg(row_entry.key, COALESCE((
           SELECT jsonb_object_agg(col_entry.key, (
             CASE
               WHEN jsonb_typeof(col_entry.value -> 'locationIds') IS DISTINCT FROM 'array'
                 THEN col_entry.value
               ELSE jsonb_set(col_entry.value, '{locationIds}', (
-                SELECT COALESCE(jsonb_agg(to_jsonb(private.playset_copy_id(new_world_id, 'location', named.id)::text)), '[]'::jsonb)
-                  FROM jsonb_array_elements_text(col_entry.value -> 'locationIds') AS wanted(wid)
+                SELECT COALESCE(jsonb_agg(to_jsonb(private.playset_copy_id(new_world_id, 'location', named.id)::text) ORDER BY wanted.ord), '[]'::jsonb)
+                  FROM jsonb_array_elements_text(col_entry.value -> 'locationIds') WITH ORDINALITY AS wanted(wid, ord)
                   JOIN public.playset_locations named
                     ON named.id::text = wanted.wid
                    AND named.playset_id = pid
@@ -137,7 +149,7 @@ BEGIN
             END
           ))
             FROM jsonb_each(row_entry.value) AS col_entry(key, value)
-        ))
+        ), '{}'::jsonb))
           FROM jsonb_each(src.map) AS row_entry(key, value)
       ), '{}'::jsonb)
     END,
@@ -247,6 +259,9 @@ BEGIN
 END;
 $$;
 
+REVOKE EXECUTE ON FUNCTION public.start_campaign_from_playset(text, text, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.start_campaign_from_playset(text, text, text, text) TO authenticated;
+
+REVOKE EXECUTE ON FUNCTION private.playset_copy_id(uuid, text, uuid) FROM PUBLIC;
 
 COMMIT;

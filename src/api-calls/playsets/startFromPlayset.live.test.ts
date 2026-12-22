@@ -18,6 +18,7 @@ import {
   deletePerson,
   grantMembership,
   liveStackConfig,
+  personClient,
   type LivePerson,
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
@@ -123,6 +124,9 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       playsetId,
       name: "Harbour Town",
       sharedWithPlayers: true,
+      mapRows: 4,
+      mapCols: 5,
+      mapHexSize: 42,
     });
     const child = await createPlaysetLocation({
       playsetId,
@@ -143,14 +147,19 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     });
     await setPlaysetLocationGMDetails({
       locationId: parent.id,
+      fields: { danger: "low" },
       descriptor: "A busy harbour",
       trouble: "The tide floods the lower streets",
+      locationFeatures: "Old lighthouse",
     });
 
     const npc = await createPlaysetNPC({
       playsetId,
       name: "Miri",
       voice: "Low and unhurried",
+      pronouns: "she/her",
+      species: "Human",
+      callsign: "Lantern",
       sharedWithPlayers: false,
       lastLocationId: child.id,
     });
@@ -158,6 +167,11 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       npcId: npc.id,
       goal: "Keep the harbour lights lit",
       role: "Harbour master",
+      descriptor: "Salt-stained coat",
+      disposition: "Wary",
+      activity: "Patrolling the quay",
+      firstLook: "A lantern over one shoulder",
+      revealedAspect: "She was once a pirate",
     });
 
     const lore = await createPlaysetLore({
@@ -241,10 +255,37 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       world_id: result.worldId,
       created_by: gm.userId,
     });
+    // The campaign came through the create-campaign path (#284): its
+    // founder membership and starting channels bootstrapped with it.
+    const members = await readAsAdmin(
+      cfg,
+      "campaign_members",
+      "campaign_id",
+      result.campaignId
+    );
+    expect(members).toEqual([
+      expect.objectContaining({ user_id: gm.userId, role: "player" }),
+    ]);
+    const channels = await readAsAdmin(
+      cfg,
+      "chat_channels",
+      "campaign_id",
+      result.campaignId
+    );
+    expect(channels).toHaveLength(2);
+    expect(channels.map((row) => row.name).sort()).toEqual([
+      "In character",
+      "Out of character",
+    ]);
+    expect(channels.every((row) => row.is_starting)).toBe(true);
 
     const worlds = await readAsAdmin(cfg, "worlds", "id", result.worldId);
     expect(worlds).toHaveLength(1);
     expect(worlds[0].name).toBe("Harbour Playset");
+    expect(worlds[0].description).toBe("A harbour mystery");
+    // The world's setting follows the campaign's ruleset profile, as
+    // every app-created world does (#277).
+    expect(worlds[0].setting_key).toBe("ironlands");
     expect(worlds[0].introduction).toBe("Welcome to the harbour.");
     expect(worlds[0].owner_ids).toEqual([gm.userId]);
 
@@ -260,6 +301,11 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     // copied parent, never the playset row.
     expect(parentCopy.shared_with_players).toBe(true);
     expect(childCopy.shared_with_players).toBe(false);
+    expect(parentCopy).toMatchObject({
+      map_rows: 4,
+      map_cols: 5,
+      map_hex_size: 42,
+    });
     expect(childCopy.parent_location_id).toBe(parentCopy.id);
     expect(parentCopy.parent_location_id).toBeNull();
     // The hex map cell names the copied child; the path and empty
@@ -279,8 +325,10 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     );
     expect(locationDetails).toHaveLength(1);
     expect(locationDetails[0]).toMatchObject({
+      fields: { danger: "low" },
       descriptor: "A busy harbour",
       trouble: "The tide floods the lower streets",
+      location_features: "Old lighthouse",
     });
 
     const npcs = await readAsAdmin(cfg, "world_npcs", "world_id", result.worldId);
@@ -289,6 +337,9 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     expect(npcs[0]).toMatchObject({
       name: "Miri",
       voice: "Low and unhurried",
+      pronouns: "she/her",
+      species: "Human",
+      callsign: "Lantern",
       shared_with_players: false,
       last_location_id: childCopy.id,
     });
@@ -302,6 +353,11 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     expect(npcDetails[0]).toMatchObject({
       goal: "Keep the harbour lights lit",
       role: "Harbour master",
+      descriptor: "Salt-stained coat",
+      disposition: "Wary",
+      activity: "Patrolling the quay",
+      first_look: "A lantern over one shoulder",
+      revealed_aspect: "She was once a pirate",
     });
 
     const loreRows = await readAsAdmin(cfg, "world_lore", "world_id", result.worldId);
@@ -364,10 +420,22 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
         playsetId: seeded.playsetId,
         campaignName: "Second Harbour",
         campaignType: CampaignType.Guided,
+        rulesetId: "starforged",
       })
     );
     expect(second.worldId).not.toBe(first.worldId);
     expect(second.campaignId).not.toBe(first.campaignId);
+    // A starforged start lands in the Forge setting, like any
+    // app-created world under that ruleset (#277).
+    const secondWorlds = await readAsAdmin(cfg, "worlds", "id", second.worldId);
+    expect(secondWorlds[0].setting_key).toBe("the_forge");
+    const secondCampaigns = await readAsAdmin(
+      cfg,
+      "campaigns",
+      "id",
+      second.campaignId
+    );
+    expect(secondCampaigns[0].ruleset_id).toBe("starforged");
 
     const firstLocations = await readAsAdmin(
       cfg,
@@ -434,6 +502,18 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     };
     const campaignsBefore = await countOf("campaigns");
     const worldsBefore = await countOf("worlds");
+
+    // Signed out, the RPC refuses outright: the copy reads playset
+    // contents its caller could never read directly, so anon gets no
+    // execute on it at all.
+    const anon = personClient(cfg);
+    const { error: anonError } = await anon.rpc("start_campaign_from_playset", {
+      pid: seeded.playsetId,
+      cname: "Anon Campaign",
+      ctype: "guided",
+      cruleset: "classic",
+    });
+    expect(anonError).toBeTruthy();
 
     await signSingletonInAs(gm);
     await expect(
