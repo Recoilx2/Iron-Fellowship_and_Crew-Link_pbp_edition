@@ -29,48 +29,13 @@ describe("chat momentum burn GM-only pin (#125 follow-up)", () => {
       stamp > "20261118000000",
       "GM-only pin must sort later than the 20261118000000 hardening"
     );
-    // Migrations that landed after the pin (the 20261120000000
-    // storage-privileges fix, the #128 assistant tables, and the #131 campaign outline) sort later by
-    // design, so they are excluded here.
-    const landedLater = new Set([
-      "20261128000000_chat_email_prefs.sql",
-      "20261128000001_chat_post_email_outbox.sql",
-      "20261121000008_assistant_messages_applied_version_index.sql",
-      "20261120000000_chat_storage_privileges.sql",
-      "20261121000000_campaign_active_character.sql",
-      "20261121000001_chat_roll_lock_definer.sql",
-      "20261121000002_campaign_swap_owner_guard.sql",
-      "20261121000003_campaign_burn_campaign_match.sql",
-      "20261121000004_assistant_conversations.sql",
-      "20261121000005_campaign_outline.sql",
-      "20261121000006_assistant_outline_versions.sql",
-      "20261121000007_assistant_proposal_state.sql",
-      "20261127000000_chat_post_search.sql",
-      "20261128000002_realtime_shared_broadcasts.sql",
-      "20261207120000_homebrew_move_oracles_cleanup.sql",
-      "20261208120000_rulesets.sql",
-      "20261208130000_campaign_ruleset.sql",
-      "20261208140000_character_ruleset.sql",
-      "20261209120000_ruleset_ids.sql",
-      "20261211120000_ruleset_broadcast.sql",
-      "20261215140000_tokens.sql",
-      "20261216000000_npc_token_visibility.sql",
-      "20261217000000_token_broadcasts.sql",
-      "20261218000000_token_player_policies.sql",
-      "20261219000000_party_token.sql",
-      "20261220000000_token_party_holder.sql",
-      "20261221000000_token_movement_switch.sql",
-      "20261222000000_journey_counter.sql",
-      "20261223000000_journey_prompt_post.sql",
-      "20261224000000_journey_counter_holder_switch.sql",
-      "20261215120000_builder_conversations.sql",
-      "20261215120000_builder_documents.sql",
-      "20261215130000_ruleset_changes.sql",
-      "20261220120000_proposal_before_on_apply.sql",
-    ]);
+    // Only migrations at or below this cutoff existed when this migration
+    // was written, so only those must sort before it. Later migrations
+    // sort after it by design and need no entry here.
+    const cutoff = "20261118000000";
     const others = readdirSync(dir).filter(
       (f) =>
-        /^\d{14}_/.test(f) && f !== pinFile() && !landedLater.has(f)
+        /^\d{14}_/.test(f) && f !== pinFile() && f.slice(0, 14) <= cutoff
     );
     for (const other of others) {
       assert.ok(
