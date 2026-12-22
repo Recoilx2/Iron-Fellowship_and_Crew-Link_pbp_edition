@@ -333,7 +333,7 @@ describe.skipIf(!config)("builder conversations data layer end to end", () => {
     // to dismissed, by the client call or by a direct update.
     await expect(
       saveBuilderProposalState({ messageId: reply.id, state: "dismissed" })
-    ).rejects.toThrow(/only move/i);
+    ).rejects.toMatchObject({ code: "23514" });
     for (const target of ["pending", "dismissed"]) {
       const attempt = await creator.client
         .from(BUILDER_MESSAGES_TABLE)
