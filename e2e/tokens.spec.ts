@@ -653,6 +653,13 @@ test.describe("tokens on a location map", () => {
       await expect(
         tokenOnMap(gmPage, `Party (${player2.tag})`)
       ).toBeVisible({ timeout: 6_000 });
+      // The first player's own map must name the second player too
+      // before the refused click: until it does, that page still
+      // shows its player as holder and the click is not the refusal
+      // under test.
+      await expect(
+        tokenOnMap(playerPage, `Party (${player2.tag})`)
+      ).toBeVisible({ timeout: 6_000 });
       await playerPage.locator("polygon.hexagon").nth(7).click();
       await expectTokenInHex(playerPage, "Party", 6);
       await expectTokenInHex(gmPage, "Party", 6);
@@ -686,6 +693,11 @@ test.describe("tokens on a location map", () => {
         0,
         { timeout: 6_000 }
       );
+      // As above: the second player's own map must have dropped the
+      // holder label before its refused click.
+      await expect(
+        tokenOnMap(player2Page, `Party (${player2.tag})`)
+      ).toHaveCount(0, { timeout: 6_000 });
       await player2Page.locator("polygon.hexagon").nth(8).click();
       await expectTokenInHex(player2Page, "Party", 7);
       await expectTokenInHex(gmPage, "Party", 7);
