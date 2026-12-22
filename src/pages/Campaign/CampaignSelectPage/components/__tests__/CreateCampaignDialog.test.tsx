@@ -73,6 +73,25 @@ describe("CreateCampaignDialog", () => {
     });
   }
 
+  async function fillCampaignName(name: string) {
+    const nameLabel = [...document.querySelectorAll("label")].find(
+      (label) => label.textContent === "Campaign Name"
+    );
+    const nameField = nameLabel?.htmlFor
+      ? document.querySelector<HTMLInputElement>(`[id='${nameLabel.htmlFor}']`)
+      : null;
+    expect(nameField).not.toBeNull();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set;
+      setter?.call(nameField, name);
+      nameField!.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
   function createButton(): HTMLButtonElement | undefined {
     return Array.from(document.querySelectorAll("button")).find(
       (button) => button.textContent?.trim() === "Create"
@@ -131,23 +150,7 @@ describe("CreateCampaignDialog", () => {
     });
 
     await renderDialog("playset-1");
-
-    const nameLabel = [...document.querySelectorAll("label")].find(
-      (label) => label.textContent === "Campaign Name"
-    );
-    const nameField = nameLabel?.htmlFor
-      ? document.querySelector<HTMLInputElement>(`[id='${nameLabel.htmlFor}']`)
-      : null;
-    expect(nameField).not.toBeNull();
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        "value"
-      )?.set;
-      setter?.call(nameField, "Harbour Campaign");
-      nameField!.dispatchEvent(new Event("input", { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
+    await fillCampaignName("Harbour Campaign");
 
     await act(async () => {
       createButton()?.dispatchEvent(
@@ -164,5 +167,35 @@ describe("CreateCampaignDialog", () => {
     });
     expect(state.campaigns.createCampaign).not.toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith("/campaigns/campaign-from-playset");
+  });
+
+  it("still creates an empty campaign through the store when no playset is given (#391)", async () => {
+    listRulesets.mockResolvedValue([
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+    ]);
+
+    await renderDialog();
+    await fillCampaignName("Empty Campaign");
+
+    await act(async () => {
+      createButton()?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(state.campaigns.createCampaign).toHaveBeenCalledWith(
+      "Empty Campaign",
+      "guided",
+      "classic"
+    );
+    expect(startFromPlayset).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith("/campaigns/campaign-1");
   });
 });

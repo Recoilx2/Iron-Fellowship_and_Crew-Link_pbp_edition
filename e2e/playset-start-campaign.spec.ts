@@ -71,6 +71,16 @@ test.describe("start a campaign from a playset", () => {
 
   test.afterAll(async () => {
     if (config && campaignId) {
+      // Capture the copied world before deleting the campaign, in case
+      // the test failed before the poll helper read it (#391 review).
+      if (!worldId) {
+        const { data } = await adminClient(config)
+          .from("campaigns")
+          .select("world_id")
+          .eq("id", campaignId)
+          .maybeSingle();
+        worldId = data?.world_id ?? undefined;
+      }
       await deleteCampaignAsAdmin(config, campaignId).catch(() => {});
     }
     if (config && worldId) {
@@ -134,6 +144,11 @@ test.describe("start a campaign from a playset", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await dialog.getByLabel("Campaign Name", { exact: true }).fill(campaignName);
+    // A non-default ruleset pick rides through the same form (#391).
+    await dialog.getByLabel("Ruleset").click();
+    await page
+      .getByRole("option", { name: "Starforged", exact: true })
+      .click();
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
 
     await expect(page).toHaveURL(/\/campaigns\/[^/]+/);
@@ -142,6 +157,15 @@ test.describe("start a campaign from a playset", () => {
     ).toBeVisible();
     campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
     expect(campaignId).not.toBe("");
+    const { data: startedCampaign, error: startedError } =
+      await secondGm.client
+        .from("campaigns")
+        .select("type,ruleset_id")
+        .eq("id", campaignId)
+        .single();
+    expect(startedError).toBeNull();
+    expect(startedCampaign?.type).toBe("guided");
+    expect(startedCampaign?.ruleset_id).toBe("starforged");
 
     // The copied NPC is there, carrying the playset NPC's voice.
     const voice = await openCopiedNPC(page);
