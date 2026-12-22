@@ -32,7 +32,6 @@ test.describe("playset plot steps", () => {
   let otherPerson: E2EPerson;
   let playsetId: string;
   let secondStepId: string;
-  const stepIds: string[] = [];
 
   test.beforeAll(async () => {
     config = stackConfig();
@@ -73,7 +72,6 @@ test.describe("playset plot steps", () => {
         .select("id")
         .single();
       failOn("plot step", inserted.error?.message);
-      stepIds.push(inserted.data!.id);
       if (step.title === secondTitle) {
         secondStepId = inserted.data!.id;
       }
@@ -131,13 +129,16 @@ test.describe("playset plot steps", () => {
       name: `Move ${thirdTitle} up`,
     });
     await moveThirdUp.click();
+    // Both coordinates are read inside the poll: the heading the
+    // third step passes ends where the third step stood, so a
+    // coordinate captured before the move can never be beaten.
     await expect
-      .poll(() => yOf(thirdTitle))
-      .toBeLessThan(await yOf(secondTitle));
+      .poll(async () => (await yOf(thirdTitle)) < (await yOf(secondTitle)))
+      .toBe(true);
     await moveThirdUp.click();
     await expect
-      .poll(() => yOf(thirdTitle))
-      .toBeLessThan(await yOf(firstTitle));
+      .poll(async () => (await yOf(thirdTitle)) < (await yOf(firstTitle)))
+      .toBe(true);
 
     await page.reload();
     await expect(third).toBeVisible();

@@ -14,10 +14,11 @@ import {
 } from "./_getRef";
 
 /**
- * The shared body behind every playset item kind's API calls (#363
- * locations, #364 NPCs, #365 lore, later plot steps): create, update,
- * delete-with-images, GM details (where the kind has them),
- * ensure-notes and list-with-notes differ only in their table,
+ * The shared body behind the playset item kinds' API calls (#363
+ * locations, #364 NPCs, #365 lore; plot steps #367 and random tables
+ * #366 stand alone, having no notes or separate GM details row):
+ * create, update, delete-with-images, GM details (where the kind has
+ * them), ensure-notes and list-with-notes differ only in their table,
  * columns, row reader, input mapper and messages. Each kind's own
  * module stays a thin wrapper passing those.
  */

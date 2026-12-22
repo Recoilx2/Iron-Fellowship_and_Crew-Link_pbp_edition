@@ -142,6 +142,12 @@ describe("playset plot steps API", () => {
         orderedPlotStepIds: ["step-3", "step-1", "step-x"],
       })
     ).rejects.toThrow(/reorder/i);
+    await expect(
+      reorderPlaysetPlotSteps({
+        playsetId: "playset-1",
+        orderedPlotStepIds: ["step-1", "step-1", "step-2"],
+      })
+    ).rejects.toThrow(/reorder/i);
 
     expect(state.updatedPayloads).toEqual([]);
   });
