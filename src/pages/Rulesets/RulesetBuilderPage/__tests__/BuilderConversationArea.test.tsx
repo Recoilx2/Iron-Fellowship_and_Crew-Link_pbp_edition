@@ -1030,9 +1030,10 @@ describe("BuilderConversationArea", () => {
     ];
     stubServerReads([conversationRow()]);
     // The shape the database error arrives in (#320): a plain object
-    // carrying the refusal message.
+    // carrying the refusal message and its SQLSTATE code.
     applyRulesetChange.mockRejectedValue({
       message: "the ruleset changed; try again",
+      code: "P0001",
     });
     const onRulesetApplied = vi.fn();
 
@@ -1065,7 +1066,10 @@ describe("BuilderConversationArea", () => {
     ];
     stubServerReads([conversationRow()]);
     applyRulesetChange
-      .mockRejectedValueOnce({ message: "the ruleset changed; try again" })
+      .mockRejectedValueOnce({
+        message: "the ruleset changed; try again",
+        code: "P0001",
+      })
       .mockResolvedValueOnce({
         changeId: "change-retry",
         updatedAt: "2026-12-15T14:00:00.000Z",
@@ -1216,6 +1220,42 @@ describe("BuilderConversationArea", () => {
     expect(applyRulesetChange).not.toHaveBeenCalled();
   });
 
+  it("shows the fixed failure text with a reference when applying fails to reach the server", async () => {
+    const fixture = proposalFixture();
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Add a move." }),
+      proposalMessage({ change: fixture.change }, "pending"),
+    ];
+    stubServerReads([conversationRow()]);
+    // A network failure arrives the way postgrest-js builds it: a
+    // plain object in the database error's shape but with an empty
+    // code, carrying the browser's own wording ("Failed to fetch").
+    // It must never reach the card (#592).
+    applyRulesetChange.mockRejectedValue({
+      message: "TypeError: Failed to fetch",
+      details: "",
+      hint: "",
+      code: "",
+    });
+
+    const view = await renderArea({
+      content: fixture.content,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+    });
+
+    click(view, "Apply proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toMatch(
+        /The builder request failed\. \(ref: [A-Z0-9]{6}\)/
+      );
+    });
+    expect(view.textContent).not.toContain("Failed to fetch");
+    expect(view.textContent).not.toContain("Applied");
+    expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
+  });
+
   it("applies a second proposal against the snapshot the first apply handed back, clearing the first card's old refusal", async () => {
     const first = proposalFixture("First builder move", "first321");
     const second = proposalFixture("Second builder move", "second321");
@@ -1236,7 +1276,10 @@ describe("BuilderConversationArea", () => {
     // second card applies, and the first card's retry then applies
     // against the snapshot that apply handed back.
     applyRulesetChange
-      .mockRejectedValueOnce({ message: "the ruleset changed; try again" })
+      .mockRejectedValueOnce({
+        message: "the ruleset changed; try again",
+        code: "P0001",
+      })
       .mockResolvedValueOnce({
         changeId: "change-second",
         updatedAt: "2026-12-15T13:00:00.000Z",
