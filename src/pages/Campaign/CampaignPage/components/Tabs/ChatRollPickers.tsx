@@ -25,6 +25,8 @@ import SearchIcon from "@mui/icons-material/Search";
 import OpenIcon from "@mui/icons-material/ChevronRight";
 import type { Datasworn } from "@datasworn-community/core";
 import { useStore } from "stores/store";
+import { contentFilterPresetSource } from "stores/rules/helpers/filteredAssetCollections";
+import { selectFilteredOracleMaps } from "stores/rules/helpers/filteredOracles";
 import { useSystemOracles } from "hooks/useSystemOracle";
 import { AskTheOracle } from "config/system.config";
 import { MoveContent } from "components/features/datasworn/MoveContent";
@@ -706,14 +708,41 @@ function ChatOraclePicker(
   const collectionMap = useStore(
     (store) => store.rules.oracleMaps.oracleCollectionMap
   );
+  const rollableMap = useStore(
+    (store) => store.rules.oracleMaps.oracleRollableMap
+  );
+  const contentFilter = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.contentFilter
+  );
+  const campaignRulesetId = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
+  );
+  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const baseRuleset = useStore((store) => store.rules.baseRuleset);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
 
   const groups = useMemo(() => {
+    // This campaign's content filter hides its tables here too
+    // (#392), exactly as in the sheet's oracles list.
+    const filteredCollectionMap = selectFilteredOracleMaps(
+      {
+        oracleCollectionMap: collectionMap,
+        oracleRollableMap: rollableMap,
+      },
+      contentFilter,
+      contentFilterPresetSource(
+        campaignRulesetId,
+        activeRulesetId,
+        baseRuleset,
+      ),
+    ).oracleCollectionMap;
     const out: { id: string; name: string; tables: FlatOracleTable[] }[] = [];
     for (const rootId of rootIds) {
-      const top = collectionMap[rootId] as OracleGroupNode | undefined;
+      const top = filteredCollectionMap[rootId] as
+        | OracleGroupNode
+        | undefined;
       if (!top) {
         continue;
       }
@@ -724,7 +753,15 @@ function ChatOraclePicker(
       }
     }
     return out;
-  }, [rootIds, collectionMap]);
+  }, [
+    rootIds,
+    collectionMap,
+    rollableMap,
+    contentFilter,
+    campaignRulesetId,
+    activeRulesetId,
+    baseRuleset,
+  ]);
 
   const q = search.trim().toLowerCase();
   return (

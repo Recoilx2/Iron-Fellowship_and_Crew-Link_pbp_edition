@@ -7,6 +7,7 @@ import {
   resolveOracleRoll,
   type OracleDieRoller,
 } from "../resolveOracleRoll";
+import { contentFilterPredicate } from "stores/rules/helpers/filteredOracles";
 
 // The app's oracle resolution, worked out once here and reused by the
 // character-sheet roller and the chat composer: one column at a time, shared
@@ -17,6 +18,15 @@ import {
 function rollerFor(values: Record<string, number | undefined>) {
   const roller: OracleDieRoller = {
     rollExpression: async (expression) => values[expression],
+  };
+  return roller;
+}
+
+/** A roller whose dice land in sequence, as re-rolls do. */
+function sequenceRoller(values: Array<number | undefined>) {
+  let index = 0;
+  const roller: OracleDieRoller = {
+    rollExpression: async () => values[index++],
   };
   return roller;
 }
@@ -127,6 +137,46 @@ describe("resolveOracleRoll", () => {
     ).then((roll) => {
       expect(roll?.roll).toEqual([2, 4]);
       expect(roll?.result).toBe("* Alpha: Aye\n* Zeta: Zed");
+    });
+  });
+
+  it("re-rolls past a hidden row until a shown row lands (#392)", () => {
+    const isContentShown = contentFilterPredicate({
+      lines: ["!oracle_rollable.row:test/small.1"],
+    });
+    return resolveOracleRoll(
+      smallTable(),
+      sequenceRoller([10, 73]),
+      { ...meta, isContentShown }
+    ).then((roll) => {
+      expect(roll?.roll).toBe(73);
+      expect(roll?.result).toBe("High");
+    });
+  });
+
+  it("rolls nothing when every row is hidden (#392)", () => {
+    const isContentShown = contentFilterPredicate({
+      lines: ["!oracle_rollable.row:test/**"],
+    });
+    return resolveOracleRoll(
+      smallTable(),
+      sequenceRoller([10, 73]),
+      { ...meta, isContentShown }
+    ).then((roll) => {
+      expect(roll).toBeUndefined();
+    });
+  });
+
+  it("rolls nothing for a table the filter hides (#392)", () => {
+    const isContentShown = contentFilterPredicate({
+      lines: ["!oracle_rollable:test/small"],
+    });
+    return resolveOracleRoll(
+      smallTable(),
+      sequenceRoller([73]),
+      { ...meta, isContentShown }
+    ).then((roll) => {
+      expect(roll).toBeUndefined();
     });
   });
 
