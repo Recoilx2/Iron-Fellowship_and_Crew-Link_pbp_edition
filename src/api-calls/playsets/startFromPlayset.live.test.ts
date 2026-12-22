@@ -5,6 +5,8 @@ import { encodeNoteContent } from "api-calls/notes/noteContent";
 import { createPlaysetLocation } from "api-calls/playsets/createPlaysetLocation";
 import { createPlaysetLore } from "api-calls/playsets/createPlaysetLore";
 import { createPlaysetNPC } from "api-calls/playsets/createPlaysetNPC";
+import { createPlaysetPlotStep } from "api-calls/playsets/playsetPlotSteps";
+import { createPlaysetRandomTable } from "api-calls/playsets/playsetRandomTables";
 import { ensurePlaysetLocationNotes } from "api-calls/playsets/ensurePlaysetLocationNotes";
 import { ensurePlaysetLoreNotes } from "api-calls/playsets/ensurePlaysetLoreNotes";
 import { ensurePlaysetNPCNotes } from "api-calls/playsets/ensurePlaysetNPCNotes";
@@ -38,15 +40,21 @@ interface SeededPlayset {
   childLocationId: string;
   npcId: string;
   loreId: string;
+  weatherTableId: string;
+  omenTableId: string;
+  // Playset plot step ids in story order (lowest sort order first).
+  plotStepIdsInOrder: string[];
   contents: Record<string, string>;
 }
 
-// Seam under test: starting a campaign from a playset (#371). A GM who
-// did not create the playset starts from it through
+// Seam under test: starting a campaign from a playset (#371, #372). A
+// GM who did not create the playset starts from it through
 // startFromPlayset and gets a campaign linked to a new world holding
 // copies of its locations (hex maps and parents remapped), NPCs (voice
 // and last location remapped), lore, GM details, public and GM-only
-// notes with their contents, sharing flags and introduction. The copy
+// notes with their contents, sharing flags and introduction, its
+// random tables (ranges and sharing flags kept) and its plot steps
+// (order and GM-only details kept, done flags cleared). The copy
 // is independent in both directions, two starts give two worlds, and
 // a failure leaves no campaign or world behind.
 describe.skipIf(!config)("starting a campaign from a playset", () => {
@@ -210,12 +218,59 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     await setNoteContentAs(creator, loreNotes.publicNoteId, contents.lorePublic);
     await setNoteContentAs(creator, loreNotes.gmNoteId, contents.loreGm);
 
+    const weather = await createPlaysetRandomTable({
+      playsetId,
+      name: "Harbour Weather",
+      sharedWithPlayers: true,
+      dieSize: 6,
+      rows: [
+        { low: 1, high: 3, result: "Calm" },
+        { low: 4, high: 6, result: "Storm" },
+      ],
+    });
+    const omens = await createPlaysetRandomTable({
+      playsetId,
+      name: "Hidden Omens",
+      sharedWithPlayers: false,
+      dieSize: null,
+      rows: [{ low: 1, high: 100, result: "Something stirs" }],
+    });
+
+    // Plot steps created out of story order, with the first story
+    // step already done in the playset: the copy must keep the order
+    // and GM-only details but clear every done flag (#372).
+    const thirdStep = await createPlaysetPlotStep({
+      playsetId,
+      title: "The fleet sails",
+      summary: "The harbour empties at dusk.",
+      details: "Only the GM knows the tide will turn.",
+      sortOrder: 30,
+    });
+    const firstStep = await createPlaysetPlotStep({
+      playsetId,
+      title: "The bell tolls",
+      summary: "Everyone gathers in the square.",
+      details: "Miri rings it herself.",
+      sortOrder: 10,
+      done: true,
+    });
+    const secondStep = await createPlaysetPlotStep({
+      playsetId,
+      title: "The tide floods",
+      summary: "Water takes the lower streets.",
+      details: "The lighthouse keeper knows a way up.",
+      sortOrder: 20,
+    });
+
     return {
       playsetId,
       parentLocationId: parent.id,
       childLocationId: child.id,
       npcId: npc.id,
       loreId: lore.id,
+      weatherTableId: weather.id,
+      omenTableId: omens.id,
+      plotStepIdsInOrder: [firstStep.id, secondStep.id, thirdStep.id],
       contents,
     };
   }
@@ -382,6 +437,69 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       tags: ["harbour", "old"],
     });
 
+    // Random tables copied with their ranges, die sizes and sharing
+    // flags, under fresh ids (#372).
+    const worldTables = await readAsAdmin(
+      cfg,
+      "world_random_tables",
+      "world_id",
+      result.worldId
+    );
+    expect(worldTables).toHaveLength(2);
+    const weatherCopy = worldTables.find((row) => row.name === "Harbour Weather");
+    const omenCopy = worldTables.find((row) => row.name === "Hidden Omens");
+    expect(weatherCopy).toBeTruthy();
+    expect(omenCopy).toBeTruthy();
+    expect(weatherCopy.id).not.toBe(seeded.weatherTableId);
+    expect(omenCopy.id).not.toBe(seeded.omenTableId);
+    expect(weatherCopy).toMatchObject({
+      shared_with_players: true,
+      die_size: 6,
+      rows: [
+        { low: 1, high: 3, result: "Calm" },
+        { low: 4, high: 6, result: "Storm" },
+      ],
+    });
+    expect(omenCopy).toMatchObject({
+      shared_with_players: false,
+      die_size: null,
+      rows: [{ low: 1, high: 100, result: "Something stirs" }],
+    });
+
+    // Plot steps copied in story order with their summaries and
+    // GM-only details, every done flag cleared even though the
+    // playset's first step is done (#372).
+    const worldSteps = await readAsAdmin(
+      cfg,
+      "world_plot_steps",
+      "world_id",
+      result.worldId
+    );
+    const stepsInOrder = [...worldSteps].sort(
+      (a, b) => a.sort_order - b.sort_order
+    );
+    expect(stepsInOrder.map((row) => row.title)).toEqual([
+      "The bell tolls",
+      "The tide floods",
+      "The fleet sails",
+    ]);
+    expect(stepsInOrder.map((row) => row.sort_order)).toEqual([10, 20, 30]);
+    expect(stepsInOrder.every((row) => row.done === false)).toBe(true);
+    expect(stepsInOrder.map((row) => row.details)).toEqual([
+      "Miri rings it herself.",
+      "The lighthouse keeper knows a way up.",
+      "Only the GM knows the tide will turn.",
+    ]);
+    expect(stepsInOrder.map((row) => row.summary)).toEqual([
+      "Everyone gathers in the square.",
+      "Water takes the lower streets.",
+      "The harbour empties at dusk.",
+    ]);
+    const copiedStepIds = new Set(stepsInOrder.map((row) => row.id));
+    for (const playsetStepId of seeded.plotStepIdsInOrder) {
+      expect(copiedStepIds.has(playsetStepId)).toBe(false);
+    }
+
     // Every item's public and GM-only notes copied with their contents.
     const parentNotes = await copiedNotes(result.worldId, "location_id", parentCopy.id);
     expect(await noteContentOf(parentNotes.pub.id)).toBe(seeded.contents.parentPublic);
@@ -413,6 +531,25 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     expect(playerNotes ?? []).toEqual([
       expect.objectContaining({ id: parentNotes.pub.id, gm_only: false }),
     ]);
+
+    // The copied hidden random table stays hidden from the player,
+    // while the shared one reads through; copied plot steps are
+    // GM-only, so the player reads none of them.
+    const { data: playerTables, error: playerTablesError } =
+      await player.client
+        .from("world_random_tables")
+        .select("id,name")
+        .eq("world_id", result.worldId);
+    expect(playerTablesError).toBeNull();
+    expect(playerTables ?? []).toEqual([
+      expect.objectContaining({ id: weatherCopy.id, name: "Harbour Weather" }),
+    ]);
+    const { data: playerSteps, error: playerStepsError } = await player.client
+      .from("world_plot_steps")
+      .select("id")
+      .eq("world_id", result.worldId);
+    expect(playerStepsError).toBeNull();
+    expect(playerSteps ?? []).toEqual([]);
   });
 
   it("keeps the copy independent both ways, and two starts give two worlds", { timeout: 60000 }, async () => {

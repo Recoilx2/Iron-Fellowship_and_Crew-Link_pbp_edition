@@ -15,7 +15,10 @@ import {
  * second signed-in user (not the playset's creator) opens Start
  * campaign in the playset header, fills the create-campaign form and
  * lands on the new campaign, where the copied NPC shows. Editing the
- * copied NPC's voice leaves the playset's NPC unchanged.
+ * copied NPC's voice leaves the playset's NPC unchanged. The
+ * playset's random tables and plot steps copy too (#372): the GM
+ * rolls the copied table from the campaign's oracles list and sees
+ * the copied steps, none done, on the new world's Plot steps tab.
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
@@ -26,6 +29,12 @@ const npcName = `E2E Copied Harbour Master ${stamp}`;
 const originalVoice = `E2E original voice ${stamp}`;
 const editedVoice = `E2E edited voice ${stamp} speaks in short, clipped sentences`;
 const campaignName = `E2E Started Campaign ${stamp}`;
+const tableName = `E2E Copied Weather ${stamp}`;
+const calmResult = `Calm ${stamp}`;
+const stormResult = `Storm ${stamp}`;
+const firstStepTitle = `E2E copied step one ${stamp}`;
+const secondStepTitle = `E2E copied step two ${stamp}`;
+const gmOnlyDetail = `E2E only the GM knows ${stamp}`;
 
 test.describe("start a campaign from a playset", () => {
   let config: StackConfig;
@@ -67,6 +76,50 @@ test.describe("start a campaign from a playset", () => {
       .single();
     failOn("NPC", npc.error?.message);
     npcId = npc.data!.id;
+
+    // A shared random table the new campaign's GM rolls from its
+    // oracles list once copied (#372).
+    const table = await creator.client
+      .from("playset_random_tables")
+      .insert({
+        playset_id: playsetId,
+        name: tableName,
+        shared_with_players: true,
+        die_size: 6,
+        rows: [
+          { low: 1, high: 3, result: calmResult },
+          { low: 4, high: 6, result: stormResult },
+        ],
+      })
+      .select("id")
+      .single();
+    failOn("random table", table.error?.message);
+
+    // Plot steps inserted out of story order (every row carries every
+    // column, as PostgREST unions keys across a multi-row insert),
+    // the first story step already done in the playset: the copy
+    // keeps order and GM-only details but clears done (#372).
+    const steps = await creator.client
+      .from("playset_plot_steps")
+      .insert([
+        {
+          playset_id: playsetId,
+          title: secondStepTitle,
+          summary: "The harbour darkens.",
+          details: gmOnlyDetail,
+          sort_order: 20,
+          done: false,
+        },
+        {
+          playset_id: playsetId,
+          title: firstStepTitle,
+          summary: "The bell tolls first.",
+          details: "Miri rings it herself.",
+          sort_order: 10,
+          done: true,
+        },
+      ]);
+    failOn("plot steps", steps.error?.message);
   });
 
   test.afterAll(async () => {
@@ -185,5 +238,59 @@ test.describe("start a campaign from a playset", () => {
       .single();
     expect(error).toBeNull();
     expect(data?.voice).toBe(originalVoice);
+
+    // The copied random table rolls from the new campaign's oracles
+    // list and posts its result to chat (#372).
+    await page.getByRole("button", { name: "Oracles", exact: true }).click();
+    const oracles = page.getByRole("dialog");
+    await expect(oracles).toBeVisible();
+    await oracles.getByPlaceholder("Search oracles").fill(tableName);
+    await expect(oracles.getByText(tableName)).toBeVisible();
+    await oracles.getByText(tableName).click();
+    await expect(oracles).toHaveCount(0);
+    await expect(page.getByText("Rolled. Add text, then send.")).toBeVisible();
+    const message = `Copied weather over the harbour ${stamp}`;
+    await page.getByRole("textbox", { name: /Post in #/ }).fill(message);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText(message)).toBeVisible();
+    await expect(
+      page.getByText(new RegExp(`${calmResult}|${stormResult}`)).first()
+    ).toBeVisible();
+
+    // The copied plot steps show in story order on the new world's
+    // Plot steps tab, GM-only details included and none done, even
+    // though the playset's first step was done (#372).
+    expect(worldId).toBeTruthy();
+    await signInAs(page, config, secondGm, `/worlds/${worldId}`);
+    await expect(page.getByRole("tab", { name: "World Details" })).toBeVisible();
+    const stepsTab = page.getByRole("tab", {
+      name: "Plot steps",
+      exact: true,
+    });
+    await expect(stepsTab).toBeVisible();
+    await stepsTab.click();
+    await expect(page.getByText(firstStepTitle)).toBeVisible();
+    await expect
+      .poll(
+        async () => {
+          const texts = await page
+            .getByRole("listitem")
+            .allTextContents()
+            .catch(() => []);
+          const ordered: string[] = [];
+          for (const text of texts) {
+            for (const title of [firstStepTitle, secondStepTitle]) {
+              if (text.includes(title)) ordered.push(title);
+            }
+          }
+          return ordered;
+        },
+        { timeout: 30000 }
+      )
+      .toEqual([firstStepTitle, secondStepTitle]);
+    await expect(page.getByText(gmOnlyDetail)).toBeVisible();
+    await expect(
+      page.getByRole("checkbox", { name: new RegExp(firstStepTitle) })
+    ).not.toBeChecked();
   });
 });
