@@ -142,6 +142,17 @@ module.exports = {
             message:
               "Do not pass console.error/console.warn/console.log/console.debug/console.info as a callback; use logServerError from _shared/ai/log.",
           },
+          {
+            // A catch whose only statement sets a flag to true (#604):
+            // the error is swallowed with no log, rethrow or
+            // signal.aborted test, so a failure reads as a hang-up
+            // (the shape behind #591 and #599). A genuine hang-up
+            // disables this line with its reason.
+            selector:
+              "CatchClause > BlockStatement > ExpressionStatement:first-child:last-child > AssignmentExpression[operator='='][right.value=true]",
+            message:
+              "A catch that only sets a flag to true swallows the error with no log, rethrow or signal.aborted test (#604): log it with a reference, rethrow, or test the abort signal — or disable this line with the reason this failure is a hang-up.",
+          },
           ...quotedJsonPathKeySyntax,
         ],
       },
