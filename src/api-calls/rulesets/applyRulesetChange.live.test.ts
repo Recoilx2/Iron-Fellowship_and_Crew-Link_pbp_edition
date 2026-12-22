@@ -458,14 +458,24 @@ describe.skipIf(!config)("applying a ruleset change (#320)", () => {
     return message.id as string;
   }
 
-  async function readProposalState(messageId: string): Promise<string> {
+  async function readProposal(messageId: string): Promise<{
+    proposalState: string;
+    proposal: Record<string, unknown>;
+  }> {
     const { data, error } = await adminClient(cfg)
       .from("builder_messages")
-      .select("proposal_state")
+      .select("proposal_state,proposal")
       .eq("id", messageId)
       .single();
     if (error) throw error;
-    return data.proposal_state as string;
+    return {
+      proposalState: data.proposal_state as string,
+      proposal: data.proposal as Record<string, unknown>,
+    };
+  }
+
+  async function readProposalState(messageId: string): Promise<string> {
+    return (await readProposal(messageId)).proposalState;
   }
 
   it("marks the proposal's message applied in the same step as applying its change", { timeout: 120000 }, async () => {
@@ -479,13 +489,22 @@ describe.skipIf(!config)("applying a ruleset change (#320)", () => {
       content: { _id: "mine", type: "ruleset", moves: { move_1: move } },
       settings: row.settings,
       change: addMove,
-      before: null,
+      before: { _id: "move_0", name: "Replaced Move" },
       after: move,
       expectedUpdatedAt: row.updated_at,
       proposalMessageId: messageId,
     });
 
     expect(await readProposalState(messageId)).toBe("applied");
+    // The before is recorded beside the saved proposal (#593), so
+    // the card a reload re-reads can preview what the change
+    // replaced; the saved change itself is untouched.
+    const saved = await readProposal(messageId);
+    expect(saved.proposal.before).toEqual({
+      _id: "move_0",
+      name: "Replaced Move",
+    });
+    expect(saved.proposal.kind).toBe("move");
     expect(await readChanges(row.id)).toHaveLength(1);
   });
 
