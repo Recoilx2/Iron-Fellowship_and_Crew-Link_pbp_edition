@@ -1,4 +1,4 @@
-import { Button, TextField } from "@mui/material";
+import { Box, Button, TextField } from "@mui/material";
 import { PageHeader } from "components/shared/Layout/PageHeader";
 import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
 
@@ -8,16 +8,20 @@ export interface PlaysetHeaderProps {
   deleting: boolean;
   onDelete: () => void;
   onRename: (name: string) => void;
+  /** Opens the create-campaign form for this playset (#391); set for
+   * any signed-in user, creator or not. */
+  onStartCampaign?: () => void;
 }
 
 /**
  * The playset page's header (#362): the playset's name, plus its
- * creator's actions. Only the creator sees the actions, and edits
- * the name right here in the header, saving on blur. Later tickets
- * add one header action each here.
+ * actions. Only the creator sees Delete and edits the name right
+ * here in the header, saving on blur; any signed-in user sees Start
+ * campaign (#391). Later tickets add one header action each here.
  */
 export function PlaysetHeader(props: PlaysetHeaderProps) {
-  const { playset, isCreator, deleting, onDelete, onRename } = props;
+  const { playset, isCreator, deleting, onDelete, onRename, onStartCampaign } =
+    props;
 
   return (
     <PageHeader
@@ -46,17 +50,31 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
         )
       }
       actions={
-        isCreator ? (
-          <Button
-            variant={"outlined"}
-            color={"error"}
-            size={"small"}
-            aria-label={"Delete playset"}
-            disabled={deleting}
-            onClick={onDelete}
-          >
-            Delete
-          </Button>
+        onStartCampaign || isCreator ? (
+          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+            {onStartCampaign && (
+              <Button
+                variant={"contained"}
+                size={"small"}
+                aria-label={"Start campaign"}
+                onClick={onStartCampaign}
+              >
+                Start campaign
+              </Button>
+            )}
+            {isCreator && (
+              <Button
+                variant={"outlined"}
+                color={"error"}
+                size={"small"}
+                aria-label={"Delete playset"}
+                disabled={deleting}
+                onClick={onDelete}
+              >
+                Delete
+              </Button>
+            )}
+          </Box>
         ) : undefined
       }
     />

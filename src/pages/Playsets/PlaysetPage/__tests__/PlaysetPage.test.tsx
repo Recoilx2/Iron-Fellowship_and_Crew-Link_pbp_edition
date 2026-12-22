@@ -79,6 +79,18 @@ vi.mock("api-calls/playsets/playsetPlotSteps", () => ({
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => confirm,
 }));
+// The create-campaign dialog is a boundary here (#391): this suite proves
+// the playset page offers it the playset, the dialog's own suite proves
+// what its Create does with one.
+vi.mock(
+  "pages/Campaign/CampaignSelectPage/components/CreateCampaignDialog",
+  () => ({
+    CreateCampaignDialog: (props: { open: boolean; playsetId?: string }) =>
+      props.open ? (
+        <div>Create-campaign dialog for {props.playsetId}</div>
+      ) : null,
+  })
+);
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
   PageHeader: (props: { label?: string; actions?: React.ReactNode }) => (
@@ -686,5 +698,57 @@ describe("PlaysetPage", () => {
     const view = await renderPage();
 
     expect(view.textContent).toContain("Error loading playset.");
+  });
+
+  it("offers any signed-in user Start campaign in the header, opening the create-campaign form for this playset (#391)", async () => {
+    state.auth.uid = "someone-else";
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const startButton = [...view.querySelectorAll("button")].find(
+      (b) =>
+        b.getAttribute("aria-label") === "Start campaign" ||
+        b.textContent?.trim() === "Start campaign"
+    );
+    expect(startButton).not.toBeUndefined();
+    expect(view.textContent).not.toContain(
+      "Create-campaign dialog for playset-1"
+    );
+
+    await act(async () => {
+      startButton!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(view.textContent).toContain(
+      "Create-campaign dialog for playset-1"
+    );
+  });
+
+  it("also offers the creator Start campaign alongside Delete (#391)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const buttons = [...view.querySelectorAll("button")].map(
+      (b) => b.getAttribute("aria-label") ?? b.textContent?.trim()
+    );
+    expect(buttons).toContain("Start campaign");
+    expect(buttons).toContain("Delete playset");
+  });
+
+  it("offers no Start campaign when signed out (#391)", async () => {
+    state.auth.uid = "";
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const buttons = [...view.querySelectorAll("button")].map(
+      (b) => b.getAttribute("aria-label") ?? b.textContent?.trim()
+    );
+    expect(buttons).not.toContain("Start campaign");
   });
 });
