@@ -66,6 +66,7 @@ describe("assistant proposal state migration (#148)", () => {
       "20270105000000_playset_plot_steps.sql",
       "20270106000000_campaign_content_filter.sql",
       "20270107000000_start_campaign_from_playset.sql",
+      "20270108000000_playset_copy_id_sha256.sql",
     ]);
     for (const other of readdirSync(dir).filter(
       (f) => /^\d{14}_/.test(f) && f !== stateFile() && !landedLater.has(f)
