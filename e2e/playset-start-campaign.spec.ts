@@ -240,7 +240,12 @@ test.describe("start a campaign from a playset", () => {
     expect(data?.voice).toBe(originalVoice);
 
     // The copied random table rolls from the new campaign's oracles
-    // list and posts its result to chat (#372).
+    // list and posts its result to chat (#372). The Oracles button
+    // sits on the campaign's Chat view, not on the NPC detail the
+    // voice edit left open, so reopen the campaign first (the same
+    // entry the world-random-tables spec rolls from).
+    await signInAs(page, config, secondGm, `/campaigns/${campaignId}`);
+    await expect(page.getByRole("tab", { name: "Chat" })).toBeVisible();
     await page.getByRole("button", { name: "Oracles", exact: true }).click();
     const oracles = page.getByRole("dialog");
     await expect(oracles).toBeVisible();
