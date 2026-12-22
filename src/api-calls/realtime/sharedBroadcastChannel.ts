@@ -198,13 +198,6 @@ function trackRemoval(
 }
 
 /**
- * Opens a fresh channel for a record whose previous channel's removal has
- * settled and which gained subscribers again in the meantime. If
- * client.channel() still returns the removed object (its removal timed out
- * without teardown), removal is retried a bounded number of times before
- * the failure is announced, mirroring retry()'s contract.
- */
-/**
  * Deletes the record from the registry once its removal has settled and
  * nobody is listening, removing a replacement channel a retry may have
  * opened in the meantime.
@@ -226,6 +219,13 @@ function disposeRecord(
   }
 }
 
+/**
+ * Opens a fresh channel for a record whose previous channel's removal has
+ * settled and which gained subscribers again in the meantime. If
+ * client.channel() still returns the removed object (its removal timed out
+ * without teardown), removal is retried a bounded number of times before
+ * the failure is announced, mirroring retry()'s contract.
+ */
 function reopenAfterRemoval(
   client: SupabaseClient,
   record: SharedBroadcastChannel,
