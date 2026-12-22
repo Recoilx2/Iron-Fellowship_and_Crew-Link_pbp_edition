@@ -9,9 +9,14 @@ import { ThemeProvider, createTheme } from "@mui/material";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const listRulesets = vi.hoisted(() => vi.fn());
+const navigate = vi.hoisted(() => vi.fn());
+const startFromPlayset = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigate,
+}));
+vi.mock("api-calls/playsets/startFromPlayset", () => ({
+  startFromPlayset,
 }));
 vi.mock("data/rulesetCatalogue", () => ({
   list: listRulesets,
@@ -47,14 +52,18 @@ describe("CreateCampaignDialog", () => {
     vi.clearAllMocks();
   });
 
-  async function renderDialog() {
+  async function renderDialog(playsetId?: string) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <CreateCampaignDialog open handleClose={() => {}} />
+          <CreateCampaignDialog
+            open
+            handleClose={() => {}}
+            playsetId={playsetId}
+          />
         </ThemeProvider>
       );
     });
@@ -104,5 +113,56 @@ describe("CreateCampaignDialog", () => {
       "Error loading your rulesets."
     );
     expect(createButton()?.disabled).toBe(false);
+  });
+
+  it("starts a campaign from a playset (#391) instead of creating an empty one, and lands on the new campaign", async () => {
+    listRulesets.mockResolvedValue([
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+    ]);
+    startFromPlayset.mockResolvedValue({
+      campaignId: "campaign-from-playset",
+      worldId: "world-from-playset",
+    });
+
+    await renderDialog("playset-1");
+
+    const nameLabel = [...document.querySelectorAll("label")].find(
+      (label) => label.textContent === "Campaign Name"
+    );
+    const nameField = nameLabel?.htmlFor
+      ? document.querySelector<HTMLInputElement>(`[id='${nameLabel.htmlFor}']`)
+      : null;
+    expect(nameField).not.toBeNull();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )?.set;
+      setter?.call(nameField, "Harbour Campaign");
+      nameField!.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    await act(async () => {
+      createButton()?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(startFromPlayset).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+      campaignName: "Harbour Campaign",
+      campaignType: "guided",
+      rulesetId: "classic",
+    });
+    expect(state.campaigns.createCampaign).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith("/campaigns/campaign-from-playset");
   });
 });

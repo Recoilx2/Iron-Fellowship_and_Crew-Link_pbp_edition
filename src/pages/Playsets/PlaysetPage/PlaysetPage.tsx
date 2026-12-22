@@ -13,6 +13,7 @@ import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
 import { basePaths, BASE_ROUTES } from "routes";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
+import { CreateCampaignDialog } from "pages/Campaign/CampaignSelectPage/components/CreateCampaignDialog";
 import { PlaysetHeader } from "./PlaysetHeader";
 import { PlaysetContent } from "./PlaysetContent";
 
@@ -25,9 +26,9 @@ type PageState =
 /**
  * One playset's page (#362): its header (name and the creator's
  * actions) over its content area (description and introduction).
- * Every signed-in user reads the name, description and introduction;
- * only the creator edits them or deletes the playset, which returns
- * to the playsets list.
+ * Every signed-in user reads the name, description and introduction
+ * and may start a campaign from the playset (#391); only the creator
+ * edits them or deletes the playset, which returns to the playsets list.
  */
 export function PlaysetPage() {
   const { playsetId } = useParams();
@@ -36,6 +37,7 @@ export function PlaysetPage() {
   const confirm = useConfirm();
   const [pageState, setPageState] = useState<PageState>({ status: "loading" });
   const [deleting, setDeleting] = useState(false);
+  const [startCampaignOpen, setStartCampaignOpen] = useState(false);
   // Bumped when a save fails, so the editors remount showing the row
   // as it stands instead of the text that never landed.
   const [saveRevision, setSaveRevision] = useState(0);
@@ -182,6 +184,12 @@ export function PlaysetPage() {
         deleting={deleting}
         onDelete={handleDelete}
         onRename={(name) => handleUpdate({ name })}
+        onStartCampaign={uid ? () => setStartCampaignOpen(true) : undefined}
+      />
+      <CreateCampaignDialog
+        open={startCampaignOpen}
+        handleClose={() => setStartCampaignOpen(false)}
+        playsetId={playset.id}
       />
       <PageContent isPaper>
         <PlaysetContent
