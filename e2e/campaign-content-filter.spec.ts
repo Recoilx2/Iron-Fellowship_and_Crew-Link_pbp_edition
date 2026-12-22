@@ -162,9 +162,13 @@ test.describe("campaign content filter", () => {
     await expect(
       page.getByRole("option", { name: "Devotant" }),
     ).toHaveCount(0);
-    // Exact: the dialog header's "Close Dialog" button would also
-    // match a substring search for "Close".
-    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    // The header's "Close Dialog" button, by its unique name: the
+    // footer "Close" button and the search popup's toggle are both
+    // labelled exactly "Close" while the popup stays open, so even an
+    // exact "Close" match would hit two buttons.
+    await dialog
+      .getByRole("button", { name: "Close Dialog", exact: true })
+      .click();
     await expect(dialog).toBeHidden();
 
     // The create-character picker for this campaign (which learns the
