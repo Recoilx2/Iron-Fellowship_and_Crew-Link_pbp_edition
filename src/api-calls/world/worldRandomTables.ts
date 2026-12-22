@@ -1,7 +1,12 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { createApiFunction } from "api-calls/createApiFunction";
-import { isRecord } from "functions/isRecord";
 import type { Unsubscribe } from "api-calls/helpers.type";
+import {
+  randomTableInputToColumns,
+  readRandomTableRowFields,
+  refuseBadRandomTableRanges,
+  type RandomTableInput,
+} from "api-calls/randomTableShared";
 import {
   broadcastRowsBinding,
   listenToRowsDeferred,
@@ -10,10 +15,7 @@ import {
   campaignBroadcastBindings,
   campaignIdsForWorld,
 } from "api-calls/realtime/sharedTopics";
-import {
-  checkRanges,
-  type RandomTableRow,
-} from "../../../supabase/functions/shared/randomTableRanges";
+import type { RandomTableRow } from "../../../supabase/functions/shared/randomTableRanges";
 
 /**
  * The world random tables API (#390): lists, creates, updates and
@@ -50,17 +52,8 @@ export interface WorldRandomTableRow {
   updated_at: string;
 }
 
-/**
- * The writable random table fields, in the app's camelCase. A field
- * left undefined is not sent; a null die size clears back to the
- * default d100.
- */
-export interface WorldRandomTableInput {
-  name?: string;
-  sharedWithPlayers?: boolean;
-  dieSize?: number | null;
-  rows?: RandomTableRow[];
-}
+/** The writable world random table fields, in the app's camelCase. */
+export type WorldRandomTableInput = RandomTableInput;
 
 export function constructWorldRandomTablesChannelName(
   worldId: string
@@ -68,101 +61,23 @@ export function constructWorldRandomTablesChannelName(
   return `world-random-tables:${worldId}`;
 }
 
-function isNumberOrNull(value: unknown): value is number | null {
-  return value === null || typeof value === "number";
-}
-
-function isRandomTableRows(value: unknown): value is RandomTableRow[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item) =>
-        isRecord(item) &&
-        typeof item.low === "number" &&
-        typeof item.high === "number" &&
-        typeof item.result === "string"
-    )
-  );
-}
-
 /** Reads one world_random_tables row, or undefined when it is not shaped like one. */
 export function readWorldRandomTableRow(
   value: unknown
 ): WorldRandomTableRow | undefined {
-  if (!isRecord(value)) {
+  const fields = readRandomTableRowFields(value);
+  const worldId = (value as Record<string, unknown> | null)?.world_id;
+  if (!fields || typeof worldId !== "string") {
     return undefined;
   }
-  const {
-    id,
-    world_id,
-    name,
-    shared_with_players,
-    die_size,
-    rows,
-    created_at,
-    updated_at,
-  } = value;
-  if (
-    typeof id !== "string" ||
-    typeof world_id !== "string" ||
-    typeof name !== "string" ||
-    typeof shared_with_players !== "boolean" ||
-    !isNumberOrNull(die_size) ||
-    !isRandomTableRows(rows) ||
-    typeof created_at !== "string" ||
-    typeof updated_at !== "string"
-  ) {
-    return undefined;
-  }
-  return {
-    id,
-    world_id,
-    name,
-    shared_with_players,
-    die_size,
-    rows,
-    created_at,
-    updated_at,
-  };
+  return { ...fields, world_id: worldId };
 }
-
-const worldRandomTableFieldToColumn: Record<
-  keyof WorldRandomTableInput,
-  string
-> = {
-  name: "name",
-  sharedWithPlayers: "shared_with_players",
-  dieSize: "die_size",
-  rows: "rows",
-};
 
 /** The random table columns one input names; fields left undefined stay unsent. */
 export function worldRandomTableInputToColumns(
   input: WorldRandomTableInput
 ): Record<string, unknown> {
-  const columns: Record<string, unknown> = {};
-  for (const [field, column] of Object.entries(
-    worldRandomTableFieldToColumn
-  )) {
-    const value = (input as Record<string, unknown>)[field];
-    if (value !== undefined) {
-      columns[column] = value;
-    }
-  }
-  return columns;
-}
-
-function refuseBadRanges(input: {
-  dieSize?: number | null;
-  rows?: readonly { low: number; high: number; result: string }[];
-}): void {
-  const check = checkRanges({
-    dieSize: input.dieSize,
-    rows: input.rows ?? [],
-  });
-  if ("problem" in check) {
-    throw new Error(`Random table ranges are invalid: ${check.problem}`);
-  }
+  return randomTableInputToColumns(input);
 }
 
 /**
@@ -206,7 +121,7 @@ export const createWorldRandomTable = createApiFunction<
   if (!name) {
     throw new Error("A world random table needs a name.");
   }
-  refuseBadRanges(input);
+  refuseBadRandomTableRanges(input);
   const columns = worldRandomTableInputToColumns({ ...input, name });
   const { data, error } = await getSupabaseClient()
     .from(WORLD_RANDOM_TABLES_TABLE)
@@ -269,7 +184,7 @@ export const updateWorldRandomTable = createApiFunction<
         rows = current.rows;
       }
     }
-    refuseBadRanges({ dieSize, rows });
+    refuseBadRandomTableRanges({ dieSize, rows });
   }
   const columns = worldRandomTableInputToColumns(input);
   if (Object.keys(columns).length === 0) {
