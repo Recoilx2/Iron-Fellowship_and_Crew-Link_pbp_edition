@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Datasworn } from "@datasworn-community/core";
 
 import { selectFilteredAssetCollectionMap } from "../helpers/filteredAssetCollections";
+import { parseAssetsIntoMaps } from "../helpers/parseAssetsIntoMaps";
 
 // Seam under test: the rules store's filtered asset selector (#374). A
 // campaign's content filter (a preset id and/or rule lines) hides
@@ -38,10 +39,10 @@ const assetCollectionMap = {
   [pathCollection._id]: pathCollection,
 };
 
-const assetMap: Record<string, Datasworn.Asset> = {
-  [supernaturalAsset._id]: supernaturalAsset,
-  [plainAsset._id]: plainAsset,
-};
+// The maps the store actually holds, built the way the store builds
+// them, so the id lookup below is the production assetMap a sheet
+// reads — not a fixture copy.
+const { assetMap } = parseAssetsIntoMaps(assetCollectionMap, {});
 
 function listedAssetIds(
   map: Record<string, Datasworn.AssetCollection>,

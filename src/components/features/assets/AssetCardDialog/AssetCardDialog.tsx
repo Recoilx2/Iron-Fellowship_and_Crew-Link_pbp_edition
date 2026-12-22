@@ -34,33 +34,32 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
     (store) => store.rules.assetMaps.assetCollectionMap
   );
   const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
-  let hiddenAssets = useStore(
-    (store) => store.campaigns.currentCampaign.currentCampaign?.hiddenAssetIds
-  );
-  let contentFilter = useStore(
-    (store) =>
-      store.campaigns.currentCampaign.currentCampaign?.contentFilter
+  const currentCampaign = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign
   );
   const campaigns = useStore((store) => store.campaigns.campaignMap);
 
-  if (!hiddenAssets && campaignId && Object.keys(campaigns).includes(campaignId)) {
-    hiddenAssets = campaigns[campaignId].hiddenAssetIds;
-  }
-  if (!contentFilter && campaignId && Object.keys(campaigns).includes(campaignId)) {
-    contentFilter = campaigns[campaignId].contentFilter;
-  }
+  // An explicit campaignId names the campaign this picker is for (the
+  // create-character page passes one), so it wins over whichever
+  // campaign happens to be current; without one, the current campaign
+  // is the picker\'s campaign.
+  const pickerCampaign =
+    (campaignId ? campaigns[campaignId] : undefined) ?? currentCampaign;
+  const hiddenAssets = pickerCampaign?.hiddenAssetIds;
+  const contentFilter = pickerCampaign?.contentFilter;
 
   // The campaign's content filter hides matching assets from this
   // picker (and its search), on top of the hidden-asset list above;
-  // id lookups elsewhere stay unfiltered (#374).
+  // id lookups elsewhere stay unfiltered (#374). The preset is gated
+  // on the picker campaign's own ruleset, not the loaded one.
   const assetGroups = useMemo(
     () =>
       selectFilteredAssetCollectionMap(
         allAssetGroups,
         contentFilter,
-        activeRulesetId
+        pickerCampaign?.rulesetId ?? activeRulesetId
       ),
-    [allAssetGroups, contentFilter, activeRulesetId]
+    [allAssetGroups, contentFilter, pickerCampaign?.rulesetId, activeRulesetId]
   );
 
   const [selectedTabId, setSelectedTabId] = useState<string>(
