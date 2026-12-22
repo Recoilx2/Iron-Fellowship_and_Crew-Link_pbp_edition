@@ -776,35 +776,35 @@ describe("gm assistant chat endpoint", () => {
         logged.push(args.map(String).join(" "));
       });
     try {
-    const { fetchImpl, calls, abortedUpstream } = makeFake({
-      chatChunks: ["Part one ", "part two ", "part three"],
-    });
-    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
-    const controller = new AbortController();
-    const res = await handle(
-      chatRequest({ conversationId: CONVERSATION_ID, message: "tell me" }, controller.signal),
-    );
-    expect(res.status).toBe(200);
-    const reader = res.body!.getReader();
-    const first = await reader.read();
-    expect(first.done).toBe(false);
-    controller.abort();
-    await reader.read().catch(() => undefined);
-    await reader.cancel().catch(() => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(abortedUpstream.current).toBe(true);
-    // A caller hang-up is never logged as a failure (#609).
-    expect(logged).toEqual([]);
-    const saves = restCalls(calls).filter(
-      (call) => call.url.includes("assistant_messages") && call.method === "POST",
-    );
-    const partial = saves.find(
-      (call) => (call.body as { role: string }).role === "assistant",
-    );
-    expect((partial?.body as { stopped_partway: boolean }).stopped_partway).toBe(true);
-    expect(
-      ((partial?.body as { content: string }).content ?? "").length,
-    ).toBeGreaterThan(0);
+      const { fetchImpl, calls, abortedUpstream } = makeFake({
+        chatChunks: ["Part one ", "part two ", "part three"],
+      });
+      const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+      const controller = new AbortController();
+      const res = await handle(
+        chatRequest({ conversationId: CONVERSATION_ID, message: "tell me" }, controller.signal),
+      );
+      expect(res.status).toBe(200);
+      const reader = res.body!.getReader();
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      controller.abort();
+      await reader.read().catch(() => undefined);
+      await reader.cancel().catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(abortedUpstream.current).toBe(true);
+      // A caller hang-up is never logged as a failure (#609).
+      expect(logged).toEqual([]);
+      const saves = restCalls(calls).filter(
+        (call) => call.url.includes("assistant_messages") && call.method === "POST",
+      );
+      const partial = saves.find(
+        (call) => (call.body as { role: string }).role === "assistant",
+      );
+      expect((partial?.body as { stopped_partway: boolean }).stopped_partway).toBe(true);
+      expect(
+        ((partial?.body as { content: string }).content ?? "").length,
+      ).toBeGreaterThan(0);
     } finally {
       errorSpy.mockRestore();
     }
