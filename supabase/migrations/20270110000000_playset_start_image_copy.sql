@@ -367,7 +367,14 @@ REVOKE EXECUTE ON FUNCTION public.start_campaign_from_playset(text, text, text, 
 GRANT EXECUTE ON FUNCTION public.start_campaign_from_playset(text, text, text, text) TO authenticated;
 
 REVOKE EXECUTE ON FUNCTION private.playset_copy_id(uuid, text, uuid) FROM PUBLIC;
-REVOKE EXECUTE ON FUNCTION private.has_incomplete_playset_start(text) FROM PUBLIC;
+-- No explicit execute grant or revoke for the check above: like the
+-- other private policy helpers (private.is_playset_creator), it keeps
+-- the default execute rights, because the storage policy evaluates
+-- as the signed-in caller and revoking it fails every storage read
+-- with permission denied for the function. The private schema is
+-- never exposed through the data API, and with no signed-in caller
+-- the check is simply false. An explicit grant to an app role is
+-- refused by the chat-storage-privileges guard test.
 
 -- Records a start's image copy complete, ending the starter's read
 -- grant above. Only the start's own GM may call it; recording it twice

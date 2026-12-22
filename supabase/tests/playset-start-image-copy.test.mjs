@@ -183,6 +183,24 @@ describe("playset start image copy migration (#486)", () => {
       /CREATE POLICY "playset_images_select_starter" ON storage\.objects\s+FOR SELECT TO authenticated USING \(\s*bucket_id = 'playset-images'\s+AND private\.has_incomplete_playset_start\(private\.playset_image_playset\(name\)\)\s*\)/i,
       "starting GMs are not granted reading playset-images while unfinished"
     );
+    // The storage policy evaluates as the signed-in caller, so the
+    // check must stay executable by them: like every other private
+    // policy helper it keeps the default execute rights, with no
+    // explicit revoke (permission denied for the function) and no
+    // explicit grant to an app role (refused by the
+    // chat-storage-privileges guard).
+    assert.ok(
+      !/REVOKE EXECUTE ON FUNCTION private\.has_incomplete_playset_start/i.test(
+        sql
+      ),
+      "the unfinished-start check is revoked, so the storage policy fails every read"
+    );
+    assert.ok(
+      !/GRANT EXECUTE ON FUNCTION private\.has_incomplete_playset_start/i.test(
+        sql
+      ),
+      "the unfinished-start check is explicitly granted to an app role"
+    );
   });
 
   it("records completion only for the start's own GM, idempotently", () => {
