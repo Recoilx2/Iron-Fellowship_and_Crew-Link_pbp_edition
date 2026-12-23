@@ -487,4 +487,198 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
     ).toBe("Every harbour pays in salt.");
     expect(await readProposalState(loreMessageId)).toBe("applied");
   });
+
+  it("the creator's apply of a random table, a plot step (placed last) and an introduction (replacing the old one) writes each item and marks the proposal applied in one call, and another user's call is refused (#380)", { timeout: 120000 }, async () => {
+    const { creator, other } = await setUpPeople();
+    const { data: playset, error: playsetError } = await creator.client
+      .from("playsets")
+      .insert({
+        name: "Proposal Playset",
+        creator: creator.userId,
+        introduction: "The old introduction.",
+      })
+      .select("id")
+      .single();
+    if (playsetError) throw playsetError;
+    const playsetId = playset.id as string;
+    playsetIds.push(playsetId);
+
+    // An existing step, at a sparse order: the applied step must
+    // land after it, not on top of it.
+    const { error: stepError } = await creator.client
+      .from("playset_plot_steps")
+      .insert({
+        playset_id: playsetId,
+        title: "Reach the tide gate",
+        sort_order: 5,
+      });
+    if (stepError) throw stepError;
+
+    const tableItem = {
+      kind: "random-table" as const,
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [
+        { low: 1, high: 3, result: "Calm" },
+        { low: 4, high: 6, result: "Storm" },
+      ],
+    };
+    const plotStepItem = {
+      kind: "plot-step" as const,
+      title: "Open the tide gate",
+      summary: "Miri works the winch at low tide.",
+      details: "The chain is rusted through.",
+    };
+    const introductionItem = {
+      kind: "introduction" as const,
+      introduction: "The harbour towns pay the salt tithe at dawn.",
+    };
+    const tableMessageId = await insertProposal(creator, playsetId, tableItem);
+    const plotStepMessageId = await insertProposal(
+      creator,
+      playsetId,
+      plotStepItem
+    );
+    const introductionMessageId = await insertProposal(
+      creator,
+      playsetId,
+      introductionItem
+    );
+
+    // Another user's apply is refused for each kind and writes
+    // nothing: no table, no step beyond the existing one, and the
+    // introduction still the old text.
+    await expectRefusal(
+      other,
+      { proposalMessageId: tableMessageId, item: tableItem },
+      /not in your conversation on this playset/i
+    );
+    await expectRefusal(
+      other,
+      { proposalMessageId: plotStepMessageId, item: plotStepItem },
+      /not in your conversation on this playset/i
+    );
+    await expectRefusal(
+      other,
+      { proposalMessageId: introductionMessageId, item: introductionItem },
+      /not in your conversation on this playset/i
+    );
+    expect(
+      await readAsAdmin(cfg, "playset_random_tables", "playset_id", playsetId)
+    ).toEqual([]);
+    expect(
+      (await readAsAdmin(cfg, "playset_plot_steps", "playset_id", playsetId)).map(
+        (step) => step.title
+      )
+    ).toEqual(["Reach the tide gate"]);
+    expect(await readAsAdmin(cfg, "playsets", "id", playsetId)).toEqual([
+      expect.objectContaining({ introduction: "The old introduction." }),
+    ]);
+    expect(await readProposalState(tableMessageId)).toBe("pending");
+    expect(await readProposalState(plotStepMessageId)).toBe("pending");
+    expect(await readProposalState(introductionMessageId)).toBe("pending");
+
+    await signSingletonInAs(creator);
+
+    const tableResult = await applyPlaysetProposal({
+      proposalMessageId: tableMessageId,
+      item: tableItem,
+    });
+    expect(tableResult.itemKind).toBe("random-table");
+    expect(
+      await readAsAdmin(
+        cfg,
+        "playset_random_tables",
+        "id",
+        tableResult.itemId
+      )
+    ).toEqual([
+      expect.objectContaining({
+        playset_id: playsetId,
+        name: "Harbour weather",
+        die_size: 6,
+        rows: [
+          { low: 1, high: 3, result: "Calm" },
+          { low: 4, high: 6, result: "Storm" },
+        ],
+      }),
+    ]);
+    expect(await readProposalState(tableMessageId)).toBe("applied");
+
+    // A table with no die size set stores null (the default d100).
+    const defaultDieItem = {
+      kind: "random-table" as const,
+      name: "Harbour fog",
+      dieSize: null,
+      rows: [{ low: 1, high: 100, result: "Fog" }],
+    };
+    const defaultDieMessageId = await insertProposal(
+      creator,
+      playsetId,
+      defaultDieItem
+    );
+    const defaultDieResult = await applyPlaysetProposal({
+      proposalMessageId: defaultDieMessageId,
+      item: defaultDieItem,
+    });
+    expect(defaultDieResult.itemKind).toBe("random-table");
+    expect(
+      await readAsAdmin(
+        cfg,
+        "playset_random_tables",
+        "id",
+        defaultDieResult.itemId
+      )
+    ).toEqual([
+      expect.objectContaining({
+        playset_id: playsetId,
+        name: "Harbour fog",
+        die_size: null,
+        rows: [{ low: 1, high: 100, result: "Fog" }],
+      }),
+    ]);
+    expect(await readProposalState(defaultDieMessageId)).toBe("applied");
+
+    const plotStepResult = await applyPlaysetProposal({
+      proposalMessageId: plotStepMessageId,
+      item: plotStepItem,
+    });
+    expect(plotStepResult.itemKind).toBe("plot-step");
+    const steps = await readAsAdmin(
+      cfg,
+      "playset_plot_steps",
+      "playset_id",
+      playsetId
+    );
+    const appliedStep = steps.find((step) => step.id === plotStepResult.itemId);
+    expect(appliedStep).toMatchObject({
+      playset_id: playsetId,
+      title: "Open the tide gate",
+      summary: "Miri works the winch at low tide.",
+      details: "The chain is rusted through.",
+      done: false,
+    });
+    // It was placed last: after the pre-existing step's order.
+    const existingStep = steps.find(
+      (step) => step.title === "Reach the tide gate"
+    ) as { sort_order: number };
+    expect((appliedStep as { sort_order: number }).sort_order).toBeGreaterThan(
+      existingStep.sort_order
+    );
+    expect(await readProposalState(plotStepMessageId)).toBe("applied");
+
+    const introductionResult = await applyPlaysetProposal({
+      proposalMessageId: introductionMessageId,
+      item: introductionItem,
+    });
+    expect(introductionResult.itemKind).toBe("introduction");
+    expect(introductionResult.itemId).toBe(playsetId);
+    expect(await readAsAdmin(cfg, "playsets", "id", playsetId)).toEqual([
+      expect.objectContaining({
+        id: playsetId,
+        introduction: "The harbour towns pay the salt tithe at dawn.",
+      }),
+    ]);
+    expect(await readProposalState(introductionMessageId)).toBe("applied");
+  });
 });

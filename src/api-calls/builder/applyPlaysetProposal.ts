@@ -3,24 +3,31 @@ import { createApiFunction } from "api-calls/createApiFunction";
 import { encodeNoteContent } from "api-calls/notes/noteContent";
 import { markdownToYjsUpdate } from "services/export/markdownToYjs";
 import type {
+  PlaysetIntroductionProposal,
   PlaysetLocationProposal,
   PlaysetLoreProposal,
   PlaysetNPCProposal,
+  PlaysetPlotStepProposal,
+  PlaysetRandomTableProposal,
 } from "../../../supabase/functions/shared/playsetProposals";
 
 /**
- * One playset item as the apply call sends it (#379): the checked
- * proposal (#378) the creator is applying, in Markdown. Only the
- * NPC, location and lore kinds are writable here for now; the
- * random table, plot step and introduction proposals (#393) join
- * with #380. A location may also name its parent location
+ * One playset item as the apply call sends it (#379, #380): the
+ * checked proposal (#378, #393) the creator is applying, in
+ * Markdown. A location may also name its parent location
  * (`parentLocationId`); the database refuses a parent from another
- * playset, writing nothing.
+ * playset, writing nothing. A random table, plot step or
+ * introduction proposal carries no notes, as the stored items have
+ * none: the database adds the table, appends the step last, or
+ * replaces the playset's introduction (decision #397).
  */
 export type PlaysetProposalApplyItem =
   | PlaysetNPCProposal
   | (PlaysetLocationProposal & { parentLocationId?: string | null })
-  | PlaysetLoreProposal;
+  | PlaysetLoreProposal
+  | PlaysetRandomTableProposal
+  | PlaysetPlotStepProposal
+  | PlaysetIntroductionProposal;
 
 /** One note's Markdown converted to its stored base64 Yjs content. */
 function noteContentOf(markdown: string | undefined): string {
@@ -36,6 +43,25 @@ function noteContentOf(markdown: string | undefined): string {
  * both notes always have content to hold.
  */
 function itemOf(item: PlaysetProposalApplyItem): Record<string, unknown> {
+  if (item.kind === "random-table") {
+    return {
+      kind: item.kind,
+      name: item.name,
+      dieSize: item.dieSize ?? null,
+      rows: item.rows,
+    };
+  }
+  if (item.kind === "plot-step") {
+    return {
+      kind: item.kind,
+      title: item.title,
+      summary: item.summary ?? null,
+      details: item.details ?? null,
+    };
+  }
+  if (item.kind === "introduction") {
+    return { kind: item.kind, introduction: item.introduction };
+  }
   const notes = {
     publicContent: noteContentOf(item.notes?.public),
     gmOnlyContent: noteContentOf(item.notes?.gmOnly),
@@ -62,12 +88,13 @@ function itemOf(item: PlaysetProposalApplyItem): Record<string, unknown> {
 }
 
 /**
- * Applies one pending playset proposal (#379, decision #330's
- * pattern): the proposal's Markdown notes are converted to Yjs note
- * content here, at the data layer's edge, and the creator-only
- * database function `apply_playset_proposal` then writes the item,
- * its GM details, both notes and their contents, and marks the
- * proposal applied -- all in one transaction. The function checks
+ * Applies one pending playset proposal (#379, #380; decision
+ * #330's pattern): the proposal's Markdown notes are converted to
+ * Yjs note content here, at the data layer's edge, and the
+ * creator-only database function `apply_playset_proposal` then
+ * writes the item (its GM details, both notes and their contents
+ * where the kind carries them), and marks the proposal applied
+ * -- all in one transaction. The function checks
  * the caller itself: it refuses anyone but the playset's creator, a
  * message that is not a pending proposal in the caller's
  * conversation on this playset, and any item shape it cannot write
