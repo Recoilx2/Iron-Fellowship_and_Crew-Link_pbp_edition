@@ -58,6 +58,35 @@ export type PlaysetProposalKind =
   | "plot-step"
   | "introduction";
 
+/**
+ * The GM detail field names an NPC proposal may carry (#364's fields,
+ * camelCase), in proposal order. The one list both the shape check
+ * below and the builder tool's `gmDetails` schema (#679) read, so the
+ * names the model is told are the names the check accepts.
+ */
+export const PLAYSET_NPC_GM_DETAILS_FIELDS = [
+  "goal",
+  "role",
+  "descriptor",
+  "disposition",
+  "activity",
+  "firstLook",
+  "revealedAspect",
+] as const;
+
+/**
+ * The GM detail field names a location proposal may carry (#363's
+ * fields, camelCase), including `fields`, the text-by-text record.
+ * Read by the shape check below and the builder tool's `gmDetails`
+ * schema (#679) alike, as the NPC list is.
+ */
+export const PLAYSET_LOCATION_GM_DETAILS_FIELDS = [
+  "descriptor",
+  "trouble",
+  "locationFeatures",
+  "fields",
+] as const;
+
 /** The GM details an NPC proposal may carry (#364's fields, camelCase). */
 export interface PlaysetNPCGMDetailsProposal {
   goal?: string;
@@ -193,16 +222,8 @@ function gmDetailsProblem(
   }
   if (!isRecord(value)) return "a proposal's gmDetails must be an object";
   const allowed: Record<string, readonly string[]> = {
-    npc: [
-      "goal",
-      "role",
-      "descriptor",
-      "disposition",
-      "activity",
-      "firstLook",
-      "revealedAspect",
-    ],
-    location: ["fields", "descriptor", "trouble", "locationFeatures"],
+    npc: PLAYSET_NPC_GM_DETAILS_FIELDS,
+    location: PLAYSET_LOCATION_GM_DETAILS_FIELDS,
   };
   for (const [field, fieldValue] of Object.entries(value)) {
     if (!allowed[kind].includes(field)) {

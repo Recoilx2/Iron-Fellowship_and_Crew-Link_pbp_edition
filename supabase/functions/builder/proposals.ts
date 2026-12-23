@@ -34,6 +34,8 @@ import {
   type RulesetSettings,
 } from "../shared/rulesetChanges.ts";
 import {
+  PLAYSET_LOCATION_GM_DETAILS_FIELDS,
+  PLAYSET_NPC_GM_DETAILS_FIELDS,
   checkPlaysetProposal,
   type PlaysetProposal,
 } from "../shared/playsetProposals.ts";
@@ -277,6 +279,37 @@ export const PROPOSE_CHANGE_TOOL: UpstreamToolDefinition = {
   },
 };
 
+/** Joins field names for a sentence: "a, b and c". */
+function joinFieldNames(fields: readonly string[]): string {
+  if (fields.length <= 1) return fields.join("");
+  return `${fields.slice(0, -1).join(", ")} and ${fields[fields.length - 1]}`;
+}
+
+/**
+ * The `gmDetails` schema's properties (#679): exactly the union of the
+ * NPC and location GM detail field names the shared check accepts,
+ * read from the same lists (`PLAYSET_NPC_GM_DETAILS_FIELDS` and
+ * `PLAYSET_LOCATION_GM_DETAILS_FIELDS`) so the tool and the check
+ * cannot drift into different names. Every field is text beside
+ * `fields`, a location's text-by-text object.
+ */
+const GM_DETAILS_PROPERTIES: Record<string, unknown> = {};
+for (const field of new Set([
+  ...PLAYSET_NPC_GM_DETAILS_FIELDS,
+  ...PLAYSET_LOCATION_GM_DETAILS_FIELDS,
+])) {
+  GM_DETAILS_PROPERTIES[field] =
+    field === "fields"
+      ? {
+          type: "object",
+          description:
+            "Only for a location: a text-by-text object of further " +
+            "location details, each entry's text beside its key.",
+          additionalProperties: { type: "string" },
+        }
+      : { type: "string" };
+}
+
 /**
  * The `propose_playset_item` tool offered to the model for a playset
  * target (#378, #393): one call proposes one NPC, location, lore
@@ -321,12 +354,15 @@ export const PROPOSE_PLAYSET_ITEM_TOOL: UpstreamToolDefinition = {
       gmDetails: {
         type: "object",
         description:
-          "Only for an npc or a location: the item's GM details. An " +
-          "npc's carry goal, role, descriptor, disposition, activity, " +
-          "firstLook and revealedAspect. A location's carry descriptor, " +
-          "trouble, locationFeatures and fields (a text-by-text " +
-          "object). A lore entry, a random table, a plot step and an " +
-          "introduction have no GM details.",
+          "Only for an npc or a location: the item's GM details, " +
+          "under the exact field names declared here. An npc's " +
+          `${joinFieldNames(PLAYSET_NPC_GM_DETAILS_FIELDS)}. ` +
+          "A location's " +
+          `${joinFieldNames(PLAYSET_LOCATION_GM_DETAILS_FIELDS)} ` +
+          "(fields is a text-by-text object). A lore entry, a random " +
+          "table, a plot step and an introduction have no GM details.",
+        properties: GM_DETAILS_PROPERTIES,
+        additionalProperties: false,
       },
       notes: {
         type: "object",
