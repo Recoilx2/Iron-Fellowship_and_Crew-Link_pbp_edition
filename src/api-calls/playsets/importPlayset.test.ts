@@ -342,6 +342,36 @@ describe("importPlaysetZip", () => {
     expect(mocks.createPlayset).not.toHaveBeenCalled();
   });
 
+  it("rejects a row naming an image the zip does not bundle", async () => {
+    const doc = exportDocument();
+    const locations = doc.locations as Array<Record<string, unknown>>;
+    locations[0].image_filenames = ["harbour.png", "ghost.png"];
+    await expect(
+      importPlaysetZip({ zip: await zipBytes(doc) })
+    ).rejects.toThrow("ghost.png");
+    expect(mocks.createPlayset).not.toHaveBeenCalled();
+  });
+
+  it("rejects a listed image path that is not in the zip", async () => {
+    const doc = exportDocument();
+    const locations = doc.locations as Array<Record<string, unknown>>;
+    locations[0].images = ["images/locations/loc-1/ghost.png"];
+    await expect(
+      importPlaysetZip({ zip: await zipBytes(doc) })
+    ).rejects.toThrow("images/locations/loc-1/ghost.png");
+    expect(mocks.createPlayset).not.toHaveBeenCalled();
+  });
+
+  it("rejects an item with a blank name before creating anything", async () => {
+    const doc = exportDocument();
+    const locations = doc.locations as Array<Record<string, unknown>>;
+    locations[0].name = "  ";
+    await expect(
+      importPlaysetZip({ zip: await zipBytes(doc) })
+    ).rejects.toThrow("location that could not be read");
+    expect(mocks.createPlayset).not.toHaveBeenCalled();
+  });
+
   it("creates a new playset for the importer with ids and links remapped", async () => {
     const result = await importPlaysetZip({
       zip: await zipBytes(exportDocument()),

@@ -402,7 +402,8 @@ function parseNoteSide(value: unknown): ParsedNoteSide {
 
 async function parseItemExtras(
   item: Record<string, unknown>,
-  zip: JSZip
+  zip: JSZip,
+  expectedImageFilenames: string[]
 ): Promise<ParsedItemExtras> {
   const publicNote = parseNoteSide(item.publicNote);
   const gmNote = parseNoteSide(item.gmOnlyNote);
@@ -424,6 +425,17 @@ async function parseItemExtras(
     }
     const filename = path.split("/").pop() ?? path;
     images.push({ filename, bytes: await entry.async("uint8array") });
+  }
+  // The row's own image names must be among the bundled files: a
+  // file whose rows name images the zip does not carry would import
+  // dangling references, so it refuses here instead.
+  const bundled = new Set(images.map((image) => image.filename));
+  for (const filename of expectedImageFilenames) {
+    if (!bundled.has(filename)) {
+      throw new Error(
+        `playset.json lists an image that is not in the zip: ${filename}`
+      );
+    }
   }
   return {
     hasNotes: publicNote.present || gmNote.present,
@@ -494,7 +506,7 @@ async function parsePlaysetZip(
       throw new Error("playset.json has a location that could not be read.");
     }
     const row = readPlaysetLocationRow(value);
-    if (!row) {
+    if (!row || row.name.trim() === "") {
       throw new Error("playset.json has a location that could not be read.");
     }
     let gmDetails: PlaysetLocationGMDetailsTableRow | null = null;
@@ -508,7 +520,12 @@ async function parsePlaysetZip(
     locations.push({
       row,
       gmDetails,
-      extras: await parseItemExtras(value, zip),
+      extras: await parseItemExtras(value, zip, [
+        ...row.image_filenames,
+        ...(row.map_background_image_filename
+          ? [row.map_background_image_filename]
+          : []),
+      ]),
     });
   }
   requireUniqueIds(
@@ -522,7 +539,7 @@ async function parsePlaysetZip(
       throw new Error("playset.json has an NPC that could not be read.");
     }
     const row = readPlaysetNPCRow(value);
-    if (!row) {
+    if (!row || row.name.trim() === "") {
       throw new Error("playset.json has an NPC that could not be read.");
     }
     let gmDetails: PlaysetNPCGMDetailsTableRow | null = null;
@@ -533,7 +550,11 @@ async function parsePlaysetZip(
       }
       gmDetails = read;
     }
-    npcs.push({ row, gmDetails, extras: await parseItemExtras(value, zip) });
+    npcs.push({
+      row,
+      gmDetails,
+      extras: await parseItemExtras(value, zip, row.image_filenames),
+    });
   }
   requireUniqueIds(
     npcs.map((npc) => npc.row.id),
@@ -546,10 +567,13 @@ async function parsePlaysetZip(
       throw new Error("playset.json has a lore entry that could not be read.");
     }
     const row = readPlaysetLoreRow(value);
-    if (!row) {
+    if (!row || row.name.trim() === "") {
       throw new Error("playset.json has a lore entry that could not be read.");
     }
-    lore.push({ row, extras: await parseItemExtras(value, zip) });
+    lore.push({
+      row,
+      extras: await parseItemExtras(value, zip, row.image_filenames),
+    });
   }
   requireUniqueIds(
     lore.map((entry) => entry.row.id),
@@ -559,7 +583,7 @@ async function parsePlaysetZip(
   const randomTables: PlaysetRandomTableTableRow[] = [];
   for (const value of requireArray(parsed.randomTables, "random tables")) {
     const row = readPlaysetRandomTableRow(value);
-    if (!row) {
+    if (!row || row.name.trim() === "") {
       throw new Error(
         "playset.json has a random table that could not be read."
       );
@@ -571,7 +595,7 @@ async function parsePlaysetZip(
   const plotSteps: PlaysetPlotStepTableRow[] = [];
   for (const value of requireArray(parsed.plotSteps, "plot steps")) {
     const row = readPlaysetPlotStepRow(value);
-    if (!row) {
+    if (!row || row.title.trim() === "") {
       throw new Error("playset.json has a plot step that could not be read.");
     }
     plotSteps.push(row);
