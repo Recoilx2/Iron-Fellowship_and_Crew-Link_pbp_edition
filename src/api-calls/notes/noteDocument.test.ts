@@ -13,6 +13,7 @@ import {
   createInMemoryNoteDocumentStore,
   createSessionNoteDocumentStore,
   noteDocumentName,
+  playsetNoteRef,
   worldDescriptionRef,
   worldNoteRef,
   type NoteRef,
@@ -42,6 +43,12 @@ vi.mock("config/supabase.config", () => ({
             return { data, error: null };
           },
         }),
+        upsert: async (row: { note_id: string; content: string | null }) => {
+          const byId = fake.saved.get(table) ?? new Map();
+          byId.set(row.note_id, row.content);
+          fake.saved.set(table, byId);
+          return { error: null };
+        },
       };
     },
   }),
@@ -225,6 +232,18 @@ describe("note document (in-memory)", () => {
     expect(saved.get(KINDS[1].documentName)).toBeNull();
     expect(saved.get(KINDS[2].documentName)).toBeNull();
   });
+
+  it("writes saved bytes directly, for a playset import to seed (#386)", async () => {
+    const ref = playsetNoteRef("playset-note-1");
+    const store = createInMemoryNoteDocumentStore();
+
+    await store.writeSavedBytes(ref, new Uint8Array([1, 2, 3]));
+
+    const saved = await store.readSavedBytes([ref]);
+    expect(saved.get(noteDocumentName(ref))).toEqual(
+      new Uint8Array([1, 2, 3])
+    );
+  });
 });
 
 describe("note document (session store)", () => {
@@ -342,6 +361,42 @@ describe("note document (session store)", () => {
       "world_note_contents",
       "worlds",
     ]);
+  });
+
+  it("writes saved bytes straight to a playset note's contents row (#386)", async () => {
+    const ref = playsetNoteRef("playset-note-1");
+    const store = createSessionNoteDocumentStore({
+      openSession: async () => {
+        throw new Error("must not open a session for a saved-bytes write");
+      },
+    });
+
+    await store.writeSavedBytes(ref, new Uint8Array([1, 2, 3]));
+
+    expect(fake.fromCalls).toEqual(["playset_note_contents"]);
+    expect(
+      fake.saved.get("playset_note_contents")?.get("playset-note-1")
+    ).toBe(encodeNoteContent(new Uint8Array([1, 2, 3])));
+    const saved = await store.readSavedBytes([ref]);
+    expect(saved.get(noteDocumentName(ref))).toEqual(
+      new Uint8Array([1, 2, 3])
+    );
+  });
+
+  it("refuses saved-bytes writes for a world description, which has no contents table", async () => {
+    const store = createSessionNoteDocumentStore({
+      openSession: async () => {
+        throw new Error("must not open a session for a saved-bytes write");
+      },
+    });
+
+    await expect(
+      store.writeSavedBytes(
+        worldDescriptionRef("world-1"),
+        new Uint8Array([1, 2, 3])
+      )
+    ).rejects.toThrow("no saved copy to write");
+    expect(fake.fromCalls).toEqual([]);
   });
 
   it("delegates its saved-copy follower to the saved-copy listeners for each note kind", () => {
