@@ -867,37 +867,41 @@ describe("BuilderConversationArea", () => {
     expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
   });
 
-  it("does not call the playset apply function for a random table proposal, which it cannot write yet (#393, #380)", async () => {
+  it("applies a random table proposal through the playset apply call (#380)", async () => {
+    const tableProposal = {
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [
+        { low: 1, high: 3, result: "Calm" },
+        { low: 4, high: 6, result: "Storm" },
+      ],
+    };
     serverMessages = [
-      proposalMessage(
-        {
-          change: {
-            kind: "random-table",
-            name: "Harbour weather",
-            dieSize: 6,
-            rows: [
-              { low: 1, high: 3, result: "Calm" },
-              { low: 4, high: 6, result: "Storm" },
-            ],
-          },
-        },
-        "pending"
-      ),
+      proposalMessage({ change: tableProposal }, "pending"),
     ];
     stubServerReads([
       conversationRow({ rulesetId: null, playsetId: "playset-1" }),
     ]);
+    applyPlaysetProposal.mockResolvedValue({
+      itemId: "table-1",
+      itemKind: "random-table",
+    });
     const view = await renderArea({ target: { playsetId: "playset-1" } });
     expect(view.textContent).toContain("Harbour weather");
     click(view, "Apply proposal");
 
     await vi.waitFor(() => {
-      expect(view.textContent).toContain(
-        "A Random table proposal cannot be applied yet."
-      );
+      expect(view.textContent).toContain("Applied");
     });
-    expect(applyPlaysetProposal).not.toHaveBeenCalled();
-    expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
+    expect(applyPlaysetProposal).toHaveBeenCalledTimes(1);
+    expect(applyPlaysetProposal).toHaveBeenCalledWith({
+      proposalMessageId: "message-2",
+      item: tableProposal,
+    });
+    expect(
+      view.querySelectorAll('button[aria-label="Apply proposal"]')
+    ).toHaveLength(0);
   });
 
   it("dismisses a pending playset proposal through the saved state (#379)", async () => {

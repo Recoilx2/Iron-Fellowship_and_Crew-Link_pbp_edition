@@ -198,6 +198,27 @@ describe("PlaysetProposalCard", () => {
     expect(hasButton(view, "Dismiss")).toBe(true);
   });
 
+  it("shows a random table with a gap in its ranges as an error card with no Apply (#380)", () => {
+    const view = renderCard({
+      proposal: {
+        kind: "random-table",
+        name: "Harbour weather",
+        dieSize: 6,
+        rows: [
+          { low: 1, high: 2, result: "Calm" },
+          { low: 4, high: 6, result: "Storm" },
+        ],
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    expect(view.textContent).toContain("Gap in ranges: no row covers 3.");
+    expect(hasButton(view, "Apply")).toBe(false);
+    expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
   it("shows an applied card as applied with no buttons, and a dismissed card as dismissed with no buttons", () => {
     const applied = renderCard({
       proposal: { kind: "npc", name: "Applied ferryman" },
