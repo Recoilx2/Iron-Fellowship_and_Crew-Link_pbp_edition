@@ -10,7 +10,10 @@ import { ThemeProvider, createTheme } from "@mui/material";
 
 const listBuilderDocuments = vi.hoisted(() => vi.fn());
 const uploadBuilderDocument = vi.hoisted(() => vi.fn());
+const listPlaysetBuilderDocuments = vi.hoisted(() => vi.fn());
+const uploadPlaysetBuilderDocument = vi.hoisted(() => vi.fn());
 const removeBuilderDocument = vi.hoisted(() => vi.fn());
+const getBuilderDocumentImageUrl = vi.hoisted(() => vi.fn());
 
 // The storage calls are the boundary this suite mocks; the file rules
 // (types, cap, messages) stay the real client's, as page tests keep the
@@ -22,7 +25,10 @@ vi.mock("api-calls/rulesets/builderDocuments", async (importOriginal) => {
     ...actual,
     listBuilderDocuments,
     uploadBuilderDocument,
+    listPlaysetBuilderDocuments,
+    uploadPlaysetBuilderDocument,
     removeBuilderDocument,
+    getBuilderDocumentImageUrl,
   };
 });
 
@@ -34,6 +40,18 @@ const theme = createTheme();
 const RULES_MD = {
   name: "invented-rules.md",
   path: "user-1/ruleset-1/invented-rules.md",
+  size: 2048,
+};
+
+const PLAYSET_MD = {
+  name: "invented-adventure.md",
+  path: "user-1/playset-playset-1/invented-adventure.md",
+  size: 1024,
+};
+
+const PLAYSET_MAP_PNG = {
+  name: "harbour-map.png",
+  path: "user-1/playset-playset-1/harbour-map.png",
   size: 2048,
 };
 
@@ -73,6 +91,33 @@ describe("BuilderDocumentsArea", () => {
           <BuilderDocumentsArea
             uid={"user-1"}
             rulesetId={"ruleset-1"}
+            selectedDocumentIds={selection.selectedDocumentIds ?? []}
+            onSelectedDocumentIdsChange={
+              selection.onSelectedDocumentIdsChange ?? (() => undefined)
+            }
+          />
+        </ThemeProvider>
+      );
+    });
+    await flush();
+    return container;
+  }
+
+  async function renderPlaysetArea(
+    selection: {
+      selectedDocumentIds?: string[];
+      onSelectedDocumentIdsChange?: (ids: string[]) => void;
+    } = {}
+  ) {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <BuilderDocumentsArea
+            uid={"user-1"}
+            playsetId={"playset-1"}
             selectedDocumentIds={selection.selectedDocumentIds ?? []}
             onSelectedDocumentIdsChange={
               selection.onSelectedDocumentIdsChange ?? (() => undefined)
@@ -321,11 +366,143 @@ describe("BuilderDocumentsArea", () => {
     expect(onSelectedDocumentIdsChange).toHaveBeenCalledWith([]);
   });
 
+  it("lists a ruleset file with an image name without a thumbnail (#377)", async () => {
+    listBuilderDocuments.mockResolvedValue([
+      {
+        name: "stray-map.png",
+        path: "user-1/ruleset-1/stray-map.png",
+        size: 2048,
+      },
+    ]);
+
+    const view = await renderArea();
+
+    expect(view.textContent).toContain("stray-map.png");
+    expect(getBuilderDocumentImageUrl).not.toHaveBeenCalled();
+    expect(view.querySelectorAll("img")).toHaveLength(0);
+  });
+
   it("shows the error state when the listing fails", async () => {
     listBuilderDocuments.mockRejectedValue(new Error("storage down"));
 
     const view = await renderArea();
 
     expect(view.textContent).toContain("Error loading documents.");
+  });
+
+  it("for a playset, lists its documents and images, the image with a thumbnail (#377)", async () => {
+    listPlaysetBuilderDocuments.mockResolvedValue([
+      PLAYSET_MD,
+      PLAYSET_MAP_PNG,
+    ]);
+    getBuilderDocumentImageUrl.mockResolvedValue("blob:harbour-map");
+
+    const onSelectedDocumentIdsChange = vi.fn();
+    const view = await renderPlaysetArea({ onSelectedDocumentIdsChange });
+
+    expect(listPlaysetBuilderDocuments).toHaveBeenCalledWith(
+      "user-1",
+      "playset-1"
+    );
+    expect(view.textContent).toContain("invented-adventure.md");
+    expect(view.textContent).toContain("harbour-map.png");
+    expect(getBuilderDocumentImageUrl).toHaveBeenCalledWith(
+      PLAYSET_MAP_PNG.path
+    );
+    const thumbnail = Array.from(view.querySelectorAll("img")).find(
+      (candidate) => candidate.getAttribute("alt") === "harbour-map.png"
+    );
+    expect(thumbnail?.getAttribute("src")).toBe("blob:harbour-map");
+
+    // Ticking the image offers it like a document.
+    act(() => {
+      tickCheckbox(view, "Use harbour-map.png in conversation").click();
+    });
+    await flush();
+    expect(onSelectedDocumentIdsChange).toHaveBeenCalledWith([
+      PLAYSET_MAP_PNG.path,
+    ]);
+  });
+
+  it("for a playset, uploads a Markdown document and a PNG through the playset calls", async () => {
+    listPlaysetBuilderDocuments
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([PLAYSET_MD])
+      .mockResolvedValue([PLAYSET_MD, PLAYSET_MAP_PNG]);
+    uploadPlaysetBuilderDocument.mockResolvedValue(PLAYSET_MD);
+    getBuilderDocumentImageUrl.mockResolvedValue("blob:harbour-map");
+
+    const view = await renderPlaysetArea();
+
+    const markdown = new File(["# Invented adventure\n"], "invented-adventure.md", {
+      type: "text/markdown",
+    });
+    await pickFile(view, markdown);
+    expect(uploadPlaysetBuilderDocument).toHaveBeenCalledWith(
+      "user-1",
+      "playset-1",
+      markdown
+    );
+    expect(view.textContent).toContain("invented-adventure.md");
+
+    const png = new File(["invented png bytes"], "harbour-map.png", {
+      type: "image/png",
+    });
+    await pickFile(view, png);
+    expect(uploadPlaysetBuilderDocument).toHaveBeenCalledWith(
+      "user-1",
+      "playset-1",
+      png
+    );
+    expect(view.textContent).toContain("harbour-map.png");
+  });
+
+  it("for a playset, offers images in the picker and deletes an image (#377)", async () => {
+    listPlaysetBuilderDocuments
+      .mockResolvedValueOnce([PLAYSET_MAP_PNG])
+      .mockResolvedValue([]);
+    getBuilderDocumentImageUrl.mockResolvedValue("blob:harbour-map");
+    removeBuilderDocument.mockResolvedValue(undefined);
+
+    const view = await renderPlaysetArea();
+    const input = view.querySelector(
+      'input[aria-label="Upload document file"]'
+    );
+    expect(input?.getAttribute("accept")).toContain(".png");
+    expect(input?.getAttribute("accept")).toContain("image/png");
+    expect(input?.getAttribute("accept")).toContain(".webp");
+
+    act(() => {
+      button(view, "Delete harbour-map.png").click();
+    });
+    await flush();
+
+    expect(removeBuilderDocument).toHaveBeenCalledWith(PLAYSET_MAP_PNG.path);
+    expect(view.textContent).not.toContain("harbour-map.png");
+  });
+
+  it("for a playset, refuses an oversized image and an unknown type with their messages, storing nothing (#377)", async () => {
+    listPlaysetBuilderDocuments.mockResolvedValue([]);
+
+    const view = await renderPlaysetArea();
+
+    const huge = new File(["invented png bytes"], "huge-map.png", {
+      type: "image/png",
+    });
+    Object.defineProperty(huge, "size", { value: 11 * 1024 * 1024 });
+    await pickFile(view, huge);
+    expect(view.textContent).toContain(
+      "Document is too large. The maximum size is 10 MB."
+    );
+    expect(uploadPlaysetBuilderDocument).not.toHaveBeenCalled();
+
+    await pickFile(
+      view,
+      new File(["GIF89a"], "harbour-map.gif", { type: "image/gif" })
+    );
+    expect(view.textContent).toContain(
+      "Documents must be Markdown (.md), plain text (.txt), PDF (.pdf) or image (.png, .jpg, .jpeg, .webp) files."
+    );
+    expect(uploadPlaysetBuilderDocument).not.toHaveBeenCalled();
   });
 });

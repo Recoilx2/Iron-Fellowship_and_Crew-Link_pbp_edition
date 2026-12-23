@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { getPlaysetRow } from "api-calls/playsets/getPlaysetRow";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
 import { BuilderConversationArea } from "pages/Rulesets/RulesetBuilderPage/BuilderConversationArea";
+import { BuilderDocumentsArea } from "pages/Rulesets/RulesetBuilderPage/BuilderDocumentsArea";
 import { BuilderPageFrame } from "pages/Rulesets/RulesetBuilderPage/BuilderPageFrame";
 
 type BuilderPageState =
@@ -17,10 +18,10 @@ type BuilderPageState =
  * #359) aimed at a playset target, in the shared builder page frame
  * (#376): the playset header over its areas. Only the playset's
  * creator opens it: anyone else sees a plain refusal and no area
- * (decision #397). A playset target shows the conversation area
- * only for now -- its documents (#377) and proposal cards (#378)
- * land in their own tickets, so the ruleset page's documents and
- * ruleset view areas never show here.
+ * (decision #397). A playset target shows the conversation and
+ * documents areas (#377) -- its proposal cards (#378) land in their
+ * own ticket, so the ruleset page's ruleset view area never shows
+ * here.
  */
 export function PlaysetBuilderPage() {
   const { playsetId } = useParams();
@@ -28,6 +29,19 @@ export function PlaysetBuilderPage() {
   const [pageState, setPageState] = useState<BuilderPageState>({
     status: "loading",
   });
+  // The documents and images ticked for the conversation (#377): page
+  // state, as on the ruleset page. A new playset starts unticked.
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState<string[]>(
+    []
+  );
+
+  useEffect(() => {
+    setSelectedDocumentIds([]);
+  }, [playsetId]);
+
+  const handleSelectedDocumentIdsChange = useCallback((ids: string[]) => {
+    setSelectedDocumentIds(ids);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -63,10 +77,19 @@ export function PlaysetBuilderPage() {
 
   const readyAreas =
     pageState.status === "ready" ? (
-      <BuilderConversationArea
-        uid={uid}
-        target={{ playsetId: pageState.playsetId }}
-      />
+      <>
+        <BuilderConversationArea
+          uid={uid}
+          target={{ playsetId: pageState.playsetId }}
+          documentIds={selectedDocumentIds}
+        />
+        <BuilderDocumentsArea
+          uid={uid}
+          playsetId={pageState.playsetId}
+          selectedDocumentIds={selectedDocumentIds}
+          onSelectedDocumentIdsChange={handleSelectedDocumentIdsChange}
+        />
+      </>
     ) : undefined;
 
   return (
