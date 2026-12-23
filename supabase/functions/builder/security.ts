@@ -17,7 +17,10 @@
  */
 import type { BuilderEnv, UpstreamFetch } from "./env.ts";
 import { postgrest } from "../_shared/ai/postgrest.ts";
-import type { BuilderRulesetForSummary } from "./summary.ts";
+import type {
+  BuilderPlaysetItemNames,
+  BuilderRulesetForSummary,
+} from "./summary.ts";
 
 /** One rulesets catalogue row, as the builder reads it. */
 export interface BuilderRulesetRow extends BuilderRulesetForSummary {
@@ -138,4 +141,63 @@ export async function readCreatorPlayset(
   const row = await readPlayset(env, callerToken, playsetId, fetchImpl);
   if (!row || row.creator !== userId) return null;
   return row;
+}
+
+/** The names in one playset items table, in the order rows come back. */
+async function readPlaysetItemNamesFrom(
+  env: BuilderEnv,
+  callerToken: string,
+  table: string,
+  playsetId: string,
+  fetchImpl: UpstreamFetch,
+): Promise<string[] | null> {
+  const { status, rows } = await postgrest(
+    env,
+    callerToken,
+    `${table}?playset_id=eq.${encodeURIComponent(playsetId)}&select=name`,
+    fetchImpl,
+  );
+  if (status !== 200) return null;
+  return rows.flatMap((row) =>
+    typeof row.name === "string" ? [row.name] : [],
+  );
+}
+
+/**
+ * The playset's location, NPC and lore names (#378), read with the
+ * caller's JWT so the items' creator-only rules stay the gate; null
+ * when any read fails, for the caller to refuse as a failed read —
+ * never a partial summary passed off as the playset's.
+ */
+export async function readPlaysetItemNames(
+  env: BuilderEnv,
+  callerToken: string,
+  playsetId: string,
+  fetchImpl: UpstreamFetch,
+): Promise<BuilderPlaysetItemNames | null> {
+  const [locations, npcs, lore] = await Promise.all([
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_locations",
+      playsetId,
+      fetchImpl,
+    ),
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_npcs",
+      playsetId,
+      fetchImpl,
+    ),
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_lore",
+      playsetId,
+      fetchImpl,
+    ),
+  ]);
+  if (locations === null || npcs === null || lore === null) return null;
+  return { locations, npcs, lore };
 }

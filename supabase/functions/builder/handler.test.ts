@@ -180,6 +180,10 @@ interface FakeOptions {
   /** Creator override for the playsets row; null hides the row. */
   playsetCreatorId?: string;
   playsetRow?: Record<string, unknown> | null;
+  /** The playset's item names the summary reads (#378), per table. */
+  playsetLocations?: Array<Record<string, unknown>>;
+  playsetNpcs?: Array<Record<string, unknown>>;
+  playsetLore?: Array<Record<string, unknown>>;
   storedSettings?: Record<string, unknown>;
   history?: Array<{ role: string; content: string }>;
   savedModel?: string | null;
@@ -279,6 +283,16 @@ function makeFake(options: FakeOptions = {}): {
             creator: options.playsetCreatorId ?? CREATOR_ID,
           },
         ]);
+      }
+      // The playset's items (#378): the summary reads their names only.
+      if (url.includes("/playset_locations?")) {
+        return Response.json(options.playsetLocations ?? []);
+      }
+      if (url.includes("/playset_npcs?")) {
+        return Response.json(options.playsetNpcs ?? []);
+      }
+      if (url.includes("/playset_lore?")) {
+        return Response.json(options.playsetLore ?? []);
       }
       if (url.includes("/rulesets?")) {
         if (options.rulesetRow === null) return Response.json([]);
@@ -622,9 +636,13 @@ describe("builder handler access", () => {
       tools?: unknown;
       messages: Array<{ role?: unknown; content?: unknown }>;
     };
-    // No proposals or documents are offered for a playset target yet
-    // (#378/#377); the prompt names the playset, never a ruleset.
-    expect(body.tools).toBeUndefined();
+    // A playset target offers the playset proposal tool and document
+    // reading (#378), never the ruleset change tool; the prompt names
+    // the playset, never a ruleset.
+    const toolNames = (
+      body.tools as Array<{ function?: { name?: unknown } }> | undefined
+    )?.map((tool) => tool.function?.name);
+    expect(toolNames).toEqual(["propose_playset_item", "read_document"]);
     expect(JSON.stringify(body.messages)).toContain("Sunken Vale");
     expect(JSON.stringify(body.messages)).not.toContain("Frontier Voyages");
     // The creator's message and the reply are both saved.
@@ -1378,8 +1396,14 @@ describe("builder chat proposals (#319)", () => {
       value: {},
     });
     // The document tool (#326) is offered beside it: one piece of a
-    // ticked document per call.
+    // ticked document per call. A ruleset target offers no playset
+    // proposal tool (#378).
     expect(upstream.tools?.[1]?.function?.name).toBe("read_document");
+    expect(
+      upstream.tools?.some(
+        (tool) => tool.function?.name === "propose_playset_item",
+      ),
+    ).toBe(false);
     const readParameters = upstream.tools?.[1]?.function?.parameters;
     expect(readParameters?.required).toEqual(
       expect.arrayContaining(["documentId", "piece"]),
@@ -1629,6 +1653,316 @@ describe("builder chat proposals (#319)", () => {
     expect("proposal" in (saves[1].body as Record<string, unknown>)).toBe(
       false,
     );
+  });
+});
+
+describe("builder chat playset proposals (#378)", () => {
+  const playsetConversation = {
+    id: CONVERSATION_ID,
+    ruleset_id: null,
+    playset_id: PLAYSET_ID,
+    owner_id: CREATOR_ID,
+  };
+
+  const npcProposal = {
+    kind: "npc",
+    name: "Mara Fenwick",
+    voice: "Low and unhurried; calls everyone 'love'.",
+    gmDetails: {
+      goal: "Keep the lantern lit through the fog.",
+      role: "Harbour guide",
+      descriptor: "Weather-beaten, one blind eye.",
+      firstLook: "A lantern over one shoulder.",
+      revealedAspect: "She was once a pirate.",
+    },
+    notes: {
+      public: "# Mara\n\nGuides ships in at dusk.",
+      gmOnly: "She is secretly working for the **harbourmaster**.",
+    },
+  };
+
+  const locationProposal = {
+    kind: "location",
+    name: "Lantern Market",
+    gmDetails: {
+      descriptor: "A night market strung with lanterns.",
+      trouble: "The fog takes a stall a night.",
+      locationFeatures: "Old lighthouse above the stalls.",
+    },
+    notes: {
+      public: "Stalls and lanterns.",
+      gmOnly: "The **fog** is deliberate.",
+    },
+  };
+
+  const loreProposal = {
+    kind: "lore",
+    name: "The Drowning",
+    notes: {
+      public: "The vale drowned a generation ago.",
+      gmOnly: "The bell still rings under the water.",
+    },
+  };
+
+  async function runPlaysetChat(
+    fakeOptions: Parameters<typeof makeFake>[0],
+    message = "Set up the vale.",
+  ) {
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      ...fakeOptions,
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message,
+        targetKind: "playset",
+      }),
+    );
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    return { calls, events };
+  }
+
+  it("builds the playset context from the playset's location, NPC and lore names", async () => {
+    const { calls } = await runPlaysetChat({
+      playsetLocations: [{ name: "Lantern Market" }],
+      playsetNpcs: [{ name: "Mara Fenwick" }],
+      playsetLore: [{ name: "The Drowning" }],
+    });
+
+    const upstream = upstreamChatCall(calls)?.body as {
+      messages: Array<{ role?: unknown; content?: unknown }>;
+    };
+    const sent = JSON.stringify(upstream.messages);
+    expect(sent).toContain("Sunken Vale");
+    expect(sent).toContain("Lantern Market");
+    expect(sent).toContain("Mara Fenwick");
+    expect(sent).toContain("The Drowning");
+    expect(sent).not.toContain("Frontier Voyages");
+    // The item tables were read for this playset, with the caller's JWT.
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes("/playset_locations?") &&
+          call.url.includes(PLAYSET_ID),
+      ),
+    ).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes("/playset_npcs?") && call.url.includes(PLAYSET_ID),
+      ),
+    ).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes("/playset_lore?") && call.url.includes(PLAYSET_ID),
+      ),
+    ).toBe(true);
+  });
+
+  it("saves a scripted NPC proposal as pending and sends a proposal event", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is Mara."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(npcProposal),
+        },
+      ],
+    });
+    expect(events).toHaveLength(2);
+    expect(events[0]).toEqual({ content: "Here is Mara." });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: npcProposal,
+    });
+
+    const saves = messageSaves(calls);
+    expect(saves).toHaveLength(2);
+    expect(saves[1].body).toMatchObject({
+      role: "assistant",
+      content: "Here is Mara.",
+      proposal_state: "pending",
+      proposal: { change: npcProposal },
+    });
+  });
+
+  it("saves a scripted location proposal as pending", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is the market."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(locationProposal),
+        },
+      ],
+    });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: locationProposal,
+    });
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "pending",
+      proposal: { change: locationProposal },
+    });
+  });
+
+  it("saves a scripted lore proposal as pending", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is the lore."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(loreProposal),
+        },
+      ],
+    });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: loreProposal,
+    });
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "pending",
+      proposal: { change: loreProposal },
+    });
+  });
+
+  it("saves a location proposal missing its name as invalid, naming the problem", async () => {
+    const nameless = {
+      kind: "location",
+      gmDetails: { descriptor: "A night market." },
+      notes: { public: "Stalls." },
+    };
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is a location."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(nameless),
+        },
+      ],
+    });
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({
+      type: "invalid-proposal",
+      messageId: "saved-message-2",
+      change: nameless,
+    });
+    expect(String((events[1] as { problem?: unknown }).problem)).toContain(
+      "name",
+    );
+
+    const saves = messageSaves(calls);
+    expect(saves).toHaveLength(2);
+    expect(saves[1].body).toMatchObject({
+      proposal_state: "invalid",
+      proposal: { change: nameless },
+    });
+    expect(
+      String(
+        (saves[1].body as { proposal?: { problem?: unknown } }).proposal
+          ?.problem,
+      ),
+    ).toContain("name");
+  });
+
+  it("reads a piece of a playset document through read_document", async () => {
+    const docPath = `${CREATOR_ID}/playset-${PLAYSET_ID}/vale.md`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      documents: { [docPath]: "# The vale\n\nA drowned vale." },
+      chatReplies: [
+        {
+          chunks: [],
+          toolCalls: [
+            {
+              id: "call-read-0",
+              name: "read_document",
+              arguments: JSON.stringify({ documentId: docPath, piece: 0 }),
+            },
+          ],
+        },
+        { chunks: ["I read the vale."], toolCalls: [] },
+      ],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const request = chatRequest({
+      conversationId: CONVERSATION_ID,
+      message: "Set up the vale from my document.",
+      targetKind: "playset",
+      documentIds: [docPath],
+    });
+    const authorization = request.headers.get("Authorization");
+    const res = await handle(request);
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    expect(events).toEqual([{ content: "I read the vale." }]);
+
+    const chats = upstreamChatCalls(calls);
+    expect(chats).toHaveLength(2);
+    const results = toolResultsOf(chats[1]);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      documentId: docPath,
+      piece: 0,
+      pieceCount: 1,
+      text: "# The vale\n\nA drowned vale.",
+    });
+    // The prompt names the ticked document so the model can address it.
+    expect(JSON.stringify(chats[0].body)).toContain(docPath);
+    const stored = storageCalls(calls);
+    expect(stored.length).toBeGreaterThan(0);
+    for (const call of stored) {
+      expect(call.url).toContain(`/playset-${PLAYSET_ID}/`);
+      expect(call.authorization).toBe(authorization);
+    }
+  });
+
+  it("does not serve a ticked playset image as a document piece", async () => {
+    const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/map.png`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      documents: { [imagePath]: "PNG-BYTES" },
+      chatReplies: [
+        {
+          chunks: [],
+          toolCalls: [
+            {
+              id: "call-read-0",
+              name: "read_document",
+              arguments: JSON.stringify({ documentId: imagePath, piece: 0 }),
+            },
+          ],
+        },
+        { chunks: ["That is an image."], toolCalls: [] },
+      ],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Use my map image.",
+        targetKind: "playset",
+        documentIds: [imagePath],
+      }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+
+    const chats = upstreamChatCalls(calls);
+    // The image is not listed for reading, and reading it fetches
+    // nothing: images reach the model in a later ticket (#382).
+    expect(JSON.stringify(chats[0].body)).not.toContain(imagePath);
+    expect(toolResultsOf(chats[1])).toEqual([
+      { error: "Document not found." },
+    ]);
+    expect(storageCalls(calls)).toHaveLength(0);
   });
 });
 
