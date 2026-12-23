@@ -260,6 +260,29 @@ describe("checkPlaysetProposal (#378)", () => {
     expect(problemOf(result)).toContain("trouble");
   });
 
+  it("refuses an NPC GM detail field named 'carry goal' and accepts 'goal' (#679)", () => {
+    const carried = checkPlaysetProposal({
+      kind: "npc",
+      name: "Mara Fenwick",
+      gmDetails: { "carry goal": "Keep the lantern lit through the fog." },
+    });
+    expect(problemOf(carried)).toBe(
+      "a npc proposal's gmDetails have no carry goal field",
+    );
+
+    const goal = { goal: "Keep the lantern lit through the fog." };
+    expect(
+      checkPlaysetProposal({
+        kind: "npc",
+        name: "Mara Fenwick",
+        gmDetails: goal,
+      }),
+    ).toEqual({
+      ok: true,
+      proposal: { kind: "npc", name: "Mara Fenwick", gmDetails: goal },
+    });
+  });
+
   it("names GM details on a lore proposal, which has none", () => {
     const result = checkPlaysetProposal({
       ...loreProposal,
