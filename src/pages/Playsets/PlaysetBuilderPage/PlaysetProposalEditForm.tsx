@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useState, type ChangeEvent } from "react";
 import { Alert, Button, Stack, TextField } from "@mui/material";
 import {
   checkPlaysetProposal,
+  type PlaysetIntroductionProposal,
   type PlaysetLocationProposal,
   type PlaysetLoreProposal,
   type PlaysetNPCProposal,
+  type PlaysetPlotStepProposal,
+  type PlaysetRandomTableProposal,
 } from "../../../../supabase/functions/shared/playsetProposals";
 import {
   PLAYSET_LOCATION_GM_LABELS,
@@ -12,14 +15,17 @@ import {
 } from "./playsetProposalFieldLabels";
 
 /**
- * The playset proposals the GM may edit before applying (#381): an
- * NPC, a location or a lore entry. Random tables, plot steps and
- * introductions gain their forms here in #489.
+ * The playset proposals the GM may edit before applying (#381,
+ * #489): an NPC, a location, a lore entry, a random table, a plot
+ * step or an introduction.
  */
 export type EditablePlaysetProposal =
   | PlaysetNPCProposal
   | PlaysetLocationProposal
-  | PlaysetLoreProposal;
+  | PlaysetLoreProposal
+  | PlaysetRandomTableProposal
+  | PlaysetPlotStepProposal
+  | PlaysetIntroductionProposal;
 
 export interface PlaysetProposalEditFormProps {
   /** The checked proposal being edited, in its current saved form. */
@@ -48,19 +54,31 @@ function errorText(error: unknown): string {
 }
 
 /**
- * The edit form for one pending playset proposal (#381): the fields
- * of its kind -- its name, an NPC's voice, GM details and Markdown
- * notes, a location's GM details (its `fields` entries included) and
- * notes, or a lore entry's notes. Saving builds the edited proposal,
- * validates it with the shared proposal shape check (#378) -- a
- * missing name is refused here, naming the problem, and nothing is
- * saved -- and only a sound edit reaches the host's save call (#381),
- * which is what Apply later sends to the apply function. Clearing an
- * optional field saves it as absent.
+ * The edit form for one pending playset proposal (#381, #489): the
+ * fields of its kind -- its name, an NPC's voice, GM details and
+ * Markdown notes, a location's GM details (its `fields` entries
+ * included) and notes, a lore entry's notes, a random table's die
+ * size and its rows' low, high and result, a plot step's title,
+ * summary and GM-only details, or an introduction's Markdown text.
+ * Saving builds the edited proposal, validates it with the shared
+ * proposal shape check (#378) -- the check that also runs the
+ * shared random table range check (#366, #489), so a table with a
+ * gap or overlap is refused here naming the range problem, as a
+ * missing name, title or introduction text is -- and nothing is
+ * saved for a refused edit. Only a sound edit reaches the host's
+ * save call (#381), which is what Apply later sends to the apply
+ * function. Clearing an optional field saves it as absent.
  */
 export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
   const { proposal, onSave, onCancel } = props;
-  const [name, setName] = useState(proposal.name);
+  const [name, setName] = useState(
+    proposal.kind === "npc" ||
+      proposal.kind === "location" ||
+      proposal.kind === "lore" ||
+      proposal.kind === "random-table"
+      ? proposal.name
+      : ""
+  );
   const [voice, setVoice] = useState(
     proposal.kind === "npc" ? (proposal.voice ?? "") : ""
   );
@@ -90,10 +108,46 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
       : []
   );
   const [notesPublic, setNotesPublic] = useState(
-    proposal.notes?.public ?? ""
+    proposal.kind === "npc" ||
+      proposal.kind === "location" ||
+      proposal.kind === "lore"
+      ? (proposal.notes?.public ?? "")
+      : ""
   );
   const [notesGmOnly, setNotesGmOnly] = useState(
-    proposal.notes?.gmOnly ?? ""
+    proposal.kind === "npc" ||
+      proposal.kind === "location" ||
+      proposal.kind === "lore"
+      ? (proposal.notes?.gmOnly ?? "")
+      : ""
+  );
+  const [dieSizeText, setDieSizeText] = useState(
+    proposal.kind === "random-table"
+      ? String(proposal.dieSize ?? 100)
+      : ""
+  );
+  const [tableRows, setTableRows] = useState<
+    Array<{ low: string; high: string; result: string }>
+  >(() =>
+    proposal.kind === "random-table"
+      ? proposal.rows.map((row) => ({
+          low: String(row.low),
+          high: String(row.high),
+          result: row.result,
+        }))
+      : []
+  );
+  const [title, setTitle] = useState(
+    proposal.kind === "plot-step" ? proposal.title : ""
+  );
+  const [summary, setSummary] = useState(
+    proposal.kind === "plot-step" ? (proposal.summary ?? "") : ""
+  );
+  const [details, setDetails] = useState(
+    proposal.kind === "plot-step" ? (proposal.details ?? "") : ""
+  );
+  const [introductionText, setIntroductionText] = useState(
+    proposal.kind === "introduction" ? proposal.introduction : ""
   );
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -106,6 +160,35 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
         : [];
 
   const editedProposal = (): Record<string, unknown> => {
+    if (proposal.kind === "random-table") {
+      return {
+        kind: proposal.kind,
+        name,
+        dieSize: Number(dieSizeText),
+        rows: tableRows.map((row) => ({
+          low: Number(row.low),
+          high: Number(row.high),
+          result: row.result,
+        })),
+      };
+    }
+    if (proposal.kind === "plot-step") {
+      const candidate: Record<string, unknown> = {
+        kind: proposal.kind,
+        title,
+      };
+      const summaryValue = textOrUndefined(summary);
+      if (summaryValue !== undefined) candidate.summary = summaryValue;
+      const detailsValue = textOrUndefined(details);
+      if (detailsValue !== undefined) candidate.details = detailsValue;
+      return candidate;
+    }
+    if (proposal.kind === "introduction") {
+      return {
+        kind: proposal.kind,
+        introduction: introductionText,
+      };
+    }
     const candidate: Record<string, unknown> = {
       kind: proposal.kind,
       name,
@@ -138,6 +221,22 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
     return candidate;
   };
 
+  /**
+   * One random table row field's change handler: the value is read
+   * synchronously, before the state updater runs, so a deferred
+   * update cannot outlive the event.
+   */
+  const rowFieldChange =
+    (index: number, field: "low" | "high" | "result") =>
+    (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const value = event.currentTarget.value;
+      setTableRows((previous) =>
+        previous.map((item, itemIndex) =>
+          itemIndex === index ? { ...item, [field]: value } : item
+        )
+      );
+    };
+
   const save = async (): Promise<void> => {
     setProblem(null);
     const checked = checkPlaysetProposal(editedProposal());
@@ -157,13 +256,92 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
 
   return (
     <Stack spacing={1} sx={{ mt: 1 }}>
-      <TextField
-        label={"Name"}
-        value={name}
-        size={"small"}
-        fullWidth
-        onChange={(event) => setName(event.currentTarget.value)}
-      />
+      {(proposal.kind === "npc" ||
+        proposal.kind === "location" ||
+        proposal.kind === "lore" ||
+        proposal.kind === "random-table") && (
+        <TextField
+          label={"Name"}
+          value={name}
+          size={"small"}
+          fullWidth
+          onChange={(event) => setName(event.currentTarget.value)}
+        />
+      )}
+      {proposal.kind === "random-table" && (
+        <>
+          <TextField
+            label={"Die size"}
+            value={dieSizeText}
+            size={"small"}
+            fullWidth
+            onChange={(event) => setDieSizeText(event.currentTarget.value)}
+          />
+          {tableRows.map((row, index) => (
+            <Stack key={index} direction={"row"} spacing={1}>
+              <TextField
+                label={`Row ${index + 1} low`}
+                value={row.low}
+                size={"small"}
+                onChange={rowFieldChange(index, "low")}
+              />
+              <TextField
+                label={`Row ${index + 1} high`}
+                value={row.high}
+                size={"small"}
+                onChange={rowFieldChange(index, "high")}
+              />
+              <TextField
+                label={`Row ${index + 1} result`}
+                value={row.result}
+                size={"small"}
+                fullWidth
+                onChange={rowFieldChange(index, "result")}
+              />
+            </Stack>
+          ))}
+        </>
+      )}
+      {proposal.kind === "plot-step" && (
+        <>
+          <TextField
+            label={"Title"}
+            value={title}
+            size={"small"}
+            fullWidth
+            onChange={(event) => setTitle(event.currentTarget.value)}
+          />
+          <TextField
+            label={"Summary"}
+            value={summary}
+            size={"small"}
+            fullWidth
+            multiline
+            minRows={2}
+            onChange={(event) => setSummary(event.currentTarget.value)}
+          />
+          <TextField
+            label={"Details"}
+            value={details}
+            size={"small"}
+            fullWidth
+            multiline
+            minRows={2}
+            onChange={(event) => setDetails(event.currentTarget.value)}
+          />
+        </>
+      )}
+      {proposal.kind === "introduction" && (
+        <TextField
+          label={"Introduction"}
+          value={introductionText}
+          size={"small"}
+          fullWidth
+          multiline
+          minRows={3}
+          onChange={(event) => setIntroductionText(event.currentTarget.value)}
+        />
+      )}
       {proposal.kind === "npc" && (
         <TextField
           label={"Voice"}
@@ -182,12 +360,10 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
           fullWidth
           multiline
           minRows={1}
-          onChange={(event) =>
-            setGmValues((previous) => ({
-              ...previous,
-              [field]: event.currentTarget.value,
-            }))
-          }
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            setGmValues((previous) => ({ ...previous, [field]: value }));
+          }}
         />
       ))}
       {fieldEntries.map((entry, index) => (
@@ -197,35 +373,40 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
           value={entry.value}
           size={"small"}
           fullWidth
-          onChange={(event) =>
+          onChange={(event) => {
+            const value = event.currentTarget.value;
             setFieldEntries((previous) =>
               previous.map((item, itemIndex) =>
-                itemIndex === index
-                  ? { ...item, value: event.currentTarget.value }
-                  : item
+                itemIndex === index ? { ...item, value } : item
               )
-            )
-          }
+            );
+          }}
         />
       ))}
-      <TextField
-        label={"Public note"}
-        value={notesPublic}
-        size={"small"}
-        fullWidth
-        multiline
-        minRows={2}
-        onChange={(event) => setNotesPublic(event.currentTarget.value)}
-      />
-      <TextField
-        label={"GM-only note"}
-        value={notesGmOnly}
-        size={"small"}
-        fullWidth
-        multiline
-        minRows={2}
-        onChange={(event) => setNotesGmOnly(event.currentTarget.value)}
-      />
+      {(proposal.kind === "npc" ||
+        proposal.kind === "location" ||
+        proposal.kind === "lore") && (
+        <>
+          <TextField
+            label={"Public note"}
+            value={notesPublic}
+            size={"small"}
+            fullWidth
+            multiline
+            minRows={2}
+            onChange={(event) => setNotesPublic(event.currentTarget.value)}
+          />
+          <TextField
+            label={"GM-only note"}
+            value={notesGmOnly}
+            size={"small"}
+            fullWidth
+            multiline
+            minRows={2}
+            onChange={(event) => setNotesGmOnly(event.currentTarget.value)}
+          />
+        </>
+      )}
       {problem && (
         <Alert severity={"error"}>{problem}</Alert>
       )}

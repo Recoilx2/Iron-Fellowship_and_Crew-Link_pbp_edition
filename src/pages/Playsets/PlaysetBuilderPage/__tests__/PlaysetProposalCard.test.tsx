@@ -329,7 +329,7 @@ describe("PlaysetProposalCard", () => {
     });
   });
 
-  it("offers no Edit on a pending random table proposal or an applied NPC proposal (#381, #489)", () => {
+  it("offers Edit on pending random table, plot step and introduction proposals, and no Edit on an applied NPC proposal (#489)", () => {
     const table = renderCard({
       proposal: {
         kind: "random-table",
@@ -342,7 +342,31 @@ describe("PlaysetProposalCard", () => {
       onDismiss: vi.fn(),
       onEdit: vi.fn(),
     });
-    expect(hasButton(table, "Edit")).toBe(false);
+    expect(hasButton(table, "Edit")).toBe(true);
+
+    const plotStep = renderCard({
+      proposal: {
+        kind: "plot-step",
+        title: "Open the tide gate",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      onEdit: vi.fn(),
+    });
+    expect(hasButton(plotStep, "Edit")).toBe(true);
+
+    const introduction = renderCard({
+      proposal: {
+        kind: "introduction",
+        introduction: "The harbour towns pay the salt tithe at dawn.",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      onEdit: vi.fn(),
+    });
+    expect(hasButton(introduction, "Edit")).toBe(true);
 
     const applied = renderCard({
       proposal: { kind: "npc", name: "Applied ferryman" },
@@ -352,6 +376,34 @@ describe("PlaysetProposalCard", () => {
       onEdit: vi.fn(),
     });
     expect(hasButton(applied, "Edit")).toBe(false);
+  });
+
+  it("hands a saved plot step edit to the host from its card (#489)", async () => {
+    const onEdit = vi.fn(async () => undefined);
+    const view = renderCard({
+      proposal: {
+        kind: "plot-step",
+        title: "Open the tide gate",
+        summary: "Miri works the winch at low tide.",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      onEdit,
+    });
+
+    clickButton(view, "Edit proposal");
+    setFieldValue(fieldByLabel(view, "Title"), "Row the ferry in");
+    clickButton(view, "Save edited proposal");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onEdit).toHaveBeenCalledWith({
+      kind: "plot-step",
+      title: "Row the ferry in",
+      summary: "Miri works the winch at low tide.",
+    });
   });
 
   it("shows a pending proposal's refusal on the card while it stays pending", () => {

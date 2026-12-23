@@ -27,11 +27,10 @@ import {
  * while the proposal is pending. A random table, plot step or
  * introduction proposal (#393) previews its name and rows, its title
  * with summary and details, or its text; applying those three kinds
- * goes through the same apply function (#380). A pending NPC,
- * location or lore proposal also offers Edit (#381): its form
- * replaces the preview until the edited version is saved through
- * the host's callback, and Apply then sends that edited version;
- * the other kinds' forms are #489. The
+ * goes through the same apply function (#380). A pending proposal
+ * of any kind also offers Edit (#381, #489): its form replaces the
+ * preview until the edited version is saved through the host's
+ * callback, and Apply then sends that edited version. The
  * card itself writes nothing:
  * Apply, Dismiss and Edit are the host's callbacks, wired by
  * `usePlaysetProposalActions` to the creator-only apply function
@@ -57,9 +56,9 @@ export interface PlaysetProposalCardProps {
   onApply?: () => void;
   onDismiss?: () => void;
   /**
-   * Saves this proposal's edited version (#381). Offered only on a
-   * pending NPC, location or lore proposal; a refusal rejects, so
-   * the form stays open showing why.
+   * Saves this proposal's edited version (#381, #489). Offered only
+   * on a pending proposal; a refusal rejects, so the form stays
+   * open showing why.
    */
   onEdit?: (edited: EditablePlaysetProposal) => void | Promise<void>;
 }
@@ -219,14 +218,9 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
   }
 
   const pending = state.status === "pending";
-  const editableProposal =
-    checked.proposal.kind === "npc" ||
-    checked.proposal.kind === "location" ||
-    checked.proposal.kind === "lore"
-      ? checked.proposal
-      : undefined;
-  const canEdit = pending && Boolean(onEdit) && editableProposal !== undefined;
-  if (canEdit && editing && editableProposal) {
+  const editableProposal: EditablePlaysetProposal = checked.proposal;
+  const canEdit = pending && Boolean(onEdit);
+  if (canEdit && editing) {
     return (
       <ProposalCardShell eyebrow={eyebrow} state={state}>
         <PlaysetProposalEditForm
