@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { runBuilderProbe } from "./probe";
+import { runBuilderProbe, runPlaysetProbe } from "./probe";
 
 const EXPECTED_WEATHER_ROWS = [
   "Clear skies and a light breeze",
@@ -227,5 +227,208 @@ describe("builder probe stand-in run (#327)", () => {
     for (const row of EXPECTED_WEATHER_ROWS) {
       expect(fixture).toContain(row);
     }
+  });
+});
+
+const EXPECTED_NPC_NAME = "Maren Cobalt";
+const EXPECTED_NPC_VOICE =
+  "Mind the tide-flags, love. She will carry you over, but she will not wait.";
+const EXPECTED_LOCATION_NAME = "Harbour Steps";
+const EXPECTED_MAP_FILENAME = "harbour-steps.png";
+
+describe("builder playset probe stand-in run (#384)", () => {
+  it("passes against the stand-in model with an NPC proposal from the ticked document and a location proposal from the ticked image", async () => {
+    vi.stubEnv("PAID_RUN", "");
+    const result = await runPlaysetProbe();
+
+    expect(result.mode).toBe("stand-in");
+    expect(result.model).toBe("stand-in-model");
+    expect(result.npcProposal).toMatchObject({
+      kind: "npc",
+      name: EXPECTED_NPC_NAME,
+      voice: EXPECTED_NPC_VOICE,
+    });
+    expect(result.locationProposal).toMatchObject({
+      kind: "location",
+      name: EXPECTED_LOCATION_NAME,
+      mapBackgroundImageFilename: EXPECTED_MAP_FILENAME,
+    });
+    expect(result.proposals).toHaveLength(2);
+    expect(result.usageReports.length).toBeGreaterThan(0);
+    expect(result.usageTotals.total_tokens).toBeGreaterThan(0);
+  });
+
+  it("never calls the real endpoint without the paid switch", async () => {
+    vi.stubEnv("PAID_RUN", "");
+    const realFetch = vi.fn(async () => {
+      throw new Error("the real endpoint must not be called");
+    });
+
+    const result = await runPlaysetProbe({
+      realFetch,
+      env: {
+        endpoint: "https://real.example",
+        apiKey: "probe-test-key",
+      },
+    });
+
+    expect(result.mode).toBe("stand-in");
+    expect(realFetch).not.toHaveBeenCalled();
+  });
+
+  it("calls the configured endpoint only when PAID_RUN is set", async () => {
+    vi.stubEnv("PAID_RUN", "1");
+    const calls: string[] = [];
+    const npc = {
+      kind: "npc",
+      name: EXPECTED_NPC_NAME,
+      voice: EXPECTED_NPC_VOICE,
+    };
+    const location = {
+      kind: "location",
+      name: EXPECTED_LOCATION_NAME,
+      mapBackgroundImageFilename: EXPECTED_MAP_FILENAME,
+    };
+    const encoder = new TextEncoder();
+    const chunk = (payload: unknown): Uint8Array =>
+      encoder.encode(`data: ${JSON.stringify(payload)}\n\n`);
+    const realFetch = vi.fn(async (input: string | URL | Request) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      calls.push(url);
+      if (url.endsWith("/models")) {
+        return Response.json({
+          data: [{ id: "real-vision-model", context_length: 8192 }],
+        });
+      }
+      if (url.endsWith("/chat/completions")) {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              chunk({
+                choices: [
+                  {
+                    delta: {
+                      tool_calls: [
+                        {
+                          index: 0,
+                          id: "call-real-npc",
+                          type: "function",
+                          function: {
+                            name: "propose_playset_item",
+                            arguments: JSON.stringify(npc),
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+            );
+            controller.enqueue(
+              chunk({
+                choices: [
+                  {
+                    delta: {
+                      tool_calls: [
+                        {
+                          index: 1,
+                          id: "call-real-location",
+                          type: "function",
+                          function: {
+                            name: "propose_playset_item",
+                            arguments: JSON.stringify(location),
+                          },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }),
+            );
+            controller.enqueue(
+              chunk({
+                choices: [],
+                usage: {
+                  prompt_tokens: 90,
+                  completion_tokens: 40,
+                  total_tokens: 130,
+                },
+              }),
+            );
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const result = await runPlaysetProbe({
+      realFetch,
+      env: {
+        endpoint: "https://real.example",
+        apiKey: "probe-test-key",
+        imageModels: "real-vision-model",
+      },
+    });
+
+    expect(result.mode).toBe("real");
+    expect(result.model).toBe("real-vision-model");
+    expect(result.npcProposal).toMatchObject({ kind: "npc" });
+    expect(result.locationProposal).toMatchObject({ kind: "location" });
+    expect(result.usageTotals).toEqual({
+      prompt_tokens: 90,
+      completion_tokens: 40,
+      total_tokens: 130,
+    });
+    expect(calls).toEqual([
+      "https://real.example/models",
+      "https://real.example/chat/completions",
+    ]);
+  });
+
+  it("passes as a plain node script with --playset and without PAID_RUN", () => {
+    const env = { ...process.env };
+    delete env.PAID_RUN;
+    const output = execFileSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL("./probe.ts", import.meta.url)),
+        "--playset",
+      ],
+      { encoding: "utf8", env, timeout: 20000 },
+    );
+    expect(output).toContain("Builder probe (playset, stand-in): PASS");
+    expect(output).toContain('"kind":"npc"');
+    expect(output).toContain('"kind":"location"');
+    expect(output).toContain("Token use reported by the endpoint:");
+  }, 30000);
+
+  it("checks in playset fixtures whose licences are noted, beside a real PNG image", () => {
+    const base = new URL("./probe-fixtures/playset/", import.meta.url);
+    const document = readFileSync(new URL("npc.md", base), "utf8");
+    expect(document).toMatch(/licence/i);
+    expect(document).toContain(EXPECTED_NPC_NAME);
+    expect(document).toContain(EXPECTED_NPC_VOICE);
+
+    const imageLicence = readFileSync(
+      new URL(`${EXPECTED_MAP_FILENAME}.licence.txt`, base),
+      "utf8",
+    );
+    expect(imageLicence).toMatch(/licence/i);
+
+    const image = readFileSync(new URL(EXPECTED_MAP_FILENAME, base));
+    expect(Array.from(image.subarray(0, 8))).toEqual([
+      137, 80, 78, 71, 13, 10, 26, 10,
+    ]);
+    expect(image.length).toBeGreaterThan(0);
   });
 });
