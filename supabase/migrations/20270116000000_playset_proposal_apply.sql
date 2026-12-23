@@ -248,7 +248,7 @@ BEGIN
       (playset_id, name, parent_location_id)
     VALUES
       (v_playset_id, v_name,
-       NULLIF(p_item ->> 'parentLocationId', '')::uuid)
+       (p_item ->> 'parentLocationId')::uuid)
     RETURNING id INTO v_location_id;
     v_item_id := v_location_id;
 

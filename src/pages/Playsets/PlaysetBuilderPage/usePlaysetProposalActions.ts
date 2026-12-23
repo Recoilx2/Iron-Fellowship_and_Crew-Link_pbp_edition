@@ -1,16 +1,13 @@
-import { useRef, useState } from "react";
 import { applyPlaysetProposal } from "api-calls/builder/applyPlaysetProposal";
-import { saveBuilderProposalState } from "api-calls/builder/saveBuilderProposalState";
 import type {
   BuilderMessageWithId,
   BuilderProposalState,
 } from "api-calls/builder/_builder.type";
 import { checkPlaysetProposal } from "../../../../supabase/functions/shared/playsetProposals";
-import { withReference } from "components/shared/Conversation/conversationFailure";
-import { toBuilderFailure } from "pages/Rulesets/RulesetBuilderPage/builderFailure";
 import {
   savedProposalOf,
   refusalText,
+  useProposalActionState,
 } from "pages/Rulesets/RulesetBuilderPage/useProposalActions";
 
 /**
@@ -33,29 +30,13 @@ export function usePlaysetProposalActions(args: {
   showProposalState: (messageId: string, state: BuilderProposalState) => void;
 }) {
   const { showProposalState } = args;
-  // The latest refusal per proposal message, shown on its card while
-  // it stays pending; cleared when an attempt lands.
-  const [proposalProblems, setProposalProblems] = useState<
-    Record<string, string>
-  >({});
-  // Proposals with an apply or dismiss in flight, so a second click
-  // on the same card cannot start a duplicate attempt.
-  const proposalBusyRef = useRef<Set<string>>(new Set());
-
-  const setProposalProblem = (messageId: string, problem: string): void => {
-    setProposalProblems((previous) => ({ ...previous, [messageId]: problem }));
-  };
-
-  const clearProposalProblem = (messageId: string): void => {
-    setProposalProblems((previous) => {
-      if (!(messageId in previous)) {
-        return previous;
-      }
-      const next = { ...previous };
-      delete next[messageId];
-      return next;
-    });
-  };
+  const {
+    proposalProblems,
+    proposalBusyRef,
+    setProposalProblem,
+    clearProposalProblem,
+    dismissProposal,
+  } = useProposalActionState({ showProposalState });
 
   const applyProposal = async (
     message: BuilderMessageWithId
@@ -82,31 +63,6 @@ export function usePlaysetProposalActions(args: {
       showProposalState(message.id, "applied");
     } catch (error) {
       setProposalProblem(message.id, refusalText(error));
-    } finally {
-      proposalBusyRef.current.delete(message.id);
-    }
-  };
-
-  const dismissProposal = async (
-    message: BuilderMessageWithId
-  ): Promise<void> => {
-    if (proposalBusyRef.current.has(message.id)) {
-      return;
-    }
-    proposalBusyRef.current.add(message.id);
-    try {
-      await saveBuilderProposalState({
-        messageId: message.id,
-        state: "dismissed",
-      });
-      clearProposalProblem(message.id);
-      showProposalState(message.id, "dismissed");
-    } catch (error) {
-      const failure = toBuilderFailure(error);
-      setProposalProblem(
-        message.id,
-        withReference(failure.message, failure.ref)
-      );
     } finally {
       proposalBusyRef.current.delete(message.id);
     }

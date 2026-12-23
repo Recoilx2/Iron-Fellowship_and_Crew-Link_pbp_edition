@@ -1,6 +1,9 @@
-import { Alert, Box, Button, Chip, Stack, Typography } from "@mui/material";
-import type { ReactNode } from "react";
-import type { BuilderProposalState } from "api-calls/builder/_builder.type";
+import { Alert, Button, Stack, Typography } from "@mui/material";
+import {
+  ProposalCardField,
+  ProposalCardShell,
+  type ProposalCardState,
+} from "pages/Rulesets/RulesetBuilderPage/ProposalCardShell";
 import {
   checkPlaysetProposal,
   type PlaysetProposal,
@@ -23,17 +26,6 @@ import {
  * pending card while it stays pending, as the ruleset card does
  * (#329, #321).
  */
-export interface PlaysetProposalCardState {
-  status: BuilderProposalState;
-  /**
-   * For an invalid proposal: the problem the server's check named.
-   * For a pending one: the host's refusal from its latest Apply (or
-   * Dismiss) attempt -- the database refusing, say -- shown on the
-   * card while the proposal stays pending.
-   */
-  problem?: string;
-}
-
 export interface PlaysetProposalCardProps {
   /**
    * The proposed item. A pending proposal's saved item is a checked
@@ -42,7 +34,7 @@ export interface PlaysetProposalCardProps {
    * it cannot read rather than throwing.
    */
   proposal: unknown;
-  state: PlaysetProposalCardState;
+  state: ProposalCardState;
   onApply?: () => void;
   onDismiss?: () => void;
 }
@@ -69,19 +61,6 @@ const LOCATION_GM_LABELS: Array<[string, string]> = [
   ["trouble", "Trouble"],
   ["locationFeatures", "Location features"],
 ];
-
-function Field(props: { label: string; children: ReactNode }) {
-  return (
-    <Box>
-      <Typography variant={"caption"} color={"text.secondary"}>
-        {props.label}
-      </Typography>
-      <Typography variant={"body2"} sx={{ whiteSpace: "pre-wrap" }}>
-        {props.children}
-      </Typography>
-    </Box>
-  );
-}
 
 /** The text fields one GM details object carries, in reading order. */
 function gmFields(
@@ -125,23 +104,23 @@ function ProposalPreview(props: { proposal: PlaysetProposal }) {
     <Stack spacing={0.75} sx={{ mt: 0.5 }}>
       <Typography variant={"subtitle1"}>{proposal.name}</Typography>
       {proposal.kind === "npc" && proposal.voice?.trim() && (
-        <Field label={"Voice"}>{proposal.voice}</Field>
+        <ProposalCardField label={"Voice"}>{proposal.voice}</ProposalCardField>
       )}
       {fields.map((field) => (
-        <Field key={field.label} label={field.label}>
+        <ProposalCardField key={field.label} label={field.label}>
           {field.value}
-        </Field>
+        </ProposalCardField>
       ))}
       {locationFields.map(([label, value]) => (
-        <Field key={label} label={label}>
+        <ProposalCardField key={label} label={label}>
           {value}
-        </Field>
+        </ProposalCardField>
       ))}
       {notes?.public?.trim() && (
-        <Field label={"Public note"}>{notes.public}</Field>
+        <ProposalCardField label={"Public note"}>{notes.public}</ProposalCardField>
       )}
       {notes?.gmOnly?.trim() && (
-        <Field label={"GM-only note"}>{notes.gmOnly}</Field>
+        <ProposalCardField label={"GM-only note"}>{notes.gmOnly}</ProposalCardField>
       )}
     </Stack>
   );
@@ -155,103 +134,79 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
       ? `New ${KIND_LABELS[checked.proposal.kind]}`
       : "Builder proposal";
 
-  const shell = (children: ReactNode) => (
-    <Box
-      component={"section"}
-      sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1, mt: 1 }}
-      aria-label={"Builder proposal"}
-    >
-      <Stack
-        direction={"row"}
-        spacing={1}
-        alignItems={"center"}
-        sx={{ flexWrap: "wrap" }}
-      >
-        <Typography
-          variant={"caption"}
-          color={"text.secondary"}
-          sx={{ textTransform: "uppercase" }}
-        >
-          {eyebrow}
-        </Typography>
-        {state.status === "applied" && (
-          <Chip size={"small"} label={"Applied"} />
-        )}
-        {state.status === "dismissed" && (
-          <Chip size={"small"} label={"Dismissed"} />
-        )}
-      </Stack>
-      {children}
-    </Box>
-  );
-
   // A server-marked invalid proposal is never applied: its problem
   // is already named, and there is nothing to preview or apply.
   if (state.status === "invalid") {
-    return shell(
-      <Alert severity={"error"} sx={{ mt: 1 }}>
-        {state.problem?.trim()
-          ? state.problem
-          : "The builder's check refused this proposal."}
-      </Alert>
+    return (
+      <ProposalCardShell eyebrow={eyebrow} state={state}>
+        <Alert severity={"error"} sx={{ mt: 1 }}>
+          {state.problem?.trim()
+            ? state.problem
+            : "The builder's check refused this proposal."}
+        </Alert>
+      </ProposalCardShell>
     );
   }
 
   // A proposal whose saved shape the shared check cannot read cannot
   // be applied; a pending one can still be dismissed.
   if (!("proposal" in checked)) {
-    return shell(
-      <>
-        <Alert severity={"error"} sx={{ mt: 1 }}>
-          {checked.problem}
-        </Alert>
-        {state.status === "pending" && onDismiss && (
-          <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
-            <Button
-              size={"small"}
-              onClick={onDismiss}
-              aria-label={"Dismiss proposal"}
-            >
-              Dismiss
-            </Button>
-          </Stack>
-        )}
-      </>
+    return (
+      <ProposalCardShell eyebrow={eyebrow} state={state}>
+        <>
+          <Alert severity={"error"} sx={{ mt: 1 }}>
+            {checked.problem}
+          </Alert>
+          {state.status === "pending" && onDismiss && (
+            <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
+              <Button
+                size={"small"}
+                onClick={onDismiss}
+                aria-label={"Dismiss proposal"}
+              >
+                Dismiss
+              </Button>
+            </Stack>
+          )}
+        </>
+      </ProposalCardShell>
     );
   }
 
   const pending = state.status === "pending";
-  return shell(
-    <>
-      <ProposalPreview proposal={checked.proposal} />
-      {pending && state.problem?.trim() && (
-        <Alert severity={"error"} sx={{ mt: 1 }}>
-          {state.problem}
-        </Alert>
-      )}
-      {pending && (onApply || onDismiss) && (
-        <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
-          {onApply && (
-            <Button
-              size={"small"}
-              variant={"contained"}
-              onClick={onApply}
-              aria-label={"Apply proposal"}
-            >
-              Apply
-            </Button>
-          )}
-          {onDismiss && (
-            <Button
-              size={"small"}
-              onClick={onDismiss}
-              aria-label={"Dismiss proposal"}
-            >
-              Dismiss
-            </Button>
-          )}
-        </Stack>
-      )}
-    </>
+  return (
+    <ProposalCardShell eyebrow={eyebrow} state={state}>
+      <>
+        <ProposalPreview proposal={checked.proposal} />
+        {pending && state.problem?.trim() && (
+          <Alert severity={"error"} sx={{ mt: 1 }}>
+            {state.problem}
+          </Alert>
+        )}
+        {pending && (onApply || onDismiss) && (
+          <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
+            {onApply && (
+              <Button
+                size={"small"}
+                variant={"contained"}
+                onClick={onApply}
+                aria-label={"Apply proposal"}
+              >
+                Apply
+              </Button>
+            )}
+            {onDismiss && (
+              <Button
+                size={"small"}
+                onClick={onDismiss}
+                aria-label={"Dismiss proposal"}
+              >
+                Dismiss
+              </Button>
+            )}
+          </Stack>
+        )}
+      </>
+    </ProposalCardShell>
   );
 }
