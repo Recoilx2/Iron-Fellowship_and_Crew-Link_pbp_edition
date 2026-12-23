@@ -2274,6 +2274,70 @@ describe("builder chat playset proposals (#378)", () => {
     expect(storageCalls(calls)).toHaveLength(0);
   });
 
+  it("refuses a ticked image over the per-image size bound, sending nothing upstream (#382)", async () => {
+    const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/huge.png`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: {
+        [imagePath]: new Uint8Array(10 * 1024 * 1024 + 1),
+      },
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "What does my map show?",
+        targetKind: "playset",
+        model: "vision-model",
+        documentIds: [imagePath],
+      }),
+    );
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("refuses ticked images whose total size passes the turn bound (#382)", async () => {
+    const imagePaths = ["a.png", "b.png", "c.png"].map(
+      (name) => `${CREATOR_ID}/playset-${PLAYSET_ID}/${name}`,
+    );
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: Object.fromEntries(
+        imagePaths.map((path) => [path, new Uint8Array(9 * 1024 * 1024)]),
+      ),
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "What do my maps show?",
+        targetKind: "playset",
+        model: "vision-model",
+        documentIds: imagePaths,
+      }),
+    );
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
   it("marks only the configured image-capable models in the models list (#382)", async () => {
     const { fetchImpl } = makeFake({
       models: [

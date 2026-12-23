@@ -31,7 +31,7 @@ import {
  * model instead refuses the send with the pick-a-model-that-can-see-
  * images message, and nothing reaches the stand-in.
  *
- * The fake model server stands in as in the playset builder spec: the
+ * The fake model server stands in as in the builder-for-a-playset spec: the
  * spec points the stack's functions container at it over
  * `host.docker.internal` through the shared `GM_ASSISTANT_*` settings
  * (with `live-other-model` marked image-capable, as the operator
