@@ -509,6 +509,9 @@ export async function runBuilderProbe(
     allowedModels: paidRun
       ? (process.env.GM_ASSISTANT_ALLOWED_MODELS ?? "")
       : "",
+    imageModels: paidRun
+      ? (process.env.GM_ASSISTANT_IMAGE_MODELS ?? "")
+      : "",
     contextTokens: paidRun
       ? (process.env.GM_ASSISTANT_CONTEXT_TOKENS ?? "")
       : "",

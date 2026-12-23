@@ -137,6 +137,7 @@ async function handleModels(
       models: result.models.map((model) => ({
         id: model.id,
         context_tokens: model.contextTokens,
+        supports_images: model.supportsImages,
       })),
     },
     { headers },

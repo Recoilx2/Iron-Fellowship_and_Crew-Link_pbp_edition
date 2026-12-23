@@ -21,6 +21,7 @@ const MESSAGES_BY_CODE: Record<string, string> = {
   INVALID_REQUEST: "The builder couldn't handle that request.",
   CONVERSATION_NOT_FOUND: "That conversation wasn't found.",
   MODEL_NOT_ALLOWED: "That model isn't available.",
+  IMAGE_MODEL_REQUIRED: "Pick a model that can see images.",
   UPSTREAM_ERROR: GENERIC_MESSAGE,
 };
 

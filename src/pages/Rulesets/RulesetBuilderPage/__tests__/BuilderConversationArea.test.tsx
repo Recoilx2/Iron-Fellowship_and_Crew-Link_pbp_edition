@@ -721,7 +721,11 @@ describe("BuilderConversationArea", () => {
     createBuilderConversation.mockResolvedValue("conv-1");
     stubReply("Welcome to the vale.");
 
-    const view = await renderArea({ target: { playsetId: "playset-1" } });
+    const documentIds = ["me/playset-playset-1/map.png"];
+    const view = await renderArea({
+      target: { playsetId: "playset-1" },
+      documentIds,
+    });
 
     expect(listBuilderConversations).toHaveBeenCalledWith({
       playsetId: "playset-1",
@@ -749,11 +753,12 @@ describe("BuilderConversationArea", () => {
         targetKind: "playset",
       })
     );
-    // A playset target sends no ticked documents (#377 is separate).
+    // A playset target sends its ticked documents and images with the
+    // message (#382), as a ruleset target sends its documents (#326).
     const chatArg = streamBuilderChat.mock.calls.at(-1)?.[0] as {
       documentIds?: string[];
     };
-    expect(chatArg.documentIds).toBeUndefined();
+    expect(chatArg.documentIds).toEqual(documentIds);
   });
 
   it("saves a playset pick naming the playset target (#376)", async () => {

@@ -30,6 +30,12 @@ export interface UpstreamConfig {
   apiKey: string;
   /** Raw comma-separated allow-list; blank means every upstream model. */
   allowedModels: string;
+  /**
+   * Raw comma-separated list of allowed model ids that take images
+   * (#382); blank or absent means no model takes images. The images a
+   * caller ticks travel only to a model this list marks.
+   */
+  imageModels?: string;
   /** Raw default context size; blank or invalid means 8192. */
   contextTokens: string;
 }
@@ -54,6 +60,8 @@ export function defaultContextTokens(raw: string): number {
 export interface UpstreamModel {
   id: string;
   contextTokens: number;
+  /** Whether the server config marks this model as taking images (#382). */
+  supportsImages: boolean;
 }
 
 export async function fetchUpstreamModels(
@@ -62,6 +70,7 @@ export async function fetchUpstreamModels(
 ): Promise<{ ok: true; models: UpstreamModel[] } | { ok: false; detail: string }> {
   const fallback = defaultContextTokens(env.contextTokens);
   const allowList = parseAllowedModels(env.allowedModels);
+  const imageList = parseAllowedModels(env.imageModels ?? "");
   let response: Response;
   try {
     const headers = new Headers();
@@ -99,7 +108,11 @@ export async function fetchUpstreamModels(
         : typeof entry.contextLength === "number" && entry.contextLength > 0
           ? Math.trunc(entry.contextLength)
           : fallback;
-    models.push({ id: entry.id, contextTokens: reported });
+    models.push({
+      id: entry.id,
+      contextTokens: reported,
+      supportsImages: imageList?.includes(entry.id) ?? false,
+    });
   }
   return { ok: true, models };
 }
@@ -112,15 +125,26 @@ export interface UpstreamChatToolCall {
 }
 
 /**
- * One message sent to the model: a role and its text. A message in a
- * tool loop (#326) may also carry the calls it made (`tool_calls`, on
- * an assistant message) or the call it answers (`tool_call_id`, on a
- * `tool` message); a caller outside a loop sets neither, so its wire
- * messages stay exactly `{ role, content }`.
+ * One part of a message's content when the content is not plain text
+ * (#382): the caller's words as a `text` part, or an image as an
+ * `image_url` part carrying a data URL — the OpenAI-compatible image
+ * input shape.
+ */
+export type UpstreamChatContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+
+/**
+ * One message sent to the model: a role and its text — or, for a user
+ * message carrying ticked images (#382), its text and image parts. A
+ * message in a tool loop (#326) may also carry the calls it made
+ * (`tool_calls`, on an assistant message) or the call it answers
+ * (`tool_call_id`, on a `tool` message); a caller outside a loop sets
+ * neither, so its wire messages stay exactly `{ role, content }`.
  */
 export interface UpstreamChatMessage {
   role: string;
-  content: string;
+  content: string | UpstreamChatContentPart[];
   tool_calls?: UpstreamChatToolCall[];
   tool_call_id?: string;
 }

@@ -455,9 +455,10 @@ export function BuilderConversationArea(props: {
           message,
           targetKind,
           model: currentModel || undefined,
-          // Documents are a ruleset-target offering (#326); a playset
-          // target sends none (#377 is separate).
-          documentIds: targetKind === "ruleset" ? documentIds : undefined,
+          // The ticked documents and images (#326, #382): sent with
+          // every message for either target — documents bound the
+          // read_document tool, images ride the message itself.
+          documentIds,
           signal,
           onChunk,
         });

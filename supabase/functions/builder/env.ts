@@ -19,6 +19,12 @@ export interface BuilderEnv {
   apiKey: string;
   /** Raw comma-separated allow-list; blank means every upstream model. */
   allowedModels: string;
+  /**
+   * Raw comma-separated list of allowed model ids that take images
+   * (#382); blank means no model takes images, so a message with a
+   * ticked image is refused asking the creator to pick one that does.
+   */
+  imageModels: string;
   /** Raw default context size; blank or invalid means 8192. */
   contextTokens: string;
   /** Public JWKS the caller's RS256 access token is verified against. */
