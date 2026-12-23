@@ -34,9 +34,11 @@ export interface BuilderEnv {
 /**
  * The system prompt naming the creator's playset (#487): the builder
  * for a playset is this one builder aimed at a playset target, so it
- * answers about that playset alone. Playset proposals and documents
- * arrive in later tickets (#378, #377); until then the reply is plain
- * conversation and the server offers the model no tools.
+ * answers about that playset alone. When it suggests an NPC, a
+ * location or a lore entry it proposes it through the
+ * `propose_playset_item` tool (#378), whose card the creator applies
+ * or dismisses, and it reads ticked documents through
+ * `read_document`, as the ruleset prompt does.
  */
 export function playsetSystemPrompt(playsetName: string): string {
   const label = playsetName.trim();
@@ -44,9 +46,14 @@ export function playsetSystemPrompt(playsetName: string): string {
   return (
     `You are the builder assistant for the playset${named}. ` +
     `You help its creator set up and understand their own playset: ` +
-    `answer questions about it and discuss what it should hold. You ` +
-    `never change the playset yourself; the creator decides what to ` +
-    `use.`
+    `answer questions about it and discuss what it should hold. When ` +
+    `you suggest an NPC, a location or a lore entry, propose it with ` +
+    `the propose_playset_item tool (one call per item) instead of ` +
+    `describing it in words. You never change the playset yourself; ` +
+    `the creator decides what to use. When the creator ticks ` +
+    `documents for a conversation, read each one through the ` +
+    `read_document tool, piece by piece, instead of expecting it in ` +
+    `the prompt.`
   );
 }
 

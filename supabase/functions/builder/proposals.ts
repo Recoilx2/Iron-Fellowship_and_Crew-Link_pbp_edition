@@ -17,7 +17,11 @@
  * the change module is an invalid proposal naming its problem, because
  * the model's arguments are never trusted.
  *
- * Only `propose_change` calls are proposals; any other tool call is
+ * The playset target's `propose_playset_item` calls (#378) are checked
+ * the same way below, against the shared playset proposal shape
+ * check instead of a change applied to content.
+ *
+ * Only proposal tool calls are proposals; any other tool call is
  * ignored here (`read_document` is the chat loop's to run, in
  * `documents.ts`).
  */
@@ -28,9 +32,16 @@ import {
   type RulesetContentValidator,
   type RulesetSettings,
 } from "../shared/rulesetChanges.ts";
+import {
+  checkPlaysetProposal,
+  type PlaysetProposal,
+} from "../shared/playsetProposals.ts";
 import type { UpstreamToolCallDelta } from "../_shared/ai/streaming.ts";
 import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
-import { PROPOSE_CHANGE_TOOL_NAME } from "./protocol.ts";
+import {
+  PROPOSE_CHANGE_TOOL_NAME,
+  PROPOSE_PLAYSET_ITEM_TOOL_NAME,
+} from "./protocol.ts";
 
 /** One gathered tool call: its pieces joined, in first-piece order. */
 export interface AssembledToolCall {
@@ -158,6 +169,54 @@ export function checkProposalArguments(
   return { state: "pending", change: parsed as RulesetChange };
 }
 
+/** A checked `propose_playset_item` call: pending when valid, else invalid. */
+export type CheckedPlaysetProposal =
+  | { state: "pending"; change: PlaysetProposal }
+  | { state: "invalid"; change: unknown; problem: string };
+
+/**
+ * Checks one `propose_playset_item` call's arguments (#378) with the
+ * shared shape check, as `checkProposalArguments` checks a ruleset
+ * change: what the call carried rides along either way — the parsed
+ * arguments, or the raw text when they were empty or not JSON — so an
+ * invalid proposal keeps what was refused beside the problem named.
+ */
+export function checkPlaysetProposalArguments(
+  rawArguments: string,
+): CheckedPlaysetProposal {
+  if (!rawArguments.trim()) {
+    return {
+      state: "invalid",
+      change: rawArguments,
+      problem: "the propose_playset_item tool call had no arguments",
+    };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawArguments);
+  } catch {
+    return {
+      state: "invalid",
+      change: rawArguments,
+      problem:
+        "the propose_playset_item tool call arguments were not valid JSON",
+    };
+  }
+  if (!isRecord(parsed)) {
+    return {
+      state: "invalid",
+      change: parsed,
+      problem:
+        "the propose_playset_item tool call arguments must be a playset item object",
+    };
+  }
+  const result = checkPlaysetProposal(parsed);
+  if (!result.ok) {
+    return { state: "invalid", change: parsed, problem: result.problem };
+  }
+  return { state: "pending", change: result.proposal };
+}
+
 /**
  * The `propose_change` tool offered to the model: one call proposes one
  * ruleset change, its arguments the change itself. The description
@@ -214,5 +273,67 @@ export const PROPOSE_CHANGE_TOOL: UpstreamToolDefinition = {
       },
     },
     required: ["kind", "operation", "targetId"],
+  },
+};
+
+/**
+ * The `propose_playset_item` tool offered to the model for a playset
+ * target (#378): one call proposes one NPC, location or lore entry,
+ * its arguments the item itself. The description carries the shared
+ * shape's naming (kind, name, voice, gmDetails, Markdown notes)
+ * because the model sees nothing else of it; the server re-checks
+ * every argument with the shared check regardless. The GM details
+ * fields each kind carries are named here because the model has no
+ * other sight of them.
+ */
+export const PROPOSE_PLAYSET_ITEM_TOOL: UpstreamToolDefinition = {
+  name: PROPOSE_PLAYSET_ITEM_TOOL_NAME,
+  description:
+    "Propose one item for the playset. The creator sees the proposal " +
+    "as a card and decides whether to apply it; proposing an item " +
+    "changes nothing itself. Call once per item.",
+  parameters: {
+    type: "object",
+    properties: {
+      kind: {
+        type: "string",
+        enum: ["npc", "location", "lore"],
+        description:
+          "What the item is: an npc, a location or a lore entry.",
+      },
+      name: {
+        type: "string",
+        description: "The item's name. Every item must have one.",
+      },
+      voice: {
+        type: "string",
+        description:
+          "Only for an npc: how they talk — their voice, in a phrase " +
+          "or a few sentences.",
+      },
+      gmDetails: {
+        type: "object",
+        description:
+          "Only for an npc or a location: the item's GM details. An " +
+          "npc's carry goal, role, descriptor, disposition, activity, " +
+          "firstLook and revealedAspect. A location's carry descriptor, " +
+          "trouble, locationFeatures and fields (a text-by-text " +
+          "object). A lore entry has no GM details.",
+      },
+      notes: {
+        type: "object",
+        description:
+          "The item's Markdown notes: public (everyone who can read " +
+          "the item) and gmOnly (the GM only), each Markdown text.",
+        properties: {
+          public: { type: "string", description: "The public note, Markdown." },
+          gmOnly: {
+            type: "string",
+            description: "The GM-only note, Markdown.",
+          },
+        },
+      },
+    },
+    required: ["kind", "name"],
   },
 };

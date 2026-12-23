@@ -7,12 +7,14 @@
  *
  * Bounds: a piece is served only for an id the creator ticked for
  * this chat request (`documentIds`, never saved on the conversation)
- * that sits in the caller's own folder for this ruleset — the same
- * `<user id>/<ruleset id>/<filename>` shape the upload uses. The
- * storage read carries the caller's JWT, so the bucket's own-folder
- * rules stay the gate even if both checks above were bypassed.
- * Anything else — another user's document, an unticked one, a missing
- * file — answers the tool call as not found and fetches nothing.
+ * that sits in the caller's own folder for this target — the same
+ * `<user id>/<ruleset id>/<filename>` shape a ruleset upload uses, or
+ * `<user id>/playset-<playset id>/<filename>` for a playset target
+ * (#378, decision #359). The storage read carries the caller's JWT, so
+ * the bucket's own-folder rules stay the gate even if both checks
+ * above were bypassed. Anything else — another user's document, an
+ * unticked one, a missing file — answers the tool call as not found
+ * and fetches nothing.
  *
  * Nothing here throws: the model's arguments are never trusted, so a
  * malformed call, an unparsable piece index and a vanished document
@@ -83,21 +85,37 @@ function paragraphCutInLastTenth(
 }
 
 /**
- * True exactly for a document id in the shape the upload stores —
- * `<user id>/<ruleset id>/<filename>`, the caller's own folder for
- * this ruleset — so no segment tricks its way elsewhere.
+ * True when a document id names an image file (PNG, JPEG or WebP, the
+ * builder for a playset's image types, #377): an image is not a text
+ * document piece, and `read_document` never serves one as text —
+ * images reach the model in a later ticket (#382).
  */
-export function isOwnRulesetDocumentId(
+export function isImageDocumentId(documentId: string): boolean {
+  return /\.(png|jpe?g|webp)$/i.test(documentId);
+}
+
+/** The folder segment a playset's builder documents sit under (#359). */
+export function playsetDocumentFolder(playsetId: string): string {
+  return `playset-${playsetId}`;
+}
+
+/**
+ * True exactly for a document id in the shape the upload stores —
+ * `<user id>/<folder>/<filename>`, the caller's own folder for this
+ * target (a ruleset id, or `playset-<playset id>` for a playset) — so
+ * no segment tricks its way elsewhere.
+ */
+export function isOwnBuilderDocumentId(
   documentId: unknown,
   userId: string,
-  rulesetId: string,
+  folderSegment: string,
 ): documentId is string {
   if (typeof documentId !== "string") return false;
   const segments = documentId.split("/");
   return (
     segments.length === 3 &&
     segments[0] === userId &&
-    segments[1] === rulesetId &&
+    segments[1] === folderSegment &&
     segments[2].length > 0 &&
     !segments.includes("..") &&
     !segments.includes(".")
@@ -145,7 +163,11 @@ export interface DocumentReadContext {
   callerToken: string;
   fetchImpl: UpstreamFetch;
   userId: string;
-  rulesetId: string;
+  /**
+   * The target's folder segment: the ruleset id, or
+   * `playset-<playset id>` for a playset target (#378).
+   */
+  documentFolder: string;
   /** The ids ticked for this request (decision #328). */
   documentIds: readonly string[];
   /** Per-turn piece cache, so a document is fetched once per reply. */
@@ -181,7 +203,7 @@ export async function readDocumentPiece(
   if (
     typeof documentId !== "string" ||
     !context.documentIds.includes(documentId) ||
-    !isOwnRulesetDocumentId(documentId, context.userId, context.rulesetId)
+    !isOwnBuilderDocumentId(documentId, context.userId, context.documentFolder)
   ) {
     return toolResult({ error: "Document not found." });
   }

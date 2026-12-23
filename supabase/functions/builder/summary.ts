@@ -1,4 +1,53 @@
 /**
+ * The playset summary the builder sends the model in place of the
+ * playset's items (ticket #378): the playset's location, NPC and lore
+ * names only — never a note's or GM detail's text, which stays with
+ * the documents the creator ticks and the items themselves. A name
+ * that is blank in the stored row contributes no line.
+ */
+
+/** One playset's item names, as the summary lists them (#378). */
+export interface BuilderPlaysetItemNames {
+  locations: readonly string[];
+  npcs: readonly string[];
+  lore: readonly string[];
+}
+
+/** The trimmed non-blank names one summary section lists. */
+function namedLines(names: readonly string[]): string[] {
+  const lines = names
+    .map((name) => (typeof name === "string" ? name.trim() : ""))
+    .filter((name) => name.length > 0)
+    .map((name) => `- ${name}`);
+  return lines.length > 0 ? lines : ["- none yet"];
+}
+
+/**
+ * Builds the summary text sent to the model for a playset target: the
+ * playset's name and id, then its location, NPC and lore names.
+ * Nothing else from the playset or its items travels.
+ */
+export function buildPlaysetSummary(
+  playset: { id: string; name: string },
+  items: BuilderPlaysetItemNames,
+): string {
+  return [
+    `Playset summary for "${playset.name}" (${playset.id}): ` +
+      `location, NPC and lore names. ` +
+      `Notes and GM details are not included.`,
+    "",
+    "Locations:",
+    ...namedLines(items.locations),
+    "",
+    "NPCs:",
+    ...namedLines(items.npcs),
+    "",
+    "Lore:",
+    ...namedLines(items.lore),
+  ].join("\n");
+}
+
+/**
  * The ruleset summary the builder sends the model in place of the full
  * ruleset content (decision #309, ticket #316): names and ids per
  * collection, and every registered setting with its value and

@@ -1,0 +1,178 @@
+/**
+ * Unit tests for the playset proposal shape check (#378).
+ *
+ * Seam: `checkPlaysetProposal` over invented proposals — the model-
+ * supplied value in, `{ ok: true, proposal }` or `{ problem }` naming
+ * the first shape problem out. This is the check the builder server,
+ * the proposal cards and the edit form share, so its verdicts are the
+ * contract they all read. What this misses: the server's tool-call
+ * gathering and saving (covered in the builder handler tests) and
+ * applying a proposal (a later ticket).
+ */
+import { describe, expect, it } from "vitest";
+
+import {
+  checkPlaysetProposal,
+  type PlaysetProposalCheck,
+} from "./playsetProposals";
+
+/** The problem a refused check names, failing the test when it passed. */
+function problemOf(result: PlaysetProposalCheck): string {
+  expect("problem" in result).toBe(true);
+  return "problem" in result ? result.problem : "";
+}
+
+const npcProposal = {
+  kind: "npc",
+  name: "Mara Fenwick",
+  voice: "Low and unhurried; calls everyone 'love'.",
+  gmDetails: {
+    goal: "Keep the lantern lit through the fog.",
+    role: "Harbour guide",
+    descriptor: "Weather-beaten, one blind eye.",
+    disposition: "Helpful, for a price.",
+    activity: "Guides ships in at dusk.",
+    firstLook: "A lantern over one shoulder.",
+    revealedAspect: "She was once a pirate.",
+  },
+  notes: {
+    public: "# Mara\n\nGuides ships in at dusk.",
+    gmOnly: "She is secretly working for the **harbourmaster**.",
+  },
+};
+
+const locationProposal = {
+  kind: "location",
+  name: "Lantern Market",
+  gmDetails: {
+    descriptor: "A night market strung with lanterns.",
+    trouble: "The fog takes a stall a night.",
+    locationFeatures: "Old lighthouse above the stalls.",
+    fields: { entrance: "Under the arch" },
+  },
+  notes: {
+    public: "Stalls and lanterns.",
+    gmOnly: "The **fog** is deliberate.",
+  },
+};
+
+const loreProposal = {
+  kind: "lore",
+  name: "The Drowning",
+  notes: {
+    public: "The vale drowned a generation ago.",
+  },
+};
+
+describe("checkPlaysetProposal (#378)", () => {
+  it("accepts an NPC proposal with voice, GM details and Markdown notes", () => {
+    expect(checkPlaysetProposal(npcProposal)).toEqual({
+      ok: true,
+      proposal: npcProposal,
+    });
+  });
+
+  it("accepts an NPC proposal carrying only a name", () => {
+    expect(checkPlaysetProposal({ kind: "npc", name: "Mara Fenwick" })).toEqual({
+      ok: true,
+      proposal: { kind: "npc", name: "Mara Fenwick" },
+    });
+  });
+
+  it("accepts a location proposal with GM details and notes", () => {
+    expect(checkPlaysetProposal(locationProposal)).toEqual({
+      ok: true,
+      proposal: locationProposal,
+    });
+  });
+
+  it("accepts a lore proposal with notes and no GM details", () => {
+    expect(checkPlaysetProposal(loreProposal)).toEqual({
+      ok: true,
+      proposal: loreProposal,
+    });
+  });
+
+  it("names a location proposal missing its name", () => {
+    const result = checkPlaysetProposal({
+      kind: "location",
+      notes: { public: "No name here." },
+    });
+    expect(problemOf(result)).toContain("name");
+  });
+
+  it("names a blank name", () => {
+    const result = checkPlaysetProposal({ kind: "lore", name: "  " });
+    expect(problemOf(result)).toContain("name");
+  });
+
+  it("names an unknown kind", () => {
+    const result = checkPlaysetProposal({ kind: "random-table", name: "Draw" });
+    expect(problemOf(result)).toContain("kind");
+  });
+
+  it("names a non-object proposal", () => {
+    const result = checkPlaysetProposal(["npc"]);
+    expect(problemOf(result)).toContain("object");
+  });
+
+  it("names a voice that is not text", () => {
+    const result = checkPlaysetProposal({
+      kind: "npc",
+      name: "Mara Fenwick",
+      voice: 42,
+    });
+    expect(problemOf(result)).toContain("voice");
+  });
+
+  it("names GM details that are not an object", () => {
+    const result = checkPlaysetProposal({
+      kind: "npc",
+      name: "Mara Fenwick",
+      gmDetails: "helpful",
+    });
+    expect(problemOf(result)).toContain("gmDetails");
+  });
+
+  it("names a GM detail field the kind does not carry", () => {
+    const result = checkPlaysetProposal({
+      kind: "npc",
+      name: "Mara Fenwick",
+      gmDetails: { trouble: "Fog." },
+    });
+    expect(problemOf(result)).toContain("trouble");
+  });
+
+  it("names GM details on a lore proposal, which has none", () => {
+    const result = checkPlaysetProposal({
+      ...loreProposal,
+      gmDetails: { descriptor: "Wet." },
+    });
+    expect(problemOf(result)).toContain("gmDetails");
+  });
+
+  it("names notes that are not an object, and a note that is not text", () => {
+    const notObject = checkPlaysetProposal({
+      kind: "lore",
+      name: "The Drowning",
+      notes: "text",
+    });
+    expect(problemOf(notObject)).toContain("notes");
+
+    const notText = checkPlaysetProposal({
+      kind: "lore",
+      name: "The Drowning",
+      notes: { gmOnly: 7 },
+    });
+    expect(problemOf(notText)).toContain("gmOnly");
+  });
+
+  it("names a location fields entry that is not text beside its key", () => {
+    const result = checkPlaysetProposal({
+      kind: "location",
+      name: "Lantern Market",
+      gmDetails: { fields: { entrance: 3 } },
+    });
+    expect(problemOf(result)).toContain("fields");
+  });
+});

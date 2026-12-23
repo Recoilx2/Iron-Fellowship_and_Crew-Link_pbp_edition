@@ -9,8 +9,11 @@
  * (#319): each of its calls is checked against the ruleset before it
  * is shown, saved on its own message row as pending (or invalid, with
  * the problem) and sent to the client as a proposal event (or an
- * invalid-proposal one). A reply the creator stops partway keeps its
- * text; tool calls gathered by then are dropped unchecked.
+ * invalid-proposal one). A playset target (#378) runs the same loop
+ * with the `propose_playset_item` tool instead, each call checked
+ * against the shared playset proposal shape. A reply the creator stops
+ * partway keeps its text; tool calls gathered by then are dropped
+ * unchecked.
  *
  * Document reading (#326): the ids ticked for this request travel
  * with it (never saved on the conversation, decision #328) and bound
@@ -54,13 +57,25 @@ import {
 } from "../_shared/ai/streaming.ts";
 import {
   PROPOSE_CHANGE_TOOL,
+  PROPOSE_PLAYSET_ITEM_TOOL,
   assembleToolCalls,
+  checkPlaysetProposalArguments,
   checkProposalArguments,
   type AssembledToolCall,
 } from "./proposals.ts";
-import { READ_DOCUMENT_TOOL, readDocumentPiece } from "./documents.ts";
-import { readCreatorPlayset, readCreatorRuleset } from "./security.ts";
 import {
+  READ_DOCUMENT_TOOL,
+  isImageDocumentId,
+  playsetDocumentFolder,
+  readDocumentPiece,
+} from "./documents.ts";
+import {
+  readCreatorPlayset,
+  readCreatorRuleset,
+  readPlaysetItemNames,
+} from "./security.ts";
+import {
+  buildPlaysetSummary,
   buildRulesetSummary,
   trimHistoryToContextLimit,
   type ChatHistoryMessage,
@@ -70,6 +85,7 @@ import {
   BUILDER_MAX_MODEL_CALLS,
   BUILDER_STOPPED_AFTER_STEPS_MESSAGE,
   PROPOSE_CHANGE_TOOL_NAME,
+  PROPOSE_PLAYSET_ITEM_TOOL_NAME,
   READ_DOCUMENT_TOOL_NAME,
   approximateTokensForChars,
   isBuilderTargetKind,
@@ -454,21 +470,36 @@ export async function handleChat(
   // content (decision #309). The request body carries no context text:
   // parseChatBody drops every other field, so anything context-like
   // the browser sends never reaches the model. A playset target's
-  // summary names the playset only (#487): its items, documents and
-  // proposals arrive in later tickets.
+  // summary lists its location, NPC and lore names (#378), read here
+  // with the caller's JWT; a failed read refuses the turn rather than
+  // summarizing a playset the server could not read.
   const instruction = ruleset
     ? systemPrompt(ruleset.name)
     : playsetSystemPrompt(playset?.name ?? "");
+  const playsetItems = playset
+    ? await readPlaysetItemNames(env, callerToken, playset.id, fetchImpl)
+    : null;
+  if (playset && !playsetItems) {
+    const ref = mintReference();
+    return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, "playset items read failed");
+  }
   const summary = ruleset
     ? buildRulesetSummary(ruleset)
-    : `Playset: ${(playset?.name ?? "").trim() || "unnamed"}.`;
-  // The ticked documents (#326): named by id here so the model can
-  // address its read_document calls, but their text never enters the
-  // prompt — pieces arrive only as tool results, bounded to these ids.
-  // Ruleset conversations only; a playset target offers no documents.
+    : buildPlaysetSummary(
+        playset ?? { id: "", name: "" },
+        playsetItems ?? { locations: [], npcs: [], lore: [] },
+      );
+  // The ticked documents (#326, #378): named by id here so the model
+  // can address its read_document calls, but their text never enters
+  // the prompt — pieces arrive only as tool results, bounded to these
+  // ids, for either target. A ticked image is not a document a piece
+  // can be read from (#382), so it is neither listed nor served.
+  const readableDocumentIds = chat.documentIds.filter(
+    (documentId) => !isImageDocumentId(documentId),
+  );
   const documentsPrompt =
-    ruleset && chat.documentIds.length > 0
-      ? `Documents the creator ticked for this conversation: ${chat.documentIds.join(", ")}. ` +
+    readableDocumentIds.length > 0
+      ? `Documents the creator ticked for this conversation: ${readableDocumentIds.join(", ")}. ` +
         `Read them with the read_document tool, one piece at a time, ` +
         `using these ids exactly.`
       : null;
@@ -506,11 +537,15 @@ export async function handleChat(
     ...trimmedHistory.map((turn) => ({ role: turn.role, content: turn.content })),
     { role: "user", content: chat.message },
   ];
-  // A playset target offers no tools yet (#487; proposals #378,
-  // documents #377): the reply is plain conversation.
+  // Either target offers document reading; the proposal tool is the
+  // target's own (#378): a ruleset target offers `propose_change`
+  // only, a playset target `propose_playset_item` only.
   const offeredTools = ruleset
     ? [PROPOSE_CHANGE_TOOL, READ_DOCUMENT_TOOL]
-    : [];
+    : [PROPOSE_PLAYSET_ITEM_TOOL, READ_DOCUMENT_TOOL];
+  const documentFolder = ruleset
+    ? ruleset.id
+    : playsetDocumentFolder(playset?.id ?? "");
 
   const upstreamAbort = new AbortController();
   const onClientAbort = (): void => upstreamAbort.abort();
@@ -623,7 +658,7 @@ export async function handleChat(
       // Why the model loop failed, for the log line the error
       // event's reference points at (#591, #599).
       let loopFailureDetail = "";
-      // Propose_change calls gathered step by step along the way,
+      // Proposal calls gathered step by step along the way,
       // saved with the finished reply's text once the loop ends.
       const pendingProposalCalls: AssembledToolCall[] = [];
       const documentCache = new Map<string, string[] | null>();
@@ -703,7 +738,10 @@ export async function handleChat(
 
           const calls = assembleToolCalls(toolCallPieces);
           for (const call of calls) {
-            if (call.name === PROPOSE_CHANGE_TOOL_NAME && ruleset) {
+            if (
+              (call.name === PROPOSE_CHANGE_TOOL_NAME && ruleset) ||
+              (call.name === PROPOSE_PLAYSET_ITEM_TOOL_NAME && playset)
+            ) {
               pendingProposalCalls.push(call);
             }
           }
@@ -743,21 +781,24 @@ export async function handleChat(
           });
           for (const call of calls) {
             let resultText: string;
-            if (call.name === READ_DOCUMENT_TOOL_NAME && ruleset) {
+            if (call.name === READ_DOCUMENT_TOOL_NAME) {
               resultText = await readDocumentPiece(
                 {
                   env,
                   callerToken,
                   fetchImpl,
                   userId: caller.sub,
-                  rulesetId: ruleset.id,
-                  documentIds: chat.documentIds,
+                  documentFolder,
+                  documentIds: readableDocumentIds,
                   cache: documentCache,
                   signal: upstreamAbort.signal,
                 },
                 call.arguments,
               );
-            } else if (call.name === PROPOSE_CHANGE_TOOL_NAME && ruleset) {
+            } else if (
+              (call.name === PROPOSE_CHANGE_TOOL_NAME && ruleset) ||
+              (call.name === PROPOSE_PLAYSET_ITEM_TOOL_NAME && playset)
+            ) {
               resultText = JSON.stringify({
                 proposal:
                   "Recorded for the creator to apply or dismiss.",
@@ -795,23 +836,32 @@ export async function handleChat(
           currentUpstream = nextUpstream;
         }
         // The loop finished naturally (a reply with no reads left,
-        // or the step-limit note): check each propose_change call
-        // gathered along the way, save it on its own message row and
-        // send its event, in tool-call order after the streamed
-        // text. A stopped or dropped reply never reaches here with a
-        // client still attached, so its half-gathered calls are
-        // dropped and only the partial text is kept (below).
-        if (finishedNaturally && !clientGone && !req.signal.aborted && ruleset) {
+        // or the step-limit note): check each proposal call gathered
+        // along the way — a ruleset change against the ruleset, a
+        // playset item against the shared shape (#378) — save it on
+        // its own message row and send its event, in tool-call order
+        // after the streamed text. A stopped or dropped reply never
+        // reaches here with a client still attached, so its
+        // half-gathered calls are dropped and only the partial text
+        // is kept (below).
+        if (
+          finishedNaturally &&
+          !clientGone &&
+          !req.signal.aborted &&
+          (ruleset || playset)
+        ) {
           const proposalContent = reply.trim()
             ? reply
             : EMPTY_REPLY_PROPOSAL_CONTENT;
           for (const call of pendingProposalCalls) {
             proposalsHandled = true;
-            const checked = checkProposalArguments(
-              call.arguments,
-              ruleset.content,
-              ruleset.settings,
-            );
+            const checked = ruleset
+              ? checkProposalArguments(
+                  call.arguments,
+                  ruleset.content,
+                  ruleset.settings,
+                )
+              : checkPlaysetProposalArguments(call.arguments);
             const savedProposal: BuilderSavedProposal =
               checked.state === "pending"
                 ? { change: checked.change }

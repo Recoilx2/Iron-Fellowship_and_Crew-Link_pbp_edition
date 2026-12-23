@@ -6,7 +6,9 @@
  * request it receives (model, messages, headers, whether the caller hung
  * up), and can be switched between answering, failing fast and stalling
  * mid-stream. In `ok` mode it can also send scripted tool calls as
- * `tool_calls` deltas after its text chunks (#319). The live tests point the stack's functions container at this
+ * `tool_calls` deltas after its text chunks (#319) — `propose_change`
+ * for a ruleset target, `propose_playset_item` for a playset target
+ * (#378), or any other named tool. The live tests point the stack's functions container at this
  * server over `host.docker.internal`, so nothing here ever leaves the test
  * run: the API key it checks is a throwaway test value.
  */
@@ -23,7 +25,10 @@ export interface ScriptedToolCall {
   /** Tool call index in the reply; defaults to its script position. */
   index?: number;
   id?: string;
-  /** Defaults to `propose_change`, the builder's proposal tool. */
+  /**
+   * Defaults to `propose_change`, the builder's ruleset proposal
+   * tool; a playset target scripts `propose_playset_item` (#378).
+   */
   name?: string;
   /** Arguments as an object (stringified here) or a raw string. */
   arguments: string | Record<string, unknown>;
