@@ -8,6 +8,7 @@ import {
   checkPlaysetProposal,
   type PlaysetProposal,
 } from "../../../../supabase/functions/shared/playsetProposals";
+import { PLAYSET_PROPOSAL_KIND_LABELS } from "./playsetProposalKindLabels";
 
 /**
  * The preview card for one playset builder proposal (#379): given the
@@ -42,16 +43,6 @@ export interface PlaysetProposalCardProps {
   onApply?: () => void;
   onDismiss?: () => void;
 }
-
-/** The readable name of each proposal kind, shared with the actions. */
-export const KIND_LABELS: Record<PlaysetProposal["kind"], string> = {
-  npc: "NPC",
-  location: "Location",
-  lore: "Lore",
-  "random-table": "Random table",
-  "plot-step": "Plot step",
-  introduction: "Introduction",
-};
 
 /** The GM details field labels for one kind, in reading order. */
 const NPC_GM_LABELS: Array<[string, string]> = [
@@ -181,7 +172,7 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
   const checked = checkPlaysetProposal(proposal);
   const eyebrow =
     "proposal" in checked
-      ? `New ${KIND_LABELS[checked.proposal.kind]}`
+      ? `New ${PLAYSET_PROPOSAL_KIND_LABELS[checked.proposal.kind]}`
       : "Builder proposal";
 
   // A server-marked invalid proposal is never applied: its problem

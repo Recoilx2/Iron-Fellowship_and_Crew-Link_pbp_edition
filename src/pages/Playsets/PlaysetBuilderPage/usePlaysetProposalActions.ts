@@ -9,7 +9,7 @@ import {
   refusalText,
   useProposalActionState,
 } from "pages/Rulesets/RulesetBuilderPage/useProposalActions";
-import { KIND_LABELS } from "./PlaysetProposalCard";
+import { PLAYSET_PROPOSAL_KIND_LABELS } from "./playsetProposalKindLabels";
 
 /**
  * The playset proposal-card actions the builder conversation area
@@ -65,7 +65,7 @@ export function usePlaysetProposalActions(args: {
     ) {
       setProposalProblem(
         message.id,
-        `${checked.proposal.kind === "introduction" ? "An" : "A"} ${KIND_LABELS[checked.proposal.kind]} proposal cannot be applied yet.`
+        `${checked.proposal.kind === "introduction" ? "An" : "A"} ${PLAYSET_PROPOSAL_KIND_LABELS[checked.proposal.kind]} proposal cannot be applied yet.`
       );
       return;
     }
