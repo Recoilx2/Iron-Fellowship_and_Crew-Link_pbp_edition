@@ -123,12 +123,30 @@ export class PlaysetExporter implements Exporter {
 
   private readonly userId: string;
 
+  // The zip bundler calls count() before run(); caching the load (as
+  // NotesExporter does) reads the playset once, so the progress total
+  // and the files emitted always describe the same playset.
+  private cached: { value: LoadedPlayset | undefined } | null = null;
+
   constructor(params: PlaysetExporterParams) {
     this.playsetId = params.playsetId;
     this.userId = params.userId;
   }
 
-  private async load(signal?: AbortSignal): Promise<LoadedPlayset | undefined> {
+  private async load(
+    signal?: AbortSignal
+  ): Promise<LoadedPlayset | undefined> {
+    if (this.cached !== null) {
+      return this.cached.value;
+    }
+    const value = await this.fetchLoaded(signal);
+    this.cached = { value };
+    return value;
+  }
+
+  private async fetchLoaded(
+    signal?: AbortSignal
+  ): Promise<LoadedPlayset | undefined> {
     throwIfAborted(signal);
     const playset = await getPlaysetRow({ playsetId: this.playsetId });
     if (!playset) {

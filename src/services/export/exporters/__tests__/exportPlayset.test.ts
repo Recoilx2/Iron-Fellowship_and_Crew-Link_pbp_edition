@@ -135,7 +135,7 @@ function seedMocks() {
         id: "lore-1",
         playset_id: "playset-1",
         name: "The Sunken Vault",
-        image_filenames: [],
+        image_filenames: ["vault.png"],
         icon: null,
         shared_with_players: true,
         tags: ["harbour"],
@@ -202,6 +202,7 @@ describe("PlaysetExporter", () => {
       "images/locations/loc-1/harbour.png",
       "images/locations/loc-1/map.png",
       "images/npcs/npc-1/portrait.png",
+      "images/lore/lore-1/vault.png",
     ]);
     // Image bytes are the stored bytes, downloaded per item folder.
     expect(mocks.downloadPlaysetImageBytes).toHaveBeenCalledWith(
@@ -212,6 +213,7 @@ describe("PlaysetExporter", () => {
     expect(files[1].contents).toEqual(new Uint8Array(["harbour.png".length]));
     expect(files[2].contents).toEqual(new Uint8Array(["map.png".length]));
     expect(files[3].contents).toEqual(new Uint8Array(["portrait.png".length]));
+    expect(files[4].contents).toEqual(new Uint8Array(["vault.png".length]));
 
     const doc = JSON.parse(String(files[0].contents)) as Record<
       string,
@@ -231,6 +233,7 @@ describe("PlaysetExporter", () => {
     expect(locations[0]).toMatchObject({
       id: "loc-1",
       name: "Harbour Town",
+      shared_with_players: true,
       map_background_image_filename: "map.png",
       gmDetails: { descriptor: "A busy harbour", trouble: "The tide floods" },
       // [1,2,3] and [4,5] as base64 Yjs, as stored.
@@ -256,10 +259,11 @@ describe("PlaysetExporter", () => {
     const lore = doc.lore as Array<Record<string, unknown>>;
     expect(lore[0]).toMatchObject({
       id: "lore-1",
+      shared_with_players: true,
       tags: ["harbour"],
       publicNote: { contentBase64: "CQ==" },
       gmOnlyNote: null,
-      images: [],
+      images: ["images/lore/lore-1/vault.png"],
     });
 
     expect(doc.randomTables).toEqual([
@@ -290,7 +294,51 @@ describe("PlaysetExporter", () => {
       playsetId: "playset-1",
       userId: "user-1",
     });
-    await expect(exporter.count()).resolves.toBe(4);
+    await expect(exporter.count()).resolves.toBe(5);
+  });
+
+  it("reads the playset once across count and run", async () => {
+    const exporter = new PlaysetExporter({
+      playsetId: "playset-1",
+      userId: "user-1",
+    });
+    await exporter.count();
+    await collectAsyncIterable(exporter.run());
+    expect(mocks.getPlaysetRow).toHaveBeenCalledTimes(1);
+    expect(mocks.listPlaysetLocations).toHaveBeenCalledTimes(1);
+    expect(mocks.listPlaysetLore).toHaveBeenCalledTimes(1);
+  });
+
+  it("bundles a map background already listed as an image only once", async () => {
+    // The seeded location view is the object the mock hands back, so
+    // pointing its map background at its listed image exercises the
+    // dedupe the exporter applies between the two lists.
+    const views = (await mocks.listPlaysetLocations({
+      playsetId: "playset-1",
+    })) as Array<{ location: { map_background_image_filename: string | null } }>;
+    views[0].location.map_background_image_filename = "harbour.png";
+
+    const exporter = new PlaysetExporter({
+      playsetId: "playset-1",
+      userId: "user-1",
+    });
+    const files = await collectAsyncIterable(exporter.run());
+    const paths = files.map((file) => file.path);
+    expect(paths.filter((p) => p.endsWith("harbour.png"))).toHaveLength(1);
+    expect(paths).not.toContain("images/locations/loc-1/map.png");
+  });
+
+  it("fails the export when an image download fails", async () => {
+    mocks.downloadPlaysetImageBytes.mockRejectedValue(
+      new Error("storage down")
+    );
+    const exporter = new PlaysetExporter({
+      playsetId: "playset-1",
+      userId: "user-1",
+    });
+    await expect(collectAsyncIterable(exporter.run())).rejects.toThrow(
+      "storage down"
+    );
   });
 
   it("refuses a non-creator instead of writing their playset", async () => {
