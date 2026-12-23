@@ -122,7 +122,7 @@ export function isOwnBuilderDocumentId(
   );
 }
 
-{}/**
+/**
  * The pieces of one stored document, or null when it cannot be read
  * as the caller. The read rides the caller's JWT to the storage API,
  * so the bucket rules answer for anything this module missed.
