@@ -66,8 +66,9 @@ export const PROPOSE_CHANGE_TOOL_NAME = "propose_change";
 
 /**
  * The tool the builder offers the model for proposing one playset
- * item (#378): its arguments are one NPC, location or lore proposal
- * (the shared `PlaysetProposal` shape). Only a playset target is
+ * item (#378, #393): its arguments are one NPC, location, lore,
+ * random table, plot step or introduction proposal (the shared
+ * `PlaysetProposal` shape). Only a playset target is
  * offered it; a ruleset target is offered `propose_change` instead.
  * The server checks every call against the shared shape check before
  * anything is shown, exactly as it checks a ruleset change.

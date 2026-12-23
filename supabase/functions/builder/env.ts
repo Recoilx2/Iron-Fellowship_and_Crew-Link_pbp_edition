@@ -35,9 +35,10 @@ export interface BuilderEnv {
  * The system prompt naming the creator's playset (#487): the builder
  * for a playset is this one builder aimed at a playset target, so it
  * answers about that playset alone. When it suggests an NPC, a
- * location or a lore entry it proposes it through the
- * `propose_playset_item` tool (#378), whose card the creator applies
- * or dismisses, and it reads ticked documents through
+ * location, a lore entry, a random table, a plot step or the
+ * introduction it proposes it through the
+ * `propose_playset_item` tool (#378, #393), whose card the creator
+ * applies or dismisses, and it reads ticked documents through
  * `read_document`, as the ruleset prompt does.
  */
 export function playsetSystemPrompt(playsetName: string): string {
@@ -47,7 +48,8 @@ export function playsetSystemPrompt(playsetName: string): string {
     `You are the builder assistant for the playset${named}. ` +
     `You help its creator set up and understand their own playset: ` +
     `answer questions about it and discuss what it should hold. When ` +
-    `you suggest an NPC, a location or a lore entry, propose it with ` +
+    `you suggest an NPC, a location, a lore entry, a random table, a ` +
+    `plot step or the introduction, propose it with ` +
     `the propose_playset_item tool (one call per item) instead of ` +
     `describing it in words. You never change the playset yourself; ` +
     `the creator decides what to use. When the creator ticks ` +

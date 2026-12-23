@@ -1,5 +1,5 @@
 /**
- * Unit tests for the playset proposal shape check (#378).
+ * Unit tests for the playset proposal shape check (#378, #393).
  *
  * Seam: `checkPlaysetProposal` over invented proposals — the model-
  * supplied value in, `{ ok: true, proposal }` or `{ problem }` naming
@@ -64,6 +64,29 @@ const loreProposal = {
   },
 };
 
+const randomTableProposal = {
+  kind: "random-table",
+  name: "Weather Omens",
+  dieSize: 6,
+  rows: [
+    { low: 1, high: 2, result: "Fog closes in." },
+    { low: 3, high: 6, result: "The bell tolls." },
+  ],
+};
+
+const plotStepProposal = {
+  kind: "plot-step",
+  title: "Find the drowned bell",
+  summary: "The party follows the tolling under the lake.",
+  details: "The bell rings only at dusk.",
+};
+
+const introductionProposal = {
+  kind: "introduction",
+  introduction:
+    "# The Sunken Vale\n\nA vale drowned a generation ago, still tolling under the water.",
+};
+
 describe("checkPlaysetProposal (#378)", () => {
   it("accepts an NPC proposal with voice, GM details and Markdown notes", () => {
     expect(checkPlaysetProposal(npcProposal)).toEqual({
@@ -107,8 +130,68 @@ describe("checkPlaysetProposal (#378)", () => {
   });
 
   it("names an unknown kind", () => {
-    const result = checkPlaysetProposal({ kind: "random-table", name: "Draw" });
+    const result = checkPlaysetProposal({ kind: "widget", name: "Draw" });
     expect(problemOf(result)).toContain("kind");
+  });
+
+  it("accepts a random table proposal whose rows cover its die (#393)", () => {
+    expect(checkPlaysetProposal(randomTableProposal)).toEqual({
+      ok: true,
+      proposal: randomTableProposal,
+    });
+  });
+
+  it("accepts a plot step proposal with a title, summary and details (#393)", () => {
+    expect(checkPlaysetProposal(plotStepProposal)).toEqual({
+      ok: true,
+      proposal: plotStepProposal,
+    });
+  });
+
+  it("accepts an introduction proposal carrying its text (#393)", () => {
+    expect(checkPlaysetProposal(introductionProposal)).toEqual({
+      ok: true,
+      proposal: introductionProposal,
+    });
+  });
+
+  it("names the gap in a random table proposal with a hole in its ranges (#393)", () => {
+    const result = checkPlaysetProposal({
+      kind: "random-table",
+      name: "Weather Omens",
+      dieSize: 6,
+      rows: [
+        { low: 1, high: 2, result: "Fog closes in." },
+        { low: 4, high: 6, result: "The bell tolls." },
+      ],
+    });
+    expect(problemOf(result)).toContain("Gap");
+    expect(problemOf(result)).toContain("3");
+  });
+
+  it("names a plot step proposal missing its title (#393)", () => {
+    const result = checkPlaysetProposal({
+      kind: "plot-step",
+      summary: "No title here.",
+    });
+    expect(problemOf(result)).toContain("title");
+  });
+
+  it("names an introduction proposal with blank text (#393)", () => {
+    const result = checkPlaysetProposal({
+      kind: "introduction",
+      introduction: "  ",
+    });
+    expect(problemOf(result)).toContain("introduction");
+  });
+
+  it("refuses a voice on an introduction proposal (#393)", () => {
+    const result = checkPlaysetProposal({
+      ...introductionProposal,
+      voice: "Low and unhurried.",
+    });
+    expect(problemOf(result)).toContain("an introduction");
+    expect(problemOf(result)).toContain("voice");
   });
 
   it("names a non-object proposal", () => {

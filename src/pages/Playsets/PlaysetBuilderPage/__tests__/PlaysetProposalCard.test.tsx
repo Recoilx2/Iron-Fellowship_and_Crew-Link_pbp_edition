@@ -133,6 +133,71 @@ describe("PlaysetProposalCard", () => {
     expect(hasButton(view, "Dismiss")).toBe(true);
   });
 
+  it("previews a pending random table proposal with its name, die and rows (#393)", () => {
+    const view = renderCard({
+      proposal: {
+        kind: "random-table",
+        name: "Harbour weather",
+        dieSize: 6,
+        rows: [
+          { low: 1, high: 3, result: "Calm" },
+          { low: 4, high: 6, result: "Storm" },
+        ],
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    expect(view.textContent).toContain("New Random table");
+    expect(view.textContent).toContain("Harbour weather");
+    expect(view.textContent).toContain("d6");
+    expect(view.textContent).toContain("1–3: Calm");
+    expect(view.textContent).toContain("4–6: Storm");
+    expect(hasButton(view, "Apply")).toBe(true);
+    expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
+  it("previews a pending plot step proposal with its title, summary and details (#393)", () => {
+    const view = renderCard({
+      proposal: {
+        kind: "plot-step",
+        title: "Reach the tide gate",
+        summary: "Miri must open the gate at low tide.",
+        details: "The winch chain is rusted through.",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    expect(view.textContent).toContain("New Plot step");
+    expect(view.textContent).toContain("Reach the tide gate");
+    expect(view.textContent).toContain("Miri must open the gate at low tide.");
+    expect(view.textContent).toContain("The winch chain is rusted through.");
+    expect(hasButton(view, "Apply")).toBe(true);
+    expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
+  it("previews a pending introduction proposal with its text (#393)", () => {
+    const view = renderCard({
+      proposal: {
+        kind: "introduction",
+        introduction: "The harbour towns pay the salt tithe at dawn.",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    expect(view.textContent).toContain("New Introduction");
+    expect(view.textContent).toContain(
+      "The harbour towns pay the salt tithe at dawn."
+    );
+    expect(hasButton(view, "Apply")).toBe(true);
+    expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
   it("shows an applied card as applied with no buttons, and a dismissed card as dismissed with no buttons", () => {
     const applied = renderCard({
       proposal: { kind: "npc", name: "Applied ferryman" },

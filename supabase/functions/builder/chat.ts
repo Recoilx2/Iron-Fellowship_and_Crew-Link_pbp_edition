@@ -470,8 +470,9 @@ export async function handleChat(
   // content (decision #309). The request body carries no context text:
   // parseChatBody drops every other field, so anything context-like
   // the browser sends never reaches the model. A playset target's
-  // summary lists its location, NPC and lore names (#378), read here
-  // with the caller's JWT; a failed read refuses the turn rather than
+  // summary lists its location, NPC and lore names, random table
+  // names and plot step titles (#378, #393), read here with the
+  // caller's JWT; a failed read refuses the turn rather than
   // summarizing a playset the server could not read.
   const instruction = ruleset
     ? systemPrompt(ruleset.name)
@@ -487,7 +488,13 @@ export async function handleChat(
     ? buildRulesetSummary(ruleset)
     : buildPlaysetSummary(
         playset ?? { id: "", name: "" },
-        playsetItems ?? { locations: [], npcs: [], lore: [] },
+        playsetItems ?? {
+          locations: [],
+          npcs: [],
+          lore: [],
+          randomTables: [],
+          plotSteps: [],
+        },
       );
   // The ticked documents (#326, #378): named by id here so the model
   // can address its read_document calls, but their text never enters

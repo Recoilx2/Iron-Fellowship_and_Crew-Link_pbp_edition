@@ -1,16 +1,19 @@
 /**
  * The playset summary the builder sends the model in place of the
- * playset's items (ticket #378): the playset's location, NPC and lore
- * names only — never a note's or GM detail's text, which stays with
- * the documents the creator ticks and the items themselves. A name
+ * playset's items (tickets #378 and #393): the playset's location,
+ * NPC and lore names, random table names and plot step titles only
+ * — never a note's or GM detail's text, which stays with the
+ * documents the creator ticks and the items themselves. A name
  * that is blank in the stored row contributes no line.
  */
 
-/** One playset's item names, as the summary lists them (#378). */
+/** One playset's item names, as the summary lists them (#378, #393). */
 export interface BuilderPlaysetItemNames {
   locations: readonly string[];
   npcs: readonly string[];
   lore: readonly string[];
+  randomTables: readonly string[];
+  plotSteps: readonly string[];
 }
 
 /** The trimmed non-blank names one summary section lists. */
@@ -24,8 +27,9 @@ function namedLines(names: readonly string[]): string[] {
 
 /**
  * Builds the summary text sent to the model for a playset target: the
- * playset's name and id, then its location, NPC and lore names.
- * Nothing else from the playset or its items travels.
+ * playset's name and id, then its location, NPC and lore names, its
+ * random table names and its plot step titles. Nothing else from
+ * the playset or its items travels.
  */
 export function buildPlaysetSummary(
   playset: { id: string; name: string },
@@ -33,7 +37,8 @@ export function buildPlaysetSummary(
 ): string {
   return [
     `Playset summary for "${playset.name}" (${playset.id}): ` +
-      `location, NPC and lore names. ` +
+      `location, NPC and lore names, random table names and plot ` +
+      `step titles. ` +
       `Notes and GM details are not included.`,
     "",
     "Locations:",
@@ -44,6 +49,12 @@ export function buildPlaysetSummary(
     "",
     "Lore:",
     ...namedLines(items.lore),
+    "",
+    "Random tables:",
+    ...namedLines(items.randomTables),
+    "",
+    "Plot steps:",
+    ...namedLines(items.plotSteps),
   ].join("\n");
 }
 
