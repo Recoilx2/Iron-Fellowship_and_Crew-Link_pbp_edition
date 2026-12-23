@@ -1,0 +1,198 @@
+/** @vitest-environment jsdom */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { ThemeProvider, createTheme } from "@mui/material";
+import {
+  PlaysetProposalCard,
+  type PlaysetProposalCardProps,
+} from "../PlaysetProposalCard";
+
+// Seam under test: the playset proposal card (#379) against the shared
+// proposal shape check (#378). Each kind previews readably -- its name,
+// voice or GM details and its Markdown notes -- with Apply and Dismiss
+// while pending; an applied or dismissed card shows its state with no
+// buttons, and an invalid or unreadable proposal shows the problem
+// with no Apply. What this misses: hosting in the conversation and the
+// apply call itself (the BuilderConversationArea and live DB tests).
+
+(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+const theme = createTheme();
+
+describe("PlaysetProposalCard", () => {
+  let root: Root | undefined;
+  let container: HTMLDivElement | undefined;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+    vi.clearAllMocks();
+  });
+
+  function renderCard(props: PlaysetProposalCardProps) {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <PlaysetProposalCard {...props} />
+        </ThemeProvider>
+      );
+    });
+    return container;
+  }
+
+  function hasButton(view: HTMLDivElement, label: string): boolean {
+    return Array.from(view.querySelectorAll("button")).some(
+      (entry) => entry.textContent?.trim() === label
+    );
+  }
+
+  it("previews a pending NPC proposal with its voice, GM details and notes, and offers Apply and Dismiss", () => {
+    const onApply = vi.fn();
+    const onDismiss = vi.fn();
+    const view = renderCard({
+      proposal: {
+        kind: "npc",
+        name: "Miri Tidewalker",
+        voice: "Low and quick",
+        gmDetails: {
+          goal: "Get the ferry running",
+          role: "Harbour pilot",
+          firstLook: "Salt-stained coat",
+        },
+        notes: {
+          public: "Ask for **Miri** at the tide gate.",
+          gmOnly: "She owes the harbormaster.",
+        },
+      },
+      state: { status: "pending" },
+      onApply,
+      onDismiss,
+    });
+
+    expect(view.textContent).toContain("Miri Tidewalker");
+    expect(view.textContent).toContain("Low and quick");
+    expect(view.textContent).toContain("Get the ferry running");
+    expect(view.textContent).toContain("Harbour pilot");
+    expect(view.textContent).toContain("Salt-stained coat");
+    expect(view.textContent).toContain("Ask for **Miri** at the tide gate.");
+    expect(view.textContent).toContain("She owes the harbormaster.");
+    expect(hasButton(view, "Apply")).toBe(true);
+    expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
+  it("previews a pending location proposal with its GM details and notes", () => {
+    const view = renderCard({
+      proposal: {
+        kind: "location",
+        name: "The Drowned Bell",
+        gmDetails: {
+          descriptor: "A bell beneath the harbour",
+          trouble: "The tide is rising",
+          fields: { mood: "Uneasy" },
+        },
+        notes: { public: "Ring it once.", gmOnly: "Something answers." },
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    expect(view.textContent).toContain("The Drowned Bell");
+    expect(view.textContent).toContain("A bell beneath the harbour");
+    expect(view.textContent).toContain("The tide is rising");
+    expect(view.textContent).toContain("Uneasy");
+    expect(view.textContent).toContain("Ring it once.");
+    expect(view.textContent).toContain("Something answers.");
+    expect(hasButton(view, "Apply")).toBe(true);
+    expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
+  it("previews a pending lore proposal with its notes", () => {
+    const view = renderCard({
+      proposal: {
+        kind: "lore",
+        name: "The Salt Tithe",
+        notes: { public: "Every harbour pays in salt." },
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    expect(view.textContent).toContain("The Salt Tithe");
+    expect(view.textContent).toContain("Every harbour pays in salt.");
+    expect(hasButton(view, "Apply")).toBe(true);
+    expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
+  it("shows an applied card as applied with no buttons, and a dismissed card as dismissed with no buttons", () => {
+    const applied = renderCard({
+      proposal: { kind: "npc", name: "Applied ferryman" },
+      state: { status: "applied" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(applied.textContent).toContain("Applied ferryman");
+    expect(applied.textContent).toContain("Applied");
+    expect(hasButton(applied, "Apply")).toBe(false);
+    expect(hasButton(applied, "Dismiss")).toBe(false);
+
+    const dismissed = renderCard({
+      proposal: { kind: "lore", name: "Dismissed tithe" },
+      state: { status: "dismissed" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(dismissed.textContent).toContain("Dismissed tithe");
+    expect(dismissed.textContent).toContain("Dismissed");
+    expect(hasButton(dismissed, "Apply")).toBe(false);
+    expect(hasButton(dismissed, "Dismiss")).toBe(false);
+  });
+
+  it("shows an invalid proposal's problem with no Apply", () => {
+    const view = renderCard({
+      proposal: { kind: "npc" },
+      state: {
+        status: "invalid",
+        problem: "a npc proposal must have a name",
+      },
+    });
+
+    expect(view.textContent).toContain("a npc proposal must have a name");
+    expect(hasButton(view, "Apply")).toBe(false);
+  });
+
+  it("refuses a pending proposal it cannot read, naming the problem and offering only Dismiss", () => {
+    const view = renderCard({
+      proposal: { kind: "move", operation: "add" },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    expect(view.textContent).toContain("unknown playset proposal kind");
+    expect(hasButton(view, "Apply")).toBe(false);
+    expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
+  it("shows a pending proposal's refusal on the card while it stays pending", () => {
+    const view = renderCard({
+      proposal: { kind: "lore", name: "Refused lore" },
+      state: { status: "pending", problem: "the database refused this" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    expect(view.textContent).toContain("Refused lore");
+    expect(view.textContent).toContain("the database refused this");
+    expect(hasButton(view, "Apply")).toBe(true);
+  });
+});

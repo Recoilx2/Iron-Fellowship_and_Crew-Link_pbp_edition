@@ -29,6 +29,7 @@ const fetchBuilderModels = vi.hoisted(() => vi.fn());
 const fetchBuilderSettings = vi.hoisted(() => vi.fn());
 const saveBuilderSettings = vi.hoisted(() => vi.fn());
 const applyRulesetChange = vi.hoisted(() => vi.fn());
+const applyPlaysetProposal = vi.hoisted(() => vi.fn());
 const saveBuilderProposalState = vi.hoisted(() => vi.fn());
 
 // The builder data calls are the boundary this suite mocks; the shared
@@ -61,6 +62,9 @@ vi.mock("api-calls/builder/builderSettings", () => ({
 }));
 vi.mock("api-calls/rulesets/applyRulesetChange", () => ({
   applyRulesetChange,
+}));
+vi.mock("api-calls/builder/applyPlaysetProposal", () => ({
+  applyPlaysetProposal,
 }));
 vi.mock("api-calls/builder/saveBuilderProposalState", () => ({
   saveBuilderProposalState,
@@ -766,7 +770,7 @@ describe("BuilderConversationArea", () => {
     });
   });
 
-  it("shows no proposal card on a playset target (#376)", async () => {
+  it("offers no Apply for a ruleset change on a playset target (#376, #379)", async () => {
     const fixture = proposalFixture();
     serverMessages = [
       savedMessage({ id: "message-1", content: "Set up the vale." }),
@@ -779,11 +783,108 @@ describe("BuilderConversationArea", () => {
     const view = await renderArea({ target: { playsetId: "playset-1" } });
 
     expect(view.textContent).toContain("Here is a move.");
+    // A ruleset change is not a playset proposal: the playset card
+    // refuses it by name and offers no Apply.
+    expect(view.textContent).toContain("unknown playset proposal kind");
     expect(
       [...view.querySelectorAll("button")].some((b) =>
         b.getAttribute("aria-label")?.includes("Apply proposal")
       )
     ).toBe(false);
+  });
+
+  it("hosts a pending playset proposal card and applies it through the playset apply call (#379)", async () => {
+    const npcProposal = {
+      kind: "npc",
+      name: "Miri Tidewalker",
+      voice: "Low and quick",
+      gmDetails: { goal: "Get the ferry running" },
+      notes: { public: "Ask for Miri at the tide gate." },
+    };
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Set up the vale." }),
+      proposalMessage({ change: npcProposal }, "pending"),
+    ];
+    // proposalMessage's text is the ruleset fixture's; the card keys
+    // off the saved proposal, not the reply text.
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+    applyPlaysetProposal.mockResolvedValue({
+      itemId: "npc-1",
+      itemKind: "npc",
+    });
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+
+    expect(view.textContent).toContain("Miri Tidewalker");
+    expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
+
+    click(view, "Apply proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Applied");
+    });
+    expect(applyPlaysetProposal).toHaveBeenCalledTimes(1);
+    expect(applyPlaysetProposal).toHaveBeenCalledWith({
+      proposalMessageId: "message-2",
+      item: npcProposal,
+    });
+    expect(applyRulesetChange).not.toHaveBeenCalled();
+    expect(saveBuilderProposalState).not.toHaveBeenCalled();
+    expect(
+      view.querySelectorAll('button[aria-label="Apply proposal"]')
+    ).toHaveLength(0);
+  });
+
+  it("shows a refused playset apply on its card and leaves it pending (#379)", async () => {
+    serverMessages = [
+      proposalMessage(
+        { change: { kind: "lore", name: "The Salt Tithe" } },
+        "pending"
+      ),
+    ];
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+    applyPlaysetProposal.mockRejectedValue(
+      new Error("only a pending proposal can be applied")
+    );
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+    click(view, "Apply proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain(
+        "only a pending proposal can be applied"
+      );
+    });
+    expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
+  });
+
+  it("dismisses a pending playset proposal through the saved state (#379)", async () => {
+    serverMessages = [
+      proposalMessage(
+        { change: { kind: "lore", name: "The Salt Tithe" } },
+        "pending"
+      ),
+    ];
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+    saveBuilderProposalState.mockResolvedValue(undefined);
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+    click(view, "Dismiss proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Dismissed");
+    });
+    expect(saveBuilderProposalState).toHaveBeenCalledWith({
+      messageId: "message-2",
+      state: "dismissed",
+    });
+    expect(applyPlaysetProposal).not.toHaveBeenCalled();
   });
 
   it("shows the saved pick when the area reopens", async () => {
