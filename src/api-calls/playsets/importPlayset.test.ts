@@ -362,6 +362,20 @@ describe("importPlaysetZip", () => {
     expect(mocks.createPlayset).not.toHaveBeenCalled();
   });
 
+  it("rejects an item listing another item's image file", async () => {
+    const doc = exportDocument();
+    const locations = doc.locations as Array<Record<string, unknown>>;
+    // The child location names no images of its own, but lists the
+    // parent's harbour file: the exporter scopes each item's files
+    // under its own folder, so this file borrows another item's
+    // bytes and must refuse before anything is created.
+    locations[1].images = ["images/locations/loc-1/harbour.png"];
+    await expect(
+      importPlaysetZip({ zip: await zipBytes(doc) })
+    ).rejects.toThrow("images/locations/loc-1/harbour.png");
+    expect(mocks.createPlayset).not.toHaveBeenCalled();
+  });
+
   it("rejects an item with a blank name before creating anything", async () => {
     const doc = exportDocument();
     const locations = doc.locations as Array<Record<string, unknown>>;

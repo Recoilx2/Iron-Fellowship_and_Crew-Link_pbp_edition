@@ -256,13 +256,19 @@ test.describe("playset import", () => {
     const newPlaysetId = importedId as string;
 
     // The importer's copy shows the same location, map, image,
-    // GM details and notes on its own page.
+    // GM details and notes on its own page. Location names are
+    // found by heading: they also appear as text inside the map
+    // preview's SVG, so an unscoped text locator matches twice.
     await signInAs(page, config, importer, `/playsets/${newPlaysetId}`);
     await expect(
       page.getByRole("heading", { name: "Locations", exact: true })
     ).toBeVisible();
-    await expect(page.getByText(parentName)).toBeVisible();
-    await expect(page.getByText(childName)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: parentName, exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: childName, exact: true })
+    ).toBeVisible();
     await expect(page.getByText(descriptorText)).toBeVisible();
     await expect(page.getByText(noteText)).toBeVisible();
     await expect(page.getByText(gmNoteText)).toBeVisible();

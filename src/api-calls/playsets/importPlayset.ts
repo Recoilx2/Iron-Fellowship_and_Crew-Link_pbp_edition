@@ -8,7 +8,11 @@ import {
   noteDocumentStore,
   playsetNoteRef,
 } from "api-calls/notes/noteDocument";
-import { PLAYSET_EXPORT_SCHEMA_VERSION } from "services/export/exporters/exportPlayset";
+import {
+  PLAYSET_EXPORT_SCHEMA_VERSION,
+  playsetExportImagePath,
+  type PlaysetExportItemKind,
+} from "services/export/exporters/exportPlayset";
 import { createPlayset } from "./createPlayset";
 import { updatePlayset } from "./updatePlayset";
 import { createPlaysetLocation } from "./createPlaysetLocation";
@@ -57,7 +61,8 @@ import {
  * The zip is read and checked before anything is written: a file
  * that is not a zip, has no `playset.json`, names an unknown schema
  * version, holds a row that does not read as one, or lists an image
- * that is not in the zip is refused with the problem named and
+ * that is not in the zip (or not under its own item's folder) is
+ * refused with the problem named and
  * nothing is created. A failure partway through the writes deletes
  * the half-imported playset (images first, then its rows) and fails
  * with a generic message; the failing step has already shown its
@@ -403,6 +408,8 @@ function parseNoteSide(value: unknown): ParsedNoteSide {
 async function parseItemExtras(
   item: Record<string, unknown>,
   zip: JSZip,
+  kind: PlaysetExportItemKind,
+  itemId: string,
   expectedImageFilenames: string[]
 ): Promise<ParsedItemExtras> {
   const publicNote = parseNoteSide(item.publicNote);
@@ -410,11 +417,24 @@ async function parseItemExtras(
   if (!Array.isArray(item.images)) {
     throw new Error("playset.json has an item whose images could not be read.");
   }
+  // The exporter scopes each item's files under its own folder
+  // (`images/<kind>/<itemId>/<filename>`), so a listed path must
+  // sit there: a file naming another item's same-named image would
+  // otherwise upload that item's bytes into this item's folder.
+  const imagePrefix = playsetExportImagePath(kind, itemId, "");
   const images: ParsedImage[] = [];
   for (const path of item.images) {
     if (typeof path !== "string") {
       throw new Error(
         "playset.json has an item whose images could not be read."
+      );
+    }
+    const filename = path.startsWith(imagePrefix)
+      ? path.slice(imagePrefix.length)
+      : "";
+    if (!filename || filename.includes("/")) {
+      throw new Error(
+        `playset.json lists an image outside its own item folder: ${path}`
       );
     }
     const entry = zip.file(path);
@@ -423,7 +443,6 @@ async function parseItemExtras(
         `playset.json lists an image that is not in the zip: ${path}`
       );
     }
-    const filename = path.split("/").pop() ?? path;
     images.push({ filename, bytes: await entry.async("uint8array") });
   }
   // The row's own image names must be among the bundled files: a
@@ -520,7 +539,7 @@ async function parsePlaysetZip(
     locations.push({
       row,
       gmDetails,
-      extras: await parseItemExtras(value, zip, [
+      extras: await parseItemExtras(value, zip, "locations", row.id, [
         ...row.image_filenames,
         ...(row.map_background_image_filename
           ? [row.map_background_image_filename]
@@ -553,7 +572,13 @@ async function parsePlaysetZip(
     npcs.push({
       row,
       gmDetails,
-      extras: await parseItemExtras(value, zip, row.image_filenames),
+      extras: await parseItemExtras(
+        value,
+        zip,
+        "npcs",
+        row.id,
+        row.image_filenames
+      ),
     });
   }
   requireUniqueIds(
@@ -572,7 +597,13 @@ async function parsePlaysetZip(
     }
     lore.push({
       row,
-      extras: await parseItemExtras(value, zip, row.image_filenames),
+      extras: await parseItemExtras(
+        value,
+        zip,
+        "lore",
+        row.id,
+        row.image_filenames
+      ),
     });
   }
   requireUniqueIds(
