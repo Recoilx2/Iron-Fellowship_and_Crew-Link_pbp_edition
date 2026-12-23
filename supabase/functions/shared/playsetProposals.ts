@@ -1,19 +1,22 @@
 /**
- * Playset proposals as pure shape checks (ticket #378, spec #250):
- * the one NPC, location or lore entry the builder for a playset
- * proposes with its `propose_playset_item` tool, checked before the
- * proposal is shown anywhere.
+ * Playset proposals as pure shape checks (tickets #378 and #393,
+ * spec #250): the one NPC, location, lore entry, random table, plot
+ * step or introduction the builder for a playset proposes with its
+ * `propose_playset_item` tool, checked before the proposal is shown
+ * anywhere.
  *
  * One shared source for the browser and the functions server, which
- * is why this file pulls in nothing outside itself: the server runs
- * with web-standard APIs only and no npm packages. The builder server
- * checks every tool call with `checkPlaysetProposal` before saving it
+ * is why this file pulls in nothing outside the shared folder: the
+ * server runs with web-standard APIs only and no npm packages, and
+ * its one sibling import is the random table range check (#366) a
+ * random table proposal is checked with. The builder server checks
+ * every tool call with `checkPlaysetProposal` before saving it
  * pending (or invalid, naming its problem); the proposal cards and
  * the edit form (#379, #381) validate with the same check, so a
  * proposal the server saved pending is a proposal the card can read,
  * field for field.
  *
- * The shape, per kind — every kind names the item:
+ * The shape, per kind:
  * - `npc`: `name`, an optional `voice` (how they talk) text, optional
  *   `gmDetails` (the playset NPC GM details fields), and optional
  *   Markdown `notes` (`public`, `gmOnly`).
@@ -22,14 +25,35 @@
  *   and optional Markdown `notes`.
  * - `lore`: `name` and optional Markdown `notes`; a lore entry has
  *   no GM details of its own.
+ * - `random-table`: `name`, an optional `dieSize` (null or unset is
+ *   the default d100) and `rows` of low/high/result whose ranges the
+ *   shared range check covers die face for die face; a table with a
+ *   gap or overlap is refused naming the range problem.
+ * - `plot-step`: `title`, and optional `summary` and GM-only
+ *   `details` text.
+ * - `introduction`: `introduction`, the Markdown text that
+ *   replaces the playset's current introduction.
+ * A random table, a plot step and an introduction have no voice, GM
+ * details or notes, as the stored items have none.
  *
  * Nothing here throws: a non-object, an unknown kind, a missing or
- * blank name, and every field of the wrong shape are refusals naming
- * the problem, because the server side checks a model's tool-call
- * arguments, which are never trusted.
+ * blank name (or title, or introduction text), and every field of
+ * the wrong shape are refusals naming the problem, because the
+ * server side checks a model's tool-call arguments, which are never
+ * trusted.
  */
+import {
+  checkRanges,
+  type RandomTableRow,
+} from "./randomTableRanges.ts";
 
-export type PlaysetProposalKind = "npc" | "location" | "lore";
+export type PlaysetProposalKind =
+  | "npc"
+  | "location"
+  | "lore"
+  | "random-table"
+  | "plot-step"
+  | "introduction";
 
 /** The GM details an NPC proposal may carry (#364's fields, camelCase). */
 export interface PlaysetNPCGMDetailsProposal {
@@ -77,11 +101,40 @@ export interface PlaysetLoreProposal {
   notes?: PlaysetProposalNotes;
 }
 
+/**
+ * A proposed random table (#393, #366's fields): its die size (null
+ * or unset rolls a d100) and its rows in order. The range check over
+ * them runs in `checkPlaysetProposal`.
+ */
+export interface PlaysetRandomTableProposal {
+  kind: "random-table";
+  name: string;
+  dieSize?: number | null;
+  rows: RandomTableRow[];
+}
+
+/** A proposed plot step (#393, #367's fields): applied last. */
+export interface PlaysetPlotStepProposal {
+  kind: "plot-step";
+  title: string;
+  summary?: string;
+  details?: string;
+}
+
+/** A proposed introduction (#393): replaces the playset's own text. */
+export interface PlaysetIntroductionProposal {
+  kind: "introduction";
+  introduction: string;
+}
+
 /** One checked playset proposal: the item the model proposed. */
 export type PlaysetProposal =
   | PlaysetNPCProposal
   | PlaysetLocationProposal
-  | PlaysetLoreProposal;
+  | PlaysetLoreProposal
+  | PlaysetRandomTableProposal
+  | PlaysetPlotStepProposal
+  | PlaysetIntroductionProposal;
 
 /** The shape check's verdict: sound, or the first problem named. */
 export type PlaysetProposalCheck =
@@ -162,24 +215,125 @@ function gmDetailsProblem(
   return null;
 }
 
+/** The problem for a field a kind does not carry, or null (#393). */
+function otherKindFieldProblem(
+  kind: PlaysetProposalKind,
+  value: Record<string, unknown>,
+): string | null {
+  if (value.voice !== undefined) {
+    return `a ${kind} proposal has no voice`;
+  }
+  if (value.gmDetails !== undefined) {
+    return `a ${kind} proposal has no gmDetails`;
+  }
+  if (value.notes !== undefined) {
+    return `a ${kind} proposal has no notes`;
+  }
+  return null;
+}
+
+/** The problem for one plot step text field, or null when absent or text. */
+function plotStepTextProblem(
+  field: "summary" | "details",
+  value: unknown,
+): string | null {
+  if (value === undefined || isText(value)) return null;
+  return `a plot-step proposal's ${field} must be text`;
+}
+
+/**
+ * The problem with one random table's die size and rows, or null:
+ * the rows' shape first (each a low, a high and result text), then
+ * the shared range check (#366) over them, its problem — a gap or
+ * overlap named face for face — carried through as this proposal's.
+ */
+function randomTableProblem(value: Record<string, unknown>): string | null {
+  const dieSize = value.dieSize;
+  if (
+    dieSize !== undefined &&
+    dieSize !== null &&
+    typeof dieSize !== "number"
+  ) {
+    return "a random-table proposal's dieSize must be a number";
+  }
+  const rows = value.rows;
+  if (rows === undefined) {
+    return "a random-table proposal must have rows";
+  }
+  if (
+    !Array.isArray(rows) ||
+    rows.some(
+      (row) =>
+        !isRecord(row) ||
+        typeof row.low !== "number" ||
+        typeof row.high !== "number" ||
+        typeof row.result !== "string",
+    )
+  ) {
+    return "a random-table proposal's rows must each carry a low, a high and result text";
+  }
+  const ranges = checkRanges({
+    dieSize: typeof dieSize === "number" ? dieSize : null,
+    rows: rows as unknown as RandomTableRow[],
+  });
+  return "problem" in ranges ? ranges.problem : null;
+}
+
 /**
  * Checks one proposed playset item's shape. Returns the proposal as
  * checked, or the first problem found — a non-object, an unknown
- * kind, a missing or blank name, or a field of the wrong shape (a
- * voice, GM detail or note that is not text, GM details the kind
- * does not carry). The value is never mutated or trusted beyond the
- * fields named here.
+ * kind, a missing or blank name (a plot step's title, an
+ * introduction's text), or a field of the wrong shape (a voice, GM
+ * detail or note that is not text, GM details the kind does not
+ * carry, a random table whose ranges the range check refuses). The
+ * value is never mutated or trusted beyond the fields named here.
  */
 export function checkPlaysetProposal(value: unknown): PlaysetProposalCheck {
   if (!isRecord(value)) {
     return { problem: "a playset proposal must be an object" };
   }
   const kind = value.kind;
-  if (kind !== "npc" && kind !== "location" && kind !== "lore") {
+  if (
+    kind !== "npc" &&
+    kind !== "location" &&
+    kind !== "lore" &&
+    kind !== "random-table" &&
+    kind !== "plot-step" &&
+    kind !== "introduction"
+  ) {
     return { problem: `unknown playset proposal kind ${String(kind)}` };
+  }
+  if (kind === "introduction") {
+    if (!isText(value.introduction) || !value.introduction.trim()) {
+      return {
+        problem: "an introduction proposal must have introduction text",
+      };
+    }
+    const otherField = otherKindFieldProblem(kind, value);
+    if (otherField) return { problem: otherField };
+    return { ok: true, proposal: value as unknown as PlaysetProposal };
+  }
+  if (kind === "plot-step") {
+    if (!isText(value.title) || !value.title.trim()) {
+      return { problem: "a plot-step proposal must have a title" };
+    }
+    for (const field of ["summary", "details"] as const) {
+      const textProblem = plotStepTextProblem(field, value[field]);
+      if (textProblem) return { problem: textProblem };
+    }
+    const otherField = otherKindFieldProblem(kind, value);
+    if (otherField) return { problem: otherField };
+    return { ok: true, proposal: value as unknown as PlaysetProposal };
   }
   if (!isText(value.name) || !value.name.trim()) {
     return { problem: `a ${kind} proposal must have a name` };
+  }
+  if (kind === "random-table") {
+    const tableProblem = randomTableProblem(value);
+    if (tableProblem) return { problem: tableProblem };
+    const otherField = otherKindFieldProblem(kind, value);
+    if (otherField) return { problem: otherField };
+    return { ok: true, proposal: value as unknown as PlaysetProposal };
   }
   if (kind === "npc") {
     const voice = voiceProblem(value.voice);

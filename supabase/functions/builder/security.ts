@@ -143,31 +143,37 @@ export async function readCreatorPlayset(
   return row;
 }
 
-/** The names in one playset items table, in the order rows come back. */
+/**
+ * The names in one playset items table, in the order rows come back:
+ * the `name` column for locations, NPCs, lore and random tables,
+ * the `title` column for plot steps.
+ */
 async function readPlaysetItemNamesFrom(
   env: BuilderEnv,
   callerToken: string,
   table: string,
+  column: string,
   playsetId: string,
   fetchImpl: UpstreamFetch,
 ): Promise<string[] | null> {
   const { status, rows } = await postgrest(
     env,
     callerToken,
-    `${table}?playset_id=eq.${encodeURIComponent(playsetId)}&select=name`,
+    `${table}?playset_id=eq.${encodeURIComponent(playsetId)}&select=${column}`,
     fetchImpl,
   );
   if (status !== 200) return null;
   return rows.flatMap((row) =>
-    typeof row.name === "string" ? [row.name] : [],
+    typeof row[column] === "string" ? [row[column] as string] : [],
   );
 }
 
 /**
- * The playset's location, NPC and lore names (#378), read with the
- * caller's JWT so the items' creator-only rules stay the gate; null
- * when any read fails, for the caller to refuse as a failed read —
- * never a partial summary passed off as the playset's.
+ * The playset's location, NPC and lore names, random table names
+ * and plot step titles (#378, #393), read with the caller's JWT so
+ * the items' creator-only rules stay the gate; null when any read
+ * fails, for the caller to refuse as a failed read — never a
+ * partial summary passed off as the playset's.
  */
 export async function readPlaysetItemNames(
   env: BuilderEnv,
@@ -175,11 +181,12 @@ export async function readPlaysetItemNames(
   playsetId: string,
   fetchImpl: UpstreamFetch,
 ): Promise<BuilderPlaysetItemNames | null> {
-  const [locations, npcs, lore] = await Promise.all([
+  const [locations, npcs, lore, randomTables, plotSteps] = await Promise.all([
     readPlaysetItemNamesFrom(
       env,
       callerToken,
       "playset_locations",
+      "name",
       playsetId,
       fetchImpl,
     ),
@@ -187,6 +194,7 @@ export async function readPlaysetItemNames(
       env,
       callerToken,
       "playset_npcs",
+      "name",
       playsetId,
       fetchImpl,
     ),
@@ -194,10 +202,35 @@ export async function readPlaysetItemNames(
       env,
       callerToken,
       "playset_lore",
+      "name",
+      playsetId,
+      fetchImpl,
+    ),
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_random_tables",
+      "name",
+      playsetId,
+      fetchImpl,
+    ),
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_plot_steps",
+      "title",
       playsetId,
       fetchImpl,
     ),
   ]);
-  if (locations === null || npcs === null || lore === null) return null;
-  return { locations, npcs, lore };
+  if (
+    locations === null ||
+    npcs === null ||
+    lore === null ||
+    randomTables === null ||
+    plotSteps === null
+  ) {
+    return null;
+  }
+  return { locations, npcs, lore, randomTables, plotSteps };
 }

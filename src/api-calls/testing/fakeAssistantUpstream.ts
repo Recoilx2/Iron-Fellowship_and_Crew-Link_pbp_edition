@@ -8,8 +8,10 @@
  * mid-stream. In `ok` mode it can also send scripted tool calls as
  * `tool_calls` deltas after its text chunks (#319) — `propose_change`
  * for a ruleset target, `propose_playset_item` for a playset target
- * (#378), or any other named tool. The live tests point the stack's functions container at this
- * server over `host.docker.internal`, so nothing here ever leaves the test
+ * (#378, including its random table, plot step and introduction
+ * proposals, #393), or any other named tool. The live tests point
+ * the stack's functions container at this server over
+ * `host.docker.internal`, so nothing here ever leaves the test
  * run: the API key it checks is a throwaway test value.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";

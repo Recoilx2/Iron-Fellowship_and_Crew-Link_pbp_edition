@@ -180,10 +180,12 @@ interface FakeOptions {
   /** Creator override for the playsets row; null hides the row. */
   playsetCreatorId?: string;
   playsetRow?: Record<string, unknown> | null;
-  /** The playset's item names the summary reads (#378), per table. */
+  /** The playset's item names the summary reads (#378, #393), per table. */
   playsetLocations?: Array<Record<string, unknown>>;
   playsetNpcs?: Array<Record<string, unknown>>;
   playsetLore?: Array<Record<string, unknown>>;
+  playsetRandomTables?: Array<Record<string, unknown>>;
+  playsetPlotSteps?: Array<Record<string, unknown>>;
   /** Status for the playset_locations read (#378); non-200 refuses the turn. */
   playsetLocationsStatus?: number;
   storedSettings?: Record<string, unknown>;
@@ -297,6 +299,12 @@ function makeFake(options: FakeOptions = {}): {
       }
       if (url.includes("/playset_lore?")) {
         return Response.json(options.playsetLore ?? []);
+      }
+      if (url.includes("/playset_random_tables?")) {
+        return Response.json(options.playsetRandomTables ?? []);
+      }
+      if (url.includes("/playset_plot_steps?")) {
+        return Response.json(options.playsetPlotSteps ?? []);
       }
       if (url.includes("/rulesets?")) {
         if (options.rulesetRow === null) return Response.json([]);
@@ -1708,6 +1716,29 @@ describe("builder chat playset proposals (#378)", () => {
     },
   };
 
+  const randomTableProposal = {
+    kind: "random-table",
+    name: "Weather Omens",
+    dieSize: 6,
+    rows: [
+      { low: 1, high: 2, result: "Fog closes in." },
+      { low: 3, high: 6, result: "The bell tolls." },
+    ],
+  };
+
+  const plotStepProposal = {
+    kind: "plot-step",
+    title: "Find the drowned bell",
+    summary: "The party follows the tolling under the lake.",
+    details: "The bell rings only at dusk.",
+  };
+
+  const introductionProposal = {
+    kind: "introduction",
+    introduction:
+      "# The Sunken Vale\n\nA vale drowned a generation ago, still tolling under the water.",
+  };
+
   async function runPlaysetChat(
     fakeOptions: Parameters<typeof makeFake>[0],
     message = "Set up the vale.",
@@ -1729,11 +1760,13 @@ describe("builder chat playset proposals (#378)", () => {
     return { calls, events };
   }
 
-  it("builds the playset context from the playset's location, NPC and lore names", async () => {
+  it("builds the playset context from the playset's location, NPC, lore, random table and plot step names", async () => {
     const { calls } = await runPlaysetChat({
       playsetLocations: [{ name: "Lantern Market" }],
       playsetNpcs: [{ name: "Mara Fenwick" }],
       playsetLore: [{ name: "The Drowning" }],
+      playsetRandomTables: [{ name: "Weather Omens" }],
+      playsetPlotSteps: [{ title: "Find the drowned bell" }],
     });
 
     const upstream = upstreamChatCall(calls)?.body as {
@@ -1744,6 +1777,8 @@ describe("builder chat playset proposals (#378)", () => {
     expect(sent).toContain("Lantern Market");
     expect(sent).toContain("Mara Fenwick");
     expect(sent).toContain("The Drowning");
+    expect(sent).toContain("Weather Omens");
+    expect(sent).toContain("Find the drowned bell");
     expect(sent).not.toContain("Frontier Voyages");
     // The item tables were read for this playset, with the caller's JWT.
     expect(
@@ -1763,6 +1798,20 @@ describe("builder chat playset proposals (#378)", () => {
       calls.some(
         (call) =>
           call.url.includes("/playset_lore?") && call.url.includes(PLAYSET_ID),
+      ),
+    ).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes("/playset_random_tables?") &&
+          call.url.includes(PLAYSET_ID),
+      ),
+    ).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes("/playset_plot_steps?") &&
+          call.url.includes(PLAYSET_ID),
       ),
     ).toBe(true);
   });
@@ -1835,6 +1884,114 @@ describe("builder chat playset proposals (#378)", () => {
       proposal_state: "pending",
       proposal: { change: loreProposal },
     });
+  });
+
+  it("saves a scripted random table proposal as pending", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is the weather table."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(randomTableProposal),
+        },
+      ],
+    });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: randomTableProposal,
+    });
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "pending",
+      proposal: { change: randomTableProposal },
+    });
+  });
+
+  it("saves a scripted plot step proposal as pending", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is the first step."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(plotStepProposal),
+        },
+      ],
+    });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: plotStepProposal,
+    });
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "pending",
+      proposal: { change: plotStepProposal },
+    });
+  });
+
+  it("saves a scripted introduction proposal as pending", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is the introduction."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(introductionProposal),
+        },
+      ],
+    });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: introductionProposal,
+    });
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "pending",
+      proposal: { change: introductionProposal },
+    });
+  });
+
+  it("saves a random table proposal with a gap as invalid, naming the gap", async () => {
+    const gappedTable = {
+      kind: "random-table",
+      name: "Weather Omens",
+      dieSize: 6,
+      rows: [
+        { low: 1, high: 2, result: "Fog closes in." },
+        { low: 4, high: 6, result: "The bell tolls." },
+      ],
+    };
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is the weather table."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(gappedTable),
+        },
+      ],
+    });
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({
+      type: "invalid-proposal",
+      messageId: "saved-message-2",
+      change: gappedTable,
+    });
+    expect(String((events[1] as { problem?: unknown }).problem)).toContain(
+      "Gap",
+    );
+    expect(String((events[1] as { problem?: unknown }).problem)).toContain(
+      "3",
+    );
+
+    const saves = messageSaves(calls);
+    expect(saves[1].body).toMatchObject({
+      proposal_state: "invalid",
+      proposal: { change: gappedTable },
+    });
+    expect(
+      String(
+        (saves[1].body as { proposal?: { problem?: unknown } }).proposal
+          ?.problem,
+      ),
+    ).toContain("Gap");
   });
 
   it("saves a location proposal missing its name as invalid, naming the problem", async () => {
@@ -1991,12 +2148,20 @@ describe("builder chat playset proposals (#378)", () => {
   it("lists no line for a blank item name and none yet for an empty kind", () => {
     const summary = buildPlaysetSummary(
       { id: PLAYSET_ID, name: "Sunken Vale" },
-      { locations: ["  ", "Lantern Market"], npcs: [], lore: [" "] },
+      {
+        locations: ["  ", "Lantern Market"],
+        npcs: [],
+        lore: [" "],
+        randomTables: ["Weather Omens"],
+        plotSteps: [],
+      },
     );
     expect(summary).toContain("- Lantern Market");
     expect(summary).not.toContain("- \n");
     expect(summary).toContain("NPCs:\n- none yet");
     expect(summary).toContain("Lore:\n- none yet");
+    expect(summary).toContain("Random tables:\n- Weather Omens");
+    expect(summary).toContain("Plot steps:\n- none yet");
   });
 
   it("saves a playset proposal whose arguments are not JSON as invalid", async () => {
