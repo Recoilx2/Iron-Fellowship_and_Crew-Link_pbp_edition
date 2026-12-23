@@ -6,6 +6,10 @@ import {
   type PlaysetLoreProposal,
   type PlaysetNPCProposal,
 } from "../../../../supabase/functions/shared/playsetProposals";
+import {
+  PLAYSET_LOCATION_GM_LABELS,
+  PLAYSET_NPC_GM_LABELS,
+} from "./playsetProposalFieldLabels";
 
 /**
  * The playset proposals the GM may edit before applying (#381): an
@@ -27,23 +31,6 @@ export interface PlaysetProposalEditFormProps {
   onSave: (edited: EditablePlaysetProposal) => void | Promise<void>;
   onCancel: () => void;
 }
-
-/** The GM details field labels for one kind, in form order. */
-const NPC_GM_LABELS: Array<[string, string]> = [
-  ["goal", "Goal"],
-  ["role", "Role"],
-  ["descriptor", "Descriptor"],
-  ["disposition", "Disposition"],
-  ["activity", "Activity"],
-  ["firstLook", "First look"],
-  ["revealedAspect", "Revealed aspect"],
-];
-
-const LOCATION_GM_LABELS: Array<[string, string]> = [
-  ["descriptor", "Descriptor"],
-  ["trouble", "Trouble"],
-  ["locationFeatures", "Location features"],
-];
 
 /** A text field's value as an optional proposal field: blank means absent. */
 function textOrUndefined(value: string): string | undefined {
@@ -84,8 +71,8 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
         : undefined;
     const values: Record<string, string> = {};
     for (const [field] of [
-      ...(proposal.kind === "npc" ? NPC_GM_LABELS : []),
-      ...(proposal.kind === "location" ? LOCATION_GM_LABELS : []),
+      ...(proposal.kind === "npc" ? PLAYSET_NPC_GM_LABELS : []),
+      ...(proposal.kind === "location" ? PLAYSET_LOCATION_GM_LABELS : []),
     ]) {
       const value = (gmDetails as Record<string, string> | undefined)?.[field];
       values[field] = value ?? "";
@@ -113,9 +100,9 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
 
   const gmLabels =
     proposal.kind === "npc"
-      ? NPC_GM_LABELS
+      ? PLAYSET_NPC_GM_LABELS
       : proposal.kind === "location"
-        ? LOCATION_GM_LABELS
+        ? PLAYSET_LOCATION_GM_LABELS
         : [];
 
   const editedProposal = (): Record<string, unknown> => {

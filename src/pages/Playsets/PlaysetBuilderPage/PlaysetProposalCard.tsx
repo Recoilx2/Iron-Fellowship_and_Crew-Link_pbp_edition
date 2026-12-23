@@ -11,6 +11,10 @@ import {
 } from "../../../../supabase/functions/shared/playsetProposals";
 import { PLAYSET_PROPOSAL_KIND_LABELS } from "./playsetProposalKindLabels";
 import {
+  PLAYSET_LOCATION_GM_LABELS,
+  PLAYSET_NPC_GM_LABELS,
+} from "./playsetProposalFieldLabels";
+import {
   PlaysetProposalEditForm,
   type EditablePlaysetProposal,
 } from "./PlaysetProposalEditForm";
@@ -60,23 +64,6 @@ export interface PlaysetProposalCardProps {
   onEdit?: (edited: EditablePlaysetProposal) => void | Promise<void>;
 }
 
-/** The GM details field labels for one kind, in reading order. */
-const NPC_GM_LABELS: Array<[string, string]> = [
-  ["goal", "Goal"],
-  ["role", "Role"],
-  ["descriptor", "Descriptor"],
-  ["disposition", "Disposition"],
-  ["activity", "Activity"],
-  ["firstLook", "First look"],
-  ["revealedAspect", "Revealed aspect"],
-];
-
-const LOCATION_GM_LABELS: Array<[string, string]> = [
-  ["descriptor", "Descriptor"],
-  ["trouble", "Trouble"],
-  ["locationFeatures", "Location features"],
-];
-
 /** The text fields one GM details object carries, in reading order. */
 function gmFields(
   gmDetails: Record<string, unknown> | undefined,
@@ -107,9 +94,9 @@ function ProposalPreview(props: { proposal: PlaysetProposal }) {
   ) as Record<string, unknown> | undefined;
   const fields =
     proposal.kind === "npc"
-      ? gmFields(gmDetails, NPC_GM_LABELS)
+      ? gmFields(gmDetails, PLAYSET_NPC_GM_LABELS)
       : proposal.kind === "location"
-        ? gmFields(gmDetails, LOCATION_GM_LABELS)
+        ? gmFields(gmDetails, PLAYSET_LOCATION_GM_LABELS)
         : [];
   const locationFields =
     proposal.kind === "location"
