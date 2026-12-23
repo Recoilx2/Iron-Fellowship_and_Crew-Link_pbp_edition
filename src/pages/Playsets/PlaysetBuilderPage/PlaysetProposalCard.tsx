@@ -18,7 +18,7 @@ import { PLAYSET_PROPOSAL_KIND_LABELS } from "./playsetProposalKindLabels";
  * while the proposal is pending. A random table, plot step or
  * introduction proposal (#393) previews its name and rows, its title
  * with summary and details, or its text; applying those three kinds
- * arrives with #380, so the host's apply refuses them for now. The
+ * goes through the same apply function (#380). The
  * card itself writes nothing:
  * Apply and Dismiss are the host's callbacks, wired by
  * `usePlaysetProposalActions` to the creator-only apply function
