@@ -17,6 +17,9 @@ import { basePaths, BASE_ROUTES } from "routes";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
 import { CreateCampaignDialog } from "pages/Campaign/CampaignSelectPage/components/CreateCampaignDialog";
+import { ExportDialog } from "components/features/export/ExportDialog";
+import { PlaysetExporter } from "services/export/exporters/exportPlayset";
+import type { Exporter } from "services/export";
 import { PlaysetHeader } from "./PlaysetHeader";
 import { PlaysetContent } from "./PlaysetContent";
 
@@ -41,6 +44,7 @@ export function PlaysetPage() {
   const [pageState, setPageState] = useState<PageState>({ status: "loading" });
   const [deleting, setDeleting] = useState(false);
   const [startCampaignOpen, setStartCampaignOpen] = useState(false);
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
   // Bumped when a save fails, so the editors remount showing the row
   // as it stands instead of the text that never landed.
   const [saveRevision, setSaveRevision] = useState(0);
@@ -193,6 +197,22 @@ export function PlaysetPage() {
         onDelete={handleDelete}
         onRename={(name) => handleUpdate({ name })}
         onStartCampaign={uid ? () => setStartCampaignOpen(true) : undefined}
+        onExport={uid ? () => setExportDialogOpen(true) : undefined}
+      />
+      <ExportDialog
+        open={exportDialogOpen}
+        onClose={() => setExportDialogOpen(false)}
+        title={`Export ${playset.name}`}
+        filenameStem={`playset-${playset.name || playset.id}`.replace(/\s+/g, "-").toLowerCase()}
+        appVersion={APP_VERSION}
+        source={{ type: "playset", id: playset.id }}
+        options={[{ key: "playset", label: "Playset" }]}
+        buildExporters={(keys): Exporter[] =>
+          keys.has("playset") && uid
+            ? [new PlaysetExporter({ playsetId: playset.id, userId: uid })]
+            : []
+        }
+        autoStart
       />
       <CreateCampaignDialog
         open={startCampaignOpen}

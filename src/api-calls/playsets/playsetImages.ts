@@ -43,6 +43,33 @@ export async function uploadPlaysetImageFile(
   return shrunk.name;
 }
 
+/** Downloads one stored image as a blob, with the creator's own token. */
+async function downloadPlaysetImageBlob(
+  playsetId: string,
+  itemId: string,
+  filename: string
+): Promise<Blob> {
+  const { data, error } = await getSupabaseClient()
+    .storage.from(PLAYSET_IMAGES_BUCKET)
+    .download(playsetImageFilePath(playsetId, itemId, filename));
+  if (error || !data) {
+    throw error ?? new Error("Failed to load playset image.");
+  }
+  return data;
+}
+
+/**
+ * Downloads one stored image's bytes (#385 playset export).
+ */
+export async function downloadPlaysetImageBytes(
+  playsetId: string,
+  itemId: string,
+  filename: string
+): Promise<Uint8Array> {
+  const blob = await downloadPlaysetImageBlob(playsetId, itemId, filename);
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 /**
  * Loads the image's bytes with the creator's own token and returns an
  * object URL for it, as the world images do (see worldImageStorage.ts).
@@ -53,13 +80,8 @@ export async function getPlaysetImageUrl(
   itemId: string,
   filename: string
 ): Promise<string> {
-  const { data, error } = await getSupabaseClient()
-    .storage.from(PLAYSET_IMAGES_BUCKET)
-    .download(playsetImageFilePath(playsetId, itemId, filename));
-  if (error || !data) {
-    throw error ?? new Error("Failed to load playset image.");
-  }
-  return URL.createObjectURL(data);
+  const blob = await downloadPlaysetImageBlob(playsetId, itemId, filename);
+  return URL.createObjectURL(blob);
 }
 
 const STORAGE_LIST_PAGE_SIZE = 100;

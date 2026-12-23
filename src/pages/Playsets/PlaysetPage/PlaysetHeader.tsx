@@ -12,18 +12,29 @@ export interface PlaysetHeaderProps {
   /** Opens the create-campaign form for this playset (#391); set for
    * any signed-in user, creator or not. */
   onStartCampaign?: () => void;
+  /** Opens the export dialog for this playset (#385); shown to the
+   * creator only, like the other creator actions. */
+  onExport?: () => void;
 }
 
 /**
  * The playset page's header (#362): the playset's name, plus its
  * actions. Only the creator sees Delete, edits the name right here
  * in the header (saving on blur) and sees Open builder, to the
- * builder for this playset (#376); any signed-in user sees Start
+ * builder for this playset (#376), and Export, to download the
+ * playset as a zip (#385); any signed-in user sees Start
  * campaign (#391). Later tickets add one header action each here.
  */
 export function PlaysetHeader(props: PlaysetHeaderProps) {
-  const { playset, isCreator, deleting, onDelete, onRename, onStartCampaign } =
-    props;
+  const {
+    playset,
+    isCreator,
+    deleting,
+    onDelete,
+    onRename,
+    onStartCampaign,
+    onExport,
+  } = props;
 
   return (
     <PageHeader
@@ -72,6 +83,16 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
                 href={constructPlaysetBuilderPath(playset.id)}
               >
                 Open builder
+              </Button>
+            )}
+            {isCreator && onExport && (
+              <Button
+                variant={"contained"}
+                size={"small"}
+                aria-label={"Export playset"}
+                onClick={onExport}
+              >
+                Export
               </Button>
             )}
             {isCreator && (
