@@ -689,9 +689,10 @@ describe("BuilderConversationArea", () => {
     const view = await renderArea();
 
     expect(fetchBuilderModels).toHaveBeenCalledWith({ rulesetId: "ruleset-1" });
-    expect(fetchBuilderSettings).toHaveBeenCalledWith({
-      rulesetId: "ruleset-1",
-    });
+    // A ruleset target reads the shared pick unnamed, as before
+    // #376 (#487): a pick naming this ruleset would not show on the
+    // creator's other rulesets.
+    expect(fetchBuilderSettings).toHaveBeenCalledWith(undefined);
     expect(modelPicker(view)?.value).toBe("first-model");
 
     typeMessage(view, "hello");
@@ -828,9 +829,10 @@ describe("BuilderConversationArea", () => {
     selectModel(view, "second-model");
     await flush();
 
+    // Saved unnamed for a ruleset target, as before #376 (#487), so
+    // the pick stays the creator's shared builder pick.
     expect(saveBuilderSettings).toHaveBeenCalledWith({
       model: "second-model",
-      target: { rulesetId: "ruleset-1" },
     });
     expect(modelPicker(view)?.value).toBe("second-model");
 

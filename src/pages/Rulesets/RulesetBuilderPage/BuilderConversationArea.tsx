@@ -227,7 +227,7 @@ export function BuilderConversationArea(props: {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<BuilderMessageWithId[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
-  // The server's allowed models for this ruleset (null until loaded,
+  // The server's allowed models for this target (null until loaded,
   // empty when the list failed or none are offered) and the creator's
   // saved pick (null until settings load or they save one).
   const [models, setModels] = useState<BuilderModelOption[] | null>(null);
@@ -314,7 +314,12 @@ export function BuilderConversationArea(props: {
       // A settings read that fails counts as no saved pick (the GM
       // assistant panel's call): the picker then shows the first
       // allowed model rather than blocking the conversation.
-      fetchBuilderSettings(targetForCalls).catch(() => null),
+      // The pick reads naming a playset target, and unnamed for a
+      // ruleset target -- the shared pick (#487), so it still shows
+      // on every ruleset the creator builds.
+      fetchBuilderSettings(
+        targetKind === "playset" ? targetForCalls : undefined
+      ).catch(() => null),
     ])
       .then(([list, saved]) => {
         if (cancelled) {
@@ -332,7 +337,7 @@ export function BuilderConversationArea(props: {
     return () => {
       cancelled = true;
     };
-  }, [targetForCalls]);
+  }, [targetForCalls, targetKind]);
 
   // The pick showing: the saved one while the server still offers
   // it, else the first allowed model (a stale saved pick never
@@ -571,7 +576,12 @@ export function BuilderConversationArea(props: {
     const previous = savedModel;
     stream.clearFailure();
     setSavedModel(id);
-    saveBuilderSettings({ model: id, target: targetForCalls }).catch(
+    // Saved naming a playset target; unnamed for a ruleset target,
+    // the shared pick (#487), as the read above.
+    saveBuilderSettings({
+      model: id,
+      ...(targetKind === "playset" ? { target: targetForCalls } : {}),
+    }).catch(
       (error: unknown) => {
         setSavedModel(previous);
         stream.setFailure(toBuilderFailure(error));
