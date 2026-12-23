@@ -545,16 +545,38 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
       introductionItem
     );
 
-    // Another user's apply is refused and writes nothing.
+    // Another user's apply is refused for each kind and writes
+    // nothing: no table, no step beyond the existing one, and the
+    // introduction still the old text.
     await expectRefusal(
       other,
       { proposalMessageId: tableMessageId, item: tableItem },
       /not in your conversation on this playset/i
     );
+    await expectRefusal(
+      other,
+      { proposalMessageId: plotStepMessageId, item: plotStepItem },
+      /not in your conversation on this playset/i
+    );
+    await expectRefusal(
+      other,
+      { proposalMessageId: introductionMessageId, item: introductionItem },
+      /not in your conversation on this playset/i
+    );
     expect(
       await readAsAdmin(cfg, "playset_random_tables", "playset_id", playsetId)
     ).toEqual([]);
+    expect(
+      (await readAsAdmin(cfg, "playset_plot_steps", "playset_id", playsetId)).map(
+        (step) => step.title
+      )
+    ).toEqual(["Reach the tide gate"]);
+    expect(await readAsAdmin(cfg, "playsets", "id", playsetId)).toEqual([
+      expect.objectContaining({ introduction: "The old introduction." }),
+    ]);
     expect(await readProposalState(tableMessageId)).toBe("pending");
+    expect(await readProposalState(plotStepMessageId)).toBe("pending");
+    expect(await readProposalState(introductionMessageId)).toBe("pending");
 
     await signSingletonInAs(creator);
 
@@ -582,6 +604,40 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
       }),
     ]);
     expect(await readProposalState(tableMessageId)).toBe("applied");
+
+    // A table with no die size set stores null (the default d100).
+    const defaultDieItem = {
+      kind: "random-table" as const,
+      name: "Harbour fog",
+      dieSize: null,
+      rows: [{ low: 1, high: 100, result: "Fog" }],
+    };
+    const defaultDieMessageId = await insertProposal(
+      creator,
+      playsetId,
+      defaultDieItem
+    );
+    const defaultDieResult = await applyPlaysetProposal({
+      proposalMessageId: defaultDieMessageId,
+      item: defaultDieItem,
+    });
+    expect(defaultDieResult.itemKind).toBe("random-table");
+    expect(
+      await readAsAdmin(
+        cfg,
+        "playset_random_tables",
+        "id",
+        defaultDieResult.itemId
+      )
+    ).toEqual([
+      expect.objectContaining({
+        playset_id: playsetId,
+        name: "Harbour fog",
+        die_size: null,
+        rows: [{ low: 1, high: 100, result: "Fog" }],
+      }),
+    ]);
+    expect(await readProposalState(defaultDieMessageId)).toBe("applied");
 
     const plotStepResult = await applyPlaysetProposal({
       proposalMessageId: plotStepMessageId,

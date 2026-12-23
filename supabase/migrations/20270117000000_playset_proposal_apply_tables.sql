@@ -356,6 +356,10 @@ BEGIN
     RETURNING id INTO v_table_id;
     v_item_id := v_table_id;
   ELSIF v_kind = 'plot-step' THEN
+    -- Lock the playset row before taking the next order, so two
+    -- plot-step proposals applied at once cannot both read the
+    -- same maximum and land on the same order.
+    PERFORM id FROM public.playsets WHERE id = v_playset_id FOR UPDATE;
     INSERT INTO public.playset_plot_steps
       (playset_id, title, summary, details, sort_order)
     VALUES

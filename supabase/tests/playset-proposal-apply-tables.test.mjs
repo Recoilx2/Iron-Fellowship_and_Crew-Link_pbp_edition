@@ -70,6 +70,14 @@ describe("playset proposal apply for tables, plot steps and introductions migrat
       /INSERT INTO public\.playset_plot_steps[\s\S]*?coalesce\(max\(sort_order\),\s*-1\)\s*\+\s*1/i,
       "a plot step is not written after the existing steps"
     );
+    // The new order is taken under the playset row's lock, so two
+    // plot-step proposals applied at once cannot read the same
+    // maximum and land on the same order.
+    assert.match(
+      sql,
+      /PERFORM id FROM public\.playsets WHERE id = v_playset_id FOR UPDATE;[\s\S]*?INSERT INTO public\.playset_plot_steps/i,
+      "a plot step's order is not taken under the playset row lock"
+    );
     assert.match(
       sql,
       /UPDATE public\.playsets\s+SET introduction =/i,
