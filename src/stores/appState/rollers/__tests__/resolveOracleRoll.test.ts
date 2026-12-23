@@ -354,7 +354,7 @@ describe("resolveOracleRoll", () => {
     expect(roll?.result).toBe("High");
   });
 
-  it("rolls a non-uniform die once and maps a hidden landing onto a shown row (#673 review)", async () => {
+  it("keeps a non-uniform die's shown rows at their outcome chances when rows are filtered (#673 review)", async () => {
     const table = smallTable({
       dice: "2d6",
       rows: [
@@ -378,18 +378,27 @@ describe("resolveOracleRoll", () => {
     const isContentShown = contentFilterPredicate({
       lines: ["!oracle_rollable.row:test/small.2"],
     });
-    // One roll of the table's own 2d6 lands on the hidden row (5);
-    // its place among the outcomes (5 - 2 = 3) picks inside the
-    // shown rows' widths (2 + 4), landing back in Shown high's
-    // range at 10.
-    const { roller, calls } = countingRoller({ "2d6": 5 });
-    const roll = await resolveOracleRoll(table, roller, {
-      ...meta,
-      isContentShown,
-    });
-    expect(calls).toEqual(["2d6"]);
-    expect(roll?.roll).toBe(10);
-    expect(roll?.result).toBe("Shown high");
+    // 2d6 outcomes per row: 2-3 holds 1+2=3 of 36, 9-12 holds
+    // 4+3+2+1=10, so conditioned on a shown row the chances are
+    // 3/13 and 10/13. One 1d13 picks by those counts: 1-3 land in
+    // Shown low (on an outcome that row can actually roll), 4-13 in
+    // Shown high.
+    const cases: Array<[number, number, string]> = [
+      [1, 2, "Shown low"],
+      [3, 3, "Shown low"],
+      [4, 9, "Shown high"],
+      [13, 12, "Shown high"],
+    ];
+    for (const [rolled, expectedRoll, expectedResult] of cases) {
+      const { roller, calls } = countingRoller({ "1d13": rolled });
+      const roll = await resolveOracleRoll(table, roller, {
+        ...meta,
+        isContentShown,
+      });
+      expect(calls).toEqual(["1d13"]);
+      expect(roll?.roll).toBe(expectedRoll);
+      expect(roll?.result).toBe(expectedResult);
+    }
   });
 
   it("rolls nothing when every row is hidden (#392)", () => {

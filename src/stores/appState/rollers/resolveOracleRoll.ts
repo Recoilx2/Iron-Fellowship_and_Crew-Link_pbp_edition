@@ -70,6 +70,63 @@ function pickShownRow(
   return undefined;
 }
 
+/**
+ * How many outcomes of `diceCount`d`typeOfDice` land on each sum,
+ * indexed by sum minus diceCount (the minimum sum). A row's chances
+ * under a non-uniform die are these counts over its range, not its
+ * width — 2d6 lands on 2-3 three times in 36, on 9-12 ten times.
+ */
+function diceOutcomeCounts(diceCount: number, typeOfDice: number): number[] {
+  let counts = [1];
+  for (let die = 0; die < diceCount; die++) {
+    const next = new Array<number>(counts.length + typeOfDice - 1).fill(0);
+    for (let sum = 0; sum < counts.length; sum++) {
+      for (let face = 0; face < typeOfDice; face++) {
+        next[sum + face] += counts[sum];
+      }
+    }
+    counts = next;
+  }
+  return counts;
+}
+
+/** The outcomes `counts` (from `minOutcome` up) gives one shown row. */
+function shownRowOutcomeCount(
+  shown: ShownRow,
+  counts: number[],
+  minOutcome: number
+): number {
+  let total = 0;
+  for (let value = shown.min; value < shown.min + shown.width; value++) {
+    total += counts[value - minOutcome] ?? 0;
+  }
+  return total;
+}
+
+/**
+ * The shown row holding the outcome at `offset` among the shown
+ * rows' outcome counts, and its roll value: the actual sum that
+ * outcome lands on, so the roll stays inside the row's range.
+ */
+function pickShownRowByOutcomes(
+  shownRows: ShownRow[],
+  counts: number[],
+  minOutcome: number,
+  offset: number
+): { roll: number; result: Datasworn.OracleRollableRow } | undefined {
+  let remaining = offset;
+  for (const shown of shownRows) {
+    for (let value = shown.min; value < shown.min + shown.width; value++) {
+      const count = counts[value - minOutcome] ?? 0;
+      if (remaining < count) {
+        return { roll: value, result: shown.row };
+      }
+      remaining -= count;
+    }
+  }
+  return undefined;
+}
+
 async function resolveOracleColumn(
   column: Datasworn.OracleRollable,
   roller: OracleDieRoller,
@@ -111,10 +168,43 @@ async function resolveOracleColumn(
         }
         return pickShownRow(shownRows, rolled - 1);
       }
-      // A non-uniform die (2d6): roll the table's own dice once. A
-      // landing on a shown row stands; a landing on a hidden row is
-      // mapped by its place among the outcomes into the shown rows'
-      // widths, so the roll still costs one animated roll.
+      // A non-uniform die (2d6): width is not chance, so count the
+      // expression's outcomes per shown row, roll 1d<their sum> once
+      // and pick by those counts — the shown rows keep their exact
+      // relative chances, in one roll.
+      if (parsed) {
+        const minOutcome = parsed.diceCount + parsed.modifier;
+        const counts = diceOutcomeCounts(
+          parsed.diceCount,
+          parsed.typeOfDice
+        );
+        const totalOutcomes = shownRows.reduce(
+          (total, shown) =>
+            total + shownRowOutcomeCount(shown, counts, minOutcome),
+          0
+        );
+        if (totalOutcomes > 0) {
+          const rolled = await roller.rollExpression(`1d${totalOutcomes}`);
+          if (
+            rolled === undefined ||
+            rolled < 1 ||
+            rolled > totalOutcomes
+          ) {
+            return undefined;
+          }
+          return pickShownRowByOutcomes(
+            shownRows,
+            counts,
+            minOutcome,
+            rolled - 1
+          );
+        }
+      }
+      // No usable outcome counts (an unparsable expression, or no
+      // shown row the dice can land on): roll the table's own dice
+      // once. A landing on a shown row stands; a landing on a hidden
+      // row is mapped by its place among the outcomes into the shown
+      // rows' widths, so the roll still costs one animated roll.
       const roll = await roller.rollExpression(column.dice);
       if (roll === undefined) {
         return undefined;
