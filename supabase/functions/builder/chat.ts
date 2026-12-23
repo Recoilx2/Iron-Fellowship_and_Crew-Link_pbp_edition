@@ -66,6 +66,7 @@ import {
 import {
   READ_DOCUMENT_TOOL,
   isImageDocumentId,
+  loadTickedImageDataUrls,
   playsetDocumentFolder,
   readDocumentPiece,
 } from "./documents.ts";
@@ -459,6 +460,23 @@ export async function handleChat(
     return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, "no usable model");
   }
 
+  // Ticked images (#382): they travel with this message as image
+  // input, but only a model the server config marks as taking images
+  // may receive them. With a text-only model the turn is refused
+  // before anything is saved, read from storage or sent upstream,
+  // asking the creator to pick a model that can see images.
+  const tickedImageIds = chat.documentIds.filter(isImageDocumentId);
+  if (tickedImageIds.length > 0 && !chosenModel.supportsImages) {
+    return errorResponse(
+      req,
+      env,
+      400,
+      "IMAGE_MODEL_REQUIRED",
+      "Pick a model that can see images.",
+      mintReference(),
+    );
+  }
+
   const history = await readHistory(env, callerToken, conversation.id, fetchImpl);
   if (!history) {
     const ref = mintReference();
@@ -500,10 +518,35 @@ export async function handleChat(
   // can address its read_document calls, but their text never enters
   // the prompt — pieces arrive only as tool results, bounded to these
   // ids, for either target. A ticked image is not a document a piece
-  // can be read from (#382), so it is neither listed nor served.
+  // can be read from (#382), so it is neither listed nor served as one;
+  // instead the ticked images themselves are loaded from storage (the
+  // caller's own folder for this target, with the caller's JWT) and
+  // ride this message as image input below. An image that cannot be
+  // read as the caller's own refuses the turn before anything is saved
+  // or sent upstream.
   const readableDocumentIds = chat.documentIds.filter(
     (documentId) => !isImageDocumentId(documentId),
   );
+  const documentFolder = ruleset
+    ? ruleset.id
+    : playsetDocumentFolder(playset?.id ?? "");
+  const tickedImageDataUrls =
+    tickedImageIds.length > 0
+      ? await loadTickedImageDataUrls(
+          {
+            env,
+            callerToken,
+            fetchImpl,
+            userId: caller.sub,
+            documentFolder,
+          },
+          tickedImageIds,
+        )
+      : [];
+  if (!tickedImageDataUrls) {
+    const ref = mintReference();
+    return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, "image read failed");
+  }
   const documentsPrompt =
     readableDocumentIds.length > 0
       ? `Documents the creator ticked for this conversation: ${readableDocumentIds.join(", ")}. ` +
@@ -542,7 +585,21 @@ export async function handleChat(
       ? [{ role: "system", content: documentsPrompt }]
       : []),
     ...trimmedHistory.map((turn) => ({ role: turn.role, content: turn.content })),
-    { role: "user", content: chat.message },
+    // The creator's message (#382): plain text unless ticked images
+    // ride it, when it carries the words and its images as parts.
+    {
+      role: "user",
+      content:
+        tickedImageDataUrls.length > 0
+          ? [
+              { type: "text" as const, text: chat.message },
+              ...tickedImageDataUrls.map((url) => ({
+                type: "image_url" as const,
+                image_url: { url },
+              })),
+            ]
+          : chat.message,
+    },
   ];
   // Either target offers document reading; the proposal tool is the
   // target's own (#378): a ruleset target offers `propose_change`
@@ -550,10 +607,6 @@ export async function handleChat(
   const offeredTools = ruleset
     ? [PROPOSE_CHANGE_TOOL, READ_DOCUMENT_TOOL]
     : [PROPOSE_PLAYSET_ITEM_TOOL, READ_DOCUMENT_TOOL];
-  const documentFolder = ruleset
-    ? ruleset.id
-    : playsetDocumentFolder(playset?.id ?? "");
-
   const upstreamAbort = new AbortController();
   const onClientAbort = (): void => upstreamAbort.abort();
   if (req.signal.aborted) {

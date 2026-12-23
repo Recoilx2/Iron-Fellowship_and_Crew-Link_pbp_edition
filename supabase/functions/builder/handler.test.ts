@@ -34,6 +34,7 @@ function baseEnv(overrides: Partial<BuilderEnv> = {}): BuilderEnv {
     endpoint: "https://llm.test",
     apiKey: API_KEY,
     allowedModels: "",
+    imageModels: "",
     contextTokens: "",
     jwtJwks: testJwks(),
     supabaseUrl: "http://api-gw:8000",
@@ -223,6 +224,8 @@ interface FakeOptions {
   }>;
   /** Builder-document storage texts by path (#326), read with the caller's JWT. */
   documents?: Record<string, string>;
+  /** Builder-image storage bytes by path (#382), read with the caller's JWT. */
+  imageDocuments?: Record<string, Uint8Array>;
   chatDelayBetweenChunksMs?: number;
 }
 
@@ -365,6 +368,17 @@ function makeFake(options: FakeOptions = {}): {
         .split("/")
         .map((segment) => decodeURIComponent(segment))
         .join("/");
+      const imageBytes = (options.imageDocuments ?? {})[path];
+      if (
+        imageBytes !== undefined &&
+        path.startsWith(`${CREATOR_ID}/`) &&
+        (call.authorization ?? "").length > "Bearer ".length
+      ) {
+        return new Response(imageBytes, {
+          status: 200,
+          headers: { "Content-Type": "application/octet-stream" },
+        });
+      }
       const text = (options.documents ?? {})[path];
       if (
         text !== undefined &&
@@ -859,9 +873,9 @@ describe("builder handler access", () => {
     expect(await res.json()).toEqual({
       endpointHost: "llm.test",
       models: [
-        { id: "test-chat-model", context_tokens: 4096 },
-        { id: "other-model", context_tokens: 8192 },
-        { id: "third-model", context_tokens: 16384 },
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false },
+        { id: "other-model", context_tokens: 8192, supports_images: false },
+        { id: "third-model", context_tokens: 16384, supports_images: false },
       ],
     });
 
@@ -948,8 +962,8 @@ describe("builder models endpoint", () => {
     expect(await res.json()).toEqual({
       endpointHost: "llm.test",
       models: [
-        { id: "test-chat-model", context_tokens: 4096 },
-        { id: "third-model", context_tokens: 16384 },
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false },
+        { id: "third-model", context_tokens: 16384, supports_images: false },
       ],
     });
   });
@@ -2121,7 +2135,13 @@ describe("builder chat playset proposals (#378)", () => {
     const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/map.png`;
     const { fetchImpl, calls } = makeFake({
       conversation: playsetConversation,
-      documents: { [imagePath]: "PNG-BYTES" },
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: {
+        [imagePath]: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+      },
       chatReplies: [
         {
           chunks: [],
@@ -2136,12 +2156,16 @@ describe("builder chat playset proposals (#378)", () => {
         { chunks: ["That is an image."], toolCalls: [] },
       ],
     });
-    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
     const res = await handle(
       chatRequest({
         conversationId: CONVERSATION_ID,
         message: "Use my map image.",
         targetKind: "playset",
+        model: "vision-model",
         documentIds: [imagePath],
       }),
     );
@@ -2149,13 +2173,195 @@ describe("builder chat playset proposals (#378)", () => {
     await res.text();
 
     const chats = upstreamChatCalls(calls);
-    // The image is not listed for reading, and reading it fetches
-    // nothing: images reach the model in a later ticket (#382).
+    // The image is not listed for reading and reading it as a document
+    // piece fetches nothing (#382): it travels as image input instead,
+    // so its path never appears in the prompt the model receives.
     expect(JSON.stringify(chats[0].body)).not.toContain(imagePath);
+    expect(JSON.stringify(chats[0].body)).toContain(
+      "data:image/png;base64,iVBORw0KGgo=",
+    );
     expect(toolResultsOf(chats[1])).toEqual([
       { error: "Document not found." },
     ]);
+    // The one storage read is the image itself, loaded for image input.
+    expect(storageCalls(calls)).toHaveLength(1);
+  });
+
+  it("sends a ticked image as image input to an image-capable model (#382)", async () => {
+    const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/map.png`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: {
+        [imagePath]: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+      },
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: " vision-model " }),
+      fetchImpl,
+    );
+    const request = chatRequest({
+      conversationId: CONVERSATION_ID,
+      message: "What does my map show?",
+      targetKind: "playset",
+      model: "vision-model",
+      documentIds: [imagePath],
+    });
+    const authorization = request.headers.get("Authorization");
+    const res = await handle(request);
+    expect(res.status).toBe(200);
+    await res.text();
+
+    const chat = upstreamChatCall(calls);
+    expect(chat?.body).toMatchObject({ model: "vision-model" });
+    const messages = (chat?.body as { messages?: unknown[] }).messages ?? [];
+    const userMessage = messages[messages.length - 1] as {
+      role?: unknown;
+      content?: unknown;
+    };
+    expect(userMessage.role).toBe("user");
+    expect(userMessage.content).toEqual([
+      { type: "text", text: "What does my map show?" },
+      {
+        type: "image_url",
+        image_url: { url: "data:image/png;base64,iVBORw0KGgo=" },
+      },
+    ]);
+    // The image was read from storage with the caller's own JWT, from
+    // this playset's folder only.
+    const stored = storageCalls(calls);
+    expect(stored).toHaveLength(1);
+    expect(stored[0].url).toContain(`/playset-${PLAYSET_ID}/map.png`);
+    expect(stored[0].authorization).toBe(authorization);
+    expect(messageSaves(calls)).toHaveLength(2);
+  });
+
+  it("refuses a ticked image with a text-only model and sends nothing upstream (#382)", async () => {
+    const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/map.png`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: {
+        [imagePath]: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+      },
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "What does my map show?",
+        targetKind: "playset",
+        model: "test-chat-model",
+        documentIds: [imagePath],
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      code: "IMAGE_MODEL_REQUIRED",
+      message: "Pick a model that can see images.",
+    });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
     expect(storageCalls(calls)).toHaveLength(0);
+  });
+
+  it("refuses a ticked image over the per-image size bound, sending nothing upstream (#382)", async () => {
+    const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/huge.png`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: {
+        [imagePath]: new Uint8Array(10 * 1024 * 1024 + 1),
+      },
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "What does my map show?",
+        targetKind: "playset",
+        model: "vision-model",
+        documentIds: [imagePath],
+      }),
+    );
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("refuses ticked images whose total size passes the turn bound (#382)", async () => {
+    const imagePaths = ["a.png", "b.png", "c.png"].map(
+      (name) => `${CREATOR_ID}/playset-${PLAYSET_ID}/${name}`,
+    );
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: Object.fromEntries(
+        imagePaths.map((path) => [path, new Uint8Array(9 * 1024 * 1024)]),
+      ),
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "What do my maps show?",
+        targetKind: "playset",
+        model: "vision-model",
+        documentIds: imagePaths,
+      }),
+    );
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("marks only the configured image-capable models in the models list (#382)", async () => {
+    const { fetchImpl } = makeFake({
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      new Request(`http://x/builder/models?playsetId=${PLAYSET_ID}`, {
+        headers: { Authorization: `Bearer ${creatorToken()}` },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      endpointHost: "llm.test",
+      models: [
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false },
+        { id: "vision-model", context_tokens: 8192, supports_images: true },
+      ],
+    });
   });
 
   it("refuses the turn when the playset's items cannot be read", async () => {

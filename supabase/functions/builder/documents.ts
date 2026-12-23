@@ -84,14 +84,58 @@ function paragraphCutInLastTenth(
   return best.after <= limit ? best.after : best.start;
 }
 
+/** The MIME type each builder image extension names (#377, #382). */
+const IMAGE_MIME_TYPES: ReadonlyArray<readonly [string, string]> = [
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".webp", "image/webp"],
+];
+
 /**
- * True when a document id names an image file (PNG, JPEG or WebP, the
- * builder for a playset's image types, #377): an image is not a text
- * document piece, and `read_document` never serves one as text —
- * images reach the model in a later ticket (#382).
+ * The MIME type an image document's extension names, or null for none.
+ * An image is not a text document piece, and `read_document` never
+ * serves one as text — ticked images travel to the model as image
+ * input instead (#382).
  */
+export function imageMimeTypeForDocumentId(documentId: string): string | null {
+  const lower = documentId.toLowerCase();
+  for (const [extension, mimeType] of IMAGE_MIME_TYPES) {
+    if (lower.endsWith(extension)) return mimeType;
+  }
+  return null;
+}
+
+/** True when a document id names an image file (PNG, JPEG or WebP). */
 export function isImageDocumentId(documentId: string): boolean {
-  return /\.(png|jpe?g|webp)$/i.test(documentId);
+  return imageMimeTypeForDocumentId(documentId) !== null;
+}
+
+/**
+ * The size bounds one turn's ticked images must stay inside (#382):
+ * no single image past the 10 MB the bucket itself allows uploads,
+ * and no more than 25 MB of image bytes in a turn — the server never
+ * trusts the bucket cap alone, and an unbounded tick of 10 MB files
+ * would build a base64 payload far past what one function call (or
+ * one model request) can carry.
+ */
+export const MAX_TICKED_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_TICKED_IMAGES_TOTAL_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Base64 for stored bytes, built in chunks so a multi-megabyte image
+ * never goes through one giant string spread: the Edge Runtime and
+ * Node both offer `btoa` over Latin-1 strings, so each chunk converts
+ * byte by byte.
+ */
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const chunk = bytes.subarray(offset, offset + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
 }
 
 /** The folder segment a playset's builder documents sit under (#359). */
@@ -123,17 +167,17 @@ export function isOwnBuilderDocumentId(
 }
 
 /**
- * The pieces of one stored document, or null when it cannot be read
- * as the caller. The read rides the caller's JWT to the storage API,
- * so the bucket rules answer for anything this module missed.
+ * One stored builder document's response, or null when it cannot be
+ * read as the caller. The read rides the caller's JWT to the storage
+ * API, so the bucket rules answer for anything this module missed.
  */
-async function loadDocumentPieces(
+async function fetchStoredDocument(
   env: BuilderEnv,
   callerToken: string,
   fetchImpl: UpstreamFetch,
   documentId: string,
   signal?: AbortSignal,
-): Promise<string[] | null> {
+): Promise<Response | null> {
   const path = documentId.split("/").map(encodeURIComponent).join("/");
   let response: Response;
   try {
@@ -147,7 +191,27 @@ async function loadDocumentPieces(
   } catch {
     return null;
   }
-  if (!response.ok) return null;
+  return response.ok ? response : null;
+}
+
+/**
+ * The pieces of one stored document, or null when it cannot be read.
+ */
+async function loadDocumentPieces(
+  env: BuilderEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<string[] | null> {
+  const response = await fetchStoredDocument(
+    env,
+    callerToken,
+    fetchImpl,
+    documentId,
+    signal,
+  );
+  if (!response) return null;
   let text: string;
   try {
     text = await response.text();
@@ -155,6 +219,64 @@ async function loadDocumentPieces(
     return null;
   }
   return splitDocumentIntoPieces(text);
+}
+
+/** What loading ticked images for one chat turn reads against (#382). */
+export interface TickedImageContext {
+  env: BuilderEnv;
+  callerToken: string;
+  fetchImpl: UpstreamFetch;
+  userId: string;
+  /** The target's folder segment, as for document reads. */
+  documentFolder: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * The data URLs for ticked image ids (#382), in tick order, or null
+ * when any of them is not the caller's own image for this target,
+ * cannot be read as the caller, or the images together pass the size
+ * bounds above — the turn is then refused whole, nothing partial
+ * reaches the model, and no other folder is fetched.
+ */
+export async function loadTickedImageDataUrls(
+  context: TickedImageContext,
+  documentIds: readonly string[],
+): Promise<string[] | null> {
+  const urls: string[] = [];
+  let totalBytes = 0;
+  for (const documentId of documentIds) {
+    const mimeType = imageMimeTypeForDocumentId(documentId);
+    if (
+      mimeType === null ||
+      !isOwnBuilderDocumentId(documentId, context.userId, context.documentFolder)
+    ) {
+      return null;
+    }
+    const response = await fetchStoredDocument(
+      context.env,
+      context.callerToken,
+      context.fetchImpl,
+      documentId,
+      context.signal,
+    );
+    if (!response) return null;
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await response.arrayBuffer());
+    } catch {
+      return null;
+    }
+    totalBytes += bytes.length;
+    if (
+      bytes.length > MAX_TICKED_IMAGE_BYTES ||
+      totalBytes > MAX_TICKED_IMAGES_TOTAL_BYTES
+    ) {
+      return null;
+    }
+    urls.push(`data:${mimeType};base64,${bytesToBase64(bytes)}`);
+  }
+  return urls;
 }
 
 /** What one `read_document` call reads against, for one chat turn. */
