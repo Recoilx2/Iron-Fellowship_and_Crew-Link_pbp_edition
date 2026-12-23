@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Alert, Button, Stack, Typography } from "@mui/material";
 import {
   ProposalCardField,
@@ -18,6 +18,13 @@ import {
   PlaysetProposalEditForm,
   type EditablePlaysetProposal,
 } from "./PlaysetProposalEditForm";
+import {
+  getBuilderDocumentImageUrl,
+  isBuilderImageFilename,
+  listPlaysetBuilderDocuments,
+  playsetBuilderDocumentPath,
+} from "api-calls/rulesets/builderDocuments";
+import { PlaysetProposalMapPreview } from "./PlaysetProposalMapPreview";
 
 /**
  * The preview card for one playset builder proposal (#379): given the
@@ -61,6 +68,14 @@ export interface PlaysetProposalCardProps {
    * open showing why.
    */
   onEdit?: (edited: EditablePlaysetProposal) => void | Promise<void>;
+  /**
+   * The creator and playset whose builder folder a location
+   * proposal's named map image (#383) is checked against: the
+   * card lists that folder's uploads and previews the image when
+   * it is still there. Without them the image goes unchecked.
+   */
+  uid?: string;
+  playsetId?: string;
 }
 
 /** The text fields one GM details object carries, in reading order. */
@@ -84,8 +99,11 @@ function gmFields(
  * introduction's text), voice or GM details, and notes where the
  * kind carries them; a random table also shows its die and rows.
  */
-function ProposalPreview(props: { proposal: PlaysetProposal }) {
-  const { proposal } = props;
+function ProposalPreview(props: {
+  proposal: PlaysetProposal;
+  mapPreview?: ReactNode;
+}) {
+  const { proposal, mapPreview } = props;
   const gmDetails = (
     proposal.kind === "npc" || proposal.kind === "location"
       ? proposal.gmDetails
@@ -119,6 +137,7 @@ function ProposalPreview(props: { proposal: PlaysetProposal }) {
   return (
     <Stack spacing={0.75} sx={{ mt: 0.5 }}>
       {title && <Typography variant={"subtitle1"}>{title}</Typography>}
+      {mapPreview}
       {proposal.kind === "npc" && proposal.voice?.trim() && (
         <ProposalCardField label={"Voice"}>{proposal.voice}</ProposalCardField>
       )}
@@ -170,8 +189,78 @@ function ProposalPreview(props: { proposal: PlaysetProposal }) {
 }
 
 export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
-  const { proposal, state, onApply, onDismiss, onEdit } = props;
+  const { proposal, state, onApply, onDismiss, onEdit, uid, playsetId } =
+    props;
   const [editing, setEditing] = useState(false);
+
+  // The map image a pending location proposal names (#383): the
+  // card checks the playset's builder folder for it, as decision
+  // #483 leaves that check to the card (the server checks only the
+  // proposal's shape). A missing image shows an error below with
+  // no Apply; a present one previews under a hex grid.
+  const rawRecord =
+    proposal !== null && typeof proposal === "object" && !Array.isArray(proposal)
+      ? (proposal as { kind?: unknown; mapBackgroundImageFilename?: unknown })
+      : undefined;
+  const rawImageName =
+    rawRecord?.kind === "location" &&
+    typeof rawRecord.mapBackgroundImageFilename === "string"
+      ? rawRecord.mapBackgroundImageFilename.trim()
+      : undefined;
+  const namedImage = rawImageName && rawImageName.length > 0 ? rawImageName : undefined;
+  const imageKey =
+    namedImage && uid && playsetId
+      ? `${playsetId}/${namedImage}`
+      : undefined;
+  const [imageCheck, setImageCheck] = useState<
+    | { key: string; status: "found"; url: string }
+    | { key: string; status: "missing" }
+    | undefined
+  >(undefined);
+  useEffect(() => {
+    if (!namedImage || !uid || !playsetId || !imageKey) {
+      return;
+    }
+    if (state.status !== "pending") {
+      return;
+    }
+    let cancelled = false;
+    let objectUrl: string | undefined;
+    listPlaysetBuilderDocuments(uid, playsetId)
+      .then(async (documents) => {
+        if (cancelled) return;
+        const found = documents.some(
+          (document) =>
+            document.name === namedImage &&
+            isBuilderImageFilename(document.name)
+        );
+        if (!found) {
+          setImageCheck({ key: imageKey, status: "missing" });
+          return;
+        }
+        const url = await getBuilderDocumentImageUrl(
+          playsetBuilderDocumentPath(uid, playsetId, namedImage)
+        );
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        objectUrl = url;
+        setImageCheck({ key: imageKey, status: "found", url });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setImageCheck({ key: imageKey, status: "missing" });
+        }
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [namedImage, uid, playsetId, imageKey, state.status]);
+
   const checked = checkPlaysetProposal(proposal);
   const eyebrow =
     "proposal" in checked
@@ -234,10 +323,34 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
       </ProposalCardShell>
     );
   }
+  const currentImageCheck =
+    imageKey && imageCheck?.key === imageKey ? imageCheck : undefined;
+  const imageMissing = currentImageCheck?.status === "missing";
+  const imageUrl =
+    currentImageCheck?.status === "found" ? currentImageCheck.url : undefined;
+  const imageChecking = Boolean(
+    pending && namedImage && uid && playsetId && !currentImageCheck
+  );
   return (
     <ProposalCardShell eyebrow={eyebrow} state={state}>
       <>
-        <ProposalPreview proposal={checked.proposal} />
+        <ProposalPreview
+          proposal={checked.proposal}
+          mapPreview={
+            imageUrl && playsetId && checked.proposal.kind === "location" ? (
+              <PlaysetProposalMapPreview
+                playsetId={playsetId}
+                locationName={checked.proposal.name}
+                imageUrl={imageUrl}
+              />
+            ) : undefined
+          }
+        />
+        {pending && imageMissing && (
+          <Alert severity={"error"} sx={{ mt: 1 }}>
+            {`The uploaded image ${namedImage} is no longer available, so this location cannot be applied.`}
+          </Alert>
+        )}
         {pending && state.problem?.trim() && (
           <Alert severity={"error"} sx={{ mt: 1 }}>
             {state.problem}
@@ -245,7 +358,7 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
         )}
         {pending && (onApply || onDismiss || canEdit) && (
           <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
-            {onApply && (
+            {onApply && !imageMissing && !imageChecking && (
               <Button
                 size={"small"}
                 variant={"contained"}

@@ -144,6 +144,72 @@ export function playsetDocumentFolder(playsetId: string): string {
 }
 
 /**
+ * The file names of the images uploaded to one playset's builder
+ * folder (#383), or null when the listing cannot be read as the
+ * caller. The read rides the caller's JWT to the storage list API,
+ * so the bucket's own-folder rules stay the gate; only entries
+ * naming image files are listed, never other documents.
+ */
+export async function listUploadedPlaysetImageNames(
+  env: BuilderEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  userId: string,
+  playsetId: string,
+  signal?: AbortSignal,
+): Promise<string[] | null> {
+  const pageSize = 100;
+  const names: string[] = [];
+  // Page by page, as the browser listing does: a folder holding
+  // more than a page would otherwise be only partly seen.
+  for (let offset = 0; ; offset += pageSize) {
+    let response: Response;
+    try {
+      const headers = new Headers();
+      headers.set("apikey", env.anonKey);
+      headers.set("Authorization", `Bearer ${callerToken}`);
+      headers.set("Content-Type", "application/json");
+      response = await fetchImpl(
+        `${env.supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/list/${BUILDER_DOCUMENTS_BUCKET}`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            prefix: `${userId}/${playsetDocumentFolder(playsetId)}`,
+            limit: pageSize,
+            offset,
+            sortBy: { column: "name", order: "asc" },
+          }),
+          signal,
+        },
+      );
+    } catch {
+      return null;
+    }
+    if (!response.ok) return null;
+    let entries: unknown;
+    try {
+      entries = await response.json();
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(entries)) return null;
+    for (const entry of entries) {
+      if (
+        entry !== null &&
+        typeof entry === "object" &&
+        typeof (entry as { name?: unknown }).name === "string" &&
+        (entry as { id?: unknown }).id != null &&
+        isImageDocumentId((entry as { name: string }).name)
+      ) {
+        names.push((entry as { name: string }).name);
+      }
+    }
+    if (entries.length < pageSize) return names;
+  }
+}
+
+/**
  * True exactly for a document id in the shape the upload stores —
  * `<user id>/<folder>/<filename>`, the caller's own folder for this
  * target (a ruleset id, or `playset-<playset id>` for a playset) — so

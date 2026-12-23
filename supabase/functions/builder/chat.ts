@@ -496,7 +496,13 @@ export async function handleChat(
     ? systemPrompt(ruleset.name)
     : playsetSystemPrompt(playset?.name ?? "");
   const playsetItems = playset
-    ? await readPlaysetItemNames(env, callerToken, playset.id, fetchImpl)
+    ? await readPlaysetItemNames(
+        env,
+        callerToken,
+        playset.id,
+        fetchImpl,
+        caller.sub,
+      )
     : null;
   if (playset && !playsetItems) {
     const ref = mintReference();
@@ -512,6 +518,7 @@ export async function handleChat(
           lore: [],
           randomTables: [],
           plotSteps: [],
+          uploadedImages: [],
         },
       );
   // The ticked documents (#326, #378): named by id here so the model

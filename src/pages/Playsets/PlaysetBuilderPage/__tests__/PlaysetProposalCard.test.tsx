@@ -20,6 +20,30 @@ import {
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+URL.revokeObjectURL = vi.fn();
+
+const listPlaysetBuilderDocuments = vi.hoisted(() =>
+  vi.fn(async () => [] as Array<{ name: string; path: string; size: number }>)
+);
+const getBuilderDocumentImageUrl = vi.hoisted(() =>
+  vi.fn(async (path: string): Promise<string> => `blob:${path}`)
+);
+vi.mock("api-calls/rulesets/builderDocuments", () => ({
+  listPlaysetBuilderDocuments,
+  getBuilderDocumentImageUrl,
+  playsetBuilderDocumentPath: (uid: string, playsetId: string, name: string) =>
+    `${uid}/playset-${playsetId}/${name}`,
+  isBuilderImageFilename: (name: string) =>
+    /\.(png|jpe?g|webp)$/i.test(name),
+}));
+
+// The hexagon's ruleset profile only needs "no ruleset loaded yet".
+type TestState = { rules: { baseRuleset: unknown } };
+const state: TestState = { rules: { baseRuleset: undefined } };
+vi.mock("stores/store", () => ({
+  useStore: (selector: (store: TestState) => unknown) => selector(state),
+}));
+
 const theme = createTheme();
 
 describe("PlaysetProposalCard", () => {
@@ -113,6 +137,64 @@ describe("PlaysetProposalCard", () => {
     expect(view.textContent).toContain("Something answers.");
     expect(hasButton(view, "Apply")).toBe(true);
     expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
+  async function flushCard(): Promise<void> {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it("shows an error with no Apply for a location proposal naming a missing uploaded image (#383)", async () => {
+    listPlaysetBuilderDocuments.mockResolvedValue([
+      { name: "harbour-map.png", path: "u/playset-p/harbour-map.png", size: 3 },
+    ]);
+    const view = renderCard({
+      proposal: {
+        kind: "location",
+        name: "The Drowned Bell",
+        mapBackgroundImageFilename: "missing-map.png",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      uid: "user-1",
+      playsetId: "playset-1",
+    });
+    await flushCard();
+
+    expect(view.textContent).toContain("missing-map.png");
+    expect(hasButton(view, "Apply")).toBe(false);
+    expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
+  it("previews the named uploaded image under a hex grid and offers Apply (#383)", async () => {
+    listPlaysetBuilderDocuments.mockResolvedValue([
+      { name: "harbour-map.png", path: "u/playset-p/harbour-map.png", size: 3 },
+    ]);
+    const view = renderCard({
+      proposal: {
+        kind: "location",
+        name: "The Drowned Bell",
+        mapBackgroundImageFilename: "harbour-map.png",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      uid: "user-1",
+      playsetId: "playset-1",
+    });
+    await flushCard();
+
+    expect(hasButton(view, "Apply")).toBe(true);
+    const preview = view.querySelector("svg[role='img']");
+    expect(preview?.getAttribute("aria-label")).toContain("The Drowned Bell");
+    const background = preview?.querySelector("image");
+    expect(background?.getAttribute("href")).toContain("harbour-map.png");
+    expect((preview?.querySelectorAll("polygon").length ?? 0) > 0).toBe(true);
   });
 
   it("previews a pending lore proposal with its notes", () => {

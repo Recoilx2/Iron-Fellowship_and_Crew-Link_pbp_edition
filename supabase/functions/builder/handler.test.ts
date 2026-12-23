@@ -189,6 +189,8 @@ interface FakeOptions {
   playsetPlotSteps?: Array<Record<string, unknown>>;
   /** Status for the playset_locations read (#378); non-200 refuses the turn. */
   playsetLocationsStatus?: number;
+  /** File names in the playset's builder folder the storage list returns (#383). */
+  playsetUploadedImages?: string[];
   storedSettings?: Record<string, unknown>;
   history?: Array<{ role: string; content: string }>;
   savedModel?: string | null;
@@ -357,6 +359,37 @@ function makeFake(options: FakeOptions = {}): {
         return Response.json([]);
       }
       return Response.json([]);
+    }
+    // Builder-document storage listing (#383): the fake stands in
+    // for the bucket's own-folder rule, over the caller's JWT.
+    if (
+      url.includes("/storage/v1/object/list/builder-documents") &&
+      call.method === "POST"
+    ) {
+      const listBody = call.body as {
+        prefix?: unknown;
+        limit?: unknown;
+        offset?: unknown;
+      } | null;
+      const prefix = listBody?.prefix;
+      if (
+        prefix === `${CREATOR_ID}/playset-${PLAYSET_ID}` &&
+        (call.authorization ?? "").length > "Bearer ".length
+      ) {
+        const offset = typeof listBody?.offset === "number" ? listBody.offset : 0;
+        const limit =
+          typeof listBody?.limit === "number" ? listBody.limit : 100;
+        return Response.json(
+          (options.playsetUploadedImages ?? [])
+            .slice(offset, offset + limit)
+            .map((name) => ({
+              name,
+              id: `id-${name}`,
+              metadata: { size: 10 },
+            })),
+        );
+      }
+      return Response.json({ error: "not found" }, { status: 404 });
     }
     // Builder-document storage (#326): the fake stands in for the
     // bucket's own-folder rule, so only the creator's documents come
@@ -1911,6 +1944,40 @@ describe("builder chat playset proposals (#378)", () => {
     });
   });
 
+  it("lists the uploaded images in the playset context and saves a scripted location naming one as pending (#383)", async () => {
+    const locationWithMap = {
+      ...locationProposal,
+      mapBackgroundImageFilename: "harbour-map.png",
+    };
+    const { calls, events } = await runPlaysetChat({
+      playsetUploadedImages: ["harbour-map.png", "invented-adventure.md"],
+      chatChunks: ["Here is the mapped market."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(locationWithMap),
+        },
+      ],
+    });
+
+    const upstream = upstreamChatCall(calls)?.body as {
+      messages: Array<{ role?: unknown; content?: unknown }>;
+    };
+    const sent = JSON.stringify(upstream.messages);
+    expect(sent).toContain("harbour-map.png");
+    expect(sent).not.toContain("invented-adventure.md");
+
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: locationWithMap,
+    });
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "pending",
+      proposal: { change: locationWithMap },
+    });
+  });
+
   it("saves a scripted lore proposal as pending", async () => {
     const { calls, events } = await runPlaysetChat({
       chatChunks: ["Here is the lore."],
@@ -2392,6 +2459,7 @@ describe("builder chat playset proposals (#378)", () => {
         lore: [" "],
         randomTables: ["Weather Omens"],
         plotSteps: [],
+        uploadedImages: ["harbour-map.png"],
       },
     );
     expect(summary).toContain("- Lantern Market");
@@ -2400,6 +2468,7 @@ describe("builder chat playset proposals (#378)", () => {
     expect(summary).toContain("Lore:\n- none yet");
     expect(summary).toContain("Random tables:\n- Weather Omens");
     expect(summary).toContain("Plot steps:\n- none yet");
+    expect(summary).toContain("Uploaded images:\n- harbour-map.png");
   });
 
   it("saves a playset proposal whose arguments are not JSON as invalid", async () => {

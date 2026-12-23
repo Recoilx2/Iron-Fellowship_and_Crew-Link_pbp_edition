@@ -14,6 +14,8 @@ export interface BuilderPlaysetItemNames {
   lore: readonly string[];
   randomTables: readonly string[];
   plotSteps: readonly string[];
+  /** Images uploaded to the playset's builder folder, by file name (#383). */
+  uploadedImages: readonly string[];
 }
 
 /** The trimmed non-blank names one summary section lists. */
@@ -37,8 +39,8 @@ export function buildPlaysetSummary(
 ): string {
   return [
     `Playset summary for "${playset.name}" (${playset.id}): ` +
-      `location, NPC and lore names, random table names and plot ` +
-      `step titles. ` +
+      `location, NPC and lore names, random table names, plot ` +
+      `step titles and uploaded image file names. ` +
       `Notes and GM details are not included.`,
     "",
     "Locations:",
@@ -55,6 +57,9 @@ export function buildPlaysetSummary(
     "",
     "Plot steps:",
     ...namedLines(items.plotSteps),
+    "",
+    "Uploaded images:",
+    ...namedLines(items.uploadedImages),
   ].join("\n");
 }
 

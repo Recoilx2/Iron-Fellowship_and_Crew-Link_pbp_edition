@@ -21,6 +21,7 @@ import type {
   BuilderPlaysetItemNames,
   BuilderRulesetForSummary,
 } from "./summary.ts";
+import { listUploadedPlaysetImageNames } from "./documents.ts";
 
 /** One rulesets catalogue row, as the builder reads it. */
 export interface BuilderRulesetRow extends BuilderRulesetForSummary {
@@ -180,8 +181,10 @@ export async function readPlaysetItemNames(
   callerToken: string,
   playsetId: string,
   fetchImpl: UpstreamFetch,
+  userId: string,
 ): Promise<BuilderPlaysetItemNames | null> {
-  const [locations, npcs, lore, randomTables, plotSteps] = await Promise.all([
+  const [locations, npcs, lore, randomTables, plotSteps, uploadedImages] =
+    await Promise.all([
     readPlaysetItemNamesFrom(
       env,
       callerToken,
@@ -222,15 +225,23 @@ export async function readPlaysetItemNames(
       playsetId,
       fetchImpl,
     ),
-  ]);
+      listUploadedPlaysetImageNames(
+        env,
+        callerToken,
+        fetchImpl,
+        userId,
+        playsetId,
+      ),
+    ]);
   if (
     locations === null ||
     npcs === null ||
     lore === null ||
     randomTables === null ||
-    plotSteps === null
+    plotSteps === null ||
+    uploadedImages === null
   ) {
     return null;
   }
-  return { locations, npcs, lore, randomTables, plotSteps };
+  return { locations, npcs, lore, randomTables, plotSteps, uploadedImages };
 }

@@ -399,6 +399,13 @@ export const PROPOSE_PLAYSET_ITEM_TOOL: UpstreamToolDefinition = {
           "introduction text, Markdown, replacing the playset's " +
           "current introduction.",
       },
+      mapBackgroundImageFilename: {
+        type: "string",
+        description:
+          "Only for a location: the file name of one of the images " +
+          "uploaded to the playset, listed in the playset summary, " +
+          "to use as the location's map background.",
+      },
     },
     required: ["kind"],
   },

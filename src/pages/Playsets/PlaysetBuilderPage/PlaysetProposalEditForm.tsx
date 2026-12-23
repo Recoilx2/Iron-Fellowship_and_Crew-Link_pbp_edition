@@ -149,6 +149,12 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
   const [introductionText, setIntroductionText] = useState(
     proposal.kind === "introduction" ? proposal.introduction : ""
   );
+  const [mapBackgroundImageFilename, setMapBackgroundImageFilename] =
+    useState(
+      proposal.kind === "location"
+        ? (proposal.mapBackgroundImageFilename ?? "")
+        : ""
+    );
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -196,6 +202,12 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
     if (proposal.kind === "npc") {
       const voiceValue = textOrUndefined(voice);
       if (voiceValue !== undefined) candidate.voice = voiceValue;
+    }
+    if (proposal.kind === "location") {
+      const imageValue = textOrUndefined(mapBackgroundImageFilename);
+      if (imageValue !== undefined) {
+        candidate.mapBackgroundImageFilename = imageValue;
+      }
     }
     if (proposal.kind === "npc" || proposal.kind === "location") {
       const gmDetails: Record<string, unknown> = {};
@@ -340,6 +352,17 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
           multiline
           minRows={3}
           onChange={(event) => setIntroductionText(event.currentTarget.value)}
+        />
+      )}
+      {proposal.kind === "location" && (
+        <TextField
+          label={"Map background image"}
+          value={mapBackgroundImageFilename}
+          size={"small"}
+          fullWidth
+          onChange={(event) =>
+            setMapBackgroundImageFilename(event.currentTarget.value)
+          }
         />
       )}
       {proposal.kind === "npc" && (
