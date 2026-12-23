@@ -145,11 +145,11 @@ test.describe("the builder for a playset", () => {
       page.getByRole("heading", { name: "Conversation", exact: true })
     ).toBeVisible();
     await expect(page.getByText(playsetName).first()).toBeVisible();
-    // No ruleset areas show for a playset target (#376): documents
-    // are #377 and proposals #378.
+    // The documents area shows for a playset target (#377); no
+    // ruleset view area does (#376), and proposals are #378.
     await expect(
       page.getByRole("heading", { name: "Documents", exact: true })
-    ).toHaveCount(0);
+    ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Ruleset view", exact: true })
     ).toHaveCount(0);

@@ -21,6 +21,19 @@ const documentsFile = () => {
 
 const text = () => readFileSync(join(dir, documentsFile()), "utf8");
 
+const imageTypesFile = () => {
+  const files = readdirSync(dir).filter((f) =>
+    f.endsWith("_builder_documents_image_types.sql")
+  );
+  assert.ok(files.length > 0, "no *_builder_documents_image_types.sql migration");
+  assert.equal(
+    files.length,
+    1,
+    "more than one *_builder_documents_image_types.sql migration"
+  );
+  return files[0];
+};
+
 describe("builder documents storage (#324)", () => {
   it("follows the <UTC timestamp>_<short-name>.sql convention", () => {
     assert.match(documentsFile(), /^\d{14}_builder_documents\.sql$/);
@@ -52,6 +65,48 @@ describe("builder documents storage (#324)", () => {
     assert.ok(
       /allowed_mime_types[\s\S]*?text\/plain/i.test(sql),
       "builder-documents bucket accepts more than stored text"
+    );
+  });
+
+  it("pins the bucket's types to stored text plus the playset image types (#377)", () => {
+    assert.match(
+      imageTypesFile(),
+      /^\d{14}_builder_documents_image_types\.sql$/
+    );
+    assert.ok(
+      imageTypesFile().slice(0, 14) > documentsFile().slice(0, 14),
+      `${imageTypesFile()} does not sort after ${documentsFile()}`
+    );
+    const sql = readFileSync(join(dir, imageTypesFile()), "utf8");
+    assert.ok(
+      /storage\.buckets/i.test(sql),
+      "no storage bucket is updated"
+    );
+    assert.ok(/builder-documents/.test(sql), "bucket is not named builder-documents");
+    assert.ok(
+      /public\s*=\s*false/i.test(sql),
+      "builder-documents bucket is not kept private"
+    );
+    assert.ok(
+      /file_size_limit\s*=\s*10485760/i.test(sql),
+      "builder-documents bucket is not kept capped at 10 MB"
+    );
+    for (const type of [
+      "text/plain",
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+    ]) {
+      assert.ok(
+        sql.includes(`'${type}'`),
+        `builder-documents bucket does not allow ${type}`
+      );
+    }
+    // The uploader-only policies from the documents migration cover the
+    // playset folder unchanged, so this migration sets no access rules.
+    assert.ok(
+      !/CREATE POLICY/i.test(sql),
+      "image types migration must not replace the documents access rules"
     );
   });
 

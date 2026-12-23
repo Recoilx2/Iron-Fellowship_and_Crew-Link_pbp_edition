@@ -2,9 +2,13 @@ import { Alert, Box, Button, Checkbox, Stack, Typography } from "@mui/material";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BUILDER_DOCUMENT_TOO_LARGE_MESSAGE,
+  getBuilderDocumentImageUrl,
+  isBuilderImageFilename,
   listBuilderDocuments,
+  listPlaysetBuilderDocuments,
   removeBuilderDocument,
   uploadBuilderDocument,
+  uploadPlaysetBuilderDocument,
   validateBuilderDocumentFile,
   type BuilderDocument,
 } from "api-calls/rulesets/builderDocuments";
@@ -26,28 +30,88 @@ function formatDocumentSize(bytes: number): string {
 }
 
 /**
- * The builder page's documents area (#324, PDFs #325): the ruleset's
- * uploaded documents, each with its name and size, behind an upload
- * picker for Markdown, plain-text and PDF files, and a tick beside
- * each document offering it to the conversation (#326). A refused pick (another
- * type, over 10 MB, or a PDF with no text to read) shows its message here
- * and stores nothing; upload and delete refresh the listing from storage,
- * so the list always shows what is really stored for this ruleset. The
- * page only opens for the ruleset's creator, and the bucket lets only the
- * uploader reach these files.
+ * One image's thumbnail (#377): its bytes, read with the uploader's own
+ * token, behind an object URL that is revoked when the entry goes away.
+ * An image that cannot be read (missing, or no longer permitted) simply
+ * shows no thumbnail beside its name.
  */
-export function BuilderDocumentsArea({
-  uid,
-  rulesetId,
-  selectedDocumentIds,
-  onSelectedDocumentIdsChange,
+function BuilderDocumentThumbnail({
+  document,
 }: {
+  document: BuilderDocument;
+}) {
+  const [url, setUrl] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl: string | undefined;
+    getBuilderDocumentImageUrl(document.path)
+      .then((loaded) => {
+        if (cancelled) {
+          URL.revokeObjectURL(loaded);
+          return;
+        }
+        objectUrl = loaded;
+        setUrl(loaded);
+      })
+      .catch((e) => {
+        logError("BuilderDocumentsArea", e);
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [document.path]);
+
+  if (!url) {
+    return null;
+  }
+  return (
+    <Box
+      component={"img"}
+      src={url}
+      alt={document.name}
+      sx={{
+        width: 48,
+        height: 48,
+        objectFit: "cover",
+        borderRadius: 1,
+        flexShrink: 0,
+      }}
+    />
+  );
+}
+
+type BuilderDocumentsAreaProps = {
   uid: string;
-  rulesetId: string;
   /** The documents ticked for the conversation (#326), page-owned. */
   selectedDocumentIds: string[];
   onSelectedDocumentIdsChange: (ids: string[]) => void;
-}) {
+} & (
+  | { rulesetId: string; playsetId?: never }
+  | { playsetId: string; rulesetId?: never }
+);
+
+/**
+ * The builder page's documents area (#324, PDFs #325; images for a
+ * playset #377): the target's uploaded documents, each with its name
+ * and size, behind an upload picker for Markdown, plain-text and PDF
+ * files -- and, for the builder for a playset, PNG, JPEG and WebP
+ * images, listed with a thumbnail -- and a tick beside each file
+ * offering it to the conversation (#326). A refused pick (another type,
+ * over 10 MB, or a PDF with no text to read) shows its message here and
+ * stores nothing; upload and delete refresh the listing from storage,
+ * so the list always shows what is really stored for this target. The
+ * page only opens for the target's creator, and the bucket lets only
+ * the uploader reach these files.
+ */
+export function BuilderDocumentsArea(props: BuilderDocumentsAreaProps) {
+  const { uid, selectedDocumentIds, onSelectedDocumentIdsChange } = props;
+  const rulesetId = "rulesetId" in props ? props.rulesetId : undefined;
+  const playsetId = "playsetId" in props ? props.playsetId : undefined;
+  const allowImages = playsetId !== undefined;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<BuilderDocument[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -65,7 +129,9 @@ export function BuilderDocumentsArea({
   const loadDocuments = useCallback(
     async (isCancelled: () => boolean = () => false) => {
       try {
-        const loaded = await listBuilderDocuments(uid, rulesetId);
+        const loaded = playsetId
+          ? await listPlaysetBuilderDocuments(uid, playsetId)
+          : await listBuilderDocuments(uid, rulesetId ?? "");
         if (!isCancelled()) {
           setLoadFailed(false);
           setDocuments(loaded);
@@ -84,7 +150,7 @@ export function BuilderDocumentsArea({
         }
       }
     },
-    [uid, rulesetId, onSelectedDocumentIdsChange]
+    [uid, rulesetId, playsetId, onSelectedDocumentIdsChange]
   );
 
   useEffect(() => {
@@ -97,14 +163,18 @@ export function BuilderDocumentsArea({
 
   const handleUpload = async (file: File) => {
     setFileError(null);
-    const refusal = validateBuilderDocumentFile(file);
+    const refusal = validateBuilderDocumentFile(file, { allowImages });
     if (refusal) {
       setFileError(refusal);
       return;
     }
     setUploading(true);
     try {
-      await uploadBuilderDocument(uid, rulesetId, file);
+      if (playsetId) {
+        await uploadPlaysetBuilderDocument(uid, playsetId, file);
+      } else {
+        await uploadBuilderDocument(uid, rulesetId ?? "", file);
+      }
       await loadDocuments();
     } catch (e) {
       logError("BuilderDocumentsArea", e);
@@ -187,7 +257,11 @@ export function BuilderDocumentsArea({
       <input
         ref={fileInputRef}
         type={"file"}
-        accept={".md,.txt,.pdf,text/markdown,text/plain,application/pdf"}
+        accept={
+          allowImages
+            ? ".md,.txt,.pdf,.png,.jpg,.jpeg,.webp,text/markdown,text/plain,application/pdf,image/png,image/jpeg,image/webp"
+            : ".md,.txt,.pdf,text/markdown,text/plain,application/pdf"
+        }
         hidden
         aria-label={"Upload document file"}
         onChange={(e) => {
@@ -229,6 +303,9 @@ export function BuilderDocumentsArea({
                   "aria-label": `Use ${document.name} in conversation`,
                 }}
               />
+              {isBuilderImageFilename(document.name) && (
+                <BuilderDocumentThumbnail document={document} />
+              )}
               <Stack sx={{ flexGrow: 1 }}>
                 <Typography>{document.name}</Typography>
                 <Typography variant={"body2"} color={"text.secondary"}>

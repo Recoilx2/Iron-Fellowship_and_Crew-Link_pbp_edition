@@ -9,6 +9,7 @@ import { ThemeProvider, createTheme } from "@mui/material";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const getPlaysetRow = vi.hoisted(() => vi.fn());
+const listPlaysetBuilderDocuments = vi.hoisted(() => vi.fn());
 const listBuilderConversations = vi.hoisted(() => vi.fn());
 const fetchBuilderModels = vi.hoisted(() => vi.fn());
 const fetchBuilderSettings = vi.hoisted(() => vi.fn());
@@ -19,6 +20,20 @@ vi.mock("react-router-dom", () => ({
 vi.mock("api-calls/playsets/getPlaysetRow", () => ({
   getPlaysetRow,
 }));
+// The documents area lists the playset's files on open; this suite
+// proves the page's header, areas and creator gate, so the listing is
+// a boundary stub (the area's own suite covers its behaviour).
+vi.mock("api-calls/rulesets/builderDocuments", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("api-calls/rulesets/builderDocuments")>();
+  return {
+    ...actual,
+    listPlaysetBuilderDocuments,
+    uploadPlaysetBuilderDocument: vi.fn(),
+    removeBuilderDocument: vi.fn(),
+    getBuilderDocumentImageUrl: vi.fn(),
+  };
+});
 // The conversation area lists the creator's conversations on open
 // and loads the model list and saved pick; this suite proves the
 // page's header, areas and creator gate, so all are boundary stubs.
@@ -82,8 +97,8 @@ function ownPlaysetRow(overrides: Record<string, unknown> = {}) {
 
 // Seam under test: the builder page for a playset (#376) against the
 // boundary reads it makes. The creator sees the playset header and
-// the conversation area only -- the ruleset page's documents and
-// ruleset view areas do not show for a playset target -- and anyone
+// the conversation and documents areas (#377) -- the ruleset page's
+// ruleset view area does not show for a playset target -- and anyone
 // else sees the plain creator-only message with no area.
 describe("PlaysetBuilderPage", () => {
   let root: Root | undefined;
@@ -99,6 +114,7 @@ describe("PlaysetBuilderPage", () => {
   });
 
   async function renderPage() {
+    listPlaysetBuilderDocuments.mockResolvedValue([]);
     listBuilderConversations.mockResolvedValue([]);
     fetchBuilderModels.mockResolvedValue({ endpointHost: null, models: [] });
     fetchBuilderSettings.mockResolvedValue(null);
@@ -118,7 +134,7 @@ describe("PlaysetBuilderPage", () => {
     return container;
   }
 
-  it("shows the playset header and the conversation area to the creator, and no ruleset areas", async () => {
+  it("shows the playset header, conversation area and documents area to the creator, and no ruleset view", async () => {
     getPlaysetRow.mockResolvedValue(ownPlaysetRow());
 
     const view = await renderPage();
@@ -130,7 +146,11 @@ describe("PlaysetBuilderPage", () => {
     expect(view.textContent).toContain("Builder for a playset");
     expect(view.textContent).toContain("Sunken Vale");
     expect(view.textContent).toContain("Conversation");
-    expect(view.textContent).not.toContain("Documents");
+    expect(listPlaysetBuilderDocuments).toHaveBeenCalledWith(
+      "me",
+      "playset-1"
+    );
+    expect(view.textContent).toContain("Documents");
     expect(view.textContent).not.toContain("Ruleset view");
     expect(view.textContent).not.toContain(
       "Only this playset's creator can open its builder."
