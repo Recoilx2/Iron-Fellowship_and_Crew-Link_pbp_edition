@@ -231,6 +231,13 @@ async function uploadBuilderImageToFolder(
   return { name: file.name, path, size: blob.size };
 }
 
+/** A document file's text: its words, or a PDF's embedded text. */
+async function builderDocumentFileText(file: File): Promise<string> {
+  return file.name.toLowerCase().endsWith(".pdf")
+    ? await extractPdfText(new Uint8Array(await file.arrayBuffer()))
+    : await file.text();
+}
+
 /**
  * Uploads a Markdown, plain-text or PDF file as its text -- a PDF's
  * embedded text -- refusing other types and files over 10 MB with their
@@ -246,9 +253,7 @@ export async function uploadBuilderDocument(
   if (refusal) {
     throw new Error(refusal);
   }
-  const text = file.name.toLowerCase().endsWith(".pdf")
-    ? await extractPdfText(new Uint8Array(await file.arrayBuffer()))
-    : await file.text();
+  const text = await builderDocumentFileText(file);
   return uploadBuilderDocumentText(uid, rulesetId, file.name, text);
 }
 
@@ -273,9 +278,7 @@ export async function uploadPlaysetBuilderDocument(
   if (isBuilderImageFilename(file.name)) {
     return uploadBuilderImageToFolder(uid, folderSegment, file);
   }
-  const text = file.name.toLowerCase().endsWith(".pdf")
-    ? await extractPdfText(new Uint8Array(await file.arrayBuffer()))
-    : await file.text();
+  const text = await builderDocumentFileText(file);
   return uploadBuilderDocumentTextToFolder(
     uid,
     folderSegment,

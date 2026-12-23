@@ -181,7 +181,7 @@ describe("builder document file rules", () => {
   });
 });
 
-describe("playset builder document and image files (#377)", () => {
+describe("document and image files for the builder for a playset (#377)", () => {
   it("scopes a playset document to its uploader and playset folder", () => {
     expect(
       playsetBuilderDocumentPath("user-1", "playset-1", "harbour-map.png")

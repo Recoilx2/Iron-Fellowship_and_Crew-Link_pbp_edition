@@ -366,6 +366,22 @@ describe("BuilderDocumentsArea", () => {
     expect(onSelectedDocumentIdsChange).toHaveBeenCalledWith([]);
   });
 
+  it("lists a ruleset file with an image name without a thumbnail (#377)", async () => {
+    listBuilderDocuments.mockResolvedValue([
+      {
+        name: "stray-map.png",
+        path: "user-1/ruleset-1/stray-map.png",
+        size: 2048,
+      },
+    ]);
+
+    const view = await renderArea();
+
+    expect(view.textContent).toContain("stray-map.png");
+    expect(getBuilderDocumentImageUrl).not.toHaveBeenCalled();
+    expect(view.querySelectorAll("img")).toHaveLength(0);
+  });
+
   it("shows the error state when the listing fails", async () => {
     listBuilderDocuments.mockRejectedValue(new Error("storage down"));
 

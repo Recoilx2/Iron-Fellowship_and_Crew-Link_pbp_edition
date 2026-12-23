@@ -303,7 +303,7 @@ export function BuilderDocumentsArea(props: BuilderDocumentsAreaProps) {
                   "aria-label": `Use ${document.name} in conversation`,
                 }}
               />
-              {isBuilderImageFilename(document.name) && (
+              {allowImages && isBuilderImageFilename(document.name) && (
                 <BuilderDocumentThumbnail document={document} />
               )}
               <Stack sx={{ flexGrow: 1 }}>

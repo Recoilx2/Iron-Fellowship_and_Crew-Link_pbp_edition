@@ -33,7 +33,7 @@ const TINY_PNG = Buffer.from(
   "base64"
 );
 
-test.describe("playset builder document and image upload", () => {
+test.describe("document and image upload to the builder for a playset", () => {
   let config: StackConfig;
   let creator: E2EPerson;
   let playsetId = "";

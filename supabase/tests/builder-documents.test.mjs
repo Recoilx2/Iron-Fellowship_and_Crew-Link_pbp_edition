@@ -102,6 +102,21 @@ describe("builder documents storage (#324)", () => {
         `builder-documents bucket does not allow ${type}`
       );
     }
+    // The pin is exact: every allowed-types list this migration sets
+    // holds precisely those four types and nothing else.
+    const expectedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "text/plain",
+    ];
+    const lists = [...sql.matchAll(/ARRAY\[([^\]]+)\]/gi)].map((match) =>
+      [...match[1].matchAll(/'([^']+)'/g)].map((type) => type[1]).sort()
+    );
+    assert.ok(lists.length > 0, "no allowed-types list is set");
+    for (const list of lists) {
+      assert.deepEqual(list, expectedTypes);
+    }
     // The uploader-only policies from the documents migration cover the
     // playset folder unchanged, so this migration sets no access rules.
     assert.ok(
