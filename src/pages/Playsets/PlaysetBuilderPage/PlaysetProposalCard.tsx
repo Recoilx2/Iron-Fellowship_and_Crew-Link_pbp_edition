@@ -11,7 +11,7 @@ import {
 
 /**
  * The preview card for one playset builder proposal (#379): given the
- * proposed NPC, location or lore entry, it renders a readable preview
+ * proposed item, it renders a readable preview
  * -- its name, its voice (an NPC's) or GM details where it carries
  * them, and its Markdown notes as text -- with Apply and Dismiss
  * while the proposal is pending. A random table, plot step or
@@ -43,7 +43,8 @@ export interface PlaysetProposalCardProps {
   onDismiss?: () => void;
 }
 
-const KIND_LABELS: Record<PlaysetProposal["kind"], string> = {
+/** The readable name of each proposal kind, shared with the actions. */
+export const KIND_LABELS: Record<PlaysetProposal["kind"], string> = {
   npc: "NPC",
   location: "Location",
   lore: "Lore",

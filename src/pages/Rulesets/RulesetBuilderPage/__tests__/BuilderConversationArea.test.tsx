@@ -882,18 +882,13 @@ describe("BuilderConversationArea", () => {
     stubServerReads([
       conversationRow({ rulesetId: null, playsetId: "playset-1" }),
     ]);
-    applyPlaysetProposal.mockResolvedValue({
-      itemId: "table-1",
-      itemKind: "random-table",
-    });
-
     const view = await renderArea({ target: { playsetId: "playset-1" } });
     expect(view.textContent).toContain("Harbour weather");
     click(view, "Apply proposal");
 
     await vi.waitFor(() => {
       expect(view.textContent).toContain(
-        "A random-table proposal cannot be applied yet."
+        "A Random table proposal cannot be applied yet."
       );
     });
     expect(applyPlaysetProposal).not.toHaveBeenCalled();
