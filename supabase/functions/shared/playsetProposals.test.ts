@@ -116,6 +116,40 @@ describe("checkPlaysetProposal (#378)", () => {
     });
   });
 
+  it("accepts a location proposal naming an uploaded map image (#383)", () => {
+    const withImage = {
+      ...locationProposal,
+      mapBackgroundImageFilename: "harbour-map.png",
+    };
+    expect(checkPlaysetProposal(withImage)).toEqual({
+      ok: true,
+      proposal: withImage,
+    });
+  });
+
+  it("names a map image name that is not text, is blank, or sits on another kind (#383)", () => {
+    const notText = checkPlaysetProposal({
+      kind: "location",
+      name: "Lantern Market",
+      mapBackgroundImageFilename: 42,
+    });
+    expect(problemOf(notText)).toContain("mapBackgroundImageFilename");
+
+    const blank = checkPlaysetProposal({
+      kind: "location",
+      name: "Lantern Market",
+      mapBackgroundImageFilename: "  ",
+    });
+    expect(problemOf(blank)).toContain("mapBackgroundImageFilename");
+
+    const onNpc = checkPlaysetProposal({
+      ...npcProposal,
+      mapBackgroundImageFilename: "harbour-map.png",
+    });
+    expect(problemOf(onNpc)).toContain("npc");
+    expect(problemOf(onNpc)).toContain("mapBackgroundImageFilename");
+  });
+
   it("names a location proposal missing its name", () => {
     const result = checkPlaysetProposal({
       kind: "location",

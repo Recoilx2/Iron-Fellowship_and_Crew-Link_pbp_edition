@@ -22,7 +22,10 @@
  *   Markdown `notes` (`public`, `gmOnly`).
  * - `location`: `name`, optional `gmDetails` (the playset location
  *   GM details fields, `fields` among them a text-by-text record),
- *   and optional Markdown `notes`.
+ *   optional Markdown `notes`, and an optional
+ *   `mapBackgroundImageFilename` naming an uploaded image by its
+ *   file name (#383); whether that image exists is the card's
+ *   check, not this shape check's.
  * - `lore`: `name` and optional Markdown `notes`; a lore entry has
  *   no GM details of its own.
  * - `random-table`: `name`, an optional `dieSize` (null or unset is
@@ -93,6 +96,12 @@ export interface PlaysetLocationProposal {
   name: string;
   gmDetails?: PlaysetLocationGMDetailsProposal;
   notes?: PlaysetProposalNotes;
+  /**
+   * The file name of an image uploaded to the playset's builder
+   * folder, proposed as this location's map background (#383).
+   * The card checks the image exists before offering Apply.
+   */
+  mapBackgroundImageFilename?: string;
 }
 
 export interface PlaysetLoreProposal {
@@ -328,6 +337,23 @@ export function checkPlaysetProposal(value: unknown): PlaysetProposalCheck {
   }
   if (!isText(value.name) || !value.name.trim()) {
     return { problem: `a ${kind} proposal must have a name` };
+  }
+  if (value.mapBackgroundImageFilename !== undefined) {
+    if (kind !== "location") {
+      return {
+        problem: `a ${kind} proposal has no mapBackgroundImageFilename`,
+      };
+    }
+    if (
+      !isText(value.mapBackgroundImageFilename) ||
+      !value.mapBackgroundImageFilename.trim()
+    ) {
+      return {
+        problem:
+          "a location proposal's mapBackgroundImageFilename must be " +
+          "the file name of an uploaded image",
+      };
+    }
   }
   if (kind === "random-table") {
     const tableProblem = randomTableProblem(value);

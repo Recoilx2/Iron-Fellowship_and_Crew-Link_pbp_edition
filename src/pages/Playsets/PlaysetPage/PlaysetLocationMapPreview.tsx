@@ -104,15 +104,23 @@ export function PlaysetLocationMapPreview(props: {
   playsetId: string;
   view: PlaysetLocationView;
   views: PlaysetLocationView[];
+  /**
+   * A background image URL already resolved by the caller (#383:
+   * the builder proposal card previews an uploaded image that is
+   * not yet a stored playset image). Stored locations resolve
+   * theirs from `map_background_image_filename` as before.
+   */
+  backgroundImageUrl?: string;
 }) {
   const { playsetId, view, views } = props;
   const location = view.location;
   const map = location.map as unknown as ILocationMap | null;
-  const backgroundUrl = useResolvedPlaysetImageUrl(
+  const resolvedBackgroundUrl = useResolvedPlaysetImageUrl(
     playsetId,
     location.id,
     location.map_background_image_filename
   );
+  const backgroundUrl = props.backgroundImageUrl ?? resolvedBackgroundUrl;
   const mapBackgroundFit =
     location.map_background_image_fit === MapBackgroundImageFit.Cover
       ? MapBackgroundImageFit.Cover

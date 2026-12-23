@@ -542,7 +542,12 @@ export function BuilderConversationArea(props: {
     applyProposal: applyPlaysetProposalAction,
     dismissProposal: dismissPlaysetProposal,
     saveEditedProposal: savePlaysetProposalEdit,
-  } = usePlaysetProposalActions({ showProposalState, showEditedProposal });
+  } = usePlaysetProposalActions({
+    showProposalState,
+    showEditedProposal,
+    uid,
+    playsetId,
+  });
 
   const replyGroups = groupIdenticalAssistantReplies(messages);
   const displayedMessages = replyGroups.map((group) => group.message);
@@ -594,6 +599,8 @@ export function BuilderConversationArea(props: {
               ? (edited) => savePlaysetProposalEdit(message, edited)
               : undefined
           }
+          uid={uid}
+          playsetId={playsetId}
         />
       );
     }

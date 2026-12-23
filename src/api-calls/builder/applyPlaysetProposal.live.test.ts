@@ -488,6 +488,43 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
     expect(await readProposalState(loreMessageId)).toBe("applied");
   });
 
+  it("the creator's apply of a location naming a map image writes that background, an empty map and the client-generated id (#383)", { timeout: 120000 }, async () => {
+    const { creator } = await setUpPeople();
+    const playsetId = await insertPlaysetAs(
+      creator,
+      "Proposal Playset",
+      playsetIds
+    );
+    const locationId = crypto.randomUUID();
+    const locationItem = {
+      kind: "location" as const,
+      name: "The Mapped Harbour",
+      id: locationId,
+      mapBackgroundImageFilename: "harbour-map.png",
+      notes: { public: "Mind the tide." },
+    };
+    const messageId = await insertProposal(creator, playsetId, locationItem);
+
+    await signSingletonInAs(creator);
+    const result = await applyPlaysetProposal({
+      proposalMessageId: messageId,
+      item: locationItem,
+    });
+    expect(result).toEqual({ itemId: locationId, itemKind: "location" });
+    expect(
+      await readAsAdmin(cfg, "playset_locations", "id", locationId)
+    ).toEqual([
+      expect.objectContaining({
+        id: locationId,
+        playset_id: playsetId,
+        name: "The Mapped Harbour",
+        map: {},
+        map_background_image_filename: "harbour-map.png",
+      }),
+    ]);
+    expect(await readProposalState(messageId)).toBe("applied");
+  });
+
   it("the creator's apply of a random table, a plot step (placed last) and an introduction (replacing the old one) writes each item and marks the proposal applied in one call, and another user's call is refused (#380)", { timeout: 120000 }, async () => {
     const { creator, other } = await setUpPeople();
     const { data: playset, error: playsetError } = await creator.client

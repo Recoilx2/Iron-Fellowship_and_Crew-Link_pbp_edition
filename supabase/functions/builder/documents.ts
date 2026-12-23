@@ -144,6 +144,66 @@ export function playsetDocumentFolder(playsetId: string): string {
 }
 
 /**
+ * The file names of the images uploaded to one playset's builder
+ * folder (#383), or null when the listing cannot be read as the
+ * caller. The read rides the caller's JWT to the storage list API,
+ * so the bucket's own-folder rules stay the gate; only entries
+ * naming image files are listed, never other documents.
+ */
+export async function listUploadedPlaysetImageNames(
+  env: BuilderEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  userId: string,
+  playsetId: string,
+  signal?: AbortSignal,
+): Promise<string[] | null> {
+  let response: Response;
+  try {
+    const headers = new Headers();
+    headers.set("apikey", env.anonKey);
+    headers.set("Authorization", `Bearer ${callerToken}`);
+    headers.set("Content-Type", "application/json");
+    response = await fetchImpl(
+      `${env.supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/list/${BUILDER_DOCUMENTS_BUCKET}`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          prefix: `${userId}/${playsetDocumentFolder(playsetId)}`,
+          limit: 100,
+          offset: 0,
+          sortBy: { column: "name", order: "asc" },
+        }),
+        signal,
+      },
+    );
+  } catch {
+    return null;
+  }
+  if (!response.ok) return null;
+  let entries: unknown;
+  try {
+    entries = await response.json();
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(entries)) return null;
+  return entries.flatMap((entry) => {
+    if (
+      entry !== null &&
+      typeof entry === "object" &&
+      typeof (entry as { name?: unknown }).name === "string" &&
+      (entry as { id?: unknown }).id != null &&
+      isImageDocumentId((entry as { name: string }).name)
+    ) {
+      return [(entry as { name: string }).name];
+    }
+    return [];
+  });
+}
+
+/**
  * True exactly for a document id in the shape the upload stores —
  * `<user id>/<folder>/<filename>`, the caller's own folder for this
  * target (a ruleset id, or `playset-<playset id>` for a playset) — so

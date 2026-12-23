@@ -1,4 +1,8 @@
 import { getSupabaseClient } from "config/supabase.config";
+import {
+  BUILDER_DOCUMENTS_BUCKET,
+  playsetBuilderDocumentPath,
+} from "api-calls/rulesets/builderDocuments";
 import { imageSizeError } from "api-calls/storage/imageLimits";
 import {
   MAX_UPLOAD_DIMENSION,
@@ -82,6 +86,42 @@ export async function getPlaysetImageUrl(
 ): Promise<string> {
   const blob = await downloadPlaysetImageBlob(playsetId, itemId, filename);
   return URL.createObjectURL(blob);
+}
+
+/**
+ * Copies one uploaded builder image into this bucket as one playset
+ * item's stored image (#383): the bytes are downloaded from the
+ * builder-documents folder the creator uploaded them to and
+ * uploaded under `playset-images/<playsetId>/<itemId>/<filename>`,
+ * with the creator's own rights throughout, as the playset-start
+ * copies do (#373). A missing upload fails the download, so a
+ * proposal naming a vanished image cannot be applied.
+ */
+export async function copyBuilderImageToPlaysetImage(params: {
+  uid: string;
+  playsetId: string;
+  itemId: string;
+  filename: string;
+}): Promise<void> {
+  const client = getSupabaseClient();
+  const { data, error } = await client.storage
+    .from(BUILDER_DOCUMENTS_BUCKET)
+    .download(
+      playsetBuilderDocumentPath(params.uid, params.playsetId, params.filename)
+    );
+  if (error || !data) {
+    throw error ?? new Error("Failed to load the uploaded image.");
+  }
+  const { error: uploadError } = await client.storage
+    .from(PLAYSET_IMAGES_BUCKET)
+    .upload(
+      playsetImageFilePath(params.playsetId, params.itemId, params.filename),
+      data,
+      { upsert: true, contentType: data.type || undefined }
+    );
+  if (uploadError) {
+    throw uploadError;
+  }
 }
 
 const STORAGE_LIST_PAGE_SIZE = 100;

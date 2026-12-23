@@ -1,4 +1,8 @@
-import { applyPlaysetProposal } from "api-calls/builder/applyPlaysetProposal";
+import {
+  applyPlaysetProposal,
+  type PlaysetProposalApplyItem,
+} from "api-calls/builder/applyPlaysetProposal";
+import { copyBuilderImageToPlaysetImage } from "api-calls/playsets/playsetImages";
 import { saveBuilderProposalEdit } from "api-calls/builder/saveBuilderProposalEdit";
 import type { EditablePlaysetProposal } from "./PlaysetProposalEditForm";
 import type {
@@ -54,8 +58,11 @@ export function effectivePlaysetProposalOf(
 export function usePlaysetProposalActions(args: {
   showProposalState: (messageId: string, state: BuilderProposalState) => void;
   showEditedProposal: (messageId: string, editedProposal: unknown) => void;
+  /** The creator and playset a location proposal's named map image is copied between (#383). */
+  uid?: string;
+  playsetId?: string;
 }) {
-  const { showProposalState, showEditedProposal } = args;
+  const { showProposalState, showEditedProposal, uid, playsetId } = args;
   const {
     proposalProblems,
     proposalBusyRef,
@@ -81,9 +88,32 @@ export function usePlaysetProposalActions(args: {
     }
     proposalBusyRef.current.add(message.id);
     try {
+      // A location naming an uploaded map image (#383): copy the
+      // image into `playset-images` first, under a generated id
+      // the apply then writes the location with, so a vanished
+      // image refuses here and leaves the proposal pending.
+      let item: PlaysetProposalApplyItem = checked.proposal;
+      if (
+        item.kind === "location" &&
+        item.mapBackgroundImageFilename?.trim()
+      ) {
+        if (!uid || !playsetId) {
+          throw new Error(
+            "The uploaded map image is no longer available, so this location cannot be applied."
+          );
+        }
+        const locationId = crypto.randomUUID();
+        await copyBuilderImageToPlaysetImage({
+          uid,
+          playsetId,
+          itemId: locationId,
+          filename: item.mapBackgroundImageFilename,
+        });
+        item = { ...item, id: locationId };
+      }
       await applyPlaysetProposal({
         proposalMessageId: message.id,
-        item: checked.proposal,
+        item,
       });
       clearProposalProblem(message.id);
       showProposalState(message.id, "applied");
