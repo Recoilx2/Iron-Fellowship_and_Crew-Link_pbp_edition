@@ -55,6 +55,11 @@ export function PlotStepsSection() {
 
   return (
     <Box sx={{ p: 2 }}>
+      {error && (
+        <Typography color="error" sx={{ pb: 2 }}>
+          {error}
+        </Typography>
+      )}
       <List>
         {steps.map(({ id, step }, index) => (
           <ListItem
@@ -64,14 +69,18 @@ export function PlotStepsSection() {
                 <IconButton
                   aria-label={`Move ${step.title} up`}
                   disabled={index === 0}
-                  onClick={() => movePlotStep(id, "up").catch(() => {})}
+                  onClick={() => {
+                    void movePlotStep(id, "up");
+                  }}
                 >
                   <ArrowUpwardIcon />
                 </IconButton>
                 <IconButton
                   aria-label={`Move ${step.title} down`}
                   disabled={index === steps.length - 1}
-                  onClick={() => movePlotStep(id, "down").catch(() => {})}
+                  onClick={() => {
+                    void movePlotStep(id, "down");
+                  }}
                 >
                   <ArrowDownwardIcon />
                 </IconButton>
@@ -81,11 +90,9 @@ export function PlotStepsSection() {
             <Checkbox
               checked={step.done}
               inputProps={{ "aria-label": `Mark ${step.title} done` }}
-              onChange={(event) =>
-                updatePlotStep(id, { done: event.target.checked }).catch(
-                  () => {}
-                )
-              }
+              onChange={(event) => {
+                void updatePlotStep(id, { done: event.target.checked });
+              }}
             />
             <Box>
               <Typography

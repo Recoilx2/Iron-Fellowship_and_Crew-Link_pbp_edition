@@ -20,6 +20,25 @@ import {
 } from "pages/Rulesets/RulesetBuilderPage/useProposalActions";
 
 /**
+ * Whether an apply failure is a refusal the database sent back (#673):
+ * a PostgREST error carrying a code (a SQLSTATE, say) means the server
+ * answered and its transaction wrote nothing, so the copied map image
+ * is safe to remove. A failure with no code — the request itself
+ * failed after it was sent, so the apply may have committed and its
+ * response was lost — leaves the outcome unknown, and the copy stays.
+ */
+function isApplyRefusal(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const code = (error as Record<string, unknown>).code;
+  return (
+    (typeof code === "string" && code.trim().length > 0) ||
+    typeof code === "number"
+  );
+}
+
+/**
  * The proposal a playset card shows and Apply sends (#381): the
  * creator's saved edited version when the message carries one,
  * otherwise the proposal as the builder saved it.
@@ -92,10 +111,13 @@ export function usePlaysetProposalActions(args: {
     proposalBusyRef.current.add(message.id);
     // The copied map image's home, set once the copy starts (#383):
     // a refused apply removes it again, so retries do not orphan
-    // copies under ids no location row references.
+    // copies under ids no location row references. An apply whose
+    // outcome is unknown never removes it (#673): the location may
+    // already exist pointing at the copy.
     let copiedImage:
       | { playsetId: string; itemId: string; filename: string }
       | undefined;
+    let applyStarted = false;
     try {
       // A location naming an uploaded map image (#383): copy the
       // image into `playset-images` first, under a generated id
@@ -122,6 +144,7 @@ export function usePlaysetProposalActions(args: {
         });
         item = { ...item, id: locationId, mapBackgroundImageFilename: filename };
       }
+      applyStarted = true;
       await applyPlaysetProposal({
         proposalMessageId: message.id,
         item,
@@ -129,7 +152,12 @@ export function usePlaysetProposalActions(args: {
       clearProposalProblem(message.id);
       showProposalState(message.id, "applied");
     } catch (error) {
-      if (copiedImage) {
+      // Remove the copy only when the failure is known to precede the
+      // write: it happened before the apply started, or the apply
+      // function refused with a coded database error. After any other
+      // failure the outcome is unknown — the apply may have committed
+      // — and the copy stays for the location it may now serve (#673).
+      if (copiedImage && (!applyStarted || isApplyRefusal(error))) {
         await removePlaysetImageFile(
           copiedImage.playsetId,
           copiedImage.itemId,

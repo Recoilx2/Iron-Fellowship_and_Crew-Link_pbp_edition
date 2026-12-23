@@ -140,18 +140,161 @@ describe("resolveOracleRoll", () => {
     });
   });
 
-  it("re-rolls past a hidden row until a shown row lands (#392)", () => {
+  it("picks among the shown rows directly, with exactly one dice roll (#673)", async () => {
     const isContentShown = contentFilterPredicate({
       lines: ["!oracle_rollable.row:test/small.1"],
     });
-    return resolveOracleRoll(
-      smallTable(),
-      sequenceRoller([10, 73]),
-      { ...meta, isContentShown }
-    ).then((roll) => {
-      expect(roll?.roll).toBe(73);
-      expect(roll?.result).toBe("High");
+    const expressions: string[] = [];
+    const roller: OracleDieRoller = {
+      rollExpression: async (expression) => {
+        expressions.push(expression);
+        return 10;
+      },
+    };
+    const roll = await resolveOracleRoll(smallTable(), roller, {
+      ...meta,
+      isContentShown,
     });
+    expect(expressions).toEqual(["1d50"]);
+    expect(roll?.result).toBe("High");
+  });
+
+  it("returns the one shown row of a mostly-hidden d100 after exactly one roll (#673)", async () => {
+    const table = smallTable({
+      rows: [
+        {
+          _id: "oracle_rollable.row:test/small.hidden",
+          roll: { min: 1, max: 99 },
+          text: "Hidden",
+        },
+        {
+          _id: "oracle_rollable.row:test/small.only",
+          roll: { min: 100, max: 100 },
+          text: "Only shown",
+        },
+      ],
+    });
+    const isContentShown = contentFilterPredicate({
+      lines: ["!oracle_rollable.row:test/small.hidden"],
+    });
+    const expressions: string[] = [];
+    const roller: OracleDieRoller = {
+      rollExpression: async (expression) => {
+        expressions.push(expression);
+        return 1;
+      },
+    };
+    const roll = await resolveOracleRoll(table, roller, {
+      ...meta,
+      isContentShown,
+    });
+    expect(expressions).toEqual(["1d1"]);
+    expect(roll?.result).toBe("Only shown");
+  });
+
+  it("rolls each shared-rolls column once when its rows are mostly hidden (#673)", async () => {
+    const shared = smallTable({
+      oracle_type: "table_shared_rolls",
+      contents: {
+        alpha: {
+          name: "Alpha",
+          dice: "1d100",
+          rows: [
+            {
+              _id: "oracle_rollable.row:test/alpha.hidden",
+              roll: { min: 1, max: 99 },
+              text: "Hidden alpha",
+            },
+            {
+              _id: "oracle_rollable.row:test/alpha.only",
+              roll: { min: 100, max: 100 },
+              text: "Shown alpha",
+            },
+          ],
+        },
+        zeta: {
+          name: "Zeta",
+          dice: "1d100",
+          rows: [
+            {
+              _id: "oracle_rollable.row:test/zeta.hidden",
+              roll: { min: 1, max: 99 },
+              text: "Hidden zeta",
+            },
+            {
+              _id: "oracle_rollable.row:test/zeta.only",
+              roll: { min: 100, max: 100 },
+              text: "Shown zeta",
+            },
+          ],
+        },
+      },
+    });
+    const isContentShown = contentFilterPredicate({
+      lines: [
+        "!oracle_rollable.row:test/alpha.hidden",
+        "!oracle_rollable.row:test/zeta.hidden",
+      ],
+    });
+    const expressions: string[] = [];
+    const roller: OracleDieRoller = {
+      rollExpression: async (expression) => {
+        expressions.push(expression);
+        return 1;
+      },
+    };
+    const roll = await resolveOracleRoll(shared, roller, {
+      ...meta,
+      isContentShown,
+    });
+    expect(expressions).toEqual(["1d1", "1d1"]);
+    expect(roll?.result).toBe("* Alpha: Shown alpha\n* Zeta: Shown zeta");
+  });
+
+  it("keeps shown rows' relative chances when a hidden row lies between them (#673)", async () => {
+    // Shown rows cover 10 and 40 outcomes of the d100, the hidden row
+    // covers 50: the shown rows keep their 10:40 (1:4) relative chances,
+    // so the one filtered roll is 1d50 and only its first 10 outcomes
+    // land on the first shown row.
+    const table = smallTable({
+      rows: [
+        {
+          _id: "oracle_rollable.row:test/small.first",
+          roll: { min: 1, max: 10 },
+          text: "First shown",
+        },
+        {
+          _id: "oracle_rollable.row:test/small.hidden",
+          roll: { min: 11, max: 60 },
+          text: "Hidden",
+        },
+        {
+          _id: "oracle_rollable.row:test/small.last",
+          roll: { min: 61, max: 100 },
+          text: "Last shown",
+        },
+      ],
+    });
+    const isContentShown = contentFilterPredicate({
+      lines: ["!oracle_rollable.row:test/small.hidden"],
+    });
+    const resultFor = async (value: number) =>
+      (
+        await resolveOracleRoll(
+          table,
+          {
+            rollExpression: async (expression) => {
+              expect(expression).toBe("1d50");
+              return value;
+            },
+          },
+          { ...meta, isContentShown }
+        )
+      )?.result;
+    await expect(resultFor(1)).resolves.toBe("First shown");
+    await expect(resultFor(10)).resolves.toBe("First shown");
+    await expect(resultFor(11)).resolves.toBe("Last shown");
+    await expect(resultFor(50)).resolves.toBe("Last shown");
   });
 
   it("rolls nothing when every row is hidden (#392)", () => {

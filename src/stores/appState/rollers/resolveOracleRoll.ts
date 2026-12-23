@@ -22,11 +22,11 @@ export interface OracleRollMeta {
   gmsOnly: boolean;
   /**
    * The campaign content filter's verdict (#392), when this roll is
-   * made in a campaign with one: a roll landing on a hidden row
-   * re-rolls, a table with no shown row rolls nothing, and a hidden
-   * table rolls nothing. Undefined (no campaign, or an empty filter)
-   * leaves every roll as it was. Id lookup stays unfiltered — this
-   * only governs what a fresh roll may return, never past rolls.
+   * made in a campaign with one: the result is picked among the shown
+   * rows directly (#673), a table with no shown row rolls nothing, and
+   * a hidden table rolls nothing. Undefined (no campaign, or an empty
+   * filter) leaves every roll as it was. Id lookup stays unfiltered —
+   * this only governs what a fresh roll may return, never past rolls.
    */
   isContentShown?: (item: ContentFilterItem) => boolean;
 }
@@ -47,14 +47,6 @@ export function lookupRollableOracle(
   }
 }
 
-/**
- * How many times a roll may land on hidden rows before it gives up
- * (#392). A shown row exists by the time this loop runs, so real dice
- * land on one long before this bound; it only stops a roller that
- * never produces one from spinning forever.
- */
-const MAX_HIDDEN_ROW_REROLLS = 1000;
-
 async function resolveOracleColumn(
   column: Datasworn.OracleRollable,
   roller: OracleDieRoller,
@@ -63,29 +55,51 @@ async function resolveOracleColumn(
   if (isContentShown && !isContentShown(column)) {
     return undefined;
   }
-  if (
-    isContentShown &&
-    !column.rows.some((row) => isContentShown(row as ContentFilterItem))
-  ) {
+  if (isContentShown) {
+    // Pick among the shown rows directly (#673): one roll over the
+    // shown rows' total range, so a mostly-hidden table still costs a
+    // single (animated) roll instead of re-rolling past hidden rows.
+    // A shown row's outcomes keep their share of that total, so the
+    // shown rows keep their relative chances. The returned roll is
+    // the value of that one pick.
+    const shownRows = column.rows.filter(
+      (row) =>
+        row.roll &&
+        row.roll.max >= row.roll.min &&
+        isContentShown(row as ContentFilterItem)
+    );
+    const totalShownOutcomes = shownRows.reduce(
+      (total, row) => total + (row.roll!.max - row.roll!.min + 1),
+      0
+    );
+    if (totalShownOutcomes <= 0) {
+      return undefined;
+    }
+    const roll = await roller.rollExpression(`1d${totalShownOutcomes}`);
+    if (roll === undefined || roll < 1 || roll > totalShownOutcomes) {
+      return undefined;
+    }
+    let remaining = roll;
+    for (const result of shownRows) {
+      const outcomes = result.roll!.max - result.roll!.min + 1;
+      if (remaining <= outcomes) {
+        return { roll, result };
+      }
+      remaining -= outcomes;
+    }
     return undefined;
   }
-  for (let attempt = 0; attempt <= MAX_HIDDEN_ROW_REROLLS; attempt += 1) {
-    const roll = await roller.rollExpression(column.dice);
-    if (roll === undefined) {
-      return undefined;
-    }
-    const result = column.rows.find(
-      (row) => row.roll && row.roll.min <= roll && row.roll.max >= roll
-    );
-    if (!result) {
-      return undefined;
-    }
-    if (isContentShown && !isContentShown(result as ContentFilterItem)) {
-      continue;
-    }
-    return { roll, result };
+  const roll = await roller.rollExpression(column.dice);
+  if (roll === undefined) {
+    return undefined;
   }
-  return undefined;
+  const result = column.rows.find(
+    (row) => row.roll && row.roll.min <= roll && row.roll.max >= roll
+  );
+  if (!result) {
+    return undefined;
+  }
+  return { roll, result };
 }
 
 export async function resolveOracleRoll(

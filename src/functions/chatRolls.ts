@@ -53,8 +53,8 @@ export interface ChatRollContext {
   momentum?: number;
   /**
    * The campaign content filter's verdict (#392), when the composer is
-   * rolling in a campaign with one: oracle rolls re-roll past hidden
-   * rows and roll nothing for a hidden table.
+   * rolling in a campaign with one: oracle rolls pick among the shown
+   * rows directly and roll nothing for a hidden table.
    */
   isContentShown?: (item: ContentFilterItem) => boolean;
 }
