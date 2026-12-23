@@ -237,6 +237,18 @@ test.describe("playset import", () => {
       .getByLabel("Import playset file")
       .setInputFiles(zipPath);
 
+    // Wait for the import to finish before navigating anywhere:
+    // the new playset row is created first, while the GM details,
+    // notes and images land in later steps, so leaving this page
+    // as soon as the row exists would cancel the rest of the
+    // import. The Import button is disabled while importing and
+    // re-enables in the import handler's finally block.
+    const importButton = page.getByRole("button", {
+      name: "Import playset",
+    });
+    await expect(importButton).toBeDisabled();
+    await expect(importButton).toBeEnabled({ timeout: 30_000 });
+
     // The import lands a playset the importer created.
     await expect
       .poll(
