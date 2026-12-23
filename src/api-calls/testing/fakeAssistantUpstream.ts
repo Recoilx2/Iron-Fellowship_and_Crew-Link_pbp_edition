@@ -12,7 +12,10 @@
  * proposals, #393), or any other named tool. The live tests point
  * the stack's functions container at this server over
  * `host.docker.internal`, so nothing here ever leaves the test
- * run: the API key it checks is a throwaway test value.
+ * run: the API key it checks is a throwaway test value. A chat request
+ * carrying an image part (#382) is answered saying so — "I can see the
+ * image you sent." — unless a scripted step/tool-call reply takes
+ * over, so a test can prove the image reached the model end to end.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
@@ -170,8 +173,16 @@ export function startFakeAssistantUpstream(port: number): Promise<FakeAssistantU
         ? state.steps[Math.min(chatIndex, state.steps.length - 1)]
         : undefined;
       chatIndex += 1;
-      const replyChunks = step?.chunks ?? state.chunks;
       const replyToolCalls = step?.toolCalls ?? state.toolCalls;
+      // An unscripted request carrying an image part (#382) reports
+      // the image, as a vision model would answer about it.
+      const receivedImage =
+        !step &&
+        replyToolCalls.length === 0 &&
+        raw.includes('"image_url"');
+      const replyChunks = receivedImage
+        ? ["I can see the image you sent."]
+        : (step?.chunks ?? state.chunks);
       for (const chunk of replyChunks) {
         res.write(
           `data: ${JSON.stringify({ choices: [{ delta: { content: chunk } }] })}\n\n`,

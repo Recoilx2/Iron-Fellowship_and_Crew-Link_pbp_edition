@@ -93,7 +93,7 @@ describe("builderClient", () => {
         endpointHost: "llm.example:8443",
         models: [
           { id: "live-chat-model", context_tokens: 4096 },
-          { id: "live-other-model" },
+          { id: "live-other-model", supports_images: true },
         ],
       })
     );
@@ -104,8 +104,8 @@ describe("builderClient", () => {
     expect(result).toEqual({
       endpointHost: "llm.example:8443",
       models: [
-        { id: "live-chat-model", contextTokens: 4096 },
-        { id: "live-other-model", contextTokens: 8192 },
+        { id: "live-chat-model", contextTokens: 4096, supportsImages: false },
+        { id: "live-other-model", contextTokens: 8192, supportsImages: true },
       ],
     });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -130,7 +130,9 @@ describe("builderClient", () => {
 
     expect(result).toEqual({
       endpointHost: "llm.example:8443",
-      models: [{ id: "live-chat-model", contextTokens: 4096 }],
+      models: [
+        { id: "live-chat-model", contextTokens: 4096, supportsImages: false },
+      ],
     });
     const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(
