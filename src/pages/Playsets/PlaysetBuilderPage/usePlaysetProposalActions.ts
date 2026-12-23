@@ -1,5 +1,6 @@
 import {
   applyPlaysetProposal,
+  isPlaysetProposalRefusal,
   type PlaysetProposalApplyItem,
 } from "api-calls/builder/applyPlaysetProposal";
 import {
@@ -90,12 +91,16 @@ export function usePlaysetProposalActions(args: {
       return;
     }
     proposalBusyRef.current.add(message.id);
-    // The copied map image's home, set once the copy starts (#383):
-    // a refused apply removes it again, so retries do not orphan
-    // copies under ids no location row references.
+    // The copied map image's home, set once the copy starts (#383).
+    // It is removed again only when the failure is known to come
+    // before any write: the copy itself failing, or the apply
+    // returning a refusal (#673). After any other apply failure the
+    // outcome is unknown — the location may already exist pointing
+    // at the copy — so the copy stays where it is.
     let copiedImage:
       | { playsetId: string; itemId: string; filename: string }
       | undefined;
+    let applyStarted = false;
     try {
       // A location naming an uploaded map image (#383): copy the
       // image into `playset-images` first, under a generated id
@@ -122,6 +127,7 @@ export function usePlaysetProposalActions(args: {
         });
         item = { ...item, id: locationId, mapBackgroundImageFilename: filename };
       }
+      applyStarted = true;
       await applyPlaysetProposal({
         proposalMessageId: message.id,
         item,
@@ -129,7 +135,10 @@ export function usePlaysetProposalActions(args: {
       clearProposalProblem(message.id);
       showProposalState(message.id, "applied");
     } catch (error) {
-      if (copiedImage) {
+      if (
+        copiedImage &&
+        (!applyStarted || isPlaysetProposalRefusal(error))
+      ) {
         await removePlaysetImageFile(
           copiedImage.playsetId,
           copiedImage.itemId,

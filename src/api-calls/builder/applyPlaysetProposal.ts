@@ -102,6 +102,23 @@ function itemOf(item: PlaysetProposalApplyItem): Record<string, unknown> {
 }
 
 /**
+ * Whether a failure from `applyPlaysetProposal` is a refusal the
+ * database returned (#673): its Postgrest error carries the
+ * database error's SQLSTATE `code`, and a refused apply writes
+ * nothing. Any other failure — a lost response arrives with an
+ * empty code, a local error with none — leaves the outcome unknown:
+ * the apply may have committed before its response was lost, so
+ * callers must not act as though nothing was written.
+ */
+export function isPlaysetProposalRefusal(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && code.trim().length > 0;
+}
+
+/**
  * Applies one pending playset proposal (#379, #380; decision
  * #330's pattern): the proposal's Markdown notes are converted to
  * Yjs note content here, at the data layer's edge, and the
