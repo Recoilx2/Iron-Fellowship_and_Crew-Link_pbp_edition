@@ -37,6 +37,8 @@ import {
   savedProposalOf,
   type AppliedRulesetSnapshot,
 } from "./useProposalActions";
+import { PlaysetProposalCard } from "pages/Playsets/PlaysetBuilderPage/PlaysetProposalCard";
+import { usePlaysetProposalActions } from "pages/Playsets/PlaysetBuilderPage/usePlaysetProposalActions";
 
 export type { AppliedRulesetSnapshot };
 import { ConversationModelPicker } from "components/shared/Conversation/ConversationModelPicker";
@@ -151,16 +153,20 @@ function rememberLastConversationId(
  * and the conversation works as before: the server's own answer to a
  * send carries any not-set-up or upstream failure.
  *
- * A reply carrying a proposal (#319) hosts its proposal card (#329,
- * ticket #321), computed against the ruleset snapshot the page read
+ * A reply carrying a proposal (#319) hosts its proposal card: on a
+ * playset target the playset card (#379), on a ruleset target the
+ * card of #329 (ticket #321), computed against the ruleset snapshot the page read
  * (content, settings and the `updated_at` it computed from). Apply
  * runs the change module on that snapshot and calls the creator-only
  * apply function (#320) with the snapshot's `updated_at` and the
  * proposal's message id, so the change and the card's applied state
  * save together (decision #330); the page owns the snapshot, so a
  * successful apply hands the new one back through
- * `onRulesetApplied` and later cards compute against it. Dismiss
- * saves the dismissed state. Either way the card shows its saved
+ * `onRulesetApplied` and later cards compute against it. On a
+ * playset target, Apply instead converts the proposal's Markdown
+ * notes to Yjs note content and calls the playset apply function
+ * (#379), which writes the item and the applied state together.
+ * Dismiss saves the dismissed state. Either way the card shows its saved
  * state at once. A refusal -- the change no longer applies, or the
  * ruleset changed meanwhile -- shows on the card and saves nothing,
  * leaving the proposal pending. A refused apply asks the page to
@@ -176,8 +182,8 @@ export function BuilderConversationArea(props: {
   target: BuilderTarget;
   /**
    * The ruleset's current content, as the page read it. Ruleset
-   * targets only: a playset target hosts no proposal cards yet
-   * (#378), so it passes none.
+   * targets only: a playset target's cards (#379) need no snapshot,
+   * so it passes none.
    */
   rulesetContent?: RulesetContent;
   /** The ruleset's current settings, beside the content. */
@@ -496,8 +502,9 @@ export function BuilderConversationArea(props: {
   // and the snapshot refresh on a refused apply live in their own
   // hook; this area only hosts the cards and shows landed outcomes.
   // A playset target passes no snapshot: the hook still runs (hooks
-  // cannot be conditional) but no card is ever hosted for it (#378
-  // gives playset replies their own cards), so its apply never runs.
+  // cannot be conditional) but the ruleset actions never run on it,
+  // because the playset target hosts its own cards (#379) through
+  // `usePlaysetProposalActions` below.
   const { proposalProblems, applyProposal, dismissProposal } =
     useProposalActions({
       rulesetId: rulesetId ?? "",
@@ -509,6 +516,17 @@ export function BuilderConversationArea(props: {
       showProposalState,
     });
 
+  // The playset proposal-card actions (#379): Apply converts the
+  // proposal's Markdown notes to Yjs note content and calls the
+  // creator-only apply function, so the item and the card's applied
+  // state save together; Dismiss saves the dismissed state. A
+  // refusal shows on the card while the proposal stays pending.
+  const {
+    proposalProblems: playsetProposalProblems,
+    applyProposal: applyPlaysetProposalAction,
+    dismissProposal: dismissPlaysetProposal,
+  } = usePlaysetProposalActions({ showProposalState });
+
   const replyGroups = groupIdenticalAssistantReplies(messages);
   const displayedMessages = replyGroups.map((group) => group.message);
   const groupMembersByMessageId = new Map(
@@ -518,11 +536,6 @@ export function BuilderConversationArea(props: {
   const renderProposalCard = (
     message: BuilderMessageWithId
   ): ReactNode => {
-    // Proposal cards are the ruleset target's (#321); playset
-    // proposals arrive with their own cards (#378).
-    if (targetKind !== "ruleset") {
-      return null;
-    }
     if (message.role !== "assistant" || message.proposalState === null) {
       return null;
     }
@@ -531,6 +544,34 @@ export function BuilderConversationArea(props: {
       return null;
     }
     const pending = message.proposalState === "pending";
+    if (targetKind === "playset") {
+      // The playset target's cards (#379): one per NPC, location or
+      // lore proposal, bound to its own message row like the
+      // ruleset cards (#321), so the saved state survives a reload.
+      const hostProblem = pending
+        ? playsetProposalProblems[message.id]
+        : undefined;
+      const problem = hostProblem ?? saved.problem;
+      return (
+        <PlaysetProposalCard
+          proposal={saved.change}
+          state={{
+            status: message.proposalState,
+            ...(problem ? { problem } : {}),
+          }}
+          onApply={
+            pending
+              ? () => void applyPlaysetProposalAction(message)
+              : undefined
+          }
+          onDismiss={
+            pending
+              ? () => void dismissPlaysetProposal(message)
+              : undefined
+          }
+        />
+      );
+    }
     const hostProblem = pending ? proposalProblems[message.id] : undefined;
     const problem = hostProblem ?? saved.problem;
     return (
