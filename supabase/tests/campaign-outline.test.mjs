@@ -77,6 +77,7 @@ describe("campaign outline migration (#131)", () => {
       "20270110000000_playset_start_image_copy.sql",
       "20270111000000_playset_start_copies_image_filenames.sql",
       "20270112000000_builder_playset_target.sql",
+      "20270113000000_playset_content_filter.sql",
     ]);
     // Later migrations (the search trigram index among them) sort after the
     // outline, so they are excluded here. Each new migration re-adds this

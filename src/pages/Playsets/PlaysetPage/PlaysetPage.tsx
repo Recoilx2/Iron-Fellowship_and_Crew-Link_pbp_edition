@@ -9,7 +9,10 @@ import { EmptyState } from "components/shared/EmptyState";
 import { getPlaysetRow } from "api-calls/playsets/getPlaysetRow";
 import { updatePlayset } from "api-calls/playsets/updatePlayset";
 import { deletePlayset } from "api-calls/playsets/deletePlayset";
-import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
+import type {
+  PlaysetContentFilter,
+  PlaysetTableRow,
+} from "api-calls/playsets/_getRef";
 import { basePaths, BASE_ROUTES } from "routes";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
@@ -71,7 +74,12 @@ export function PlaysetPage() {
   }, [playsetId]);
 
   const handleUpdate = useCallback(
-    (fields: { name?: string; description?: string; introduction?: string }) => {
+    (fields: {
+      name?: string;
+      description?: string;
+      introduction?: string;
+      contentFilter?: PlaysetContentFilter;
+    }) => {
       if (!playsetId) {
         return;
       }

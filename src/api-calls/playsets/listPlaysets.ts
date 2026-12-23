@@ -1,6 +1,7 @@
 import { getSupabaseClient } from "config/supabase.config";
 import {
   PLAYSETS_TABLE,
+  PLAYSET_ROW_COLUMNS,
   readPlaysetRow,
   type PlaysetTableRow,
 } from "./_getRef";
@@ -13,7 +14,7 @@ import {
 export async function listPlaysets(): Promise<PlaysetTableRow[]> {
   const { data, error } = await getSupabaseClient()
     .from(PLAYSETS_TABLE)
-    .select("id,name,creator,description,introduction,created_at,updated_at")
+    .select(PLAYSET_ROW_COLUMNS)
     .order("created_at", { ascending: true });
   if (error) {
     throw new Error(`playsets request failed: ${error.message}`);

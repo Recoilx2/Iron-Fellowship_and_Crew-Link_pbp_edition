@@ -1,18 +1,22 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { createApiFunction } from "api-calls/createApiFunction";
+import { normalizeContentFilterSelection } from "functions/contentFilter";
 import {
   PLAYSETS_TABLE,
+  PLAYSET_ROW_COLUMNS,
   readPlaysetRow,
+  type PlaysetContentFilter,
   type PlaysetTableRow,
 } from "./_getRef";
 
 /**
- * Updates a playset's name, description and/or introduction (#362) and
- * returns the row as it now stands. Only the fields given are sent; a
- * name is trimmed and must not be blank. Row-level security allows
- * the update only on the caller's own playsets, so anyone else's row
- * comes back as a failed read. Any failure throws and takes the usual
- * generic message.
+ * Updates a playset's name, description, introduction and/or content
+ * filter (#375) and returns the row as it now stands. Only the fields
+ * given are sent; a name is trimmed and must not be blank; the filter
+ * is stored normalized (an empty one as {}). Row-level security
+ * allows the update only on the caller's own playsets, so anyone
+ * else's row comes back as a failed read. Any failure throws and
+ * takes the usual generic message.
  */
 export const updatePlayset = createApiFunction<
   {
@@ -20,11 +24,16 @@ export const updatePlayset = createApiFunction<
     name?: string;
     description?: string;
     introduction?: string;
+    contentFilter?: PlaysetContentFilter;
   },
   PlaysetTableRow
 >(async (params) => {
-  const payload: { name?: string; description?: string; introduction?: string } =
-    {};
+  const payload: {
+    name?: string;
+    description?: string;
+    introduction?: string;
+    content_filter?: PlaysetContentFilter;
+  } = {};
   if (params.name !== undefined) {
     const name = params.name.trim();
     if (!name) {
@@ -38,6 +47,11 @@ export const updatePlayset = createApiFunction<
   if (params.introduction !== undefined) {
     payload.introduction = params.introduction;
   }
+  if (params.contentFilter !== undefined) {
+    payload.content_filter = normalizeContentFilterSelection(
+      params.contentFilter,
+    );
+  }
   if (Object.keys(payload).length === 0) {
     throw new Error("Nothing to update on the playset.");
   }
@@ -45,7 +59,7 @@ export const updatePlayset = createApiFunction<
     .from(PLAYSETS_TABLE)
     .update(payload)
     .eq("id", params.playsetId)
-    .select("id,name,creator,description,introduction,created_at,updated_at")
+    .select(PLAYSET_ROW_COLUMNS)
     .single();
   if (error) {
     throw error;
