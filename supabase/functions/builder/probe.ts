@@ -10,7 +10,7 @@
  *
  * Run it with plain Node (Node 24 strips the types):
  *
- *   node supabase/functions/builder/probe.ts
+ *   node supabase/functions/builder/probe.ts [--playset]
  *
  * By default the model is the stand-in below and nothing leaves the
  * process. The real model is called only when `PAID_RUN` is set to
@@ -27,6 +27,19 @@
  * The handler itself is unchanged: everything probe-specific — the
  * fake database, the stand-in model, the usage capture — is the
  * injected fetch this script hands it.
+ *
+ * `--playset` (ticket #384) runs the same handler against a fake
+ * database holding an invented fixture playset instead, with the
+ * short invented NPC document and the small invented harbour-steps
+ * map image in `probe-fixtures/playset/` (their licences are noted
+ * there) ticked for the conversation. It asks the builder to propose
+ * one NPC from the document and one location from the image, and
+ * passes only when valid `propose_playset_item` proposals for both
+ * come back, the location naming the ticked image as its map
+ * background (#383). A paid playset run needs the endpoint's chosen
+ * model to be one the server config marks as taking images
+ * (`GM_ASSISTANT_IMAGE_MODELS`), as a ticked image only ever travels
+ * to such a model (#382).
  */
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -34,6 +47,7 @@ import { pathToFileURL } from "node:url";
 import { createBuilderHandler } from "./handler.ts";
 import type { BuilderEnv, UpstreamFetch } from "./env.ts";
 import type { RulesetChange } from "../shared/rulesetChanges.ts";
+import type { PlaysetProposal } from "../shared/playsetProposals.ts";
 import { mintRs256, testJwks } from "../gm-assistant/testTokens.ts";
 
 const CREATOR_ID = "11111111-1111-4111-8111-111111111111";
@@ -48,6 +62,30 @@ const PROBE_MESSAGE =
   "a new oracle table called \"Coastal weather\" in the Action oracle " +
   "collection, with one row per roll in the document. Propose the " +
   "change with the propose_change tool.";
+
+const PLAYSET_ID = "44444444-4444-4444-8444-444444444444";
+const PLAYSET_DOCUMENT_PATH = `${CREATOR_ID}/playset-${PLAYSET_ID}/npc.md`;
+const PLAYSET_IMAGE_FILENAME = "harbour-steps.png";
+const PLAYSET_IMAGE_PATH =
+  `${CREATOR_ID}/playset-${PLAYSET_ID}/${PLAYSET_IMAGE_FILENAME}`;
+
+const PLAYSET_PROBE_MESSAGE =
+  "Read the ticked document and propose one NPC from it with the " +
+  "propose_playset_item tool. Then look at the ticked map image and " +
+  "propose one location for the place it shows, again with the " +
+  "propose_playset_item tool, setting mapBackgroundImageFilename to " +
+  `"${PLAYSET_IMAGE_FILENAME}"` +
+  ", the image's file name, so the location uses that image as its " +
+  "map background.";
+
+/**
+ * The paid switch, read here only: the real endpoint is reached only
+ * on this branch, which only `ticket.py paid-run` arms (it sets
+ * `PAID_RUN=1` for the one approved run).
+ */
+function isPaidRun(): boolean {
+  return process.env.PAID_RUN === "1";
+}
 
 /** What one probe run came back with. */
 export interface BuilderProbeResult {
@@ -68,6 +106,37 @@ export interface BuilderProbeResult {
 export interface BuilderProbeOptions {
   /** The ticked document's text; defaults to the checked-in fixture. */
   documentText?: string;
+  /** Builder env overrides (the configured endpoint in a paid run). */
+  env?: Partial<BuilderEnv>;
+  /** The fetch a paid run's model calls go through (tests inject). */
+  realFetch?: UpstreamFetch;
+}
+
+/** What one playset probe run came back with. */
+export interface PlaysetProbeResult {
+  /** `stand-in` unless the paid switch selected the real endpoint. */
+  mode: "stand-in" | "real";
+  /** The model the handler chose, as sent upstream. */
+  model: string | null;
+  /** Every checked playset proposal the builder sent back. */
+  proposals: PlaysetProposal[];
+  /** The checked NPC proposal (from the ticked document). */
+  npcProposal: Extract<PlaysetProposal, { kind: "npc" }>;
+  /** The checked location proposal (from the ticked image). */
+  locationProposal: Extract<PlaysetProposal, { kind: "location" }>;
+  /** The reply text streamed beside the proposals. */
+  replyText: string;
+  /** Every usage object the endpoint reported, one per model call. */
+  usageReports: unknown[];
+  /** Token counts summed across `usageReports` where reported. */
+  usageTotals: Record<string, number>;
+}
+
+export interface PlaysetProbeOptions {
+  /** The ticked document's text; defaults to the checked-in fixture. */
+  documentText?: string;
+  /** The ticked image's bytes; defaults to the checked-in fixture. */
+  imageBytes?: Uint8Array;
   /** Builder env overrides (the configured endpoint in a paid run). */
   env?: Partial<BuilderEnv>;
   /** The fetch a paid run's model calls go through (tests inject). */
@@ -251,7 +320,10 @@ function toolCallChunks(call: {
   id: string;
   name: string;
   arguments: string;
+  /** The call's position among parallel calls; defaults to the only call. */
+  index?: number;
 }): unknown[] {
+  const callIndex = call.index ?? 0;
   const splitAt = Math.ceil(call.arguments.length / 2);
   const pieces = [
     call.arguments.slice(0, splitAt),
@@ -265,7 +337,7 @@ function toolCallChunks(call: {
               delta: {
                 tool_calls: [
                   {
-                    index: 0,
+                    index: callIndex,
                     id: call.id,
                     type: "function",
                     function: { name: call.name, arguments: piece },
@@ -279,7 +351,9 @@ function toolCallChunks(call: {
           choices: [
             {
               delta: {
-                tool_calls: [{ index: 0, function: { arguments: piece } }],
+                tool_calls: [
+                  { index: callIndex, function: { arguments: piece } },
+                ],
               },
             },
           ],
@@ -352,6 +426,147 @@ function standInChatResponse(messages: unknown[]): Response {
   ]);
 }
 
+/** One `- Label: text` document line's text, or null when absent. */
+function labelledLine(documentText: string, label: string): string | null {
+  const match = new RegExp(`^- ${label}:\\s*(.+?)\\s*$`, "m").exec(
+    documentText,
+  );
+  if (!match) return null;
+  const text = match[1].trim().replace(/^"(.*)"$/, "$1");
+  return text.length > 0 ? text : null;
+}
+
+/** "harbour-steps.png" as a place name: "Harbour Steps". */
+function placeNameOf(filename: string): string {
+  return filename
+    .replace(/\.[^.]+$/, "")
+    .split(/[-_]+/)
+    .filter((word) => word.length > 0)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/**
+ * The playset stand-in model's chat answer: read the ticked NPC
+ * document first, then — with the document's text in the tool result
+ * and the ticked image riding the creator's message as image input —
+ * propose the NPC the document names and a location for the place
+ * the uploaded image's file name shows, the image as its map
+ * background. With no image attached no location is proposed, so a
+ * probe pass proves the image travelled.
+ */
+function playsetStandInChatResponse(messages: unknown[]): Response {
+  let documentText: string | null = null;
+  let sawImage = false;
+  let uploadedFilename: string | null = null;
+  if (Array.isArray(messages)) {
+    for (const message of messages) {
+      if (!isRecord(message)) continue;
+      if (message.role === "tool" && typeof message.content === "string") {
+        try {
+          const parsed: unknown = JSON.parse(message.content);
+          if (isRecord(parsed) && typeof parsed.text === "string") {
+            documentText = parsed.text;
+          }
+        } catch {
+          // Not a JSON tool result; not the document read.
+        }
+      }
+      if (message.role === "user" && Array.isArray(message.content)) {
+        for (const part of message.content) {
+          if (isRecord(part) && part.type === "image_url") {
+            sawImage = true;
+          }
+        }
+      }
+      if (message.role === "system" && typeof message.content === "string") {
+        const listed = /Uploaded images:\s*\n- ([^\n]+)/.exec(
+          message.content,
+        );
+        const name = listed?.[1]?.trim();
+        if (name && name !== "none yet") {
+          uploadedFilename = name;
+        }
+      }
+    }
+  }
+  if (documentText === null) {
+    return sseStream([
+      ...toolCallChunks({
+        id: "call-stand-in-read",
+        name: "read_document",
+        arguments: JSON.stringify({
+          documentId: PLAYSET_DOCUMENT_PATH,
+          piece: 0,
+        }),
+      }),
+      usageChunk({ prompt_tokens: 120, completion_tokens: 20, total_tokens: 140 }),
+    ]);
+  }
+  const calls: Array<{
+    id: string;
+    name: string;
+    arguments: string;
+    index: number;
+  }> = [];
+  const npcName = labelledLine(documentText, "Name");
+  if (npcName !== null) {
+    const voice = labelledLine(documentText, "Voice");
+    calls.push({
+      id: "call-stand-in-npc",
+      name: "propose_playset_item",
+      index: 0,
+      arguments: JSON.stringify({
+        kind: "npc",
+        name: npcName,
+        ...(voice !== null ? { voice } : {}),
+      }),
+    });
+  }
+  if (sawImage && uploadedFilename !== null) {
+    calls.push({
+      id: "call-stand-in-location",
+      name: "propose_playset_item",
+      index: calls.length,
+      arguments: JSON.stringify({
+        kind: "location",
+        name: placeNameOf(uploadedFilename),
+        mapBackgroundImageFilename: uploadedFilename,
+        gmDetails: {
+          descriptor:
+            "Stone steps down to the water, as the ticked map image shows.",
+        },
+      }),
+    });
+  }
+  return sseStream([
+    textChunk(
+      "I read the NPC document and looked at the ticked map image, " +
+        "so I proposed an NPC from the document and a location from " +
+        "the image.",
+    ),
+    ...calls.flatMap((call) => toolCallChunks(call)),
+    usageChunk({ prompt_tokens: 180, completion_tokens: 90, total_tokens: 270 }),
+  ]);
+}
+
+/** What the probe's fake database holds for one target (ruleset or playset). */
+interface ProbeTarget {
+  kind: "ruleset" | "playset";
+  documentPath: string;
+  documentText: string;
+  /** The stand-in model's chat answer for this target. */
+  standInChat: (messages: unknown[]) => Response;
+  /** Set for a playset target: its row and ticked image. */
+  playset?: {
+    id: string;
+    name: string;
+    imagePath: string;
+    imageBytes: Uint8Array;
+    imageFilename: string;
+  };
+}
+
 /**
  * The probe's one fetch: the fake database (PostgREST rows and the
  * ticked document's storage read) answered in-process; the model
@@ -361,9 +576,10 @@ function standInChatResponse(messages: unknown[]): Response {
 function makeProbeFetch(args: {
   paidRun: boolean;
   realFetch: UpstreamFetch;
-  documentText: string;
+  target: ProbeTarget;
   capture: UsageCapture;
 }): UpstreamFetch {
+  const { target } = args;
   let savedMessageCount = 0;
   return async (input, init = {}) => {
     const url = urlOf(input);
@@ -371,10 +587,26 @@ function makeProbeFetch(args: {
     if (url.includes("/rest/v1/")) {
       if (url.includes("builder_conversations")) {
         return Response.json([
+          target.kind === "playset" && target.playset
+            ? {
+                id: CONVERSATION_ID,
+                ruleset_id: null,
+                playset_id: target.playset.id,
+                owner_id: CREATOR_ID,
+              }
+            : {
+                id: CONVERSATION_ID,
+                ruleset_id: RULESET_ID,
+                owner_id: CREATOR_ID,
+              },
+        ]);
+      }
+      if (url.includes("/playsets?") && target.playset) {
+        return Response.json([
           {
-            id: CONVERSATION_ID,
-            ruleset_id: RULESET_ID,
-            owner_id: CREATOR_ID,
+            id: target.playset.id,
+            name: target.playset.name,
+            creator: CREATOR_ID,
           },
         ]);
       }
@@ -405,6 +637,33 @@ function makeProbeFetch(args: {
       }
       return Response.json([]);
     }
+    // The builder-folder listing the playset summary reads (#383):
+    // the one ticked image, by name, for its playset's folder.
+    if (url.includes("/storage/v1/object/list/builder-documents")) {
+      let prefix: unknown = null;
+      if (typeof init.body === "string") {
+        try {
+          const parsed: unknown = JSON.parse(init.body);
+          if (isRecord(parsed)) prefix = parsed.prefix;
+        } catch {
+          prefix = null;
+        }
+      }
+      if (
+        target.playset &&
+        prefix ===
+          `${CREATOR_ID}/playset-${target.playset.id}`
+      ) {
+        return Response.json([
+          {
+            name: target.playset.imageFilename,
+            id: "probe-image",
+            metadata: { size: target.playset.imageBytes.length },
+          },
+        ]);
+      }
+      return Response.json([]);
+    }
     const storageMarker = "/storage/v1/object/builder-documents/";
     if (url.includes(storageMarker)) {
       const path = url
@@ -412,10 +671,16 @@ function makeProbeFetch(args: {
         .split("/")
         .map((segment) => decodeURIComponent(segment))
         .join("/");
-      if (path === DOCUMENT_PATH) {
-        return new Response(args.documentText, {
+      if (path === target.documentPath) {
+        return new Response(target.documentText, {
           status: 200,
           headers: { "Content-Type": "text/plain" },
+        });
+      }
+      if (target.playset && path === target.playset.imagePath) {
+        return new Response(target.playset.imageBytes, {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
         });
       }
       return Response.json({ error: "not found" }, { status: 404 });
@@ -451,7 +716,7 @@ function makeProbeFetch(args: {
             messages = [];
           }
         }
-        return captureUsage(standInChatResponse(messages), args.capture);
+        return captureUsage(target.standInChat(messages), args.capture);
       }
       const response = await args.realFetch(input, withUsageRequest(init));
       return captureUsage(response, args.capture);
@@ -474,34 +739,13 @@ function sumUsage(reports: unknown[]): Record<string, number> {
   return totals;
 }
 
-/**
- * Runs one probe turn through the builder handler and returns its
- * checked oracle-table proposal. Throws with the reason named when
- * the handler refuses, or no valid oracle-table proposal comes back.
- */
-export async function runBuilderProbe(
-  options: BuilderProbeOptions = {},
-): Promise<BuilderProbeResult> {
-  // The paid switch, read here only: the real endpoint below is
-  // reached only on this branch, which only `ticket.py paid-run`
-  // arms (it sets PAID_RUN=1 for the one approved run).
-  const paidRun = process.env.PAID_RUN === "1";
-  const documentText =
-    options.documentText ??
-    readFileSync(
-      new URL("./probe-fixtures/ruleset/weather-table.md", import.meta.url),
-      "utf8",
-    );
-  if (
-    paidRun &&
-    !(options.env?.endpoint ?? process.env.GM_ASSISTANT_ENDPOINT ?? "").trim()
-  ) {
-    throw new Error(
-      "probe failed: PAID_RUN is set but GM_ASSISTANT_ENDPOINT is not " +
-        "configured, so there is no server endpoint to call",
-    );
-  }
-  const env: BuilderEnv = {
+/** The builder env both probes run with: the stand-in unless paid. */
+function probeEnv(
+  paidRun: boolean,
+  standInImageModels: string,
+  overrides?: Partial<BuilderEnv>,
+): BuilderEnv {
+  return {
     endpoint: paidRun
       ? (process.env.GM_ASSISTANT_ENDPOINT ?? "")
       : "https://stand-in.test",
@@ -511,7 +755,7 @@ export async function runBuilderProbe(
       : "",
     imageModels: paidRun
       ? (process.env.GM_ASSISTANT_IMAGE_MODELS ?? "")
-      : "",
+      : standInImageModels,
     contextTokens: paidRun
       ? (process.env.GM_ASSISTANT_CONTEXT_TOKENS ?? "")
       : "",
@@ -519,18 +763,47 @@ export async function runBuilderProbe(
     supabaseUrl: "http://probe-db.test",
     anonKey: "probe-anon-key",
     siteUrl: "http://probe.test",
-    ...options.env,
+    ...overrides,
   };
-  const capture: UsageCapture = { model: null, reports: [], drains: [] };
-  const handle = createBuilderHandler(
-    env,
-    makeProbeFetch({
-      paidRun,
-      realFetch: options.realFetch ?? fetch,
-      documentText,
-      capture,
-    }),
-  );
+}
+
+/** Throws when a paid run has no configured endpoint to call. */
+function requirePaidEndpoint(
+  paidRun: boolean,
+  overrides?: Partial<BuilderEnv>,
+): void {
+  if (
+    paidRun &&
+    !(overrides?.endpoint ?? process.env.GM_ASSISTANT_ENDPOINT ?? "").trim()
+  ) {
+    throw new Error(
+      "probe failed: PAID_RUN is set but GM_ASSISTANT_ENDPOINT is not " +
+        "configured, so there is no server endpoint to call",
+    );
+  }
+}
+
+interface ProbeTurnOutcome {
+  replyText: string;
+  /** Every checked proposal change the handler sent back, in order. */
+  proposals: unknown[];
+  /** The problem named by every invalid proposal that came back. */
+  problems: string[];
+  capture: UsageCapture;
+}
+
+/**
+ * Runs one chat turn through the builder handler in-process and
+ * collects its reply text, checked proposals and invalid-proposal
+ * problems. Throws with the reason named when the handler refuses.
+ */
+async function runProbeTurn(args: {
+  env: BuilderEnv;
+  fetchImpl: UpstreamFetch;
+  body: unknown;
+  capture: UsageCapture;
+}): Promise<ProbeTurnOutcome> {
+  const handle = createBuilderHandler(args.env, args.fetchImpl);
   const token = mintRs256({
     role: "authenticated",
     sub: CREATOR_ID,
@@ -543,11 +816,7 @@ export async function runBuilderProbe(
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        conversationId: CONVERSATION_ID,
-        message: PROBE_MESSAGE,
-        documentIds: [DOCUMENT_PATH],
-      }),
+      body: JSON.stringify(args.body),
     }),
   );
   const text = await response.text();
@@ -556,9 +825,9 @@ export async function runBuilderProbe(
       `probe failed: the builder handler answered ${response.status} (${text.slice(0, 300)})`,
     );
   }
-  await Promise.all(capture.drains);
+  await Promise.all(args.capture.drains);
   let replyText = "";
-  let proposal: RulesetChange | null = null;
+  const proposals: unknown[] = [];
   const problems: string[] = [];
   for (const line of text.split("\n")) {
     const trimmed = line.trim();
@@ -573,14 +842,8 @@ export async function runBuilderProbe(
     }
     if (!isRecord(event)) continue;
     if (typeof event.content === "string") replyText += event.content;
-    if (
-      event.type === "proposal" &&
-      isRecord(event.change) &&
-      event.change.kind === "oracle-table" &&
-      event.change.operation === "add" &&
-      proposal === null
-    ) {
-      proposal = event.change as RulesetChange;
+    if (event.type === "proposal" && isRecord(event.change)) {
+      proposals.push(event.change);
     }
     if (event.type === "invalid-proposal") {
       problems.push(
@@ -590,17 +853,175 @@ export async function runBuilderProbe(
       );
     }
   }
+  return { replyText, proposals, problems, capture: args.capture };
+}
+
+/**
+ * Runs one probe turn through the builder handler and returns its
+ * checked oracle-table proposal. Throws with the reason named when
+ * the handler refuses, or no valid oracle-table proposal comes back.
+ */
+export async function runBuilderProbe(
+  options: BuilderProbeOptions = {},
+): Promise<BuilderProbeResult> {
+  const paidRun = isPaidRun();
+  const documentText =
+    options.documentText ??
+    readFileSync(
+      new URL("./probe-fixtures/ruleset/weather-table.md", import.meta.url),
+      "utf8",
+    );
+  requirePaidEndpoint(paidRun, options.env);
+  const capture: UsageCapture = { model: null, reports: [], drains: [] };
+  const outcome = await runProbeTurn({
+    env: probeEnv(paidRun, "", options.env),
+    fetchImpl: makeProbeFetch({
+      paidRun,
+      realFetch: options.realFetch ?? fetch,
+      target: {
+        kind: "ruleset",
+        documentPath: DOCUMENT_PATH,
+        documentText,
+        standInChat: standInChatResponse,
+      },
+      capture,
+    }),
+    body: {
+      conversationId: CONVERSATION_ID,
+      message: PROBE_MESSAGE,
+      documentIds: [DOCUMENT_PATH],
+    },
+    capture,
+  });
+  const proposal = outcome.proposals.find(
+    (change): change is RulesetChange =>
+      isRecord(change) &&
+      change.kind === "oracle-table" &&
+      change.operation === "add",
+  );
   if (!proposal) {
     throw new Error(
       "probe failed: no valid oracle-table proposal came back" +
-        (problems.length > 0 ? ` (${problems.join("; ")})` : ""),
+        (outcome.problems.length > 0
+          ? ` (${outcome.problems.join("; ")})`
+          : ""),
     );
   }
   return {
     mode: paidRun ? "real" : "stand-in",
     model: capture.model,
     proposal,
-    replyText,
+    replyText: outcome.replyText,
+    usageReports: capture.reports,
+    usageTotals: sumUsage(capture.reports),
+  };
+}
+
+/**
+ * Runs the playset probe: one turn through the builder handler for
+ * a playset conversation holding the invented fixture playset, its
+ * ticked NPC document read through `read_document` and its ticked
+ * map image sent as image input. Returns the checked NPC and
+ * location proposals. Throws with the reason named when the handler
+ * refuses, or either valid proposal does not come back (the
+ * location must name the ticked image as its map background).
+ */
+export async function runPlaysetProbe(
+  options: PlaysetProbeOptions = {},
+): Promise<PlaysetProbeResult> {
+  const paidRun = isPaidRun();
+  const documentText =
+    options.documentText ??
+    readFileSync(
+      new URL("./probe-fixtures/playset/npc.md", import.meta.url),
+      "utf8",
+    );
+  const imageBytes =
+    options.imageBytes ??
+    new Uint8Array(
+      readFileSync(
+        new URL(
+          `./probe-fixtures/playset/${PLAYSET_IMAGE_FILENAME}`,
+          import.meta.url,
+        ),
+      ),
+    );
+  requirePaidEndpoint(paidRun, options.env);
+  const capture: UsageCapture = { model: null, reports: [], drains: [] };
+  const outcome = await runProbeTurn({
+    // The stand-in model takes images, so a ticked image may travel
+    // to it (#382); a paid run's image models come from the server
+    // config, as the handler's own gate requires.
+    env: probeEnv(paidRun, "stand-in-model", options.env),
+    fetchImpl: makeProbeFetch({
+      paidRun,
+      realFetch: options.realFetch ?? fetch,
+      target: {
+        kind: "playset",
+        documentPath: PLAYSET_DOCUMENT_PATH,
+        documentText,
+        standInChat: playsetStandInChatResponse,
+        playset: {
+          id: PLAYSET_ID,
+          name: "Probe Vale",
+          imagePath: PLAYSET_IMAGE_PATH,
+          imageBytes,
+          imageFilename: PLAYSET_IMAGE_FILENAME,
+        },
+      },
+      capture,
+    }),
+    body: {
+      conversationId: CONVERSATION_ID,
+      message: PLAYSET_PROBE_MESSAGE,
+      targetKind: "playset",
+      documentIds: [PLAYSET_DOCUMENT_PATH, PLAYSET_IMAGE_PATH],
+    },
+    capture,
+  });
+  const proposals = outcome.proposals.filter(
+    (change): change is PlaysetProposal => isRecord(change),
+  );
+  const npcProposal = proposals.find(
+    (proposal): proposal is Extract<PlaysetProposal, { kind: "npc" }> =>
+      proposal.kind === "npc",
+  );
+  const locationProposal = proposals.find(
+    (
+      proposal,
+    ): proposal is Extract<PlaysetProposal, { kind: "location" }> =>
+      proposal.kind === "location",
+  );
+  const suffix =
+    outcome.problems.length > 0
+      ? ` (${outcome.problems.join("; ")})`
+      : "";
+  if (!npcProposal) {
+    throw new Error(
+      "probe failed: no valid NPC proposal came back" + suffix,
+    );
+  }
+  if (!locationProposal) {
+    throw new Error(
+      "probe failed: no valid location proposal came back" + suffix,
+    );
+  }
+  if (
+    locationProposal.mapBackgroundImageFilename !== PLAYSET_IMAGE_FILENAME
+  ) {
+    throw new Error(
+      "probe failed: the location proposal does not name the ticked " +
+        `image (${PLAYSET_IMAGE_FILENAME}) as its map background` +
+        suffix,
+    );
+  }
+  return {
+    mode: paidRun ? "real" : "stand-in",
+    model: capture.model,
+    proposals,
+    npcProposal,
+    locationProposal,
+    replyText: outcome.replyText,
     usageReports: capture.reports,
     usageTotals: sumUsage(capture.reports),
   };
@@ -624,8 +1045,27 @@ function formatResult(result: BuilderProbeResult): string {
   return lines.join("\n");
 }
 
-// The command-line entry: `node supabase/functions/builder/probe.ts`.
-// Importing the module (the test suite) runs nothing.
+function formatPlaysetResult(result: PlaysetProbeResult): string {
+  const lines = [
+    `Builder probe (playset, ${result.mode}): PASS`,
+    `Model: ${result.model ?? "unknown"}`,
+    `Reply: ${result.replyText}`,
+    `NPC proposal: ${JSON.stringify(result.npcProposal)}`,
+    `Location proposal: ${JSON.stringify(result.locationProposal)}`,
+  ];
+  if (result.usageReports.length > 0) {
+    lines.push(
+      `Token use reported by the endpoint: ${JSON.stringify(result.usageTotals)}`,
+      `Per model call: ${JSON.stringify(result.usageReports)}`,
+    );
+  } else {
+    lines.push("Token use reported by the endpoint: not reported");
+  }
+  return lines.join("\n");
+}
+
+// The command-line entry: `node supabase/functions/builder/probe.ts
+// [--playset]`. Importing the module (the test suite) runs nothing.
 const invokedDirectly = ((): boolean => {
   const entry = process.argv[1];
   if (!entry) return false;
@@ -637,9 +1077,12 @@ const invokedDirectly = ((): boolean => {
 })();
 
 if (invokedDirectly) {
-  runBuilderProbe()
-    .then((result) => {
-      process.stdout.write(`${formatResult(result)}\n`);
+  const run = process.argv.includes("--playset")
+    ? runPlaysetProbe().then((result) => formatPlaysetResult(result))
+    : runBuilderProbe().then((result) => formatResult(result));
+  run
+    .then((text) => {
+      process.stdout.write(`${text}\n`);
     })
     .catch((error: unknown) => {
       const detail = error instanceof Error ? error.message : String(error);
