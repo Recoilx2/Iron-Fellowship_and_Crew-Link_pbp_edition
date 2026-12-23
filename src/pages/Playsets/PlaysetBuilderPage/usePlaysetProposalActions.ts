@@ -17,7 +17,11 @@ import {
  * through `applyPlaysetProposal`, which converts the proposal's
  * Markdown notes to Yjs note content and writes the item, its GM
  * details, both notes and their contents, and the applied state
- * together (decision #330); Dismiss saves the dismissed state.
+ * together (decision #330). The apply function writes only NPC,
+ * location and lore proposals for now (#379); a random table, plot
+ * step or introduction proposal (#393) is refused here with its
+ * problem named on the card until #380 extends the apply function.
+ * Dismiss saves the dismissed state.
  * Either way the caller shows the landed state at once through
  * `showProposalState`, because the saved state is already in the
  * database. A refusal shows on the card (in `proposalProblems`,
@@ -51,6 +55,17 @@ export function usePlaysetProposalActions(args: {
     const checked = checkPlaysetProposal(saved.change);
     if (!("proposal" in checked)) {
       setProposalProblem(message.id, checked.problem);
+      return;
+    }
+    if (
+      checked.proposal.kind === "random-table" ||
+      checked.proposal.kind === "plot-step" ||
+      checked.proposal.kind === "introduction"
+    ) {
+      setProposalProblem(
+        message.id,
+        `${checked.proposal.kind === "introduction" ? "An" : "A"} ${checked.proposal.kind} proposal cannot be applied yet.`
+      );
       return;
     }
     proposalBusyRef.current.add(message.id);

@@ -862,6 +862,44 @@ describe("BuilderConversationArea", () => {
     expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
   });
 
+  it("does not call the playset apply function for a random table proposal, which it cannot write yet (#393, #380)", async () => {
+    serverMessages = [
+      proposalMessage(
+        {
+          change: {
+            kind: "random-table",
+            name: "Harbour weather",
+            dieSize: 6,
+            rows: [
+              { low: 1, high: 3, result: "Calm" },
+              { low: 4, high: 6, result: "Storm" },
+            ],
+          },
+        },
+        "pending"
+      ),
+    ];
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+    applyPlaysetProposal.mockResolvedValue({
+      itemId: "table-1",
+      itemKind: "random-table",
+    });
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+    expect(view.textContent).toContain("Harbour weather");
+    click(view, "Apply proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain(
+        "A random-table proposal cannot be applied yet."
+      );
+    });
+    expect(applyPlaysetProposal).not.toHaveBeenCalled();
+    expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
+  });
+
   it("dismisses a pending playset proposal through the saved state (#379)", async () => {
     serverMessages = [
       proposalMessage(

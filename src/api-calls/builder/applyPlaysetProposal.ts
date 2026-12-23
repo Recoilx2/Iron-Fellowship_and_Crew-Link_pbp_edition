@@ -10,9 +10,12 @@ import type {
 
 /**
  * One playset item as the apply call sends it (#379): the checked
- * proposal (#378) the creator is applying, in Markdown. A location
- * may also name its parent location (`parentLocationId`); the
- * database refuses a parent from another playset, writing nothing.
+ * proposal (#378) the creator is applying, in Markdown. Only the
+ * NPC, location and lore kinds are writable here for now; the
+ * random table, plot step and introduction proposals (#393) join
+ * with #380. A location may also name its parent location
+ * (`parentLocationId`); the database refuses a parent from another
+ * playset, writing nothing.
  */
 export type PlaysetProposalApplyItem =
   | PlaysetNPCProposal

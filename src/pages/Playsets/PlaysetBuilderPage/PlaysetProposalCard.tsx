@@ -14,7 +14,11 @@ import {
  * proposed NPC, location or lore entry, it renders a readable preview
  * -- its name, its voice (an NPC's) or GM details where it carries
  * them, and its Markdown notes as text -- with Apply and Dismiss
- * while the proposal is pending. The card itself writes nothing:
+ * while the proposal is pending. A random table, plot step or
+ * introduction proposal (#393) previews its name and rows, its title
+ * with summary and details, or its text; applying those three kinds
+ * arrives with #380, so the host's apply refuses them for now. The
+ * card itself writes nothing:
  * Apply and Dismiss are the host's callbacks, wired by
  * `usePlaysetProposalActions` to the creator-only apply function
  * (#379's `apply_playset_proposal`) and the saved proposal state.
@@ -43,6 +47,9 @@ const KIND_LABELS: Record<PlaysetProposal["kind"], string> = {
   npc: "NPC",
   location: "Location",
   lore: "Lore",
+  "random-table": "Random table",
+  "plot-step": "Plot step",
+  introduction: "Introduction",
 };
 
 /** The GM details field labels for one kind, in reading order. */
@@ -78,7 +85,11 @@ function gmFields(
   return shown;
 }
 
-/** One proposal's readable preview: name, voice or GM details, notes. */
+/**
+ * One proposal's readable preview: name (a plot step's title, an
+ * introduction's text), voice or GM details, and notes where the
+ * kind carries them; a random table also shows its die and rows.
+ */
 function ProposalPreview(props: { proposal: PlaysetProposal }) {
   const { proposal } = props;
   const gmDetails = (
@@ -99,12 +110,50 @@ function ProposalPreview(props: { proposal: PlaysetProposal }) {
             typeof entry[1] === "string" && entry[1].trim().length > 0
         )
       : [];
-  const notes = proposal.notes;
+  const notes =
+    proposal.kind === "npc" ||
+    proposal.kind === "location" ||
+    proposal.kind === "lore"
+      ? proposal.notes
+      : undefined;
+  const title =
+    proposal.kind === "plot-step"
+      ? proposal.title
+      : proposal.kind === "introduction"
+        ? undefined
+        : proposal.name;
   return (
     <Stack spacing={0.75} sx={{ mt: 0.5 }}>
-      <Typography variant={"subtitle1"}>{proposal.name}</Typography>
+      {title && <Typography variant={"subtitle1"}>{title}</Typography>}
       {proposal.kind === "npc" && proposal.voice?.trim() && (
         <ProposalCardField label={"Voice"}>{proposal.voice}</ProposalCardField>
+      )}
+      {proposal.kind === "random-table" && (
+        <>
+          <ProposalCardField label={"Die"}>
+            {`d${proposal.dieSize ?? 100}`}
+          </ProposalCardField>
+          <ProposalCardField label={"Rows"}>
+            {proposal.rows
+              .map((row) => `${row.low}–${row.high}: ${row.result}`)
+              .join("\n")}
+          </ProposalCardField>
+        </>
+      )}
+      {proposal.kind === "plot-step" && proposal.summary?.trim() && (
+        <ProposalCardField label={"Summary"}>
+          {proposal.summary}
+        </ProposalCardField>
+      )}
+      {proposal.kind === "plot-step" && proposal.details?.trim() && (
+        <ProposalCardField label={"Details"}>
+          {proposal.details}
+        </ProposalCardField>
+      )}
+      {proposal.kind === "introduction" && (
+        <ProposalCardField label={"Introduction"}>
+          {proposal.introduction}
+        </ProposalCardField>
       )}
       {fields.map((field) => (
         <ProposalCardField key={field.label} label={field.label}>
