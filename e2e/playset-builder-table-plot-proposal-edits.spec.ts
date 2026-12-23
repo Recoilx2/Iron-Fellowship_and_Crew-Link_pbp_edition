@@ -213,21 +213,28 @@ test.describe("editing playset builder table, plot step and introduction proposa
       .fill("propose a table, a plot step and an introduction");
     await page.getByRole("button", { name: "Send to builder" }).click();
 
+    // Keyed on each card's stable eyebrow, not on text the edit
+    // replaces: once the form opens the preview (and its proposed
+    // value as page text) is gone, so a hasText filter on the
+    // proposed name/title/text would resolve to nothing.
     const tableCard = page
       .getByRole("region", { name: "Builder proposal" })
-      .filter({ hasText: "Harbour weather" });
+      .filter({ hasText: "New Random table" });
     await expect(tableCard).toBeVisible();
+    await expect(tableCard).toContainText("Harbour weather");
     await expect(
       tableCard.getByRole("button", { name: "Apply proposal" })
     ).toBeVisible();
     const plotStepCard = page
       .getByRole("region", { name: "Builder proposal" })
-      .filter({ hasText: proposedPlotTitle });
+      .filter({ hasText: "New Plot step" });
     await expect(plotStepCard).toBeVisible();
+    await expect(plotStepCard).toContainText(proposedPlotTitle);
     const introductionCard = page
       .getByRole("region", { name: "Builder proposal" })
-      .filter({ hasText: proposedIntroduction });
+      .filter({ hasText: "New Introduction" });
     await expect(introductionCard).toBeVisible();
+    await expect(introductionCard).toContainText(proposedIntroduction);
 
     // Editing the table to leave face 3 uncovered is refused naming
     // the gap, and the form stays open: the gapped edit saves
@@ -264,8 +271,9 @@ test.describe("editing playset builder table, plot step and introduction proposa
     ).toBeVisible();
     const reloadedTableCard = page
       .getByRole("region", { name: "Builder proposal" })
-      .filter({ hasText: "Tempest" });
+      .filter({ hasText: "New Random table" });
     await expect(reloadedTableCard).toBeVisible();
+    await expect(reloadedTableCard).toContainText("Tempest");
     await expect(reloadedTableCard).not.toContainText("Storm");
     await reloadedTableCard
       .getByRole("button", { name: "Apply proposal" })
@@ -276,8 +284,9 @@ test.describe("editing playset builder table, plot step and introduction proposa
     // step, last, after the step already there.
     const reloadedPlotStepCard = page
       .getByRole("region", { name: "Builder proposal" })
-      .filter({ hasText: proposedPlotTitle });
+      .filter({ hasText: "New Plot step" });
     await expect(reloadedPlotStepCard).toBeVisible();
+    await expect(reloadedPlotStepCard).toContainText(proposedPlotTitle);
     await reloadedPlotStepCard
       .getByRole("button", { name: "Edit proposal" })
       .click();
@@ -320,8 +329,9 @@ test.describe("editing playset builder table, plot step and introduction proposa
     // it replaces the playset's introduction.
     const editedIntroductionCard = page
       .getByRole("region", { name: "Builder proposal" })
-      .filter({ hasText: proposedIntroduction });
+      .filter({ hasText: "New Introduction" });
     await expect(editedIntroductionCard).toBeVisible();
+    await expect(editedIntroductionCard).toContainText(proposedIntroduction);
     await editedIntroductionCard
       .getByRole("button", { name: "Edit proposal" })
       .click();
@@ -342,8 +352,9 @@ test.describe("editing playset builder table, plot step and introduction proposa
     ).toBeVisible();
     const reloadedIntroductionCard = page
       .getByRole("region", { name: "Builder proposal" })
-      .filter({ hasText: editedIntroduction });
+      .filter({ hasText: "New Introduction" });
     await expect(reloadedIntroductionCard).toBeVisible();
+    await expect(reloadedIntroductionCard).toContainText(editedIntroduction);
     await expect(reloadedIntroductionCard).not.toContainText(
       proposedIntroduction
     );
@@ -351,7 +362,8 @@ test.describe("editing playset builder table, plot step and introduction proposa
     // title after the reload.
     const reloadedPlotStep = page
       .getByRole("region", { name: "Builder proposal" })
-      .filter({ hasText: editedPlotTitle });
+      .filter({ hasText: "New Plot step" });
+    await expect(reloadedPlotStep).toContainText(editedPlotTitle);
     await expect(reloadedPlotStep).toContainText("Applied");
     await expect(reloadedPlotStep).not.toContainText(proposedPlotTitle);
     await reloadedIntroductionCard
