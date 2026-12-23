@@ -124,6 +124,10 @@ const router = createBrowserRouter(
               path={playsetPaths[PLAYSET_ROUTES.PAGE]}
               lazy={() => import("pages/Playsets/PlaysetPage")}
             />
+            <Route
+              path={playsetPaths[PLAYSET_ROUTES.BUILDER]}
+              lazy={() => import("pages/Playsets/PlaysetBuilderPage")}
+            />
           </Route>
           <Route path={basePaths[BASE_ROUTES.RULESETS]}>
             <Route

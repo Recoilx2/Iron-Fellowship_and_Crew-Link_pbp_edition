@@ -6,6 +6,7 @@ import {
   fetchConversationModels,
   streamChatCompletion,
 } from "../conversation/aiClient";
+import type { BuilderTarget } from "./_builder.type";
 
 /**
  * Browser client for the builder server function (spec #248, tickets
@@ -40,20 +41,23 @@ export type {
 const BUILDER_FALLBACK_MESSAGE = "The builder request failed.";
 
 /**
- * Lists the models the server allows the ruleset's creator to pick
- * from (`GET /builder/models?rulesetId=...`), each with an approximate
- * context size, plus the host (never credentials or path) of the
- * endpoint the server sends material to, or null when it isn't
- * told. Throws BuilderRequestError with code NOT_SET_UP when the
- * operator has not configured a model server.
+ * Lists the models the server allows the target's creator to pick
+ * from (`GET /builder/models?rulesetId=...` or `?playsetId=...`, #376),
+ * each with an approximate context size, plus the host (never
+ * credentials or path) of the endpoint the server sends material to,
+ * or null when it isn't told. Throws BuilderRequestError with code
+ * NOT_SET_UP when the operator has not configured a model server.
  */
 export async function fetchBuilderModels(
-  rulesetId: string,
+  target: BuilderTarget,
   options?: { signal?: AbortSignal }
 ) {
   return fetchConversationModels({
     path: BUILDER_MODELS_PATH,
-    query: { rulesetId },
+    query:
+      "rulesetId" in target
+        ? { rulesetId: target.rulesetId }
+        : { playsetId: target.playsetId },
     signal: options?.signal,
     fallbackMessage: BUILDER_FALLBACK_MESSAGE,
   });
