@@ -8,6 +8,12 @@ import { ThemeProvider, createTheme } from "@mui/material";
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+// APP_VERSION is a build-time define (vite.config.ts) the export dialog
+// stamps into its manifest; these tests render outside that build.
+(
+  globalThis as unknown as { APP_VERSION: string }
+).APP_VERSION = "test";
+
 const getPlaysetRow = vi.hoisted(() => vi.fn());
 const updatePlayset = vi.hoisted(() => vi.fn());
 const deletePlayset = vi.hoisted(() => vi.fn());
@@ -777,5 +783,29 @@ describe("PlaysetPage", () => {
     );
     expect(labels).not.toContain("Open builder for My Playset");
     expect(view.textContent).not.toContain("Open builder");
+  });
+
+  it("offers the creator Export in the header (#385)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const buttons = [...view.querySelectorAll("button")].map(
+      (b) => b.getAttribute("aria-label") ?? b.textContent?.trim()
+    );
+    expect(buttons).toContain("Export playset");
+  });
+
+  it("offers no Export to another signed-in user (#385)", async () => {
+    state.auth.uid = "someone-else";
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const buttons = [...view.querySelectorAll("button")].map(
+      (b) => b.getAttribute("aria-label") ?? b.textContent?.trim()
+    );
+    expect(buttons).not.toContain("Export playset");
+    expect(view.textContent).not.toContain("Export");
   });
 });

@@ -44,6 +44,24 @@ export async function uploadPlaysetImageFile(
 }
 
 /**
+ * Downloads one stored image's bytes (#385 playset export), with the
+ * creator's own token.
+ */
+export async function downloadPlaysetImageBytes(
+  playsetId: string,
+  itemId: string,
+  filename: string
+): Promise<Uint8Array> {
+  const { data, error } = await getSupabaseClient()
+    .storage.from(PLAYSET_IMAGES_BUCKET)
+    .download(playsetImageFilePath(playsetId, itemId, filename));
+  if (error || !data) {
+    throw error ?? new Error("Failed to load playset image.");
+  }
+  return new Uint8Array(await data.arrayBuffer());
+}
+
+/**
  * Loads the image's bytes with the creator's own token and returns an
  * object URL for it, as the world images do (see worldImageStorage.ts).
  * The object URL holds the bytes until revoked — the caller owns that.

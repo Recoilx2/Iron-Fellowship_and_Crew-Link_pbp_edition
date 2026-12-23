@@ -6,7 +6,7 @@ export interface ExportManifest {
   appVersion: string;
   categories: string[];
   source: {
-    type: "world" | "campaign" | "character";
+    type: "world" | "campaign" | "character" | "playset";
     id: string;
   };
 }
