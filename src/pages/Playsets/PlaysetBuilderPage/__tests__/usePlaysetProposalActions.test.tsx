@@ -159,10 +159,16 @@ describe("usePlaysetProposalActions map image cleanup (#673)", () => {
       id?: string;
     };
     expect(appliedItem?.id).toBeTruthy();
+    // The removed copy is the one the copy call made, under the id
+    // the apply wrote the location with.
+    const copyCalls = copyBuilderImageToPlaysetImage.mock
+      .calls as unknown as Array<[{ itemId?: string }]>;
+    const copiedItem = copyCalls[0]?.[0];
+    expect(copiedItem?.itemId).toBe(appliedItem?.id);
     expect(removePlaysetImageFile).toHaveBeenCalledTimes(1);
     expect(removePlaysetImageFile).toHaveBeenCalledWith(
       "playset-1",
-      appliedItem?.id,
+      copiedItem?.itemId,
       "harbour-map.png"
     );
     expect(actions.proposalProblems["message-1"]).toBe(

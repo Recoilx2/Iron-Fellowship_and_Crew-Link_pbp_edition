@@ -1,6 +1,7 @@
 import { Datasworn, IdParser } from "@datasworn-community/core";
 
 import { idMap } from "data/idMap";
+import { parseDiceExpression } from "./diceExpressionParser";
 import type { ContentFilterItem } from "functions/contentFilter";
 import { OracleTableRoll, ROLL_TYPE } from "types/DieRolls.type";
 
@@ -48,6 +49,27 @@ export function lookupRollableOracle(
   }
 }
 
+interface ShownRow {
+  row: Datasworn.OracleRollableRow;
+  min: number;
+  width: number;
+}
+
+/** The shown row holding the outcome at `offset`, and the roll value inside its range. */
+function pickShownRow(
+  shownRows: ShownRow[],
+  offset: number
+): { roll: number; result: Datasworn.OracleRollableRow } | undefined {
+  let remaining = offset;
+  for (const shown of shownRows) {
+    if (remaining < shown.width) {
+      return { roll: shown.min + remaining, result: shown.row };
+    }
+    remaining -= shown.width;
+  }
+  return undefined;
+}
+
 async function resolveOracleColumn(
   column: Datasworn.OracleRollable,
   roller: OracleDieRoller,
@@ -57,41 +79,63 @@ async function resolveOracleColumn(
     return undefined;
   }
   if (isContentShown) {
-    // Pick among the shown rows directly (#673): re-rolling the
-    // table's dice until a shown row lands can mean a hundred
-    // animated rolls when one row of a d100 is shown. One roll over
-    // the shown rows' total width picks a row with the same relative
-    // chances, and lands back inside that row's own range.
-    const shownRows = column.rows.flatMap((row) =>
-      row.roll && isContentShown(row as ContentFilterItem)
-        ? [
-            {
-              row,
-              min: row.roll.min,
-              width: row.roll.max - row.roll.min + 1,
-            },
-          ]
+    // Pick among the shown rows directly, but only when the filter
+    // actually hides a row here (#673 review): re-rolling the table's
+    // dice until a shown row lands can mean a hundred animated rolls
+    // when one row of a d100 is shown. With nothing hidden the roll
+    // below keeps the table's own die and lookup untouched.
+    const rollableRows = column.rows.flatMap((row) =>
+      row.roll && row.roll.max >= row.roll.min
+        ? [{ row, min: row.roll.min, width: row.roll.max - row.roll.min + 1 }]
         : []
+    );
+    const shownRows = rollableRows.filter((shown) =>
+      isContentShown(shown.row as ContentFilterItem)
     );
     if (shownRows.length === 0) {
       return undefined;
     }
-    const totalWidth = shownRows.reduce(
-      (total, shown) => total + shown.width,
-      0
-    );
-    const rolled = await roller.rollExpression(`1d${totalWidth}`);
-    if (rolled === undefined || rolled < 1 || rolled > totalWidth) {
-      return undefined;
-    }
-    let offset = rolled - 1;
-    for (const shown of shownRows) {
-      if (offset < shown.width) {
-        return { roll: shown.min + offset, result: shown.row };
+    if (shownRows.length < rollableRows.length) {
+      const totalWidth = shownRows.reduce(
+        (total, shown) => total + shown.width,
+        0
+      );
+      const parsed = parseDiceExpression(column.dice);
+      if (parsed && parsed.diceCount === 1) {
+        // One uniform die: a single roll over the shown rows' total
+        // width picks a row with exactly the shown rows' relative
+        // chances, landing back inside that row's own range.
+        const rolled = await roller.rollExpression(`1d${totalWidth}`);
+        if (rolled === undefined || rolled < 1 || rolled > totalWidth) {
+          return undefined;
+        }
+        return pickShownRow(shownRows, rolled - 1);
       }
-      offset -= shown.width;
+      // A non-uniform die (2d6): roll the table's own dice once. A
+      // landing on a shown row stands; a landing on a hidden row is
+      // mapped by its place among the outcomes into the shown rows'
+      // widths, so the roll still costs one animated roll.
+      const roll = await roller.rollExpression(column.dice);
+      if (roll === undefined) {
+        return undefined;
+      }
+      const direct = rollableRows.find(
+        (candidate) =>
+          candidate.min <= roll && roll < candidate.min + candidate.width
+      );
+      if (!direct) {
+        return undefined;
+      }
+      if (isContentShown(direct.row as ContentFilterItem)) {
+        return { roll, result: direct.row };
+      }
+      const minOutcome = parsed
+        ? parsed.diceCount + parsed.modifier
+        : Math.min(...rollableRows.map((candidate) => candidate.min));
+      const offset =
+        (((roll - minOutcome) % totalWidth) + totalWidth) % totalWidth;
+      return pickShownRow(shownRows, offset);
     }
-    return undefined;
   }
   const roll = await roller.rollExpression(column.dice);
   if (roll === undefined) {

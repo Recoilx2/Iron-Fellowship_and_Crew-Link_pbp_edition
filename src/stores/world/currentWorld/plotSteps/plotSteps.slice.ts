@@ -56,7 +56,13 @@ export const createPlotStepsSlice: CreateSliceType<PlotStepsSlice> = (
   updatePlotStep: async (plotStepId, partialPlotStep) => {
     const worldId = getState().worlds.currentWorld.currentWorldId;
     if (!worldId) {
-      throw "No world found";
+      // Handled like a failed save, so callers need no catch (#673 review).
+      logError("plotSteps.slice updatePlotStep", "No world found");
+      set((store) => {
+        store.worlds.currentWorld.currentWorldPlotSteps.actionError =
+          ACTION_ERROR;
+      });
+      return;
     }
     // Apply at once, then save (#673): a failed save puts the step
     // back as it was, logs the failure and carries the message the
@@ -95,7 +101,13 @@ export const createPlotStepsSlice: CreateSliceType<PlotStepsSlice> = (
   reorderPlotSteps: async (orderedPlotStepIds) => {
     const worldId = getState().worlds.currentWorld.currentWorldId;
     if (!worldId) {
-      throw "No world found";
+      // Handled like a failed save, so callers need no catch (#673 review).
+      logError("plotSteps.slice reorderPlotSteps", "No world found");
+      set((store) => {
+        store.worlds.currentWorld.currentWorldPlotSteps.actionError =
+          ACTION_ERROR;
+      });
+      return;
     }
     // Apply at once, then save (#673): a failed save restores every
     // step's place, logs the failure and carries the message the

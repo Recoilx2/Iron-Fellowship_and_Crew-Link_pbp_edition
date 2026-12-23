@@ -294,6 +294,104 @@ describe("resolveOracleRoll", () => {
     }
   });
 
+  it("keeps the table's own die when a filter hides nothing in it (#673 review)", async () => {
+    // Gapped rows: a weighted pick over the shown widths would roll
+    // 1d20 here, but nothing is hidden, so the roll must stay on the
+    // table's own 1d100 and land by the rolled value.
+    const table = smallTable({
+      rows: [
+        {
+          _id: "oracle_rollable.row:test/small.1",
+          roll: { min: 1, max: 10 },
+          text: "Low",
+        },
+        {
+          _id: "oracle_rollable.row:test/small.2",
+          roll: { min: 21, max: 30 },
+          text: "High",
+        },
+      ],
+    });
+    const isContentShown = contentFilterPredicate({
+      lines: ["!oracle_rollable.row:test/other.1"],
+    });
+    const { roller, calls } = countingRoller({ "1d100": 25 });
+    const roll = await resolveOracleRoll(table, roller, {
+      ...meta,
+      isContentShown,
+    });
+    expect(calls).toEqual(["1d100"]);
+    expect(roll?.roll).toBe(25);
+    expect(roll?.result).toBe("High");
+  });
+
+  it("keeps a non-uniform die untouched when a filter hides nothing (#673 review)", async () => {
+    const table = smallTable({
+      dice: "2d6",
+      rows: [
+        {
+          _id: "oracle_rollable.row:test/small.1",
+          roll: { min: 2, max: 6 },
+          text: "Low",
+        },
+        {
+          _id: "oracle_rollable.row:test/small.2",
+          roll: { min: 7, max: 12 },
+          text: "High",
+        },
+      ],
+    });
+    const isContentShown = contentFilterPredicate({
+      lines: ["!oracle_rollable.row:test/other.1"],
+    });
+    const { roller, calls } = countingRoller({ "2d6": 7 });
+    const roll = await resolveOracleRoll(table, roller, {
+      ...meta,
+      isContentShown,
+    });
+    expect(calls).toEqual(["2d6"]);
+    expect(roll?.roll).toBe(7);
+    expect(roll?.result).toBe("High");
+  });
+
+  it("rolls a non-uniform die once and maps a hidden landing onto a shown row (#673 review)", async () => {
+    const table = smallTable({
+      dice: "2d6",
+      rows: [
+        {
+          _id: "oracle_rollable.row:test/small.1",
+          roll: { min: 2, max: 3 },
+          text: "Shown low",
+        },
+        {
+          _id: "oracle_rollable.row:test/small.2",
+          roll: { min: 4, max: 8 },
+          text: "Hidden",
+        },
+        {
+          _id: "oracle_rollable.row:test/small.3",
+          roll: { min: 9, max: 12 },
+          text: "Shown high",
+        },
+      ],
+    });
+    const isContentShown = contentFilterPredicate({
+      lines: ["!oracle_rollable.row:test/small.2"],
+    });
+    // One roll of the table's own 2d6 lands on the hidden row (5);
+    // its place among the outcomes (5 - 2 = 3) picks inside the
+    // shown rows' widths (2 + 4), landing back in Shown high's
+    // range at 10.
+    const { roller, calls } = countingRoller({ "2d6": 5 });
+    const roll = await resolveOracleRoll(table, roller, {
+      ...meta,
+      isContentShown,
+    });
+    expect(calls).toEqual(["2d6"]);
+    expect(roll?.roll).toBe(10);
+    expect(roll?.result).toBe("Shown high");
+  });
+
   it("rolls nothing when every row is hidden (#392)", () => {
     const isContentShown = contentFilterPredicate({
       lines: ["!oracle_rollable.row:test/**"],
