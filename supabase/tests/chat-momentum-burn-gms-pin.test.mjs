@@ -86,6 +86,7 @@ describe("chat momentum burn GM-only pin (#125 follow-up)", () => {
       "20270111000000_playset_start_copies_image_filenames.sql",
       "20270112000000_builder_playset_target.sql",
       "20270113000000_playset_content_filter.sql",
+      "20270114000000_playset_start_copies_content_filter.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) =>
