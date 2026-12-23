@@ -110,6 +110,7 @@ function savedMessage(
     stoppedPartway: false,
     proposal: null,
     proposalState: null,
+    editedProposal: null,
     createdAt: "2026-12-15T12:00:30.000Z",
     ...overrides,
   };

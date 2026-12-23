@@ -66,6 +66,7 @@ export interface BuilderMessageRow {
   stopped_partway: boolean;
   proposal: unknown;
   proposal_state: BuilderProposalState | null;
+  edited_proposal: unknown;
   created_at: string;
   updated_at: string;
 }
@@ -112,6 +113,7 @@ export function messageRowToDocument(
     stoppedPartway: row.stopped_partway,
     proposal: row.proposal ?? null,
     proposalState: row.proposal_state ?? null,
+    editedProposal: row.edited_proposal ?? null,
     createdAt: row.created_at,
   };
 }

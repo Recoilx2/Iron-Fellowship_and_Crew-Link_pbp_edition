@@ -9,6 +9,7 @@ import { createBuilderConversation } from "api-calls/builder/createBuilderConver
 import { listBuilderConversations } from "api-calls/builder/listBuilderConversations";
 import { fetchBuilderConversation } from "api-calls/builder/fetchBuilderConversation";
 import { saveBuilderProposalState } from "api-calls/builder/saveBuilderProposalState";
+import { saveBuilderProposalEdit } from "api-calls/builder/saveBuilderProposalEdit";
 import { deleteBuilderConversation } from "api-calls/builder/deleteBuilderConversation";
 import {
   fetchBuilderSettings,
@@ -315,6 +316,7 @@ describe("builder conversations client", () => {
         stopped_partway: false,
         proposal: null,
         proposal_state: null,
+        edited_proposal: null,
         created_at: "2026-12-15T12:00:30.000Z",
         updated_at: "2026-12-15T12:00:30.000Z",
       },
@@ -326,6 +328,7 @@ describe("builder conversations client", () => {
         stopped_partway: true,
         proposal: { change: "add-move" },
         proposal_state: "pending",
+        edited_proposal: { kind: "npc", name: "Edited ferryman" },
         created_at: "2026-12-15T12:00:40.000Z",
         updated_at: "2026-12-15T12:00:40.000Z",
       },
@@ -352,6 +355,7 @@ describe("builder conversations client", () => {
           stoppedPartway: false,
           proposal: null,
           proposalState: null,
+          editedProposal: null,
           createdAt: "2026-12-15T12:00:30.000Z",
         },
         {
@@ -362,6 +366,7 @@ describe("builder conversations client", () => {
           stoppedPartway: true,
           proposal: { change: "add-move" },
           proposalState: "pending",
+          editedProposal: { kind: "npc", name: "Edited ferryman" },
           createdAt: "2026-12-15T12:00:40.000Z",
         },
       ],
@@ -430,6 +435,42 @@ describe("builder conversations client", () => {
       saveBuilderProposalState({
         messageId: "message-1",
         state: "dismissed",
+      })
+    ).rejects.toThrow(/not found/i);
+  });
+
+  it("saves an edited proposal version on its message (#381)", async () => {
+    const edited = { kind: "npc", name: "Miri of the Tide Gate" };
+    await saveBuilderProposalEdit({
+      messageId: "message-1",
+      editedProposal: edited,
+    });
+
+    expect(state.updated).toEqual([
+      {
+        table: "builder_messages",
+        columns: { edited_proposal: edited },
+      },
+    ]);
+  });
+
+  it("refuses an edited proposal save with no message, no edit, or no matching row (#381)", async () => {
+    await expect(
+      saveBuilderProposalEdit({ messageId: " ", editedProposal: {} })
+    ).rejects.toThrow(/message is required/i);
+    await expect(
+      saveBuilderProposalEdit({
+        messageId: "message-1",
+        editedProposal: null,
+      })
+    ).rejects.toThrow(/edited proposal is required/i);
+    expect(state.updated).toEqual([]);
+
+    state.updateResult = [];
+    await expect(
+      saveBuilderProposalEdit({
+        messageId: "message-9",
+        editedProposal: { kind: "lore", name: "Edited tithe" },
       })
     ).rejects.toThrow(/not found/i);
   });
