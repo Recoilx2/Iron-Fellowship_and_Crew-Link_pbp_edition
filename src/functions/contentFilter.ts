@@ -63,6 +63,41 @@ export interface ContentFilterPreset {
 }
 
 /**
+ * A stored content filter selection: at most one built-in preset id
+ * and/or rule lines. Campaigns (#374) and playsets (#375) carry this
+ * one shape, so starting a campaign from a playset copies it across.
+ */
+export interface ContentFilterSelection {
+  presetId?: string;
+  lines?: string[];
+}
+
+/**
+ * Reads a stored or supplied selection as the stored shape: a preset
+ * id only when a non-empty string, rule lines only when strings, and
+ * {} when nothing usable remains, so an empty filter changes nothing.
+ */
+export function normalizeContentFilterSelection(
+  value: unknown,
+): ContentFilterSelection {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return {};
+  }
+  const record = value as Record<string, unknown>;
+  const lines = Array.isArray(record.lines)
+    ? record.lines.filter((line): line is string => typeof line === "string")
+    : [];
+  const presetId =
+    typeof record.presetId === "string" && record.presetId !== ""
+      ? record.presetId
+      : undefined;
+  return {
+    ...(presetId ? { presetId } : {}),
+    ...(lines.length > 0 ? { lines } : {}),
+  };
+}
+
+/**
  * What presetsFor reads: a ruleset id on its own, a package config
  * (`{ id, name, ... }`), or a loaded Datasworn package or rules-store
  * object whose tagged content says which presets exist.

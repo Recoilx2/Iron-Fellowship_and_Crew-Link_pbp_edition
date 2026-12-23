@@ -2,6 +2,7 @@ import { getSupabaseClient } from "config/supabase.config";
 import { createApiFunction } from "api-calls/createApiFunction";
 import {
   PLAYSETS_TABLE,
+  PLAYSET_ROW_COLUMNS,
   readPlaysetRow,
   type PlaysetTableRow,
 } from "./_getRef";
@@ -30,7 +31,7 @@ export const createPlayset = createApiFunction<
   const { data, error } = await client
     .from(PLAYSETS_TABLE)
     .insert({ name, creator: uid })
-    .select("id,name,creator,description,introduction,created_at,updated_at")
+    .select(PLAYSET_ROW_COLUMNS)
     .single();
   if (error) {
     throw error;

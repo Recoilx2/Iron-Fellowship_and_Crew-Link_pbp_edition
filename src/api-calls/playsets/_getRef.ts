@@ -10,6 +10,10 @@
  */
 
 import { definedColumns } from "api-calls/definedColumns";
+import {
+  normalizeContentFilterSelection,
+  type ContentFilterSelection,
+} from "functions/contentFilter";
 import { isNumberOrNull } from "functions/isNumberOrNull";
 import { isRecord } from "functions/isRecord";
 import {
@@ -21,6 +25,20 @@ import type { RandomTableRow } from "../../../supabase/functions/shared/randomTa
 
 export const PLAYSETS_TABLE = "playsets";
 
+/** The playsets-row columns every read selects. */
+export const PLAYSET_ROW_COLUMNS =
+  "id,name,creator,description,introduction,content_filter,created_at,updated_at";
+
+/**
+ * A playset's content filter (#375): the selection shape campaigns
+ * carry (#374), so starting a campaign from the playset copies it
+ * across (#488). It hides matching ruleset content in pickers only;
+ * content a character already has is never filtered (decision #396).
+ * Reads normalize through normalizeContentFilterSelection, so a row
+ * read without the column (an older select) also reads as {}.
+ */
+export type PlaysetContentFilter = ContentFilterSelection;
+
 /** One row of the playsets table (#389). */
 export interface PlaysetTableRow {
   id: string;
@@ -28,6 +46,7 @@ export interface PlaysetTableRow {
   creator: string | null;
   description: string;
   introduction: string;
+  content_filter: PlaysetContentFilter;
   created_at: string;
   updated_at: string;
 }
@@ -37,8 +56,16 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
   if (!isRecord(value)) {
     return undefined;
   }
-  const { id, name, creator, description, introduction, created_at, updated_at } =
-    value;
+  const {
+    id,
+    name,
+    creator,
+    description,
+    introduction,
+    content_filter,
+    created_at,
+    updated_at,
+  } = value;
   if (typeof id !== "string" || typeof name !== "string") {
     return undefined;
   }
@@ -57,6 +84,7 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
     creator: creator as string | null,
     description,
     introduction,
+    content_filter: normalizeContentFilterSelection(content_filter),
     created_at,
     updated_at,
   };

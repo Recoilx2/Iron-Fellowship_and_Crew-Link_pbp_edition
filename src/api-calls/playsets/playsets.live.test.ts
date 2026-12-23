@@ -60,7 +60,7 @@ describe.skipIf(!config)("playsets table", () => {
   async function readRowAsAdmin(id: string) {
     const { data } = await adminClient(cfg)
       .from("playsets")
-      .select("id,name,creator,description,introduction")
+      .select("id,name,creator,description,introduction,content_filter")
       .eq("id", id)
       .maybeSingle();
     return data;
@@ -189,6 +189,73 @@ describe.skipIf(!config)("playsets table", () => {
     expect(await readRowAsAdmin(inserted.id)).toMatchObject({
       introduction: "A new opening.",
     });
+  });
+
+  it("lets only the creator save the content filter, and every signed-in user reads it", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const reader = track(await createPerson(cfg, "reader"));
+
+    const { data: inserted, error: insertError } = await creator.client
+      .from("playsets")
+      .insert({ name: "Filtered Playset", creator: creator.userId })
+      .select()
+      .single();
+    expect(insertError).toBeNull();
+    rowIds.push(inserted.id);
+    expect(await readRowAsAdmin(inserted.id)).toMatchObject({
+      content_filter: {},
+    });
+
+    const filter = {
+      presetId: "no-supernatural",
+      lines: [
+        "!asset:** [sundered_isles.supernatural=true]",
+        "oracle_rollable:** [_core.technological=true]",
+      ],
+    };
+
+    // Another signed-in user reads no filter yet and cannot set one,
+    // directly or through the playsets API call the page uses.
+    const readerRead = await reader.client
+      .from("playsets")
+      .select("id,content_filter")
+      .eq("id", inserted.id)
+      .maybeSingle();
+    expect(readerRead.data).toMatchObject({ content_filter: {} });
+
+    const readerUpdate = await reader.client
+      .from("playsets")
+      .update({ content_filter: filter })
+      .eq("id", inserted.id)
+      .select();
+    expect(readerUpdate.data).toEqual([]);
+
+    await signSingletonInAs(reader);
+    await expect(
+      updatePlayset({ playsetId: inserted.id, contentFilter: filter })
+    ).rejects.toThrow();
+    expect(await readRowAsAdmin(inserted.id)).toMatchObject({
+      content_filter: {},
+    });
+
+    // The creator's save lands through the API call, and another
+    // signed-in user then reads the preset id and rule lines back.
+    await signSingletonInAs(creator);
+    const updated = await updatePlayset({
+      playsetId: inserted.id,
+      contentFilter: filter,
+    });
+    expect(updated.content_filter).toEqual(filter);
+    expect(await readRowAsAdmin(inserted.id)).toMatchObject({
+      content_filter: filter,
+    });
+
+    const readerReadAfter = await reader.client
+      .from("playsets")
+      .select("content_filter")
+      .eq("id", inserted.id)
+      .maybeSingle();
+    expect(readerReadAfter.data?.content_filter).toEqual(filter);
   });
 
   it("refuses a signed-out caller and a row naming another creator", { timeout: 60000 }, async () => {

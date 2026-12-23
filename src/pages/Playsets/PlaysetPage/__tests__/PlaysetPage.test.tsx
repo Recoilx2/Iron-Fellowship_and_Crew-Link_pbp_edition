@@ -152,6 +152,7 @@ function playsetRow(overrides: Record<string, unknown> = {}) {
     creator: "me",
     description: "A starter world.",
     introduction: "Welcome to the opening.",
+    content_filter: {},
     created_at: "2026-12-20T00:00:00.000Z",
     updated_at: "2026-12-20T00:00:00.000Z",
     ...overrides,

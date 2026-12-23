@@ -2,12 +2,16 @@ import { Box, Stack, TextField, Typography } from "@mui/material";
 import { useState } from "react";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { MarkdownEditor } from "components/shared/RichTextEditor/MarkdownEditor";
-import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
+import type {
+  PlaysetContentFilter,
+  PlaysetTableRow,
+} from "api-calls/playsets/_getRef";
 import { PlaysetLocations } from "./PlaysetLocations";
 import { PlaysetNPCs } from "./PlaysetNPCs";
 import { PlaysetLore } from "./PlaysetLore";
 import { PlaysetRandomTables } from "./PlaysetRandomTables";
 import { PlaysetPlotSteps } from "./PlaysetPlotSteps";
+import { PlaysetContentFilters } from "./PlaysetContentFilters";
 
 export interface PlaysetContentProps {
   playset: PlaysetTableRow;
@@ -16,6 +20,7 @@ export interface PlaysetContentProps {
     name?: string;
     description?: string;
     introduction?: string;
+    contentFilter?: PlaysetContentFilter;
   }) => void;
 }
 
@@ -26,9 +31,9 @@ export interface PlaysetContentProps {
  * the introduction through the Markdown editor saving on blur (the
  * name is edited in the header). Below the introduction, the creator
  * alone sees the Locations section (#363), the NPCs section (#364)
- * the Lore section (#365), the Random tables section (#366) and the
- * Plot steps section (#367). Later tickets add one section each
- * below the introduction.
+ * the Lore section (#365), the Random tables section (#366), the
+ * Plot steps section (#367) and the Content filters section (#375).
+ * Later tickets add one section each below the introduction.
  */
 export function PlaysetContent(props: PlaysetContentProps) {
   const { playset, isCreator, onUpdate } = props;
@@ -96,6 +101,12 @@ export function PlaysetContent(props: PlaysetContentProps) {
       {isCreator && <PlaysetLore playsetId={playset.id} />}
       {isCreator && <PlaysetRandomTables playsetId={playset.id} />}
       {isCreator && <PlaysetPlotSteps playsetId={playset.id} />}
+      {isCreator && (
+        <PlaysetContentFilters
+          contentFilter={playset.content_filter}
+          onSave={(contentFilter) => onUpdate({ contentFilter })}
+        />
+      )}
     </Stack>
   );
 }

@@ -10,6 +10,7 @@ import {
 } from "api-calls/campaign/_campaign.type";
 import { DocumentUpdate } from "api-calls/helpers.type";
 import type { CharacterRow } from "api-calls/character/_getRef";
+import { normalizeContentFilterSelection } from "functions/contentFilter";
 
 /**
  * Identifiers and row mapping for campaigns and their roster. The data layer
@@ -82,23 +83,8 @@ function sorted<T>(values: T[]): T[] {
 function contentFilterFromRow(
   value: CampaignContentFilter | undefined,
 ): CampaignContentFilter | undefined {
-  if (!value || typeof value !== "object") {
-    return undefined;
-  }
-  const lines = Array.isArray(value.lines)
-    ? value.lines.filter((line): line is string => typeof line === "string")
-    : [];
-  const presetId =
-    typeof value.presetId === "string" && value.presetId !== ""
-      ? value.presetId
-      : undefined;
-  if (!presetId && lines.length === 0) {
-    return undefined;
-  }
-  return {
-    ...(presetId ? { presetId } : {}),
-    ...(lines.length > 0 ? { lines } : {}),
-  };
+  const filter = normalizeContentFilterSelection(value);
+  return filter.presetId || filter.lines ? filter : undefined;
 }
 
 /**

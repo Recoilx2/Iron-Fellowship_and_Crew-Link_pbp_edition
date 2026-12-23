@@ -1,5 +1,6 @@
 import { Themes } from "providers/ThemeProvider/themes/theme.types";
 import { LegacyTrack } from "types/LegacyTrack.type";
+import type { ContentFilterSelection } from "functions/contentFilter";
 
 export enum CampaignType {
   Solo = "solo",
@@ -13,10 +14,7 @@ export enum CampaignType {
  * content from pickers only; content a character already has is never
  * filtered (decision #396).
  */
-export interface CampaignContentFilter {
-  presetId?: string;
-  lines?: string[];
-}
+export type CampaignContentFilter = ContentFilterSelection;
 
 export interface CampaignDocument {
   name: string;
