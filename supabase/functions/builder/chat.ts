@@ -66,7 +66,7 @@ import {
 import {
   READ_DOCUMENT_TOOL,
   isImageDocumentId,
-  playsetBuilderDocumentFolder,
+  playsetDocumentFolder,
   readDocumentPiece,
 } from "./documents.ts";
 import {
@@ -545,7 +545,7 @@ export async function handleChat(
     : [PROPOSE_PLAYSET_ITEM_TOOL, READ_DOCUMENT_TOOL];
   const documentFolder = ruleset
     ? ruleset.id
-    : playsetBuilderDocumentFolder(playset?.id ?? "");
+    : playsetDocumentFolder(playset?.id ?? "");
 
   const upstreamAbort = new AbortController();
   const onClientAbort = (): void => upstreamAbort.abort();

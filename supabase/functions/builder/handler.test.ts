@@ -18,7 +18,7 @@ import {
   type BuilderEnv,
   type UpstreamFetch,
 } from "./handler";
-import { trimHistoryToContextLimit } from "./summary";
+import { buildPlaysetSummary, trimHistoryToContextLimit } from "./summary";
 import { RULESET_SETTINGS } from "../shared/rulesetChanges";
 import { mintRs256, testJwks } from "../gm-assistant/testTokens";
 
@@ -184,6 +184,8 @@ interface FakeOptions {
   playsetLocations?: Array<Record<string, unknown>>;
   playsetNpcs?: Array<Record<string, unknown>>;
   playsetLore?: Array<Record<string, unknown>>;
+  /** Status for the playset_locations read (#378); non-200 refuses the turn. */
+  playsetLocationsStatus?: number;
   storedSettings?: Record<string, unknown>;
   history?: Array<{ role: string; content: string }>;
   savedModel?: string | null;
@@ -286,7 +288,9 @@ function makeFake(options: FakeOptions = {}): {
       }
       // The playset's items (#378): the summary reads their names only.
       if (url.includes("/playset_locations?")) {
-        return Response.json(options.playsetLocations ?? []);
+        return Response.json(options.playsetLocations ?? [], {
+          status: options.playsetLocationsStatus ?? 200,
+        });
       }
       if (url.includes("/playset_npcs?")) {
         return Response.json(options.playsetNpcs ?? []);
@@ -1963,6 +1967,76 @@ describe("builder chat playset proposals (#378)", () => {
       { error: "Document not found." },
     ]);
     expect(storageCalls(calls)).toHaveLength(0);
+  });
+
+  it("refuses the turn when the playset's items cannot be read", async () => {
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      playsetLocationsStatus: 500,
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Set up the vale.",
+        targetKind: "playset",
+      }),
+    );
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("lists no line for a blank item name and none yet for an empty kind", () => {
+    const summary = buildPlaysetSummary(
+      { id: PLAYSET_ID, name: "Sunken Vale" },
+      { locations: ["  ", "Lantern Market"], npcs: [], lore: [" "] },
+    );
+    expect(summary).toContain("- Lantern Market");
+    expect(summary).not.toContain("- \n");
+    expect(summary).toContain("NPCs:\n- none yet");
+    expect(summary).toContain("Lore:\n- none yet");
+  });
+
+  it("saves a playset proposal whose arguments are not JSON as invalid", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: [],
+      chatToolCalls: [
+        { name: "propose_playset_item", arguments: "{not json" },
+      ],
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: "invalid-proposal",
+      messageId: "saved-message-2",
+      change: "{not json",
+    });
+    expect(String((events[0] as { problem?: unknown }).problem)).toContain(
+      "propose_playset_item",
+    );
+    expect(String((events[0] as { problem?: unknown }).problem)).toContain(
+      "not valid JSON",
+    );
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "invalid",
+      proposal: { change: "{not json" },
+    });
+  });
+
+  it("saves a playset proposal with no arguments as invalid", async () => {
+    const { events } = await runPlaysetChat({
+      chatChunks: [],
+      chatToolCalls: [{ name: "propose_playset_item", arguments: "" }],
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: "invalid-proposal",
+      change: "",
+    });
+    expect(String((events[0] as { problem?: unknown }).problem)).toContain(
+      "had no arguments",
+    );
   });
 });
 

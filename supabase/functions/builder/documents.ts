@@ -86,7 +86,7 @@ function paragraphCutInLastTenth(
 
 /**
  * True when a document id names an image file (PNG, JPEG or WebP, the
- * playset builder's image types, #377): an image is not a text
+ * builder for a playset's image types, #377): an image is not a text
  * document piece, and `read_document` never serves one as text —
  * images reach the model in a later ticket (#382).
  */
@@ -95,7 +95,7 @@ export function isImageDocumentId(documentId: string): boolean {
 }
 
 /** The folder segment a playset's builder documents sit under (#359). */
-export function playsetBuilderDocumentFolder(playsetId: string): string {
+export function playsetDocumentFolder(playsetId: string): string {
   return `playset-${playsetId}`;
 }
 
@@ -122,16 +122,7 @@ export function isOwnBuilderDocumentId(
   );
 }
 
-/** True exactly for a ruleset document id (see `isOwnBuilderDocumentId`). */
-export function isOwnRulesetDocumentId(
-  documentId: unknown,
-  userId: string,
-  rulesetId: string,
-): documentId is string {
-  return isOwnBuilderDocumentId(documentId, userId, rulesetId);
-}
-
-/**
+{}/**
  * The pieces of one stored document, or null when it cannot be read
  * as the caller. The read rides the caller's JWT to the storage API,
  * so the bucket rules answer for anything this module missed.
