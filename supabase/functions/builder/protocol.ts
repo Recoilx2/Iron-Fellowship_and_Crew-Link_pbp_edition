@@ -10,6 +10,7 @@
  * import of the shared change shape below, erased at runtime.
  */
 import type { RulesetChange } from "../shared/rulesetChanges.ts";
+import type { PlaysetProposal } from "../shared/playsetProposals.ts";
 
 // -- Routes ----------------------------------------------------------------
 
@@ -64,17 +65,30 @@ export function isBuilderTargetKind(
 export const PROPOSE_CHANGE_TOOL_NAME = "propose_change";
 
 /**
+ * The tool the builder offers the model for proposing one playset
+ * item (#378, #393): its arguments are one NPC, location, lore,
+ * random table, plot step or introduction proposal (the shared
+ * `PlaysetProposal` shape). Only a playset target is
+ * offered it; a ruleset target is offered `propose_change` instead.
+ * The server checks every call against the shared shape check before
+ * anything is shown, exactly as it checks a ruleset change.
+ */
+export const PROPOSE_PLAYSET_ITEM_TOOL_NAME = "propose_playset_item";
+
+/**
  * A proposal as saved on its `builder_messages` row (the row's
  * `proposal` jsonb, with `proposal_state` beside it): the change the
  * model proposed, plus — for a proposal the server checked and refused,
  * saved `invalid` — the problem its check named. A pending proposal's
- * saved change is the checked `RulesetChange`; an invalid one's change
- * is whatever the tool call carried (possibly not a change at all),
- * kept so the card can show what was refused.
+ * saved change is the checked `RulesetChange` for a ruleset target,
+ * or the checked `PlaysetProposal` for a playset target (#378); an
+ * invalid one's change is whatever the tool call carried (possibly
+ * not a change or an item at all), kept so the card can show what was
+ * refused.
  */
 export interface BuilderSavedProposal {
-  // A pending proposal's change is a `RulesetChange`; an invalid
-  // one's is whatever the tool call carried.
+  // A pending proposal's change is a `RulesetChange` or a
+  // `PlaysetProposal`; an invalid one's is whatever the tool call carried.
   change: unknown;
   problem?: string;
 }
@@ -83,11 +97,13 @@ export interface BuilderSavedProposal {
  * The stream events of one chat reply, as `data:` payloads beside the
  * plain `{ content }` text chunks the shared streaming client reads:
  *
- * - `proposal` — one checked, valid `propose_change` call, saved
- *   `pending` on the message `messageId` names (null when that save
- *   failed, so the card cannot be applied from the stream).
- * - `invalid-proposal` — one `propose_change` call the check refused,
- *   saved `invalid` with its `problem`.
+ * - `proposal` — one checked, valid proposal call (`propose_change`
+ *   for a ruleset target, `propose_playset_item` for a playset target,
+ *   whose checked item rides as `change`), saved `pending` on the
+ *   message `messageId` names (null when that save failed, so the
+ *   card cannot be applied from the stream).
+ * - `invalid-proposal` — one proposal call the check refused, saved
+ *   `invalid` with its `problem`.
  * - `error` — a follow-up model call in the document-reading loop
  *   failed after the stream had already opened (#591): the HTTP status
  *   can no longer change, so the failure rides the stream with the
@@ -106,7 +122,7 @@ export type BuilderStreamEvent =
   | {
       type: "proposal";
       messageId: string | null;
-      change: RulesetChange;
+      change: RulesetChange | PlaysetProposal;
     }
   | {
       type: "invalid-proposal";

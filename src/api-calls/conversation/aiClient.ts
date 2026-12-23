@@ -20,6 +20,11 @@ import {
 export interface ConversationModelOption {
   id: string;
   contextTokens: number;
+  /**
+   * Whether the server config marks this model as taking images
+   * (#382); absent on lists that never say, true only when marked.
+   */
+  supportsImages?: boolean;
 }
 
 export interface ConversationModelsResult {
@@ -182,7 +187,11 @@ export async function fetchConversationModels(args: {
   }
   const parsed = (await response.json()) as {
     endpointHost?: unknown;
-    models?: Array<{ id?: unknown; context_tokens?: unknown }>;
+    models?: Array<{
+      id?: unknown;
+      context_tokens?: unknown;
+      supports_images?: unknown;
+    }>;
   };
   const models = Array.isArray(parsed.models) ? parsed.models : [];
   return {
@@ -198,6 +207,7 @@ export async function fetchConversationModels(args: {
           typeof entry.context_tokens === "number" && entry.context_tokens > 0
             ? Math.trunc(entry.context_tokens)
             : 8192,
+        supportsImages: entry.supports_images === true,
       })),
   };
 }

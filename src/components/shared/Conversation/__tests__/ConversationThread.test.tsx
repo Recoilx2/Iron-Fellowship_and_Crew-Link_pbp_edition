@@ -279,4 +279,36 @@ describe("shared ConversationModelPicker", () => {
 
     expect(onChange).toHaveBeenCalledWith("cheap-model");
   });
+
+  it("marks a model the server says takes images, keeping its value bare (#382)", async () => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <ConversationModelPicker
+            models={[
+              { id: "cheap-model" },
+              { id: "vision-model", supportsImages: true },
+            ]}
+            value={"cheap-model"}
+            onChange={() => undefined}
+          />
+        </ThemeProvider>
+      );
+    });
+    await flush();
+
+    const options = [...container.querySelectorAll("option")].map(
+      (option) => ({
+        value: option.value,
+        text: option.textContent,
+      })
+    );
+    expect(options).toEqual([
+      { value: "cheap-model", text: "cheap-model" },
+      { value: "vision-model", text: "vision-model (images)" },
+    ]);
+  });
 });

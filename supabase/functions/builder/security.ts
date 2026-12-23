@@ -17,7 +17,11 @@
  */
 import type { BuilderEnv, UpstreamFetch } from "./env.ts";
 import { postgrest } from "../_shared/ai/postgrest.ts";
-import type { BuilderRulesetForSummary } from "./summary.ts";
+import type {
+  BuilderPlaysetItemNames,
+  BuilderRulesetForSummary,
+} from "./summary.ts";
+import { listUploadedPlaysetImageNames } from "./documents.ts";
 
 /** One rulesets catalogue row, as the builder reads it. */
 export interface BuilderRulesetRow extends BuilderRulesetForSummary {
@@ -138,4 +142,106 @@ export async function readCreatorPlayset(
   const row = await readPlayset(env, callerToken, playsetId, fetchImpl);
   if (!row || row.creator !== userId) return null;
   return row;
+}
+
+/**
+ * The names in one playset items table, in the order rows come back:
+ * the `name` column for locations, NPCs, lore and random tables,
+ * the `title` column for plot steps.
+ */
+async function readPlaysetItemNamesFrom(
+  env: BuilderEnv,
+  callerToken: string,
+  table: string,
+  column: string,
+  playsetId: string,
+  fetchImpl: UpstreamFetch,
+): Promise<string[] | null> {
+  const { status, rows } = await postgrest(
+    env,
+    callerToken,
+    `${table}?playset_id=eq.${encodeURIComponent(playsetId)}&select=${column}`,
+    fetchImpl,
+  );
+  if (status !== 200) return null;
+  return rows.flatMap((row) =>
+    typeof row[column] === "string" ? [row[column] as string] : [],
+  );
+}
+
+/**
+ * The playset's location, NPC and lore names, random table names
+ * and plot step titles (#378, #393), read with the caller's JWT so
+ * the items' creator-only rules stay the gate; null when any read
+ * fails, for the caller to refuse as a failed read — never a
+ * partial summary passed off as the playset's.
+ */
+export async function readPlaysetItemNames(
+  env: BuilderEnv,
+  callerToken: string,
+  playsetId: string,
+  fetchImpl: UpstreamFetch,
+  userId: string,
+): Promise<BuilderPlaysetItemNames | null> {
+  const [locations, npcs, lore, randomTables, plotSteps, uploadedImages] =
+    await Promise.all([
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_locations",
+      "name",
+      playsetId,
+      fetchImpl,
+    ),
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_npcs",
+      "name",
+      playsetId,
+      fetchImpl,
+    ),
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_lore",
+      "name",
+      playsetId,
+      fetchImpl,
+    ),
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_random_tables",
+      "name",
+      playsetId,
+      fetchImpl,
+    ),
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_plot_steps",
+      "title",
+      playsetId,
+      fetchImpl,
+    ),
+      listUploadedPlaysetImageNames(
+        env,
+        callerToken,
+        fetchImpl,
+        userId,
+        playsetId,
+      ),
+    ]);
+  if (
+    locations === null ||
+    npcs === null ||
+    lore === null ||
+    randomTables === null ||
+    plotSteps === null ||
+    uploadedImages === null
+  ) {
+    return null;
+  }
+  return { locations, npcs, lore, randomTables, plotSteps, uploadedImages };
 }

@@ -58,6 +58,12 @@ export interface BuilderMessageDocument {
    */
   proposal: unknown;
   proposalState: BuilderProposalState | null;
+  /**
+   * The creator's edited version of the proposal (#381), saved while
+   * the proposal is pending; null until they save an edit. When
+   * carried, it is the version the card shows and Apply sends.
+   */
+  editedProposal: unknown;
   createdAt: string;
 }
 
