@@ -655,6 +655,38 @@ describe("builder handler access", () => {
       body.tools as Array<{ function?: { name?: unknown } }> | undefined
     )?.map((tool) => tool.function?.name);
     expect(toolNames).toEqual(["propose_playset_item", "read_document"]);
+    // The offered proposal tool names every kind the shared check
+    // accepts (#393), with the new kinds' fields beside the old —
+    // the model can only propose what this schema offers it.
+    const proposalTool = (
+      body.tools as Array<{
+        function?: {
+          name?: unknown;
+          parameters?: {
+            properties?: Record<string, { enum?: unknown }>;
+          };
+        };
+      }> | undefined
+    )?.find((tool) => tool.function?.name === "propose_playset_item");
+    const proposalProperties = proposalTool?.function?.parameters?.properties;
+    expect(proposalProperties?.kind?.enum).toEqual([
+      "npc",
+      "location",
+      "lore",
+      "random-table",
+      "plot-step",
+      "introduction",
+    ]);
+    expect(Object.keys(proposalProperties ?? {})).toEqual(
+      expect.arrayContaining([
+        "dieSize",
+        "rows",
+        "title",
+        "summary",
+        "details",
+        "introduction",
+      ]),
+    );
     expect(JSON.stringify(body.messages)).toContain("Sunken Vale");
     expect(JSON.stringify(body.messages)).not.toContain("Frontier Voyages");
     // The creator's message and the reply are both saved.

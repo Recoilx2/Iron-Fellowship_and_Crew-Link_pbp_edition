@@ -185,6 +185,15 @@ describe("checkPlaysetProposal (#378)", () => {
     expect(problemOf(result)).toContain("introduction");
   });
 
+  it("refuses a voice on an introduction proposal (#393)", () => {
+    const result = checkPlaysetProposal({
+      ...introductionProposal,
+      voice: "Low and unhurried.",
+    });
+    expect(problemOf(result)).toContain("an introduction");
+    expect(problemOf(result)).toContain("voice");
+  });
+
   it("names a non-object proposal", () => {
     const result = checkPlaysetProposal(["npc"]);
     expect(problemOf(result)).toContain("object");

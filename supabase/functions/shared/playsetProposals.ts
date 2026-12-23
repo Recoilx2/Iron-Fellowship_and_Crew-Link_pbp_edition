@@ -220,14 +220,15 @@ function otherKindFieldProblem(
   kind: PlaysetProposalKind,
   value: Record<string, unknown>,
 ): string | null {
+  const article = kind === "introduction" ? "an" : "a";
   if (value.voice !== undefined) {
-    return `a ${kind} proposal has no voice`;
+    return `${article} ${kind} proposal has no voice`;
   }
   if (value.gmDetails !== undefined) {
-    return `a ${kind} proposal has no gmDetails`;
+    return `${article} ${kind} proposal has no gmDetails`;
   }
   if (value.notes !== undefined) {
-    return `a ${kind} proposal has no notes`;
+    return `${article} ${kind} proposal has no notes`;
   }
   return null;
 }
