@@ -43,6 +43,44 @@ export async function uploadPlaysetImageFile(
   return shrunk.name;
 }
 
+const IMAGE_CONTENT_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  avif: "image/avif",
+  bmp: "image/bmp",
+  ico: "image/x-icon",
+};
+
+/**
+ * Uploads one image's bytes as stored, with no shrinking (#386
+ * playset import): the export's files were already shrunk when first
+ * uploaded, so the importer stores them again whole under the new
+ * item, with the content type its filename extension names.
+ */
+export async function uploadPlaysetImageBytes(
+  playsetId: string,
+  itemId: string,
+  filename: string,
+  bytes: Uint8Array
+): Promise<void> {
+  const extension = filename.split(".").pop()?.toLowerCase() ?? "";
+  const contentType = IMAGE_CONTENT_TYPES[extension];
+  const path = playsetImageFilePath(playsetId, itemId, filename);
+  const { error } = await getSupabaseClient()
+    .storage.from(PLAYSET_IMAGES_BUCKET)
+    .upload(path, new Blob([bytes], contentType ? { type: contentType } : undefined), {
+      upsert: true,
+      ...(contentType ? { contentType } : {}),
+    });
+  if (error) {
+    throw error;
+  }
+}
+
 /** Downloads one stored image as a blob, with the creator's own token. */
 async function downloadPlaysetImageBlob(
   playsetId: string,
