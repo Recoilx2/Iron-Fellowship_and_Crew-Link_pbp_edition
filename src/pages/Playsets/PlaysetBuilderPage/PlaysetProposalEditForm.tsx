@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ChangeEvent } from "react";
 import { Alert, Button, Stack, TextField } from "@mui/material";
 import {
   checkPlaysetProposal,
@@ -221,6 +221,22 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
     return candidate;
   };
 
+  /**
+   * One random table row field's change handler: the value is read
+   * synchronously, before the state updater runs, so a deferred
+   * update cannot outlive the event.
+   */
+  const rowFieldChange =
+    (index: number, field: "low" | "high" | "result") =>
+    (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const value = event.currentTarget.value;
+      setTableRows((previous) =>
+        previous.map((item, itemIndex) =>
+          itemIndex === index ? { ...item, [field]: value } : item
+        )
+      );
+    };
+
   const save = async (): Promise<void> => {
     setProblem(null);
     const checked = checkPlaysetProposal(editedProposal());
@@ -267,41 +283,20 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
                 label={`Row ${index + 1} low`}
                 value={row.low}
                 size={"small"}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  setTableRows((previous) =>
-                    previous.map((item, itemIndex) =>
-                      itemIndex === index ? { ...item, low: value } : item
-                    )
-                  );
-                }}
+                onChange={rowFieldChange(index, "low")}
               />
               <TextField
                 label={`Row ${index + 1} high`}
                 value={row.high}
                 size={"small"}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  setTableRows((previous) =>
-                    previous.map((item, itemIndex) =>
-                      itemIndex === index ? { ...item, high: value } : item
-                    )
-                  );
-                }}
+                onChange={rowFieldChange(index, "high")}
               />
               <TextField
                 label={`Row ${index + 1} result`}
                 value={row.result}
                 size={"small"}
                 fullWidth
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
-                  setTableRows((previous) =>
-                    previous.map((item, itemIndex) =>
-                      itemIndex === index ? { ...item, result: value } : item
-                    )
-                  );
-                }}
+                onChange={rowFieldChange(index, "result")}
               />
             </Stack>
           ))}
@@ -365,12 +360,10 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
           fullWidth
           multiline
           minRows={1}
-          onChange={(event) =>
-            setGmValues((previous) => ({
-              ...previous,
-              [field]: event.currentTarget.value,
-            }))
-          }
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            setGmValues((previous) => ({ ...previous, [field]: value }));
+          }}
         />
       ))}
       {fieldEntries.map((entry, index) => (
@@ -380,15 +373,14 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
           value={entry.value}
           size={"small"}
           fullWidth
-          onChange={(event) =>
+          onChange={(event) => {
+            const value = event.currentTarget.value;
             setFieldEntries((previous) =>
               previous.map((item, itemIndex) =>
-                itemIndex === index
-                  ? { ...item, value: event.currentTarget.value }
-                  : item
+                itemIndex === index ? { ...item, value } : item
               )
-            )
-          }
+            );
+          }}
         />
       ))}
       {(proposal.kind === "npc" ||

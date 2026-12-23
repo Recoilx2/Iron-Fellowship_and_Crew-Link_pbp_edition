@@ -347,6 +347,13 @@ test.describe("editing playset builder table, plot step and introduction proposa
     await expect(reloadedIntroductionCard).not.toContainText(
       proposedIntroduction
     );
+    // The applied plot step card likewise still shows its edited
+    // title after the reload.
+    const reloadedPlotStep = page
+      .getByRole("region", { name: "Builder proposal" })
+      .filter({ hasText: editedPlotTitle });
+    await expect(reloadedPlotStep).toContainText("Applied");
+    await expect(reloadedPlotStep).not.toContainText(proposedPlotTitle);
     await reloadedIntroductionCard
       .getByRole("button", { name: "Apply proposal" })
       .click();

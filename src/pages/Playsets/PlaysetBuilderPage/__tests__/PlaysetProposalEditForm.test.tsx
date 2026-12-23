@@ -204,6 +204,29 @@ describe("PlaysetProposalEditForm", () => {
     });
   });
 
+  it("refuses a random table edit with an overlap, naming it (#489)", async () => {
+    const { view, onSave } = renderForm({
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [
+        { low: 1, high: 3, result: "Calm" },
+        { low: 4, high: 6, result: "Storm" },
+      ],
+    });
+
+    setFieldValue(fieldByLabel(view, "Row 2 low"), "3");
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(view.textContent).toContain(
+      "Overlap in ranges: range 3-6 overlaps the ranges before it."
+    );
+  });
+
   it("refuses a plot step edit with no title, naming the problem, then hands a sound edit to the host (#489)", async () => {
     const { view, onSave } = renderForm({
       kind: "plot-step",
