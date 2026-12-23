@@ -269,6 +269,91 @@ describe("PlaysetProposalCard", () => {
     expect(hasButton(view, "Dismiss")).toBe(true);
   });
 
+  function fieldByLabel(view: HTMLElement, label: string): HTMLElement | null {
+    const labels = [...view.querySelectorAll("label")];
+    const match = labels.find((l) => l.textContent === label);
+    if (!match) return null;
+    const id = match.htmlFor;
+    return id
+      ? view.querySelector(`[id='${id}']`)
+      : (match.parentElement?.querySelector("input, textarea") ?? null);
+  }
+
+  function setFieldValue(field: HTMLElement | null, value: string) {
+    if (!field) throw new Error("field not found");
+    const proto =
+      field.tagName === "TEXTAREA"
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    setter?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function clickButton(view: HTMLElement, label: string) {
+    const button = [...view.querySelectorAll("button")].find(
+      (entry) => entry.getAttribute("aria-label") === label
+    );
+    if (!button) throw new Error(`button ${label} not found`);
+    act(() => {
+      button.click();
+    });
+  }
+
+  it("offers Edit on a pending NPC proposal and hands the saved edit to the host (#381)", async () => {
+    const onEdit = vi.fn(async () => undefined);
+    const view = renderCard({
+      proposal: {
+        kind: "npc",
+        name: "Miri Tidewalker",
+        voice: "Low and quick",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      onEdit,
+    });
+
+    expect(hasButton(view, "Edit")).toBe(true);
+    clickButton(view, "Edit proposal");
+    setFieldValue(fieldByLabel(view, "Name"), "Miri of the Tide Gate");
+    clickButton(view, "Save edited proposal");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onEdit).toHaveBeenCalledWith({
+      kind: "npc",
+      name: "Miri of the Tide Gate",
+      voice: "Low and quick",
+    });
+  });
+
+  it("offers no Edit on a pending random table proposal or an applied NPC proposal (#381, #489)", () => {
+    const table = renderCard({
+      proposal: {
+        kind: "random-table",
+        name: "Harbour weather",
+        dieSize: 6,
+        rows: [{ low: 1, high: 6, result: "Calm" }],
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      onEdit: vi.fn(),
+    });
+    expect(hasButton(table, "Edit")).toBe(false);
+
+    const applied = renderCard({
+      proposal: { kind: "npc", name: "Applied ferryman" },
+      state: { status: "applied" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      onEdit: vi.fn(),
+    });
+    expect(hasButton(applied, "Edit")).toBe(false);
+  });
+
   it("shows a pending proposal's refusal on the card while it stays pending", () => {
     const view = renderCard({
       proposal: { kind: "lore", name: "Refused lore" },

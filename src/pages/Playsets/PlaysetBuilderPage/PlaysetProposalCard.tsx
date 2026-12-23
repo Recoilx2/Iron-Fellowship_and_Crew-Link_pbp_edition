@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Alert, Button, Stack, Typography } from "@mui/material";
 import {
   ProposalCardField,
@@ -9,6 +10,10 @@ import {
   type PlaysetProposal,
 } from "../../../../supabase/functions/shared/playsetProposals";
 import { PLAYSET_PROPOSAL_KIND_LABELS } from "./playsetProposalKindLabels";
+import {
+  PlaysetProposalEditForm,
+  type EditablePlaysetProposal,
+} from "./PlaysetProposalEditForm";
 
 /**
  * The preview card for one playset builder proposal (#379): given the
@@ -18,11 +23,16 @@ import { PLAYSET_PROPOSAL_KIND_LABELS } from "./playsetProposalKindLabels";
  * while the proposal is pending. A random table, plot step or
  * introduction proposal (#393) previews its name and rows, its title
  * with summary and details, or its text; applying those three kinds
- * goes through the same apply function (#380). The
+ * goes through the same apply function (#380). A pending NPC,
+ * location or lore proposal also offers Edit (#381): its form
+ * replaces the preview until the edited version is saved through
+ * the host's callback, and Apply then sends that edited version;
+ * the other kinds' forms are #489. The
  * card itself writes nothing:
- * Apply and Dismiss are the host's callbacks, wired by
+ * Apply, Dismiss and Edit are the host's callbacks, wired by
  * `usePlaysetProposalActions` to the creator-only apply function
- * (#379's `apply_playset_proposal`) and the saved proposal state.
+ * (#379's `apply_playset_proposal`), the saved edited version and
+ * the saved proposal state.
  *
  * A server-marked invalid proposal, and one whose saved shape the
  * shared check (#378) cannot read, render as error cards naming the
@@ -42,6 +52,12 @@ export interface PlaysetProposalCardProps {
   state: ProposalCardState;
   onApply?: () => void;
   onDismiss?: () => void;
+  /**
+   * Saves this proposal's edited version (#381). Offered only on a
+   * pending NPC, location or lore proposal; a refusal rejects, so
+   * the form stays open showing why.
+   */
+  onEdit?: (edited: EditablePlaysetProposal) => void | Promise<void>;
 }
 
 /** The GM details field labels for one kind, in reading order. */
@@ -168,7 +184,8 @@ function ProposalPreview(props: { proposal: PlaysetProposal }) {
 }
 
 export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
-  const { proposal, state, onApply, onDismiss } = props;
+  const { proposal, state, onApply, onDismiss, onEdit } = props;
+  const [editing, setEditing] = useState(false);
   const checked = checkPlaysetProposal(proposal);
   const eyebrow =
     "proposal" in checked
@@ -215,6 +232,27 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
   }
 
   const pending = state.status === "pending";
+  const editableProposal =
+    checked.proposal.kind === "npc" ||
+    checked.proposal.kind === "location" ||
+    checked.proposal.kind === "lore"
+      ? checked.proposal
+      : undefined;
+  const canEdit = pending && Boolean(onEdit) && editableProposal !== undefined;
+  if (canEdit && editing && editableProposal) {
+    return (
+      <ProposalCardShell eyebrow={eyebrow} state={state}>
+        <PlaysetProposalEditForm
+          proposal={editableProposal}
+          onSave={async (edited) => {
+            await onEdit?.(edited);
+            setEditing(false);
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      </ProposalCardShell>
+    );
+  }
   return (
     <ProposalCardShell eyebrow={eyebrow} state={state}>
       <>
@@ -224,7 +262,7 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
             {state.problem}
           </Alert>
         )}
-        {pending && (onApply || onDismiss) && (
+        {pending && (onApply || onDismiss || canEdit) && (
           <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
             {onApply && (
               <Button
@@ -234,6 +272,15 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
                 aria-label={"Apply proposal"}
               >
                 Apply
+              </Button>
+            )}
+            {canEdit && (
+              <Button
+                size={"small"}
+                onClick={() => setEditing(true)}
+                aria-label={"Edit proposal"}
+              >
+                Edit
               </Button>
             )}
             {onDismiss && (

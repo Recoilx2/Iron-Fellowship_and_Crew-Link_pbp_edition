@@ -38,7 +38,10 @@ import {
   type AppliedRulesetSnapshot,
 } from "./useProposalActions";
 import { PlaysetProposalCard } from "pages/Playsets/PlaysetBuilderPage/PlaysetProposalCard";
-import { usePlaysetProposalActions } from "pages/Playsets/PlaysetBuilderPage/usePlaysetProposalActions";
+import {
+  effectivePlaysetProposalOf,
+  usePlaysetProposalActions,
+} from "pages/Playsets/PlaysetBuilderPage/usePlaysetProposalActions";
 
 export type { AppliedRulesetSnapshot };
 import { ConversationModelPicker } from "components/shared/Conversation/ConversationModelPicker";
@@ -432,6 +435,7 @@ export function BuilderConversationArea(props: {
               stoppedPartway: aborted,
               proposal: null,
               proposalState: null,
+              editedProposal: null,
               createdAt: new Date().toISOString(),
             },
           ]);
@@ -498,6 +502,17 @@ export function BuilderConversationArea(props: {
     );
   };
 
+  // A saved edit shows on its card at once, ahead of any read-back:
+  // the edited version is already in the database (#381), so only
+  // the on-screen copy moves, as with a landed state above.
+  const showEditedProposal = (messageId: string, editedProposal: unknown): void => {
+    applyMessages(
+      messagesRef.current.map((message) =>
+        message.id === messageId ? { ...message, editedProposal } : message
+      )
+    );
+  };
+
   // The proposal-card actions (#321): apply/dismiss, their refusals
   // and the snapshot refresh on a refused apply live in their own
   // hook; this area only hosts the cards and shows landed outcomes.
@@ -525,7 +540,8 @@ export function BuilderConversationArea(props: {
     proposalProblems: playsetProposalProblems,
     applyProposal: applyPlaysetProposalAction,
     dismissProposal: dismissPlaysetProposal,
-  } = usePlaysetProposalActions({ showProposalState });
+    saveEditedProposal: savePlaysetProposalEdit,
+  } = usePlaysetProposalActions({ showProposalState, showEditedProposal });
 
   const replyGroups = groupIdenticalAssistantReplies(messages);
   const displayedMessages = replyGroups.map((group) => group.message);
@@ -548,13 +564,16 @@ export function BuilderConversationArea(props: {
       // The playset target's cards (#379): one per NPC, location or
       // lore proposal, bound to its own message row like the
       // ruleset cards (#321), so the saved state survives a reload.
+      // The card shows the creator's edited version when one is
+      // saved (#381), and Edit is offered only while pending.
+      const effective = effectivePlaysetProposalOf(message) ?? saved;
       const hostProblem = pending
         ? playsetProposalProblems[message.id]
         : undefined;
-      const problem = hostProblem ?? saved.problem;
+      const problem = hostProblem ?? effective.problem;
       return (
         <PlaysetProposalCard
-          proposal={saved.change}
+          proposal={effective.change}
           state={{
             status: message.proposalState,
             ...(problem ? { problem } : {}),
@@ -567,6 +586,11 @@ export function BuilderConversationArea(props: {
           onDismiss={
             pending
               ? () => void dismissPlaysetProposal(message)
+              : undefined
+          }
+          onEdit={
+            pending
+              ? (edited) => savePlaysetProposalEdit(message, edited)
               : undefined
           }
         />

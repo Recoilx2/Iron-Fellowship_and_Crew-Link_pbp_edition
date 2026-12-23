@@ -1,4 +1,6 @@
 import { applyPlaysetProposal } from "api-calls/builder/applyPlaysetProposal";
+import { saveBuilderProposalEdit } from "api-calls/builder/saveBuilderProposalEdit";
+import type { EditablePlaysetProposal } from "./PlaysetProposalEditForm";
 import type {
   BuilderMessageWithId,
   BuilderProposalState,
@@ -11,6 +13,24 @@ import {
 } from "pages/Rulesets/RulesetBuilderPage/useProposalActions";
 
 /**
+ * The proposal a playset card shows and Apply sends (#381): the
+ * creator's saved edited version when the message carries one,
+ * otherwise the proposal as the builder saved it.
+ */
+export function effectivePlaysetProposalOf(
+  message: BuilderMessageWithId
+): { change: unknown; problem?: string } | null {
+  const saved = savedProposalOf(message);
+  if (!saved) {
+    return null;
+  }
+  if (message.editedProposal !== null && message.editedProposal !== undefined) {
+    return { ...saved, change: message.editedProposal };
+  }
+  return saved;
+}
+
+/**
  * The playset proposal-card actions the builder conversation area
  * hosts (#379): Apply checks the saved proposal with the shared
  * shape check (#378) and calls the creator-only apply function
@@ -20,7 +40,9 @@ import {
  * together (decision #330). The apply function writes NPC,
  * location and lore proposals (#379) and random table, plot step
  * and introduction proposals (#380).
- * Dismiss saves the dismissed state.
+ * Dismiss saves the dismissed state. Edit (#381) saves the creator's
+ * edited version beside the original, so a reload shows it and
+ * Apply sends it instead.
  * Either way the caller shows the landed state at once through
  * `showProposalState`, because the saved state is already in the
  * database. A refusal shows on the card (in `proposalProblems`,
@@ -31,8 +53,9 @@ import {
  */
 export function usePlaysetProposalActions(args: {
   showProposalState: (messageId: string, state: BuilderProposalState) => void;
+  showEditedProposal: (messageId: string, editedProposal: unknown) => void;
 }) {
-  const { showProposalState } = args;
+  const { showProposalState, showEditedProposal } = args;
   const {
     proposalProblems,
     proposalBusyRef,
@@ -47,7 +70,7 @@ export function usePlaysetProposalActions(args: {
     if (proposalBusyRef.current.has(message.id)) {
       return;
     }
-    const saved = savedProposalOf(message);
+    const saved = effectivePlaysetProposalOf(message);
     if (!saved) {
       return;
     }
@@ -71,5 +94,45 @@ export function usePlaysetProposalActions(args: {
     }
   };
 
-  return { proposalProblems, applyProposal, dismissProposal };
+  /**
+   * Saves the creator's edited version (#381) on the proposal's
+   * message and shows it on the card at once through
+   * `showEditedProposal`, ahead of any read-back, because the saved
+   * edit is already in the database. A refusal shows on the card
+   * while the proposal stays pending and is rethrown, so the edit
+   * form stays open showing why; nothing is saved then beyond what
+   * the database itself refused.
+   */
+  const saveEditedProposal = async (
+    message: BuilderMessageWithId,
+    edited: EditablePlaysetProposal
+  ): Promise<void> => {
+    if (proposalBusyRef.current.has(message.id)) {
+      // Unlike Apply and Dismiss, a silent return here would close
+      // the edit form as though the edit had saved; refuse instead,
+      // so the form stays open showing why nothing was saved.
+      throw new Error("Another proposal action is already in progress.");
+    }
+    proposalBusyRef.current.add(message.id);
+    try {
+      await saveBuilderProposalEdit({
+        messageId: message.id,
+        editedProposal: edited,
+      });
+      clearProposalProblem(message.id);
+      showEditedProposal(message.id, edited);
+    } catch (error) {
+      setProposalProblem(message.id, refusalText(error));
+      throw error;
+    } finally {
+      proposalBusyRef.current.delete(message.id);
+    }
+  };
+
+  return {
+    proposalProblems,
+    applyProposal,
+    dismissProposal,
+    saveEditedProposal,
+  };
 }

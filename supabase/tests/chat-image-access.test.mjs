@@ -97,6 +97,7 @@ describe("chat image access rules (#118)", () => {
       "20270115000000_builder_documents_image_types.sql",
       "20270116000000_playset_proposal_apply.sql",
       "20270117000000_playset_proposal_apply_tables.sql",
+      "20270118000000_builder_proposal_edits.sql",
     ]);
     const others = readdirSync(migrationsDir).filter(
       (f) => /^\d{14}_/.test(f) && f !== accessFile() && !landedLater.has(f)
