@@ -171,6 +171,31 @@ describe("filtered oracle selector (#392)", () => {
     );
   });
 
+  it("ignores a preset the ruleset does not offer, but still applies the rule lines (#488, decision #396)", () => {
+    // A campaign started from a playset on another ruleset carries the
+    // playset's preset (here Starforged's no-supernatural) onto a
+    // campaign whose ruleset (classic) never offers it. The preset
+    // must not hide the supernatural table on classic, while the
+    // campaign's own rule line still hides the weather table.
+    const filtered = selectFilteredOracleMaps(
+      oracleMaps,
+      {
+        presetId: "no-supernatural",
+        lines: ["!oracle_rollable:invented/tables/weather"],
+      },
+      "classic",
+    );
+
+    expect(listedTableIds(filtered.oracleCollectionMap)).toContain(
+      supernaturalTable._id,
+    );
+    expect(listedTableIds(filtered.oracleCollectionMap)).not.toContain(
+      plainTable._id,
+    );
+    expect(filtered.oracleRollableMap[supernaturalTable._id]).toBeDefined();
+    expect(filtered.oracleRollableMap[plainTable._id]).toBeUndefined();
+  });
+
   it("still returns a filtered-out table by id, and leaves the source maps untouched", () => {
     const filtered = selectFilteredOracleMaps(oracleMaps, {
       lines: ["!oracle_rollable:** [_core.supernatural=true]"],

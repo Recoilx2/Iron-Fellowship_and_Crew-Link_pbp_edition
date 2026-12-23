@@ -17,6 +17,7 @@ import {
   completePlaysetImageCopy,
   startFromPlayset,
 } from "api-calls/playsets/startFromPlayset";
+import { updatePlayset } from "api-calls/playsets/updatePlayset";
 import { updatePlaysetLocation } from "api-calls/playsets/updatePlaysetLocation";
 import {
   adminClient,
@@ -74,7 +75,9 @@ interface SeededPlayset {
 // and last location remapped), lore, GM details, public and GM-only
 // notes with their contents, sharing flags and introduction, its
 // random tables (ranges and sharing flags kept) and its plot steps
-// (order and GM-only details kept, done flags cleared). The copy
+// (order and GM-only details kept, done flags cleared), and the
+// playset's content filter — preset id and rule lines — onto the new
+// campaign (#488), leaving the playset's filter unchanged. The copy
 // is independent in both directions, two starts give two worlds, and
 // a failure leaves no campaign or world behind.
 describe.skipIf(!config)("starting a campaign from a playset", () => {
@@ -1013,5 +1016,61 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       await expect(canReadPlaysetImage(creator, path)).resolves.toBe(true);
       await expect(canReadPlaysetImage(outsider, path)).resolves.toBe(false);
     }
+  });
+
+  it("copies the playset's content filter onto the new campaign and leaves the playset's unchanged (#488)", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const gm = track(await createPerson(cfg, "starting-gm"));
+    const seeded = await seedPlayset(creator);
+
+    // The creator picks a preset and rule lines for the playset
+    // (#375) through the same save the playset page makes.
+    const filter = {
+      presetId: "no-supernatural",
+      lines: [
+        "!asset:** [sundered_isles.supernatural=true]",
+        "oracle_rollable:** [_core.technological=true]",
+      ],
+    };
+    await signSingletonInAs(creator);
+    const updated = await updatePlayset({
+      playsetId: seeded.playsetId,
+      contentFilter: filter,
+    });
+    expect(updated.content_filter).toEqual(filter);
+
+    // A GM who did not create the playset starts from it on a ruleset
+    // that does not offer the preset: the copy still carries the
+    // preset id and rule lines onto the campaign's content filter
+    // whole (#488) — ignoring an unoffered preset is the rules
+    // store's job, not the copy's (decision #396).
+    await signSingletonInAs(gm);
+    const result = trackStart(
+      await startFromPlayset({
+        playsetId: seeded.playsetId,
+        campaignName: "Filtered Harbour",
+        campaignType: CampaignType.Guided,
+        rulesetId: "classic",
+      })
+    );
+
+    const campaigns = await readAsAdmin(
+      cfg,
+      "campaigns",
+      "id",
+      result.campaignId
+    );
+    expect(campaigns).toHaveLength(1);
+    expect(campaigns[0].content_filter).toEqual(filter);
+
+    // The playset's own filter is unchanged by the copy.
+    const playsets = await readAsAdmin(
+      cfg,
+      "playsets",
+      "id",
+      seeded.playsetId
+    );
+    expect(playsets).toHaveLength(1);
+    expect(playsets[0].content_filter).toEqual(filter);
   });
 });
