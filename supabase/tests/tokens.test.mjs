@@ -63,6 +63,7 @@ describe("tokens migration (#335)", () => {
       "20270116000000_playset_proposal_apply.sql",
       "20270117000000_playset_proposal_apply_tables.sql",
       "20270118000000_builder_proposal_edits.sql",
+      "20270119000000_playset_proposal_apply_map_image.sql",
     ]);
     const others = readdirSync(dir).filter(
       (f) =>
