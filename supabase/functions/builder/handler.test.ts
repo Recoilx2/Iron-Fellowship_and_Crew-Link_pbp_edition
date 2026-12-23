@@ -366,17 +366,27 @@ function makeFake(options: FakeOptions = {}): {
       url.includes("/storage/v1/object/list/builder-documents") &&
       call.method === "POST"
     ) {
-      const prefix = (call.body as { prefix?: unknown } | null)?.prefix;
+      const listBody = call.body as {
+        prefix?: unknown;
+        limit?: unknown;
+        offset?: unknown;
+      } | null;
+      const prefix = listBody?.prefix;
       if (
         prefix === `${CREATOR_ID}/playset-${PLAYSET_ID}` &&
         (call.authorization ?? "").length > "Bearer ".length
       ) {
+        const offset = typeof listBody?.offset === "number" ? listBody.offset : 0;
+        const limit =
+          typeof listBody?.limit === "number" ? listBody.limit : 100;
         return Response.json(
-          (options.playsetUploadedImages ?? []).map((name) => ({
-            name,
-            id: `id-${name}`,
-            metadata: { size: 10 },
-          })),
+          (options.playsetUploadedImages ?? [])
+            .slice(offset, offset + limit)
+            .map((name) => ({
+              name,
+              id: `id-${name}`,
+              metadata: { size: 10 },
+            })),
         );
       }
       return Response.json({ error: "not found" }, { status: 404 });

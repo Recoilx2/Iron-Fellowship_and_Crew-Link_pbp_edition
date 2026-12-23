@@ -2,7 +2,10 @@ import {
   applyPlaysetProposal,
   type PlaysetProposalApplyItem,
 } from "api-calls/builder/applyPlaysetProposal";
-import { copyBuilderImageToPlaysetImage } from "api-calls/playsets/playsetImages";
+import {
+  copyBuilderImageToPlaysetImage,
+  removePlaysetImageFile,
+} from "api-calls/playsets/playsetImages";
 import { saveBuilderProposalEdit } from "api-calls/builder/saveBuilderProposalEdit";
 import type { EditablePlaysetProposal } from "./PlaysetProposalEditForm";
 import type {
@@ -87,6 +90,12 @@ export function usePlaysetProposalActions(args: {
       return;
     }
     proposalBusyRef.current.add(message.id);
+    // The copied map image's home, set once the copy starts (#383):
+    // a refused apply removes it again, so retries do not orphan
+    // copies under ids no location row references.
+    let copiedImage:
+      | { playsetId: string; itemId: string; filename: string }
+      | undefined;
     try {
       // A location naming an uploaded map image (#383): copy the
       // image into `playset-images` first, under a generated id
@@ -102,14 +111,16 @@ export function usePlaysetProposalActions(args: {
             "The uploaded map image is no longer available, so this location cannot be applied."
           );
         }
+        const filename = item.mapBackgroundImageFilename.trim();
         const locationId = crypto.randomUUID();
+        copiedImage = { playsetId, itemId: locationId, filename };
         await copyBuilderImageToPlaysetImage({
           uid,
           playsetId,
           itemId: locationId,
-          filename: item.mapBackgroundImageFilename,
+          filename,
         });
-        item = { ...item, id: locationId };
+        item = { ...item, id: locationId, mapBackgroundImageFilename: filename };
       }
       await applyPlaysetProposal({
         proposalMessageId: message.id,
@@ -118,6 +129,13 @@ export function usePlaysetProposalActions(args: {
       clearProposalProblem(message.id);
       showProposalState(message.id, "applied");
     } catch (error) {
+      if (copiedImage) {
+        await removePlaysetImageFile(
+          copiedImage.playsetId,
+          copiedImage.itemId,
+          copiedImage.filename
+        ).catch(() => undefined);
+      }
       setProposalProblem(message.id, refusalText(error));
     } finally {
       proposalBusyRef.current.delete(message.id);

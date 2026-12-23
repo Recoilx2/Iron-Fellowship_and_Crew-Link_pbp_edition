@@ -195,8 +195,12 @@ BEGIN
   END IF;
   IF v_kind = 'location'
      AND p_item -> 'mapBackgroundImageFilename' IS NOT NULL
-     AND jsonb_typeof(p_item -> 'mapBackgroundImageFilename')
-       NOT IN ('string', 'null') THEN
+     AND (
+       jsonb_typeof(p_item -> 'mapBackgroundImageFilename')
+         NOT IN ('string', 'null')
+       OR (jsonb_typeof(p_item -> 'mapBackgroundImageFilename') = 'string'
+         AND NOT (btrim(p_item ->> 'mapBackgroundImageFilename') <> ''))
+     ) THEN
     RAISE EXCEPTION 'a location proposal mapBackgroundImageFilename must be text'
       USING ERRCODE = '23514';
   END IF;

@@ -158,49 +158,55 @@ export async function listUploadedPlaysetImageNames(
   playsetId: string,
   signal?: AbortSignal,
 ): Promise<string[] | null> {
-  let response: Response;
-  try {
-    const headers = new Headers();
-    headers.set("apikey", env.anonKey);
-    headers.set("Authorization", `Bearer ${callerToken}`);
-    headers.set("Content-Type", "application/json");
-    response = await fetchImpl(
-      `${env.supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/list/${BUILDER_DOCUMENTS_BUCKET}`,
-      {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          prefix: `${userId}/${playsetDocumentFolder(playsetId)}`,
-          limit: 100,
-          offset: 0,
-          sortBy: { column: "name", order: "asc" },
-        }),
-        signal,
-      },
-    );
-  } catch {
-    return null;
-  }
-  if (!response.ok) return null;
-  let entries: unknown;
-  try {
-    entries = await response.json();
-  } catch {
-    return null;
-  }
-  if (!Array.isArray(entries)) return null;
-  return entries.flatMap((entry) => {
-    if (
-      entry !== null &&
-      typeof entry === "object" &&
-      typeof (entry as { name?: unknown }).name === "string" &&
-      (entry as { id?: unknown }).id != null &&
-      isImageDocumentId((entry as { name: string }).name)
-    ) {
-      return [(entry as { name: string }).name];
+  const pageSize = 100;
+  const names: string[] = [];
+  // Page by page, as the browser listing does: a folder holding
+  // more than a page would otherwise be only partly seen.
+  for (let offset = 0; ; offset += pageSize) {
+    let response: Response;
+    try {
+      const headers = new Headers();
+      headers.set("apikey", env.anonKey);
+      headers.set("Authorization", `Bearer ${callerToken}`);
+      headers.set("Content-Type", "application/json");
+      response = await fetchImpl(
+        `${env.supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/list/${BUILDER_DOCUMENTS_BUCKET}`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            prefix: `${userId}/${playsetDocumentFolder(playsetId)}`,
+            limit: pageSize,
+            offset,
+            sortBy: { column: "name", order: "asc" },
+          }),
+          signal,
+        },
+      );
+    } catch {
+      return null;
     }
-    return [];
-  });
+    if (!response.ok) return null;
+    let entries: unknown;
+    try {
+      entries = await response.json();
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(entries)) return null;
+    for (const entry of entries) {
+      if (
+        entry !== null &&
+        typeof entry === "object" &&
+        typeof (entry as { name?: unknown }).name === "string" &&
+        (entry as { id?: unknown }).id != null &&
+        isImageDocumentId((entry as { name: string }).name)
+      ) {
+        names.push((entry as { name: string }).name);
+      }
+    }
+    if (entries.length < pageSize) return names;
+  }
 }
 
 /**

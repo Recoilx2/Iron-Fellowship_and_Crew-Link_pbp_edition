@@ -198,19 +198,16 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
   // #483 leaves that check to the card (the server checks only the
   // proposal's shape). A missing image shows an error below with
   // no Apply; a present one previews under a hex grid.
-  const namedImage =
-    proposal !== null &&
-    typeof proposal === "object" &&
-    !Array.isArray(proposal) &&
-    (proposal as { kind?: unknown }).kind === "location" &&
-    typeof (proposal as { mapBackgroundImageFilename?: unknown })
-      .mapBackgroundImageFilename === "string" &&
-    (
-      proposal as { mapBackgroundImageFilename: string }
-    ).mapBackgroundImageFilename.trim().length > 0
-      ? (proposal as { mapBackgroundImageFilename: string })
-          .mapBackgroundImageFilename
+  const rawRecord =
+    proposal !== null && typeof proposal === "object" && !Array.isArray(proposal)
+      ? (proposal as { kind?: unknown; mapBackgroundImageFilename?: unknown })
       : undefined;
+  const rawImageName =
+    rawRecord?.kind === "location" &&
+    typeof rawRecord.mapBackgroundImageFilename === "string"
+      ? rawRecord.mapBackgroundImageFilename.trim()
+      : undefined;
+  const namedImage = rawImageName && rawImageName.length > 0 ? rawImageName : undefined;
   const imageKey =
     namedImage && uid && playsetId
       ? `${playsetId}/${namedImage}`

@@ -21,7 +21,7 @@ export function PlaysetProposalMapPreview(props: {
   imageUrl: string;
 }) {
   const { playsetId, locationName, imageUrl } = props;
-  const view = {
+  const view: PlaysetLocationView = {
     location: {
       id: "proposed-location",
       playset_id: playsetId,
@@ -47,7 +47,7 @@ export function PlaysetProposalMapPreview(props: {
     gmDetails: undefined,
     publicNote: undefined,
     gmOnlyNote: undefined,
-  } as unknown as PlaysetLocationView;
+  };
   return (
     <PlaysetLocationMapPreview
       playsetId={playsetId}
