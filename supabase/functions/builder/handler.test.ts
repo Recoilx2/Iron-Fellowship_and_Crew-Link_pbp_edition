@@ -785,6 +785,55 @@ describe("builder handler access", () => {
     expect(calls.some((call) => call.url.endsWith("/models"))).toBe(false);
   });
 
+  it("lists models for a playset's creator and refuses anyone else (#376)", async () => {
+    const allowed = makeFake();
+    const allowedHandle = createBuilderHandler(baseEnv(), allowed.fetchImpl);
+    const res = await allowedHandle(
+      new Request(`http://x/builder/models?playsetId=${PLAYSET_ID}`, {
+        headers: { Authorization: `Bearer ${creatorToken()}` },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      endpointHost: "llm.test",
+      models: [
+        { id: "test-chat-model", context_tokens: 4096 },
+        { id: "other-model", context_tokens: 8192 },
+        { id: "third-model", context_tokens: 16384 },
+      ],
+    });
+
+    const refused = makeFake({ playsetCreatorId: OTHER_ID });
+    const refusedHandle = createBuilderHandler(baseEnv(), refused.fetchImpl);
+    const denied = await refusedHandle(
+      new Request(`http://x/builder/models?playsetId=${PLAYSET_ID}`, {
+        headers: { Authorization: `Bearer ${creatorToken()}` },
+      }),
+    );
+    expect(denied.status).toBe(403);
+    const body = (await denied.json()) as { code: string; ref: string };
+    expect(body.code).toBe("FORBIDDEN");
+    expect(body.ref).toMatch(/^[0-9A-Z]{6}$/);
+    expect(refused.calls.some((call) => call.url.endsWith("/models"))).toBe(
+      false,
+    );
+  });
+
+  it("rejects a models request naming both targets (#376)", async () => {
+    const { fetchImpl } = makeFake();
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      new Request(
+        `http://x/builder/models?rulesetId=${RULESET_ID}&playsetId=${PLAYSET_ID}`,
+        {
+          headers: { Authorization: `Bearer ${creatorToken()}` },
+        },
+      ),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "INVALID_REQUEST" });
+  });
+
   it("rejects a models request with no ruleset id", async () => {
     const { fetchImpl } = makeFake();
     const handle = createBuilderHandler(baseEnv(), fetchImpl);

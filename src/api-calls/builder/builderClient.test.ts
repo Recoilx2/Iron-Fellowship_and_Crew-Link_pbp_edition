@@ -99,7 +99,7 @@ describe("builderClient", () => {
     );
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    const result = await fetchBuilderModels("ruleset-1");
+    const result = await fetchBuilderModels({ rulesetId: "ruleset-1" });
 
     expect(result).toEqual({
       endpointHost: "llm.example:8443",
@@ -117,6 +117,27 @@ describe("builderClient", () => {
     );
   });
 
+  it("lists the server's allowed models for the playset (#376)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse(200, {
+        endpointHost: "llm.example:8443",
+        models: [{ id: "live-chat-model", context_tokens: 4096 }],
+      })
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await fetchBuilderModels({ playsetId: "playset-1" });
+
+    expect(result).toEqual({
+      endpointHost: "llm.example:8443",
+      models: [{ id: "live-chat-model", contextTokens: 4096 }],
+    });
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      "https://stack.example/functions/v1/builder/models?playsetId=playset-1"
+    );
+  });
+
   it("reports the not-set-up state with the server code", async () => {
     globalThis.fetch = (async () =>
       jsonResponse(503, {
@@ -125,7 +146,7 @@ describe("builderClient", () => {
         ref: "ABC123",
       })) as unknown as typeof fetch;
 
-    const failure = await fetchBuilderModels("ruleset-1").catch(
+    const failure = await fetchBuilderModels({ rulesetId: "ruleset-1" }).catch(
       (error: unknown) => error
     );
     expect(failure).toBeInstanceOf(BuilderRequestError);

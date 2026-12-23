@@ -228,7 +228,7 @@ export function RulesetBuilderPage() {
           >
             <BuilderConversationArea
               uid={uid}
-              rulesetId={pageState.rulesetId}
+              target={{ rulesetId: pageState.rulesetId }}
               rulesetContent={pageState.rulesetContent}
               rulesetSettings={pageState.rulesetSettings}
               rulesetUpdatedAt={pageState.rulesetUpdatedAt}
