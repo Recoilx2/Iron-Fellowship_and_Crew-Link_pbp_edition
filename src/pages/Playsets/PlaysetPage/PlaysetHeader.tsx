@@ -1,6 +1,7 @@
 import { Box, Button, TextField } from "@mui/material";
 import { PageHeader } from "components/shared/Layout/PageHeader";
 import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
+import { constructPlaysetBuilderPath } from "../routes";
 
 export interface PlaysetHeaderProps {
   playset: PlaysetTableRow;
@@ -15,8 +16,9 @@ export interface PlaysetHeaderProps {
 
 /**
  * The playset page's header (#362): the playset's name, plus its
- * actions. Only the creator sees Delete and edits the name right
- * here in the header, saving on blur; any signed-in user sees Start
+ * actions. Only the creator sees Delete, edits the name right here
+ * in the header (saving on blur) and sees Open builder, to the
+ * builder for this playset (#376); any signed-in user sees Start
  * campaign (#391). Later tickets add one header action each here.
  */
 export function PlaysetHeader(props: PlaysetHeaderProps) {
@@ -60,6 +62,16 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
                 onClick={onStartCampaign}
               >
                 Start campaign
+              </Button>
+            )}
+            {isCreator && (
+              <Button
+                variant={"contained"}
+                size={"small"}
+                aria-label={`Open builder for ${playset.name}`}
+                href={constructPlaysetBuilderPath(playset.id)}
+              >
+                Open builder
               </Button>
             )}
             {isCreator && (

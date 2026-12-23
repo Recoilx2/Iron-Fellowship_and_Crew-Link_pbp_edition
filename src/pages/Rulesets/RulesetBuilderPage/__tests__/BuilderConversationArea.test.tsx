@@ -6,6 +6,7 @@ import { ThemeProvider, createTheme } from "@mui/material";
 import type {
   BuilderConversationWithId,
   BuilderMessageWithId,
+  BuilderTarget,
 } from "api-calls/builder/_builder.type";
 import { classic } from "@datasworn-community/ironsworn-classic";
 import type {
@@ -237,6 +238,7 @@ describe("BuilderConversationArea", () => {
         updatedAt: string;
       }) => void;
       documentIds?: string[];
+      target?: BuilderTarget;
     } = {}
   ) {
     container = document.createElement("div");
@@ -247,7 +249,7 @@ describe("BuilderConversationArea", () => {
         <ThemeProvider theme={theme}>
           <BuilderConversationArea
             uid={"me"}
-            rulesetId={"ruleset-1"}
+            target={snapshot.target ?? { rulesetId: "ruleset-1" }}
             rulesetContent={snapshot.content ?? {}}
             rulesetSettings={snapshot.settings ?? {}}
             rulesetUpdatedAt={
@@ -514,7 +516,7 @@ describe("BuilderConversationArea", () => {
           <ThemeProvider theme={theme}>
             <BuilderConversationArea
               uid={"me"}
-              rulesetId={"ruleset-1"}
+              target={{ rulesetId: "ruleset-1" }}
               rulesetContent={{}}
               rulesetSettings={{}}
               rulesetUpdatedAt={""}
@@ -590,7 +592,7 @@ describe("BuilderConversationArea", () => {
           <ThemeProvider theme={theme}>
             <BuilderConversationArea
               uid={"me"}
-              rulesetId={"ruleset-1"}
+              target={{ rulesetId: "ruleset-1" }}
               rulesetContent={{}}
               rulesetSettings={{}}
               rulesetUpdatedAt={""}
@@ -686,8 +688,11 @@ describe("BuilderConversationArea", () => {
 
     const view = await renderArea();
 
-    expect(fetchBuilderModels).toHaveBeenCalledWith("ruleset-1");
-    expect(fetchBuilderSettings).toHaveBeenCalledWith();
+    expect(fetchBuilderModels).toHaveBeenCalledWith({ rulesetId: "ruleset-1" });
+    // A ruleset target reads the shared pick unnamed, as before
+    // #376 (#487): a pick naming this ruleset would not show on the
+    // creator's other rulesets.
+    expect(fetchBuilderSettings).toHaveBeenCalledWith(undefined);
     expect(modelPicker(view)?.value).toBe("first-model");
 
     typeMessage(view, "hello");
@@ -701,8 +706,84 @@ describe("BuilderConversationArea", () => {
         conversationId: "conv-1",
         message: "hello",
         model: "first-model",
+        targetKind: "ruleset",
       })
     );
+  });
+
+  it("aims a playset target at the playset's conversations, models, settings and chat (#376)", async () => {
+    stubServerReads([]);
+    createBuilderConversation.mockResolvedValue("conv-1");
+    stubReply("Welcome to the vale.");
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+
+    expect(listBuilderConversations).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+    expect(fetchBuilderModels).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+    expect(fetchBuilderSettings).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+
+    typeMessage(view, "hello");
+    click(view, "Send to builder");
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Welcome to the vale.");
+    });
+
+    expect(createBuilderConversation).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+    expect(streamBuilderChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: "conv-1",
+        message: "hello",
+        targetKind: "playset",
+      })
+    );
+    // A playset target sends no ticked documents (#377 is separate).
+    const chatArg = streamBuilderChat.mock.calls.at(-1)?.[0] as {
+      documentIds?: string[];
+    };
+    expect(chatArg.documentIds).toBeUndefined();
+  });
+
+  it("saves a playset pick naming the playset target (#376)", async () => {
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+    selectModel(view, "second-model");
+    await flush();
+
+    expect(saveBuilderSettings).toHaveBeenCalledWith({
+      model: "second-model",
+      target: { playsetId: "playset-1" },
+    });
+  });
+
+  it("shows no proposal card on a playset target (#376)", async () => {
+    const fixture = proposalFixture();
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Set up the vale." }),
+      proposalMessage({ change: fixture.change }, "pending"),
+    ];
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+
+    expect(view.textContent).toContain("Here is a move.");
+    expect(
+      [...view.querySelectorAll("button")].some((b) =>
+        b.getAttribute("aria-label")?.includes("Apply proposal")
+      )
+    ).toBe(false);
   });
 
   it("shows the saved pick when the area reopens", async () => {
@@ -748,6 +829,8 @@ describe("BuilderConversationArea", () => {
     selectModel(view, "second-model");
     await flush();
 
+    // Saved unnamed for a ruleset target, as before #376 (#487), so
+    // the pick stays the creator's shared builder pick.
     expect(saveBuilderSettings).toHaveBeenCalledWith({
       model: "second-model",
     });
@@ -991,7 +1074,7 @@ describe("BuilderConversationArea", () => {
       return (
         <BuilderConversationArea
           uid={"me"}
-          rulesetId={"ruleset-1"}
+          target={{ rulesetId: "ruleset-1" }}
           rulesetContent={snapshot.content}
           rulesetSettings={snapshot.settings}
           rulesetUpdatedAt={snapshot.updatedAt}
@@ -1204,7 +1287,7 @@ describe("BuilderConversationArea", () => {
         <ThemeProvider theme={theme}>
           <BuilderConversationArea
             uid={"me"}
-            rulesetId={"ruleset-1"}
+            target={{ rulesetId: "ruleset-1" }}
             rulesetContent={nextSnapshot.content}
             rulesetSettings={nextSnapshot.settings}
             rulesetUpdatedAt={nextSnapshot.updatedAt}

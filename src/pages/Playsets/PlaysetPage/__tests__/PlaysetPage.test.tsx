@@ -752,4 +752,30 @@ describe("PlaysetPage", () => {
     );
     expect(buttons).not.toContain("Start campaign");
   });
+
+  it("offers the creator Open builder to this playset's builder (#376)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const link = [...view.querySelectorAll("a")].find(
+      (a) => a.getAttribute("aria-label") === "Open builder for My Playset"
+    );
+    expect(link).not.toBeUndefined();
+    expect(link!.getAttribute("href")).toBe("/playsets/playset-1/builder");
+    expect(link!.textContent?.trim()).toBe("Open builder");
+  });
+
+  it("offers no Open builder to another signed-in user (#376)", async () => {
+    state.auth.uid = "someone-else";
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const labels = [...view.querySelectorAll("a")].map((a) =>
+      a.getAttribute("aria-label")
+    );
+    expect(labels).not.toContain("Open builder for My Playset");
+    expect(view.textContent).not.toContain("Open builder");
+  });
 });
