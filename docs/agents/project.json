@@ -30,6 +30,21 @@
       "{role}",
       "{model_args}",
       "{prompt}"
+    ],
+    "Mistral Vibe": [
+      "vibe",
+      "-p",
+      "{prompt}",
+      "--agent",
+      "{role}",
+      "{model_args}",
+      "--trust",
+      "--add-dir",
+      "/workspace/.worktrees/Iron-Fellowship_and_Crew-Link",
+      "--add-dir",
+      "/tmp",
+      "--output",
+      "text"
     ]
   },
   "roles": {
@@ -39,24 +54,28 @@
       "effort": "high"
     },
     "implementer": {
-      "harness": "OpenCode",
-      "model": "opencode-go/muse-ember-1.1",
+      "harness": "Mistral Vibe",
+      "model": "mistral-5-0-flash",
       "effort": "high",
       "model_args": [
         "--model",
-        "opencode-go/muse-ember-1.1#high"
+        "mistral-5-0-flash",
+        "--thinking",
+        "high"
       ],
-      "agent_file": ".opencode/agents/implementer.md"
+      "agent_file": ".vibe/agents/implementer.toml"
     },
     "reviewer": {
-      "harness": "OpenCode",
-      "model": "opencode-go/subq-savant-1.4-free",
+      "harness": "Mistral Vibe",
+      "model": "zai-glm-5-3-flash",
       "effort": "high",
       "model_args": [
         "--model",
-        "opencode-go/subq-savant-1.4-free#high"
+        "zai-glm-5-3-flash",
+        "--thinking",
+        "high"
       ],
-      "agent_file": ".opencode/agents/reviewer.md"
+      "agent_file": ".vibe/agents/reviewer.toml"
     }
   },
   "extras": {
