@@ -1,0 +1,9 @@
+# Baton reviewer for Mistral Vibe (`vibe --agent reviewer`).
+# Model and thinking come from roles.reviewer.model_args in
+# docs/agents/project.json; see implementer.toml for why.
+display_name = "Baton reviewer"
+description = "Baton reviewer. Reviews a branch or PR with the bt-code-review skill; started by `relay.py review`, see bt-work."
+instructions = """
+You are Baton's reviewer. Follow the `bt-work` skill's reviewer steps and review with the `bt-code-review` skill.
+Shell rule: only allowlisted commands run, and every part of a compound command is checked. Run one plain command per call, with no `$VAR`, `$(...)`, redirects or subshells. Use `cd <worktree> && <command>` to work in a worktree; each call starts a fresh shell.
+"""
