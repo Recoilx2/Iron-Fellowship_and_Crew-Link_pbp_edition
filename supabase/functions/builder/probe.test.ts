@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runBuilderProbe, runPlaysetProbe } from "./probe";
+import { checkPlaysetProposalArguments } from "./proposals";
 
 const EXPECTED_WEATHER_ROWS = [
   "Clear skies and a light breeze",
@@ -430,5 +431,102 @@ describe("builder playset probe stand-in run (#384)", () => {
       137, 80, 78, 71, 13, 10, 26, 10,
     ]);
     expect(image.length).toBeGreaterThan(0);
+  });
+});
+
+/** The checked-in paid-run fixture (`paid-run-693-proposals.json`). */
+interface PaidRun693Fixture {
+  source: {
+    ticket: number;
+    date: string;
+    model: string;
+    note: string;
+  };
+  npc: Record<string, unknown>;
+  location: Record<string, unknown>;
+}
+
+describe("paid run #693's real-model playset proposals (#694)", () => {
+  const fixture = JSON.parse(
+    readFileSync(
+      new URL(
+        "./probe-fixtures/playset/paid-run-693-proposals.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as PaidRun693Fixture;
+
+  it("notes the paid run and model the fixture came from", () => {
+    expect(fixture.source.ticket).toBe(693);
+    expect(fixture.source.date).toBe("2026-12-23");
+    expect(fixture.source.model).toBe("~deepseek/deepseek-flash-latest");
+    expect(fixture.source.note).toContain("npc.md");
+    expect(fixture.source.note).toContain("harbour-steps.png");
+    expect(fixture.source.note).toContain("CC0");
+  });
+
+  it("accepts the NPC proposal, voice and GM details included", () => {
+    const checked = checkPlaysetProposalArguments(
+      JSON.stringify(fixture.npc),
+    );
+
+    expect(checked.state).toBe("pending");
+    if (checked.state !== "pending") {
+      throw new Error(`expected a valid NPC proposal, got: ${checked.problem}`);
+    }
+    expect(checked.change).toEqual(fixture.npc);
+    expect(checked.change.kind).toBe("npc");
+    if (checked.change.kind !== "npc") {
+      throw new Error("expected an npc proposal");
+    }
+    expect(checked.change.name).toBe("Maren Cobalt");
+    expect(checked.change.voice).toBe(
+      "Mind the tide-flags, love. She will carry you over, but she will not wait.",
+    );
+    expect(Object.keys(checked.change.gmDetails ?? {}).sort()).toEqual(
+      [
+        "activity",
+        "descriptor",
+        "disposition",
+        "firstLook",
+        "goal",
+        "revealedAspect",
+        "role",
+      ].sort(),
+    );
+    expect(checked.change.gmDetails?.goal).toBe(
+      "Ferry travellers across the drowned causeway at low water, and keep the tide-flags flying.",
+    );
+  });
+
+  it("accepts the location proposal with harbour-steps.png as its map background", () => {
+    const checked = checkPlaysetProposalArguments(
+      JSON.stringify(fixture.location),
+    );
+
+    expect(checked.state).toBe("pending");
+    if (checked.state !== "pending") {
+      throw new Error(
+        `expected a valid location proposal, got: ${checked.problem}`,
+      );
+    }
+    expect(checked.change).toEqual(fixture.location);
+    expect(checked.change.kind).toBe("location");
+    if (checked.change.kind !== "location") {
+      throw new Error("expected a location proposal");
+    }
+    expect(checked.change.name).toBe("The Harbour Steps");
+    expect(checked.change.mapBackgroundImageFilename).toBe(
+      "harbour-steps.png",
+    );
+    expect(Object.keys(checked.change.gmDetails ?? {}).sort()).toEqual(
+      ["descriptor", "fields", "locationFeatures", "trouble"].sort(),
+    );
+    expect(
+      Object.keys(checked.change.gmDetails?.fields ?? {}).sort(),
+    ).toEqual(
+      ["Mooring Rings", "The Lamp", "Tide-Flags", "Waterline"].sort(),
+    );
   });
 });
