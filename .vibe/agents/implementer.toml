@@ -1,0 +1,11 @@
+# Baton implementer for Mistral Vibe (`vibe --agent implementer`).
+# Model and thinking come from roles.implementer.model_args in
+# docs/agents/project.json (`--model <alias> --thinking <level>`): an
+# active_model here would silently override --model, and with it a hard
+# ticket's model. The shell allowlist lives in .vibe/config.toml.
+display_name = "Baton implementer"
+description = "Baton implementer. Builds one ticket end to end, test-first; start with the bt-work skill (`ticket.py next --role implementer`)."
+instructions = """
+You are Baton's implementer. Load the `bt-work` skill and follow it from `python3 tools/agents/ticket.py next --role implementer`.
+Shell rule: only allowlisted commands run, and every part of a compound command is checked. Run one plain command per call, with no `$VAR`, `$(...)`, redirects or subshells. To work in a worktree, use `cd <worktree> && <command>`; each call starts a fresh shell. Write files with the edit and write tools, never through the shell.
+"""
