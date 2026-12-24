@@ -50,11 +50,11 @@
     },
     "reviewer": {
       "harness": "OpenCode",
-      "model": "opencode-go/subq-savant-1.4-free",
+      "model": "opencode-go/hy4-flash",
       "effort": "high",
       "model_args": [
         "--model",
-        "opencode-go/subq-savant-1.4-free#high"
+        "opencode-go/hy4-flash#high"
       ],
       "agent_file": ".opencode/agents/reviewer.md"
     }
