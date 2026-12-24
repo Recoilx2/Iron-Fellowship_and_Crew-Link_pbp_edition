@@ -1,0 +1,173 @@
+default_approval_policy = "accept-edits"
+enable_auto_approve = false
+bypass_tool_permissions = false
+outside_workdir = "deny"
+enable_background_processes = false
+disabled_tools = [
+    "web_search",
+    "web_fetch",
+]
+applied_migrations = [
+    "bash_read_only_defaults_v1",
+]
+
+[tools.bash]
+allowlist = [
+    "basename",
+    "cat",
+    "cd",
+    "comm",
+    "cut",
+    "date",
+    "diff",
+    "dirname",
+    "du",
+    "file",
+    "find",
+    "fmt",
+    "fold",
+    "gh",
+    "git",
+    "grep",
+    "head",
+    "join",
+    "jq",
+    "less",
+    "ls",
+    "md5sum",
+    "more",
+    "nl",
+    "node --test",
+    "npm ci",
+    "npm run build",
+    "npm run format",
+    "npm run lint",
+    "npm run test:supabase",
+    "npm test",
+    "npx eslint",
+    "npx tsc",
+    "npx vitest",
+    "od",
+    "paste",
+    "pwd",
+    "python3 tools/agents/job.py merge",
+    "python3 tools/agents/job.py revert-check",
+    "python3 tools/agents/job.py status",
+    "python3 tools/agents/job.py tail",
+    "python3 tools/agents/job.py verify",
+    "python3 tools/agents/job.py wait",
+    "python3 tools/agents/setup check",
+    "python3 tools/agents/ticket.py",
+    "readlink",
+    "sha1sum",
+    "sha256sum",
+    "shasum",
+    "sort",
+    "stat",
+    "sum",
+    "tac",
+    "tail",
+    "tr",
+    "uname",
+    "uniq",
+    "wc",
+    "which",
+]
+denylist = [
+    "find",
+    "python3 tools/agents/setup survey",
+    "python3 tools/agents/setup sync",
+    "python3 tools/agents/setup install",
+    "python3 tools/agents/setup smoke",
+    "python3 tools/agents/setup extras",
+]
+
+[tools.playwright_browser_navigate]
+permission = "always"
+
+[tools.playwright_browser_navigate_back]
+permission = "always"
+
+[tools.playwright_browser_snapshot]
+permission = "always"
+
+[tools.playwright_browser_take_screenshot]
+permission = "always"
+
+[tools.playwright_browser_click]
+permission = "always"
+
+[tools.playwright_browser_hover]
+permission = "always"
+
+[tools.playwright_browser_drag]
+permission = "always"
+
+[tools.playwright_browser_drop]
+permission = "always"
+
+[tools.playwright_browser_type]
+permission = "always"
+
+[tools.playwright_browser_press_key]
+permission = "always"
+
+[tools.playwright_browser_fill_form]
+permission = "always"
+
+[tools.playwright_browser_select_option]
+permission = "always"
+
+[tools.playwright_browser_file_upload]
+permission = "always"
+
+[tools.playwright_browser_handle_dialog]
+permission = "always"
+
+[tools.playwright_browser_find]
+permission = "always"
+
+[tools.playwright_browser_wait_for]
+permission = "always"
+
+[tools.playwright_browser_tabs]
+permission = "always"
+
+[tools.playwright_browser_resize]
+permission = "always"
+
+[tools.playwright_browser_emulate_media]
+permission = "always"
+
+[tools.playwright_browser_evaluate]
+permission = "always"
+
+[tools.playwright_browser_console_messages]
+permission = "always"
+
+[tools.playwright_browser_network_requests]
+permission = "always"
+
+[tools.playwright_browser_network_request]
+permission = "always"
+
+[tools.playwright_browser_close]
+permission = "always"
+
+[tools.playwright_browser_run_code_unsafe]
+permission = "never"
+
+[[mcp_servers]]
+name = "playwright"
+transport = "stdio"
+command = "npx"
+args = [
+    "-y",
+    "@playwright/mcp@0.0.86",
+    "--executable-path",
+    "/config/.local/bin/chromium",
+    "--headless",
+    "--no-sandbox",
+    "--allowed-origins",
+    "http://localhost:5173;http://localhost:4173;http://localhost:8080;http://localhost:8000;http://localhost:8001",
+]
