@@ -1,4 +1,6 @@
 import type { Page } from "@playwright/test";
+import { TiptapTransformer } from "@hocuspocus/transformer";
+import * as Y from "yjs";
 import {
   createClient,
   type Session,
@@ -200,4 +202,25 @@ export async function signInAs(
     [storageKeyFor(config.url), JSON.stringify(person.session)]
   );
   await page.goto(target);
+}
+
+/** Base64 Yjs bytes for one paragraph (one italic word when named), as a note content row stores them. */
+export function noteContentBase64(text: string, italicWord?: string): string {
+  const content: Array<Record<string, unknown>> = italicWord
+    ? [
+        { type: "text", text: `${text} with ` },
+        {
+          type: "text",
+          text: italicWord,
+          marks: [{ type: "italic" }],
+        },
+        { type: "text", text: " aboard." },
+      ]
+    : [{ type: "text", text }];
+  const pmJson: Record<string, unknown> = {
+    type: "doc",
+    content: [{ type: "paragraph", content }],
+  };
+  const doc = TiptapTransformer.toYdoc(pmJson, "default");
+  return Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64");
 }

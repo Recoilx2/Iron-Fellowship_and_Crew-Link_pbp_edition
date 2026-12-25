@@ -1,5 +1,12 @@
 import { Alert, Box, Stack, Typography } from "@mui/material";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   approximateTokensForChars,
   fetchBuilderModels,
@@ -18,6 +25,7 @@ import type {
   BuilderConversationWithId,
   BuilderMessageWithId,
   BuilderProposalState,
+  BuilderTarget,
 } from "api-calls/builder/_builder.type";
 import type {
   RulesetContent,
@@ -29,6 +37,11 @@ import {
   savedProposalOf,
   type AppliedRulesetSnapshot,
 } from "./useProposalActions";
+import { PlaysetProposalCard } from "pages/Playsets/PlaysetBuilderPage/PlaysetProposalCard";
+import {
+  effectivePlaysetProposalOf,
+  usePlaysetProposalActions,
+} from "pages/Playsets/PlaysetBuilderPage/usePlaysetProposalActions";
 
 export type { AppliedRulesetSnapshot };
 import { ConversationModelPicker } from "components/shared/Conversation/ConversationModelPicker";
@@ -86,26 +99,33 @@ function groupIdenticalAssistantReplies(
 // A sent message does not move its conversation's updated_at (only an
 // update of the conversation row does), so the stored list stays in
 // creation order: the conversation just used is not the first row.
-// Remembering the open conversation per ruleset reopens the one the
+// Remembering the open conversation per target reopens the one the
 // creator last used; storage failures just fall back to the first row.
-function lastConversationStorageKey(rulesetId: string): string {
-  return `builderLastConversation-${rulesetId}`;
+// A ruleset keeps its pre-target key (`builderLastConversation-<id>`),
+// so a remembered ruleset conversation still reopens after #376.
+function lastConversationStorageKey(target: BuilderTarget): string {
+  return "rulesetId" in target
+    ? `builderLastConversation-${target.rulesetId}`
+    : `builderLastConversation-playset-${target.playsetId}`;
 }
 
-function readLastConversationId(rulesetId: string): string | null {
+function readLastConversationId(target: BuilderTarget): string | null {
   try {
-    return localStorage.getItem(lastConversationStorageKey(rulesetId));
+    return localStorage.getItem(lastConversationStorageKey(target));
   } catch {
     return null;
   }
 }
 
-function rememberLastConversationId(rulesetId: string, id: string | null): void {
+function rememberLastConversationId(
+  target: BuilderTarget,
+  id: string | null
+): void {
   try {
     if (id) {
-      localStorage.setItem(lastConversationStorageKey(rulesetId), id);
+      localStorage.setItem(lastConversationStorageKey(target), id);
     } else {
-      localStorage.removeItem(lastConversationStorageKey(rulesetId));
+      localStorage.removeItem(lastConversationStorageKey(target));
     }
   } catch {
     return;
@@ -113,10 +133,11 @@ function rememberLastConversationId(rulesetId: string, id: string | null): void 
 }
 
 /**
- * The builder page's conversation area (ticket #317): the shared
- * conversation thread (#313) wired to the builder server's chat route
- * (`/builder/chat`, #316) for one ruleset. Opening the page lists this
- * creator's conversations on the ruleset and opens the one last used
+ * The builder page's conversation area (ticket #317; target #376): the
+ * shared conversation thread (#313) wired to the builder server's chat
+ * route (`/builder/chat`, #316) for one target -- a ruleset or a
+ * playset (decision #359). Opening the page lists this creator's
+ * conversations on the target and opens the one last used
  * here (else the first listed) with its saved messages; sending
  * starts a conversation when none is open, streams the reply in with
  * Stop, and reads the saved copy back
@@ -126,7 +147,7 @@ function rememberLastConversationId(rulesetId: string, id: string | null): void 
  * topics), so the read-back is the delivery path here.
  *
  * The header's model picker lists the models the server allows for
- * this ruleset (#316's `/builder/models`); the pick showing is the
+ * this target (#316's `/builder/models`); the pick showing is the
  * creator's saved builder pick when the server still offers it, else
  * the first allowed model. Picking saves to their builder settings
  * (reverting with a failure shown when the save fails, as the GM
@@ -135,16 +156,20 @@ function rememberLastConversationId(rulesetId: string, id: string | null): void 
  * and the conversation works as before: the server's own answer to a
  * send carries any not-set-up or upstream failure.
  *
- * A reply carrying a proposal (#319) hosts its proposal card (#329,
- * ticket #321), computed against the ruleset snapshot the page read
+ * A reply carrying a proposal (#319) hosts its proposal card: on a
+ * playset target the playset card (#379), on a ruleset target the
+ * card of #329 (ticket #321), computed against the ruleset snapshot the page read
  * (content, settings and the `updated_at` it computed from). Apply
  * runs the change module on that snapshot and calls the creator-only
  * apply function (#320) with the snapshot's `updated_at` and the
  * proposal's message id, so the change and the card's applied state
  * save together (decision #330); the page owns the snapshot, so a
  * successful apply hands the new one back through
- * `onRulesetApplied` and later cards compute against it. Dismiss
- * saves the dismissed state. Either way the card shows its saved
+ * `onRulesetApplied` and later cards compute against it. On a
+ * playset target, Apply instead converts the proposal's Markdown
+ * notes to Yjs note content and calls the playset apply function
+ * (#379), which writes the item and the applied state together.
+ * Dismiss saves the dismissed state. Either way the card shows its saved
  * state at once. A refusal -- the change no longer applies, or the
  * ruleset changed meanwhile -- shows on the card and saves nothing,
  * leaving the proposal pending. A refused apply asks the page to
@@ -156,13 +181,18 @@ function rememberLastConversationId(rulesetId: string, id: string | null): void 
  */
 export function BuilderConversationArea(props: {
   uid: string;
-  rulesetId: string;
-  /** The ruleset's current content, as the page read it. */
-  rulesetContent: RulesetContent;
+  /** The one target this area serves: a ruleset or a playset (#376). */
+  target: BuilderTarget;
+  /**
+   * The ruleset's current content, as the page read it. Ruleset
+   * targets only: a playset target's cards (#379) need no snapshot,
+   * so it passes none.
+   */
+  rulesetContent?: RulesetContent;
   /** The ruleset's current settings, beside the content. */
-  rulesetSettings: RulesetSettings;
+  rulesetSettings?: RulesetSettings;
   /** The `updated_at` the content and settings were read at. */
-  rulesetUpdatedAt: string;
+  rulesetUpdatedAt?: string;
   /** Called after an apply lands, with the snapshot it leaves. */
   onRulesetApplied?: (applied: AppliedRulesetSnapshot) => void;
   /**
@@ -180,7 +210,7 @@ export function BuilderConversationArea(props: {
 }) {
   const {
     uid,
-    rulesetId,
+    target,
     rulesetContent,
     rulesetSettings,
     rulesetUpdatedAt,
@@ -188,13 +218,25 @@ export function BuilderConversationArea(props: {
     refreshRulesetSnapshot,
     documentIds,
   } = props;
+  // The target's kind and id as primitives, so the effects below key
+  // off the target itself rather than a fresh object each render.
+  const rulesetId = "rulesetId" in target ? target.rulesetId : undefined;
+  const playsetId = "playsetId" in target ? target.playsetId : undefined;
+  const targetKind = rulesetId !== undefined ? "ruleset" : "playset";
+  const targetForCalls = useMemo<BuilderTarget>(
+    () =>
+      rulesetId !== undefined
+        ? { rulesetId }
+        : { playsetId: playsetId ?? "" },
+    [rulesetId, playsetId]
+  );
   const [conversations, setConversations] = useState<
     BuilderConversationWithId[]
   >([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<BuilderMessageWithId[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
-  // The server's allowed models for this ruleset (null until loaded,
+  // The server's allowed models for this target (null until loaded,
   // empty when the list failed or none are offered) and the creator's
   // saved pick (null until settings load or they save one).
   const [models, setModels] = useState<BuilderModelOption[] | null>(null);
@@ -217,9 +259,9 @@ export function BuilderConversationArea(props: {
     (id: string | null) => {
       selectedIdRef.current = id;
       setSelectedId(id);
-      rememberLastConversationId(rulesetId, id);
+      rememberLastConversationId(targetForCalls, id);
     },
-    [rulesetId]
+    [targetForCalls]
   );
 
   const loadMessages = useCallback(
@@ -247,14 +289,14 @@ export function BuilderConversationArea(props: {
 
   useEffect(() => {
     let cancelled = false;
-    listBuilderConversations({ rulesetId })
+    listBuilderConversations(targetForCalls)
       .then((list) => {
         if (cancelled) {
           return;
         }
         setLoadFailed(false);
         setConversations(list);
-        const remembered = readLastConversationId(rulesetId);
+        const remembered = readLastConversationId(targetForCalls);
         const rememberedId =
           remembered && list.some((entry) => entry.id === remembered)
             ? remembered
@@ -272,16 +314,21 @@ export function BuilderConversationArea(props: {
     return () => {
       cancelled = true;
     };
-  }, [rulesetId, selectConversation]);
+  }, [targetForCalls, selectConversation]);
 
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      fetchBuilderModels(rulesetId),
+      fetchBuilderModels(targetForCalls),
       // A settings read that fails counts as no saved pick (the GM
       // assistant panel's call): the picker then shows the first
       // allowed model rather than blocking the conversation.
-      fetchBuilderSettings().catch(() => null),
+      // The pick reads naming a playset target, and unnamed for a
+      // ruleset target -- the shared pick (#487), so it still shows
+      // on every ruleset the creator builds.
+      fetchBuilderSettings(
+        targetKind === "playset" ? targetForCalls : undefined
+      ).catch(() => null),
     ])
       .then(([list, saved]) => {
         if (cancelled) {
@@ -299,7 +346,7 @@ export function BuilderConversationArea(props: {
     return () => {
       cancelled = true;
     };
-  }, [rulesetId]);
+  }, [targetForCalls, targetKind]);
 
   // The pick showing: the saved one while the server still offers
   // it, else the first allowed model (a stale saved pick never
@@ -319,12 +366,13 @@ export function BuilderConversationArea(props: {
   }, [selectedId, applyMessages, loadMessages]);
 
   const ensureConversation = useCallback(async (): Promise<string> => {
-    const created = await createBuilderConversation({ rulesetId });
+    const created = await createBuilderConversation(targetForCalls);
     const now = new Date().toISOString();
     setConversations((previous) => [
       {
         id: created,
-        rulesetId,
+        rulesetId: rulesetId ?? null,
+        playsetId: playsetId ?? null,
         ownerId: uid,
         title: "New conversation",
         createdAt: now,
@@ -334,7 +382,7 @@ export function BuilderConversationArea(props: {
     ]);
     selectConversation(created);
     return created;
-  }, [rulesetId, selectConversation, uid]);
+  }, [targetForCalls, rulesetId, playsetId, selectConversation, uid]);
 
   const awaitSavedReply = useCallback(
     async (args: {
@@ -387,6 +435,7 @@ export function BuilderConversationArea(props: {
               stoppedPartway: aborted,
               proposal: null,
               proposalState: null,
+              editedProposal: null,
               createdAt: new Date().toISOString(),
             },
           ]);
@@ -404,7 +453,11 @@ export function BuilderConversationArea(props: {
         result = await streamBuilderChat({
           conversationId,
           message,
+          targetKind,
           model: currentModel || undefined,
+          // The ticked documents and images (#326, #382): sent with
+          // every message for either target — documents bound the
+          // read_document tool, images ride the message itself.
           documentIds,
           signal,
           onChunk,
@@ -423,7 +476,7 @@ export function BuilderConversationArea(props: {
       });
       return result;
     },
-    [awaitSavedReply, currentModel, documentIds, loadMessages]
+    [awaitSavedReply, currentModel, documentIds, loadMessages, targetKind]
   );
 
   const stream = useConversationStream({
@@ -450,19 +503,51 @@ export function BuilderConversationArea(props: {
     );
   };
 
+  // A saved edit shows on its card at once, ahead of any read-back:
+  // the edited version is already in the database (#381), so only
+  // the on-screen copy moves, as with a landed state above.
+  const showEditedProposal = (messageId: string, editedProposal: unknown): void => {
+    applyMessages(
+      messagesRef.current.map((message) =>
+        message.id === messageId ? { ...message, editedProposal } : message
+      )
+    );
+  };
+
   // The proposal-card actions (#321): apply/dismiss, their refusals
   // and the snapshot refresh on a refused apply live in their own
   // hook; this area only hosts the cards and shows landed outcomes.
+  // A playset target passes no snapshot: the hook still runs (hooks
+  // cannot be conditional) but the ruleset actions never run on it,
+  // because the playset target hosts its own cards (#379) through
+  // `usePlaysetProposalActions` below.
   const { proposalProblems, applyProposal, dismissProposal } =
     useProposalActions({
-      rulesetId,
-      rulesetContent,
-      rulesetSettings,
-      rulesetUpdatedAt,
+      rulesetId: rulesetId ?? "",
+      rulesetContent: rulesetContent ?? {},
+      rulesetSettings: rulesetSettings ?? {},
+      rulesetUpdatedAt: rulesetUpdatedAt ?? "",
       onRulesetApplied,
       refreshRulesetSnapshot,
       showProposalState,
     });
+
+  // The playset proposal-card actions (#379): Apply converts the
+  // proposal's Markdown notes to Yjs note content and calls the
+  // creator-only apply function, so the item and the card's applied
+  // state save together; Dismiss saves the dismissed state. A
+  // refusal shows on the card while the proposal stays pending.
+  const {
+    proposalProblems: playsetProposalProblems,
+    applyProposal: applyPlaysetProposalAction,
+    dismissProposal: dismissPlaysetProposal,
+    saveEditedProposal: savePlaysetProposalEdit,
+  } = usePlaysetProposalActions({
+    showProposalState,
+    showEditedProposal,
+    uid,
+    playsetId,
+  });
 
   const replyGroups = groupIdenticalAssistantReplies(messages);
   const displayedMessages = replyGroups.map((group) => group.message);
@@ -481,13 +566,51 @@ export function BuilderConversationArea(props: {
       return null;
     }
     const pending = message.proposalState === "pending";
+    if (targetKind === "playset") {
+      // The playset target's cards (#379): one per NPC, location or
+      // lore proposal, bound to its own message row like the
+      // ruleset cards (#321), so the saved state survives a reload.
+      // The card shows the creator's edited version when one is
+      // saved (#381), and Edit is offered only while pending.
+      const effective = effectivePlaysetProposalOf(message) ?? saved;
+      const hostProblem = pending
+        ? playsetProposalProblems[message.id]
+        : undefined;
+      const problem = hostProblem ?? effective.problem;
+      return (
+        <PlaysetProposalCard
+          proposal={effective.change}
+          state={{
+            status: message.proposalState,
+            ...(problem ? { problem } : {}),
+          }}
+          onApply={
+            pending
+              ? () => void applyPlaysetProposalAction(message)
+              : undefined
+          }
+          onDismiss={
+            pending
+              ? () => void dismissPlaysetProposal(message)
+              : undefined
+          }
+          onEdit={
+            pending
+              ? (edited) => savePlaysetProposalEdit(message, edited)
+              : undefined
+          }
+          uid={uid}
+          playsetId={playsetId}
+        />
+      );
+    }
     const hostProblem = pending ? proposalProblems[message.id] : undefined;
     const problem = hostProblem ?? saved.problem;
     return (
       <ProposalCard
         change={saved.change}
-        content={rulesetContent}
-        settings={rulesetSettings}
+        content={rulesetContent ?? {}}
+        settings={rulesetSettings ?? {}}
         state={{
           status: message.proposalState,
           ...(problem ? { problem } : {}),
@@ -526,10 +649,17 @@ export function BuilderConversationArea(props: {
     const previous = savedModel;
     stream.clearFailure();
     setSavedModel(id);
-    saveBuilderSettings({ model: id }).catch((error: unknown) => {
-      setSavedModel(previous);
-      stream.setFailure(toBuilderFailure(error));
-    });
+    // Saved naming a playset target; unnamed for a ruleset target,
+    // the shared pick (#487), as the read above.
+    saveBuilderSettings({
+      model: id,
+      ...(targetKind === "playset" ? { target: targetForCalls } : {}),
+    }).catch(
+      (error: unknown) => {
+        setSavedModel(previous);
+        stream.setFailure(toBuilderFailure(error));
+      }
+    );
   };
 
   const startConversation = async (): Promise<void> => {
@@ -621,10 +751,14 @@ export function BuilderConversationArea(props: {
           sendLabel={"Send to builder"}
           inputPlaceholder={"Ask the builder…"}
           noConversationMessage={
-            "Start a new conversation to talk through this ruleset."
+            targetKind === "playset"
+              ? "Start a new conversation to talk through this playset."
+              : "Start a new conversation to talk through this ruleset."
           }
           emptyConversationMessage={
-            "Ask the builder about this ruleset to get started."
+            targetKind === "playset"
+              ? "Ask the builder about this playset to get started."
+              : "Ask the builder about this ruleset to get started."
           }
           renderMessageExtra={renderMessageExtra}
         />

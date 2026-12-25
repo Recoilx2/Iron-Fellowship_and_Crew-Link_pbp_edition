@@ -41,9 +41,10 @@ access rules instead of inventing a second set:
 | `campaign-gm:<campaignId>:<family>` | `private.is_campaign_gm` |
 | `channel-shared:<channelId>` | `private.can_read_channel` |
 
-`<family>` is one of `notes`, `world`, `locations`, `npcs`, `lore`, `chat`,
-`assistant`. Regex guards fail closed on malformed topics. The 13 older
-prefixes (`character%`, `campaign:%`, `world%`, ...) remain for owner-only
+`<family>` is one of `notes`, `world`, `locations`, `npcs`, `lore`,
+`world_random_tables`, `chat`, `assistant`. Regex guards fail closed on
+malformed topics. The 13 older prefixes (`character%`, `campaign:%`,
+`world%`, ...) remain for owner-only
 listeners; none of them matches the three membership-checked families.
 
 A fourth family carries ruleset changes (#290, decision #276):

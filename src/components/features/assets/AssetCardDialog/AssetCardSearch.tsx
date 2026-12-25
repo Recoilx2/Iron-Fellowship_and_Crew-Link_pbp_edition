@@ -1,17 +1,20 @@
 import { Autocomplete, TextField } from "@mui/material";
 import { useMemo } from "react";
-import { useStore } from "stores/store";
+import type { Datasworn } from "@datasworn-community/core";
 
 export interface AssetCardSearchProps {
   handleSearch: (groupId: string, assetId: string) => void;
+  /**
+   * The asset groups the picker offers — already narrowed by the
+   * campaign's content filter (#374), so search never offers an asset
+   * the picker hides.
+   */
+  assetGroups: Record<string, Datasworn.AssetCollection>;
 }
 
 export function AssetCardSearch(props: AssetCardSearchProps) {
-  const { handleSearch } = props;
+  const { handleSearch, assetGroups } = props;
 
-  const assetGroups = useStore(
-    (store) => store.rules.assetMaps.assetCollectionMap
-  );
   const options = useMemo(() => {
     return Object.values(assetGroups)
       .filter((group) => !group.enhances)

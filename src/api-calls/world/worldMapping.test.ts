@@ -39,6 +39,7 @@ function makeRow(overrides: Partial<WorldRow> = {}): WorldRow {
     setting_key: "ironlands",
     name: "Ironlands",
     description: null,
+    introduction: null,
     new_truths: {},
     owner_ids: ["user-1"],
     created_at: "2026-11-12T00:00:00.000Z",
@@ -76,6 +77,26 @@ describe("world row mapping", () => {
     const doc = worldRowToDocument(makeRow());
     expect(doc.worldDescription).toBeUndefined();
     expect(doc.newTruths).toBeUndefined();
+  });
+
+  it("carries the introduction from the row onto the document (#368)", () => {
+    const doc = worldRowToDocument(
+      makeRow({ introduction: "The bell tolls for a changed harbor." })
+    );
+    expect(doc.introduction).toBe("The bell tolls for a changed harbor.");
+  });
+
+  it("omits an empty introduction so it shows nothing (#368)", () => {
+    expect(worldRowToDocument(makeRow()).introduction).toBeUndefined();
+    expect(
+      worldRowToDocument(makeRow({ introduction: "" })).introduction
+    ).toBeUndefined();
+  });
+
+  it("writes the introduction to its column (#368)", () => {
+    expect(
+      worldUpdateToColumns({ introduction: "A new harbor master arrives." })
+    ).toEqual({ introduction: "A new harbor master arrives." });
   });
 
   it("converts app-level updates into row columns", () => {

@@ -1,9 +1,11 @@
 /**
- * Documents for the ruleset builder data layer (#315, part of spec #248).
- * Builder conversations belong to one ruleset and to the creator who
- * started them; their messages belong to the conversation and may carry
- * a proposal. The settings row holds that user's model pick. Mirrors the
- * GM assistant documents, keyed by ruleset instead of campaign.
+ * Documents for the builder data layer (#315, part of spec #248; target
+ * kind #487, decision #359). One builder serves a ruleset or a playset:
+ * a conversation names exactly one target and belongs to the creator
+ * who started it; its messages belong to the conversation and may carry
+ * a proposal. The settings row holds that user's model pick, for the
+ * target it names when it names one. Mirrors the GM assistant
+ * documents, keyed by target instead of campaign.
  */
 
 export type BuilderMessageRole = "user" | "assistant";
@@ -26,10 +28,22 @@ export interface BuilderConversationDocument {
   updatedAt: string;
 }
 
+/**
+ * What a builder conversation belongs to: exactly one ruleset or one
+ * playset (decision #359). The builder for a playset is this one
+ * builder aimed at a playset target.
+ */
+export type BuilderTarget =
+  | { rulesetId: string }
+  | { playsetId: string };
+
 export interface BuilderConversationWithId
   extends BuilderConversationDocument {
   id: string;
-  rulesetId: string;
+  /** The ruleset this conversation belongs to; null for a playset. */
+  rulesetId: string | null;
+  /** The playset this conversation belongs to; null for a ruleset. */
+  playsetId: string | null;
   ownerId: string;
 }
 
@@ -44,6 +58,12 @@ export interface BuilderMessageDocument {
    */
   proposal: unknown;
   proposalState: BuilderProposalState | null;
+  /**
+   * The creator's edited version of the proposal (#381), saved while
+   * the proposal is pending; null until they save an edit. When
+   * carried, it is the version the card shows and Apply sends.
+   */
+  editedProposal: unknown;
   createdAt: string;
 }
 

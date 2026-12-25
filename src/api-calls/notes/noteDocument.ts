@@ -7,6 +7,7 @@ import {
   getCharacterNoteDocumentName,
   getHocuspocusToken,
   getHocuspocusUrl,
+  getPlaysetNoteDocumentName,
   getWorldDescriptionDocumentName,
   getWorldNoteDocumentName,
 } from "config/hocuspocus.config";
@@ -21,7 +22,7 @@ import {
   CHARACTER_NOTE_CONTENTS_TABLE,
 } from "./_getRef";
 import { listenToNoteContent } from "./listenToNoteContent";
-import { decodeNoteContent } from "./noteContent";
+import { decodeNoteContent, encodeNoteContent } from "./noteContent";
 import {
   appendNoteTextInDoc,
   decodeNoteBytes,
@@ -34,11 +35,15 @@ import {
   WORLD_NOTE_CONTENTS_TABLE,
 } from "api-calls/world/worldNotes";
 import { listenToWorld } from "api-calls/world/listenToWorld";
+import { PLAYSET_NOTE_CONTENTS_TABLE } from "api-calls/playsets/_getRef";
 
 /**
  * The Note document module (ticket #425): the one place in the browser
  * that reads and writes a note's text — character notes, campaign notes,
  * world item notes and the world description — through the note server.
+ * Playset notes (#363) join it as saved-copy reads, plus saved-copy
+ * writes for content that arrives whole (#386 import), until the note
+ * server learns their scope.
  *
  * A write opens a short session on the note server as one more
  * collaborator, applies the change, waits until the server has it, and
@@ -61,7 +66,12 @@ import { listenToWorld } from "api-calls/world/listenToWorld";
  * assistant, which reads saved copies on the server, may too.
  */
 
-export type NoteKind = "character" | "campaign" | "world" | "worldDescription";
+export type NoteKind =
+  | "character"
+  | "campaign"
+  | "world"
+  | "worldDescription"
+  | "playset";
 
 /** A named note: its kind, and its id (the world id for a world description). */
 export interface NoteRef {
@@ -88,6 +98,18 @@ export function worldNoteRef(noteId: string): NoteRef {
   return noteRef("world", noteId);
 }
 
+/**
+ * Names a playset note (#363). Playset notes are saved-copy reads
+ * and writes only for now: their content arrives through the builder
+ * or import (#386) and the note server has no playset-notes scope
+ * yet, so no session is opened on these refs -- bulk saved reads and
+ * writeSavedBytes are their entry points, and a session read would
+ * fall back to the saved copy.
+ */
+export function playsetNoteRef(noteId: string): NoteRef {
+  return noteRef("playset", noteId);
+}
+
 /** Names a world's description by the world id. */
 export function worldDescriptionRef(worldId: string): NoteRef {
   return noteRef("worldDescription", worldId);
@@ -102,6 +124,8 @@ export function noteDocumentName(ref: NoteRef): string {
       return getCampaignNoteDocumentName(ref.id);
     case "world":
       return getWorldNoteDocumentName(ref.id);
+    case "playset":
+      return getPlaysetNoteDocumentName(ref.id);
     case "worldDescription":
       return getWorldDescriptionDocumentName(ref.id);
   }
@@ -140,6 +164,16 @@ export interface NoteDocumentStore {
   readSavedBytes(
     refs: NoteRef[]
   ): Promise<Map<string, Uint8Array | null>>;
+  /**
+   * Writes a note's saved Yjs bytes straight to its saved copy. This
+   * is for content that arrives whole outside a session — a playset
+   * import (#386) seeding the imported notes' saved copies, the one
+   * place browser code may write a contents table (#430). It is not
+   * a substitute for a session write on a note the server carries:
+   * the server's copy would overwrite it. A kind with no contents
+   * table (a world description) fails.
+   */
+  writeSavedBytes(ref: NoteRef, bytes: Uint8Array): Promise<void>;
   /**
    * Follows a note's saved copy: its saved Yjs bytes now and whenever
    * they change. Callers seed an editor from these before it syncs.
@@ -321,6 +355,7 @@ const CONTENTS_TABLE_BY_KIND: Partial<Record<NoteKind, string>> = {
   character: CHARACTER_NOTE_CONTENTS_TABLE,
   campaign: CAMPAIGN_NOTE_CONTENTS_TABLE,
   world: WORLD_NOTE_CONTENTS_TABLE,
+  playset: PLAYSET_NOTE_CONTENTS_TABLE,
 };
 
 function decodeSavedContent(content: string | null): Uint8Array | null {
@@ -416,6 +451,30 @@ async function readSavedBytesFromTables(
   return result;
 }
 
+/**
+ * Writes one note's saved bytes to its contents row, the write twin
+ * of readSavedBytesFromTables (#386). A kind with no contents table
+ * (a world description, whose saved copy is its world row) fails.
+ */
+async function writeSavedBytesToTable(
+  ref: NoteRef,
+  bytes: Uint8Array
+): Promise<void> {
+  const table = CONTENTS_TABLE_BY_KIND[ref.kind];
+  if (!table) {
+    throw new Error("This note has no saved copy to write.");
+  }
+  const { error } = await getSupabaseClient()
+    .from(table)
+    .upsert(
+      { note_id: ref.id, content: encodeNoteContent(bytes) },
+      { onConflict: "note_id" }
+    );
+  if (error) {
+    throw error;
+  }
+}
+
 function followSavedBytesFromTables(
   ref: NoteRef,
   onBytes: SavedBytesListener,
@@ -450,6 +509,16 @@ function followSavedBytesFromTables(
         onError,
         isGM
       );
+    case "playset": {
+      // No live topic carries playset saved copies yet (#363): emit
+      // the saved bytes once.
+      readSavedBytesFromTables([ref])
+        .then((saved) =>
+          onBytes(saved.get(noteDocumentName(ref)) ?? undefined)
+        )
+        .catch(onError);
+      return () => {};
+    }
   }
 }
 
@@ -522,6 +591,7 @@ export function createSessionNoteDocumentStore(
         await session.replace(current ? `${current}\n${text}` : text);
       }),
     readSavedBytes: (refs) => readSavedBytesFromTables(refs),
+    writeSavedBytes: (ref, bytes) => writeSavedBytesToTable(ref, bytes),
     followSavedBytes: (ref, onBytes, onError, options) =>
       followSavedBytesFromTables(ref, onBytes, onError, options),
   };
@@ -614,6 +684,16 @@ export function createInMemoryNoteDocumentStore(
         );
       }
       return result;
+    },
+    writeSavedBytes: async (ref, bytes) => {
+      const name = noteDocumentName(ref);
+      saved.set(name, new Uint8Array(bytes));
+      const listeners = followers.get(name);
+      if (!listeners) return;
+      const written = saved.get(name);
+      for (const listener of [...listeners]) {
+        listener(written ? new Uint8Array(written) : undefined);
+      }
     },
     followSavedBytes: (ref, onBytes) => {
       const name = noteDocumentName(ref);

@@ -18,7 +18,7 @@ import {
   type BuilderEnv,
   type UpstreamFetch,
 } from "./handler";
-import { trimHistoryToContextLimit } from "./summary";
+import { buildPlaysetSummary, trimHistoryToContextLimit } from "./summary";
 import { RULESET_SETTINGS } from "../shared/rulesetChanges";
 import { mintRs256, testJwks } from "../gm-assistant/testTokens";
 
@@ -26,6 +26,7 @@ const CREATOR_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_ID = "99999999-9999-4999-8999-999999999999";
 const CONVERSATION_ID = "33333333-3333-4333-8333-333333333333";
 const RULESET_ID = "44444444-4444-4444-8444-444444444444";
+const PLAYSET_ID = "55555555-5555-4555-8555-555555555555";
 const API_KEY = "sk-test-secret-KEY-abcdef123456";
 
 function baseEnv(overrides: Partial<BuilderEnv> = {}): BuilderEnv {
@@ -33,6 +34,7 @@ function baseEnv(overrides: Partial<BuilderEnv> = {}): BuilderEnv {
     endpoint: "https://llm.test",
     apiKey: API_KEY,
     allowedModels: "",
+    imageModels: "",
     contextTokens: "",
     jwtJwks: testJwks(),
     supabaseUrl: "http://api-gw:8000",
@@ -166,14 +168,34 @@ interface RecordedCall {
 }
 
 interface FakeOptions {
-  conversation?: { id: string; ruleset_id: string; owner_id: string } | null;
+  conversation?: {
+    id: string;
+    ruleset_id?: string | null;
+    playset_id?: string | null;
+    owner_id: string;
+  } | null;
   /** Creator/source overrides for the rulesets row; null hides the row. */
   creatorId?: string;
   source?: string;
   rulesetRow?: Record<string, unknown> | null;
+  /** Creator override for the playsets row; null hides the row. */
+  playsetCreatorId?: string;
+  playsetRow?: Record<string, unknown> | null;
+  /** The playset's item names the summary reads (#378, #393), per table. */
+  playsetLocations?: Array<Record<string, unknown>>;
+  playsetNpcs?: Array<Record<string, unknown>>;
+  playsetLore?: Array<Record<string, unknown>>;
+  playsetRandomTables?: Array<Record<string, unknown>>;
+  playsetPlotSteps?: Array<Record<string, unknown>>;
+  /** Status for the playset_locations read (#378); non-200 refuses the turn. */
+  playsetLocationsStatus?: number;
+  /** File names in the playset's builder folder the storage list returns (#383). */
+  playsetUploadedImages?: string[];
   storedSettings?: Record<string, unknown>;
   history?: Array<{ role: string; content: string }>;
   savedModel?: string | null;
+  /** The settings row returned for the caller, target columns included. */
+  savedModelRow?: Record<string, unknown> | null;
   models?: Array<Record<string, unknown>>;
   modelsStatus?: number;
   chatStatus?: number;
@@ -204,6 +226,8 @@ interface FakeOptions {
   }>;
   /** Builder-document storage texts by path (#326), read with the caller's JWT. */
   documents?: Record<string, string>;
+  /** Builder-image storage bytes by path (#382), read with the caller's JWT. */
+  imageDocuments?: Record<string, Uint8Array>;
   chatDelayBetweenChunksMs?: number;
 }
 
@@ -259,6 +283,34 @@ function makeFake(options: FakeOptions = {}): {
           },
         ]);
       }
+      if (url.includes("/playsets?")) {
+        if (options.playsetRow === null) return Response.json([]);
+        return Response.json([
+          options.playsetRow ?? {
+            id: PLAYSET_ID,
+            name: "Sunken Vale",
+            creator: options.playsetCreatorId ?? CREATOR_ID,
+          },
+        ]);
+      }
+      // The playset's items (#378): the summary reads their names only.
+      if (url.includes("/playset_locations?")) {
+        return Response.json(options.playsetLocations ?? [], {
+          status: options.playsetLocationsStatus ?? 200,
+        });
+      }
+      if (url.includes("/playset_npcs?")) {
+        return Response.json(options.playsetNpcs ?? []);
+      }
+      if (url.includes("/playset_lore?")) {
+        return Response.json(options.playsetLore ?? []);
+      }
+      if (url.includes("/playset_random_tables?")) {
+        return Response.json(options.playsetRandomTables ?? []);
+      }
+      if (url.includes("/playset_plot_steps?")) {
+        return Response.json(options.playsetPlotSteps ?? []);
+      }
       if (url.includes("/rulesets?")) {
         if (options.rulesetRow === null) return Response.json([]);
         return Response.json([
@@ -298,12 +350,46 @@ function makeFake(options: FakeOptions = {}): {
         });
       }
       if (url.includes("builder_settings")) {
+        if (options.savedModelRow) {
+          return Response.json([options.savedModelRow]);
+        }
         if (options.savedModel) {
           return Response.json([{ model: options.savedModel }]);
         }
         return Response.json([]);
       }
       return Response.json([]);
+    }
+    // Builder-document storage listing (#383): the fake stands in
+    // for the bucket's own-folder rule, over the caller's JWT.
+    if (
+      url.includes("/storage/v1/object/list/builder-documents") &&
+      call.method === "POST"
+    ) {
+      const listBody = call.body as {
+        prefix?: unknown;
+        limit?: unknown;
+        offset?: unknown;
+      } | null;
+      const prefix = listBody?.prefix;
+      if (
+        prefix === `${CREATOR_ID}/playset-${PLAYSET_ID}` &&
+        (call.authorization ?? "").length > "Bearer ".length
+      ) {
+        const offset = typeof listBody?.offset === "number" ? listBody.offset : 0;
+        const limit =
+          typeof listBody?.limit === "number" ? listBody.limit : 100;
+        return Response.json(
+          (options.playsetUploadedImages ?? [])
+            .slice(offset, offset + limit)
+            .map((name) => ({
+              name,
+              id: `id-${name}`,
+              metadata: { size: 10 },
+            })),
+        );
+      }
+      return Response.json({ error: "not found" }, { status: 404 });
     }
     // Builder-document storage (#326): the fake stands in for the
     // bucket's own-folder rule, so only the creator's documents come
@@ -315,6 +401,17 @@ function makeFake(options: FakeOptions = {}): {
         .split("/")
         .map((segment) => decodeURIComponent(segment))
         .join("/");
+      const imageBytes = (options.imageDocuments ?? {})[path];
+      if (
+        imageBytes !== undefined &&
+        path.startsWith(`${CREATOR_ID}/`) &&
+        (call.authorization ?? "").length > "Bearer ".length
+      ) {
+        return new Response(imageBytes, {
+          status: 200,
+          headers: { "Content-Type": "application/octet-stream" },
+        });
+      }
       const text = (options.documents ?? {})[path];
       if (
         text !== undefined &&
@@ -573,6 +670,203 @@ describe("builder handler access", () => {
     expect(messageSaves(calls)).toHaveLength(0);
   });
 
+  it("streams a reply to the playset's creator on a playset conversation (#487)", async () => {
+    const { fetchImpl, calls } = makeFake({
+      conversation: {
+        id: CONVERSATION_ID,
+        ruleset_id: null,
+        playset_id: PLAYSET_ID,
+        owner_id: CREATOR_ID,
+      },
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Set up the vale.",
+        targetKind: "playset",
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await readSseContents(res)).toEqual(["Hello", " there"]);
+    const upstream = upstreamChatCall(calls);
+    expect(upstream).toBeDefined();
+    const body = upstream?.body as {
+      tools?: unknown;
+      messages: Array<{ role?: unknown; content?: unknown }>;
+    };
+    // A playset target offers the playset proposal tool and document
+    // reading (#378), never the ruleset change tool; the prompt names
+    // the playset, never a ruleset.
+    const toolNames = (
+      body.tools as Array<{ function?: { name?: unknown } }> | undefined
+    )?.map((tool) => tool.function?.name);
+    expect(toolNames).toEqual(["propose_playset_item", "read_document"]);
+    // The offered proposal tool names every kind the shared check
+    // accepts (#393), with the new kinds' fields beside the old —
+    // the model can only propose what this schema offers it.
+    const proposalTool = (
+      body.tools as Array<{
+        function?: {
+          name?: unknown;
+          parameters?: {
+            properties?: Record<string, { enum?: unknown }>;
+          };
+        };
+      }> | undefined
+    )?.find((tool) => tool.function?.name === "propose_playset_item");
+    const proposalProperties = proposalTool?.function?.parameters?.properties;
+    expect(proposalProperties?.kind?.enum).toEqual([
+      "npc",
+      "location",
+      "lore",
+      "random-table",
+      "plot-step",
+      "introduction",
+    ]);
+    expect(Object.keys(proposalProperties ?? {})).toEqual(
+      expect.arrayContaining([
+        "dieSize",
+        "rows",
+        "title",
+        "summary",
+        "details",
+        "introduction",
+      ]),
+    );
+    expect(JSON.stringify(body.messages)).toContain("Sunken Vale");
+    expect(JSON.stringify(body.messages)).not.toContain("Frontier Voyages");
+    // The creator's message and the reply are both saved.
+    expect(messageSaves(calls)).toHaveLength(2);
+  });
+
+  it("uses the saved model pick only when it names this conversation's target (#487)", async () => {
+    const playsetConversation = {
+      id: CONVERSATION_ID,
+      ruleset_id: null,
+      playset_id: PLAYSET_ID,
+      owner_id: CREATOR_ID,
+    };
+
+    // A pick saved for a ruleset is not the playset conversation's
+    // pick: the server falls back to the first allowed model.
+    const forRuleset = makeFake({
+      conversation: playsetConversation,
+      savedModelRow: {
+        model: "other-model",
+        ruleset_id: RULESET_ID,
+        playset_id: null,
+      },
+    });
+    const res1 = await createBuilderHandler(baseEnv(), forRuleset.fetchImpl)(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "hi",
+        targetKind: "playset",
+      }),
+    );
+    expect(res1.status).toBe(200);
+    await res1.text();
+    expect(
+      (upstreamChatCall(forRuleset.calls)?.body as { model?: unknown })
+        ?.model,
+    ).toBe("test-chat-model");
+
+    // A pick saved for this playset is used.
+    const forPlayset = makeFake({
+      conversation: playsetConversation,
+      savedModelRow: {
+        model: "other-model",
+        ruleset_id: null,
+        playset_id: PLAYSET_ID,
+      },
+    });
+    const res2 = await createBuilderHandler(baseEnv(), forPlayset.fetchImpl)(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "hi",
+        targetKind: "playset",
+      }),
+    );
+    expect(res2.status).toBe(200);
+    await res2.text();
+    expect(
+      (upstreamChatCall(forPlayset.calls)?.body as { model?: unknown })
+        ?.model,
+    ).toBe("other-model");
+  });
+
+  it("refuses anyone but the playset's creator with a generic refusal and a correlation id (#487)", async () => {
+    const { fetchImpl, calls } = makeFake({
+      conversation: {
+        id: CONVERSATION_ID,
+        ruleset_id: null,
+        playset_id: PLAYSET_ID,
+        owner_id: CREATOR_ID,
+      },
+      playsetCreatorId: OTHER_ID,
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "hi",
+        targetKind: "playset",
+      }),
+    );
+    expect(res.status).toBe(404);
+    const body = (await res.json()) as {
+      code: string;
+      message: string;
+      ref: string;
+    };
+    expect(body.code).toBe("CONVERSATION_NOT_FOUND");
+    expect(body.message).toBe("That conversation was not found.");
+    expect(body.ref).toMatch(/^[0-9A-Z]{6}$/);
+    expect(JSON.stringify(body)).not.toContain(OTHER_ID);
+    expect(JSON.stringify(body)).not.toContain(PLAYSET_ID);
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("refuses a target kind that does not match the conversation, and an unknown kind (#487)", async () => {
+    const { fetchImpl, calls } = makeFake({
+      conversation: {
+        id: CONVERSATION_ID,
+        ruleset_id: null,
+        playset_id: PLAYSET_ID,
+        owner_id: CREATOR_ID,
+      },
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+
+    const mismatched = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "hi",
+        targetKind: "ruleset",
+      }),
+    );
+    expect(mismatched.status).toBe(404);
+    expect(await mismatched.json()).toMatchObject({
+      code: "CONVERSATION_NOT_FOUND",
+    });
+
+    const unknown = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "hi",
+        targetKind: "campaign",
+      }),
+    );
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toMatchObject({
+      code: "INVALID_REQUEST",
+    });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
   it("hides a conversation the caller cannot read", async () => {
     const { fetchImpl } = makeFake({ conversation: null });
     const handle = createBuilderHandler(baseEnv(), fetchImpl);
@@ -598,6 +892,55 @@ describe("builder handler access", () => {
     expect(body.code).toBe("FORBIDDEN");
     expect(body.ref).toMatch(/^[0-9A-Z]{6}$/);
     expect(calls.some((call) => call.url.endsWith("/models"))).toBe(false);
+  });
+
+  it("lists models for a playset's creator and refuses anyone else (#376)", async () => {
+    const allowed = makeFake();
+    const allowedHandle = createBuilderHandler(baseEnv(), allowed.fetchImpl);
+    const res = await allowedHandle(
+      new Request(`http://x/builder/models?playsetId=${PLAYSET_ID}`, {
+        headers: { Authorization: `Bearer ${creatorToken()}` },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      endpointHost: "llm.test",
+      models: [
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false },
+        { id: "other-model", context_tokens: 8192, supports_images: false },
+        { id: "third-model", context_tokens: 16384, supports_images: false },
+      ],
+    });
+
+    const refused = makeFake({ playsetCreatorId: OTHER_ID });
+    const refusedHandle = createBuilderHandler(baseEnv(), refused.fetchImpl);
+    const denied = await refusedHandle(
+      new Request(`http://x/builder/models?playsetId=${PLAYSET_ID}`, {
+        headers: { Authorization: `Bearer ${creatorToken()}` },
+      }),
+    );
+    expect(denied.status).toBe(403);
+    const body = (await denied.json()) as { code: string; ref: string };
+    expect(body.code).toBe("FORBIDDEN");
+    expect(body.ref).toMatch(/^[0-9A-Z]{6}$/);
+    expect(refused.calls.some((call) => call.url.endsWith("/models"))).toBe(
+      false,
+    );
+  });
+
+  it("rejects a models request naming both targets (#376)", async () => {
+    const { fetchImpl } = makeFake();
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      new Request(
+        `http://x/builder/models?rulesetId=${RULESET_ID}&playsetId=${PLAYSET_ID}`,
+        {
+          headers: { Authorization: `Bearer ${creatorToken()}` },
+        },
+      ),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "INVALID_REQUEST" });
   });
 
   it("rejects a models request with no ruleset id", async () => {
@@ -652,8 +995,8 @@ describe("builder models endpoint", () => {
     expect(await res.json()).toEqual({
       endpointHost: "llm.test",
       models: [
-        { id: "test-chat-model", context_tokens: 4096 },
-        { id: "third-model", context_tokens: 16384 },
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false },
+        { id: "third-model", context_tokens: 16384, supports_images: false },
       ],
     });
   });
@@ -1144,8 +1487,14 @@ describe("builder chat proposals (#319)", () => {
       value: {},
     });
     // The document tool (#326) is offered beside it: one piece of a
-    // ticked document per call.
+    // ticked document per call. A ruleset target offers no playset
+    // proposal tool (#378).
     expect(upstream.tools?.[1]?.function?.name).toBe("read_document");
+    expect(
+      upstream.tools?.some(
+        (tool) => tool.function?.name === "propose_playset_item",
+      ),
+    ).toBe(false);
     const readParameters = upstream.tools?.[1]?.function?.parameters;
     expect(readParameters?.required).toEqual(
       expect.arrayContaining(["documentId", "piece"]),
@@ -1394,6 +1743,771 @@ describe("builder chat proposals (#319)", () => {
     );
     expect("proposal" in (saves[1].body as Record<string, unknown>)).toBe(
       false,
+    );
+  });
+});
+
+describe("builder chat playset proposals (#378)", () => {
+  const playsetConversation = {
+    id: CONVERSATION_ID,
+    ruleset_id: null,
+    playset_id: PLAYSET_ID,
+    owner_id: CREATOR_ID,
+  };
+
+  const npcProposal = {
+    kind: "npc",
+    name: "Mara Fenwick",
+    voice: "Low and unhurried; calls everyone 'love'.",
+    gmDetails: {
+      goal: "Keep the lantern lit through the fog.",
+      role: "Harbour guide",
+      descriptor: "Weather-beaten, one blind eye.",
+      firstLook: "A lantern over one shoulder.",
+      revealedAspect: "She was once a pirate.",
+    },
+    notes: {
+      public: "# Mara\n\nGuides ships in at dusk.",
+      gmOnly: "She is secretly working for the **harbourmaster**.",
+    },
+  };
+
+  const locationProposal = {
+    kind: "location",
+    name: "Lantern Market",
+    gmDetails: {
+      descriptor: "A night market strung with lanterns.",
+      trouble: "The fog takes a stall a night.",
+      locationFeatures: "Old lighthouse above the stalls.",
+    },
+    notes: {
+      public: "Stalls and lanterns.",
+      gmOnly: "The **fog** is deliberate.",
+    },
+  };
+
+  const loreProposal = {
+    kind: "lore",
+    name: "The Drowning",
+    notes: {
+      public: "The vale drowned a generation ago.",
+      gmOnly: "The bell still rings under the water.",
+    },
+  };
+
+  const randomTableProposal = {
+    kind: "random-table",
+    name: "Weather Omens",
+    dieSize: 6,
+    rows: [
+      { low: 1, high: 2, result: "Fog closes in." },
+      { low: 3, high: 6, result: "The bell tolls." },
+    ],
+  };
+
+  const plotStepProposal = {
+    kind: "plot-step",
+    title: "Find the drowned bell",
+    summary: "The party follows the tolling under the lake.",
+    details: "The bell rings only at dusk.",
+  };
+
+  const introductionProposal = {
+    kind: "introduction",
+    introduction:
+      "# The Sunken Vale\n\nA vale drowned a generation ago, still tolling under the water.",
+  };
+
+  async function runPlaysetChat(
+    fakeOptions: Parameters<typeof makeFake>[0],
+    message = "Set up the vale.",
+  ) {
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      ...fakeOptions,
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message,
+        targetKind: "playset",
+      }),
+    );
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    return { calls, events };
+  }
+
+  it("builds the playset context from the playset's location, NPC, lore, random table and plot step names", async () => {
+    const { calls } = await runPlaysetChat({
+      playsetLocations: [{ name: "Lantern Market" }],
+      playsetNpcs: [{ name: "Mara Fenwick" }],
+      playsetLore: [{ name: "The Drowning" }],
+      playsetRandomTables: [{ name: "Weather Omens" }],
+      playsetPlotSteps: [{ title: "Find the drowned bell" }],
+    });
+
+    const upstream = upstreamChatCall(calls)?.body as {
+      messages: Array<{ role?: unknown; content?: unknown }>;
+    };
+    const sent = JSON.stringify(upstream.messages);
+    expect(sent).toContain("Sunken Vale");
+    expect(sent).toContain("Lantern Market");
+    expect(sent).toContain("Mara Fenwick");
+    expect(sent).toContain("The Drowning");
+    expect(sent).toContain("Weather Omens");
+    expect(sent).toContain("Find the drowned bell");
+    expect(sent).not.toContain("Frontier Voyages");
+    // The item tables were read for this playset, with the caller's JWT.
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes("/playset_locations?") &&
+          call.url.includes(PLAYSET_ID),
+      ),
+    ).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes("/playset_npcs?") && call.url.includes(PLAYSET_ID),
+      ),
+    ).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes("/playset_lore?") && call.url.includes(PLAYSET_ID),
+      ),
+    ).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes("/playset_random_tables?") &&
+          call.url.includes(PLAYSET_ID),
+      ),
+    ).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes("/playset_plot_steps?") &&
+          call.url.includes(PLAYSET_ID),
+      ),
+    ).toBe(true);
+  });
+
+  it("saves a scripted NPC proposal as pending and sends a proposal event", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is Mara."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(npcProposal),
+        },
+      ],
+    });
+    expect(events).toHaveLength(2);
+    expect(events[0]).toEqual({ content: "Here is Mara." });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: npcProposal,
+    });
+
+    const saves = messageSaves(calls);
+    expect(saves).toHaveLength(2);
+    expect(saves[1].body).toMatchObject({
+      role: "assistant",
+      content: "Here is Mara.",
+      proposal_state: "pending",
+      proposal: { change: npcProposal },
+    });
+  });
+
+  it("saves a scripted location proposal as pending", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is the market."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(locationProposal),
+        },
+      ],
+    });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: locationProposal,
+    });
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "pending",
+      proposal: { change: locationProposal },
+    });
+  });
+
+  it("lists the uploaded images in the playset context and saves a scripted location naming one as pending (#383)", async () => {
+    const locationWithMap = {
+      ...locationProposal,
+      mapBackgroundImageFilename: "harbour-map.png",
+    };
+    const { calls, events } = await runPlaysetChat({
+      playsetUploadedImages: ["harbour-map.png", "invented-adventure.md"],
+      chatChunks: ["Here is the mapped market."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(locationWithMap),
+        },
+      ],
+    });
+
+    const upstream = upstreamChatCall(calls)?.body as {
+      messages: Array<{ role?: unknown; content?: unknown }>;
+    };
+    const sent = JSON.stringify(upstream.messages);
+    expect(sent).toContain("harbour-map.png");
+    expect(sent).not.toContain("invented-adventure.md");
+
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: locationWithMap,
+    });
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "pending",
+      proposal: { change: locationWithMap },
+    });
+  });
+
+  it("saves a scripted lore proposal as pending", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is the lore."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(loreProposal),
+        },
+      ],
+    });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: loreProposal,
+    });
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "pending",
+      proposal: { change: loreProposal },
+    });
+  });
+
+  it("saves a scripted random table proposal as pending", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is the weather table."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(randomTableProposal),
+        },
+      ],
+    });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: randomTableProposal,
+    });
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "pending",
+      proposal: { change: randomTableProposal },
+    });
+  });
+
+  it("saves a scripted plot step proposal as pending", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is the first step."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(plotStepProposal),
+        },
+      ],
+    });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: plotStepProposal,
+    });
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "pending",
+      proposal: { change: plotStepProposal },
+    });
+  });
+
+  it("saves a scripted introduction proposal as pending", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is the introduction."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(introductionProposal),
+        },
+      ],
+    });
+    expect(events[1]).toMatchObject({
+      type: "proposal",
+      messageId: "saved-message-2",
+      change: introductionProposal,
+    });
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "pending",
+      proposal: { change: introductionProposal },
+    });
+  });
+
+  it("saves a random table proposal with a gap as invalid, naming the gap", async () => {
+    const gappedTable = {
+      kind: "random-table",
+      name: "Weather Omens",
+      dieSize: 6,
+      rows: [
+        { low: 1, high: 2, result: "Fog closes in." },
+        { low: 4, high: 6, result: "The bell tolls." },
+      ],
+    };
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is the weather table."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(gappedTable),
+        },
+      ],
+    });
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({
+      type: "invalid-proposal",
+      messageId: "saved-message-2",
+      change: gappedTable,
+    });
+    expect(String((events[1] as { problem?: unknown }).problem)).toContain(
+      "Gap",
+    );
+    expect(String((events[1] as { problem?: unknown }).problem)).toContain(
+      "3",
+    );
+
+    const saves = messageSaves(calls);
+    expect(saves[1].body).toMatchObject({
+      proposal_state: "invalid",
+      proposal: { change: gappedTable },
+    });
+    expect(
+      String(
+        (saves[1].body as { proposal?: { problem?: unknown } }).proposal
+          ?.problem,
+      ),
+    ).toContain("Gap");
+  });
+
+  it("saves a location proposal missing its name as invalid, naming the problem", async () => {
+    const nameless = {
+      kind: "location",
+      gmDetails: { descriptor: "A night market." },
+      notes: { public: "Stalls." },
+    };
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: ["Here is a location."],
+      chatToolCalls: [
+        {
+          name: "propose_playset_item",
+          arguments: JSON.stringify(nameless),
+        },
+      ],
+    });
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({
+      type: "invalid-proposal",
+      messageId: "saved-message-2",
+      change: nameless,
+    });
+    expect(String((events[1] as { problem?: unknown }).problem)).toContain(
+      "name",
+    );
+
+    const saves = messageSaves(calls);
+    expect(saves).toHaveLength(2);
+    expect(saves[1].body).toMatchObject({
+      proposal_state: "invalid",
+      proposal: { change: nameless },
+    });
+    expect(
+      String(
+        (saves[1].body as { proposal?: { problem?: unknown } }).proposal
+          ?.problem,
+      ),
+    ).toContain("name");
+  });
+
+  it("reads a piece of a playset document through read_document", async () => {
+    const docPath = `${CREATOR_ID}/playset-${PLAYSET_ID}/vale.md`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      documents: { [docPath]: "# The vale\n\nA drowned vale." },
+      chatReplies: [
+        {
+          chunks: [],
+          toolCalls: [
+            {
+              id: "call-read-0",
+              name: "read_document",
+              arguments: JSON.stringify({ documentId: docPath, piece: 0 }),
+            },
+          ],
+        },
+        { chunks: ["I read the vale."], toolCalls: [] },
+      ],
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const request = chatRequest({
+      conversationId: CONVERSATION_ID,
+      message: "Set up the vale from my document.",
+      targetKind: "playset",
+      documentIds: [docPath],
+    });
+    const authorization = request.headers.get("Authorization");
+    const res = await handle(request);
+    expect(res.status).toBe(200);
+    const events = await readSseEvents(res);
+    expect(events).toEqual([{ content: "I read the vale." }]);
+
+    const chats = upstreamChatCalls(calls);
+    expect(chats).toHaveLength(2);
+    const results = toolResultsOf(chats[1]);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      documentId: docPath,
+      piece: 0,
+      pieceCount: 1,
+      text: "# The vale\n\nA drowned vale.",
+    });
+    // The prompt names the ticked document so the model can address it.
+    expect(JSON.stringify(chats[0].body)).toContain(docPath);
+    const stored = storageCalls(calls);
+    expect(stored.length).toBeGreaterThan(0);
+    for (const call of stored) {
+      expect(call.url).toContain(`/playset-${PLAYSET_ID}/`);
+      expect(call.authorization).toBe(authorization);
+    }
+  });
+
+  it("does not serve a ticked playset image as a document piece", async () => {
+    const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/map.png`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: {
+        [imagePath]: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+      },
+      chatReplies: [
+        {
+          chunks: [],
+          toolCalls: [
+            {
+              id: "call-read-0",
+              name: "read_document",
+              arguments: JSON.stringify({ documentId: imagePath, piece: 0 }),
+            },
+          ],
+        },
+        { chunks: ["That is an image."], toolCalls: [] },
+      ],
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Use my map image.",
+        targetKind: "playset",
+        model: "vision-model",
+        documentIds: [imagePath],
+      }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+
+    const chats = upstreamChatCalls(calls);
+    // The image is not listed for reading and reading it as a document
+    // piece fetches nothing (#382): it travels as image input instead,
+    // so its path never appears in the prompt the model receives.
+    expect(JSON.stringify(chats[0].body)).not.toContain(imagePath);
+    expect(JSON.stringify(chats[0].body)).toContain(
+      "data:image/png;base64,iVBORw0KGgo=",
+    );
+    expect(toolResultsOf(chats[1])).toEqual([
+      { error: "Document not found." },
+    ]);
+    // The one storage read is the image itself, loaded for image input.
+    expect(storageCalls(calls)).toHaveLength(1);
+  });
+
+  it("sends a ticked image as image input to an image-capable model (#382)", async () => {
+    const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/map.png`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: {
+        [imagePath]: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+      },
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: " vision-model " }),
+      fetchImpl,
+    );
+    const request = chatRequest({
+      conversationId: CONVERSATION_ID,
+      message: "What does my map show?",
+      targetKind: "playset",
+      model: "vision-model",
+      documentIds: [imagePath],
+    });
+    const authorization = request.headers.get("Authorization");
+    const res = await handle(request);
+    expect(res.status).toBe(200);
+    await res.text();
+
+    const chat = upstreamChatCall(calls);
+    expect(chat?.body).toMatchObject({ model: "vision-model" });
+    const messages = (chat?.body as { messages?: unknown[] }).messages ?? [];
+    const userMessage = messages[messages.length - 1] as {
+      role?: unknown;
+      content?: unknown;
+    };
+    expect(userMessage.role).toBe("user");
+    expect(userMessage.content).toEqual([
+      { type: "text", text: "What does my map show?" },
+      {
+        type: "image_url",
+        image_url: { url: "data:image/png;base64,iVBORw0KGgo=" },
+      },
+    ]);
+    // The image was read from storage with the caller's own JWT, from
+    // this playset's folder only.
+    const stored = storageCalls(calls);
+    expect(stored).toHaveLength(1);
+    expect(stored[0].url).toContain(`/playset-${PLAYSET_ID}/map.png`);
+    expect(stored[0].authorization).toBe(authorization);
+    expect(messageSaves(calls)).toHaveLength(2);
+  });
+
+  it("refuses a ticked image with a text-only model and sends nothing upstream (#382)", async () => {
+    const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/map.png`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: {
+        [imagePath]: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+      },
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "What does my map show?",
+        targetKind: "playset",
+        model: "test-chat-model",
+        documentIds: [imagePath],
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      code: "IMAGE_MODEL_REQUIRED",
+      message: "Pick a model that can see images.",
+    });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+    expect(storageCalls(calls)).toHaveLength(0);
+  });
+
+  it("refuses a ticked image over the per-image size bound, sending nothing upstream (#382)", async () => {
+    const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/huge.png`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: {
+        [imagePath]: new Uint8Array(10 * 1024 * 1024 + 1),
+      },
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "What does my map show?",
+        targetKind: "playset",
+        model: "vision-model",
+        documentIds: [imagePath],
+      }),
+    );
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("refuses ticked images whose total size passes the turn bound (#382)", async () => {
+    const imagePaths = ["a.png", "b.png", "c.png"].map(
+      (name) => `${CREATOR_ID}/playset-${PLAYSET_ID}/${name}`,
+    );
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: Object.fromEntries(
+        imagePaths.map((path) => [path, new Uint8Array(9 * 1024 * 1024)]),
+      ),
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "What do my maps show?",
+        targetKind: "playset",
+        model: "vision-model",
+        documentIds: imagePaths,
+      }),
+    );
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("marks only the configured image-capable models in the models list (#382)", async () => {
+    const { fetchImpl } = makeFake({
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      new Request(`http://x/builder/models?playsetId=${PLAYSET_ID}`, {
+        headers: { Authorization: `Bearer ${creatorToken()}` },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      endpointHost: "llm.test",
+      models: [
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false },
+        { id: "vision-model", context_tokens: 8192, supports_images: true },
+      ],
+    });
+  });
+
+  it("refuses the turn when the playset's items cannot be read", async () => {
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      playsetLocationsStatus: 500,
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Set up the vale.",
+        targetKind: "playset",
+      }),
+    );
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("lists no line for a blank item name and none yet for an empty kind", () => {
+    const summary = buildPlaysetSummary(
+      { id: PLAYSET_ID, name: "Sunken Vale" },
+      {
+        locations: ["  ", "Lantern Market"],
+        npcs: [],
+        lore: [" "],
+        randomTables: ["Weather Omens"],
+        plotSteps: [],
+        uploadedImages: ["harbour-map.png"],
+      },
+    );
+    expect(summary).toContain("- Lantern Market");
+    expect(summary).not.toContain("- \n");
+    expect(summary).toContain("NPCs:\n- none yet");
+    expect(summary).toContain("Lore:\n- none yet");
+    expect(summary).toContain("Random tables:\n- Weather Omens");
+    expect(summary).toContain("Plot steps:\n- none yet");
+    expect(summary).toContain("Uploaded images:\n- harbour-map.png");
+  });
+
+  it("saves a playset proposal whose arguments are not JSON as invalid", async () => {
+    const { calls, events } = await runPlaysetChat({
+      chatChunks: [],
+      chatToolCalls: [
+        { name: "propose_playset_item", arguments: "{not json" },
+      ],
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: "invalid-proposal",
+      messageId: "saved-message-2",
+      change: "{not json",
+    });
+    expect(String((events[0] as { problem?: unknown }).problem)).toContain(
+      "propose_playset_item",
+    );
+    expect(String((events[0] as { problem?: unknown }).problem)).toContain(
+      "not valid JSON",
+    );
+    expect(messageSaves(calls)[1].body).toMatchObject({
+      proposal_state: "invalid",
+      proposal: { change: "{not json" },
+    });
+  });
+
+  it("saves a playset proposal with no arguments as invalid", async () => {
+    const { events } = await runPlaysetChat({
+      chatChunks: [],
+      chatToolCalls: [{ name: "propose_playset_item", arguments: "" }],
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: "invalid-proposal",
+      change: "",
+    });
+    expect(String((events[0] as { problem?: unknown }).problem)).toContain(
+      "had no arguments",
     );
   });
 });

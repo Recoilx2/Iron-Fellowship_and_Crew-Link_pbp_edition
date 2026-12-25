@@ -27,6 +27,7 @@ import { useListenToAccessibilitySettings } from "stores/accessibilitySettings/u
 import { useListenToHomebrew } from "stores/homebrew/useListenToHomebrew";
 import { HOMEBREW_ROUTES, homebrewPaths } from "pages/Homebrew/routes";
 import { RULESET_ROUTES, rulesetPaths } from "pages/Rulesets/routes";
+import { PLAYSET_ROUTES, playsetPaths } from "pages/Playsets/routes";
 import { useSyncDataswornTree } from "hooks/useSyncDataswornTree";
 import { installStaleChunkReload } from "lib/staleChunkReload.lib";
 
@@ -114,6 +115,20 @@ const router = createBrowserRouter(
             path={basePaths[BASE_ROUTES.RULES]}
             lazy={() => import("pages/Rules/RulesPage")}
           />
+          <Route path={basePaths[BASE_ROUTES.PLAYSETS]}>
+            <Route
+              index
+              lazy={() => import("pages/Playsets/PlaysetsPage")}
+            />
+            <Route
+              path={playsetPaths[PLAYSET_ROUTES.PAGE]}
+              lazy={() => import("pages/Playsets/PlaysetPage")}
+            />
+            <Route
+              path={playsetPaths[PLAYSET_ROUTES.BUILDER]}
+              lazy={() => import("pages/Playsets/PlaysetBuilderPage")}
+            />
+          </Route>
           <Route path={basePaths[BASE_ROUTES.RULESETS]}>
             <Route
               index

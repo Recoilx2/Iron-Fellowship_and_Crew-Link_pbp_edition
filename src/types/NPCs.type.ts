@@ -19,6 +19,7 @@ export interface NPC {
   sharedWithPlayers?: boolean;
 
   pronouns?: string;
+  voice?: string;
   species?: string | null; // Ironsworn only
   lastLocationId?: string;
   characterConnections?: { [characterId: string]: boolean }; // Starforged only

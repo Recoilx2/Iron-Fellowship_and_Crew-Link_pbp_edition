@@ -24,6 +24,7 @@ export const createNPC = createApiFunction<
       species: npc?.species ?? null,
       rank: (npc?.rank ?? null) as unknown as string | null,
       callsign: npc?.callsign ?? null,
+      voice: npc?.voice ?? null,
     })
     .select("id")
     .single();

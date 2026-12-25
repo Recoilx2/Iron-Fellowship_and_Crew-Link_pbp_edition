@@ -22,12 +22,15 @@ import { LinkComponent } from "components/shared/LinkComponent";
 import { useUpdateQueryStringValueWithoutNavigation } from "hooks/useUpdateQueryStringValueWithoutNavigation";
 import { useWorldPermissions } from "components/features/worlds/useWorldPermissions";
 import { LocationsSection } from "components/features/worlds/Locations";
+import { PlotStepsSection } from "components/features/worlds/PlotSteps";
+import { getIsWorldGM } from "api-calls/world/getIsWorldGM";
 
 enum TABS {
   DETAILS = "details",
   LOCATIONS = "locations",
   NPCS = "npcs",
   LORE = "lore",
+  PLOT_STEPS = "plot-steps",
 }
 
 export function WorldSheetPage() {
@@ -61,6 +64,49 @@ export function WorldSheetPage() {
   const [syncLoading, setSyncLoading] = useState(true);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const userId = useStore((store) => store.auth.uid);
+  const currentCampaign = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign
+  );
+
+  // Plot steps are GM-only (ticket #370, decision #394), so the tab
+  // follows the same rule the database enforces: a world GM is an
+  // owner or a GM of a campaign linked to this world. showGMFields
+  // is not that rule -- it stays on for every co-op member and off
+  // for a linked campaign's GM arriving without the world. The
+  // loaded campaign answers at once when there is one; the fetched
+  // linked-campaign check covers a direct visit or reload, where no
+  // campaign is loaded at all.
+  const isLoadedCampaignGM =
+    currentCampaign?.worldId === worldId &&
+    (currentCampaign?.gmIds?.includes(userId) ?? false);
+  const [isLinkedCampaignGM, setIsLinkedCampaignGM] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (worldId && userId && !canEdit && !isLoadedCampaignGM) {
+      getIsWorldGM(worldId, userId)
+        .then((value) => {
+          if (live) {
+            setIsLinkedCampaignGM(value);
+          }
+        })
+        .catch(() => {
+          if (live) {
+            setIsLinkedCampaignGM(false);
+          }
+        });
+    } else {
+      setIsLinkedCampaignGM(false);
+    }
+    return () => {
+      live = false;
+    };
+  }, [worldId, userId, canEdit, isLoadedCampaignGM]);
+  const isWorldGM = canEdit || isLoadedCampaignGM || isLinkedCampaignGM;
+  // A ?tab=plot-steps visit by anyone else (a player, or a GM whose
+  // fetched check has not landed yet) falls back to World Details
+  // instead of a blank content area under the tabs.
+  const effectiveTab =
+    selectedTab === TABS.PLOT_STEPS && !isWorldGM ? TABS.DETAILS : selectedTab;
 
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -157,7 +203,7 @@ export function WorldSheetPage() {
       <PageContent isPaper>
         <BreakContainer>
           <StyledTabs
-            value={selectedTab}
+            value={effectiveTab}
             onChange={(evt, value) => handleTabChange(value)}
             indicatorColor="primary"
             centered
@@ -171,10 +217,13 @@ export function WorldSheetPage() {
             <StyledTab value={TABS.LOCATIONS} label={"Locations"} />
             <StyledTab value={TABS.NPCS} label={"NPCs"} />
             <StyledTab value={TABS.LORE} label={"Lore"} />
+            {isWorldGM && (
+              <StyledTab value={TABS.PLOT_STEPS} label={"Plot steps"} />
+            )}
           </StyledTabs>
         </BreakContainer>
-        {selectedTab === TABS.DETAILS && <WorldSheet canEdit={canEdit} />}
-        {selectedTab === TABS.LOCATIONS && (
+        {effectiveTab === TABS.DETAILS && <WorldSheet canEdit={canEdit} />}
+        {effectiveTab === TABS.LOCATIONS && (
           <BreakContainer
             sx={(theme) => ({
               backgroundColor: theme.palette.background.paperInlay,
@@ -187,7 +236,7 @@ export function WorldSheetPage() {
             />
           </BreakContainer>
         )}
-        {selectedTab === TABS.NPCS && (
+        {effectiveTab === TABS.NPCS && (
           <BreakContainer
             sx={(theme) => ({
               backgroundColor: theme.palette.background.paperInlay,
@@ -197,7 +246,7 @@ export function WorldSheetPage() {
             <NPCSection showHiddenTag />
           </BreakContainer>
         )}
-        {selectedTab === TABS.LORE && (
+        {effectiveTab === TABS.LORE && (
           <BreakContainer
             sx={(theme) => ({
               backgroundColor: theme.palette.background.paperInlay,
@@ -205,6 +254,16 @@ export function WorldSheetPage() {
             })}
           >
             <LoreSection showHiddenTag />
+          </BreakContainer>
+        )}
+        {effectiveTab === TABS.PLOT_STEPS && isWorldGM && (
+          <BreakContainer
+            sx={(theme) => ({
+              backgroundColor: theme.palette.background.paperInlay,
+              flexGrow: 1,
+            })}
+          >
+            <PlotStepsSection />
           </BreakContainer>
         )}
       </PageContent>

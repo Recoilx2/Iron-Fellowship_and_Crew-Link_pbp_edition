@@ -1,5 +1,5 @@
-import { Alert, Box, Button, LinearProgress, Stack, Typography } from "@mui/material";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert, Box, Button, Stack, Typography } from "@mui/material";
+import { useRef, useState } from "react";
 import { saveAs } from "file-saver";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
@@ -18,6 +18,8 @@ import { copyRuleset } from "api-calls/rulesets/copyRuleset";
 import { importRuleset } from "api-calls/rulesets/importRuleset";
 import { updateRuleset } from "api-calls/rulesets/updateRuleset";
 import { constructRulesetBuilderPath } from "pages/Rulesets/routes";
+import { PageLoadingBar } from "components/shared/PageLoadingBar";
+import { useLoadCreatorDocuments, useLoadList } from "hooks/useLoadList";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
 
@@ -50,12 +52,14 @@ const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
 export function RulesetsPage() {
   const uid = useStore((store) => store.auth.uid);
   const userMap = useStore((store) => store.users.userMap);
-  const loadUserDocuments = useStore(
-    (store) => store.users.loadUserDocuments
-  );
 
-  const [entries, setEntries] = useState<RulesetCatalogueEntry[] | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const {
+    items: entries,
+    loadFailed,
+    reload: loadEntries,
+    setItems: setEntries,
+  } = useLoadList(listRulesets, "RulesetsPage");
+  useLoadCreatorDocuments(entries);
   const [inUseRulesetId, setInUseRulesetId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
@@ -66,45 +70,6 @@ export function RulesetsPage() {
   // The entry an import-over targets, set by its button before the file
   // picker opens; null means import as a new ruleset.
   const importTargetRef = useRef<RulesetCatalogueEntry | null>(null);
-
-  const loadEntries = useCallback(
-    async (isCancelled: () => boolean = () => false) => {
-      try {
-        const loaded = await listRulesets();
-        if (!isCancelled()) {
-          setLoadFailed(false);
-          setEntries(loaded);
-        }
-      } catch (e) {
-        logError("RulesetsPage", e);
-        if (!isCancelled()) {
-          setLoadFailed(true);
-          setEntries([]);
-        }
-      }
-    },
-    []
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    loadEntries(() => cancelled);
-    return () => {
-      cancelled = true;
-    };
-  }, [loadEntries]);
-
-  useEffect(() => {
-    if (!entries) {
-      return;
-    }
-    const creatorIds = entries
-      .map((entry) => entry.creator)
-      .filter((creator): creator is string => creator !== null);
-    if (creatorIds.length > 0) {
-      loadUserDocuments(creatorIds);
-    }
-  }, [entries, loadUserDocuments]);
 
   const sourceLabel = (entry: RulesetCatalogueEntry): string => {
     if (entry.source !== "user") {
@@ -262,16 +227,7 @@ export function RulesetsPage() {
   };
 
   if (entries === null) {
-    return (
-      <LinearProgress
-        sx={{
-          width: "100vw",
-          position: "absolute",
-          left: 0,
-          marginTop: -3,
-        }}
-      />
-    );
+    return <PageLoadingBar />;
   }
 
   return (

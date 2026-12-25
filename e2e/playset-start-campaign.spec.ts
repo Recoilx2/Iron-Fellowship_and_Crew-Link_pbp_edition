@@ -1,0 +1,301 @@
+import { test, expect, type Page } from "@playwright/test";
+import {
+  adminClient,
+  createPerson,
+  deleteCampaignAsAdmin,
+  deletePerson,
+  signInAs,
+  stackConfig,
+  type E2EPerson,
+  type StackConfig,
+} from "./fixtures";
+
+/**
+ * Starting a campaign from any playset's page (#391, spec #250): a
+ * second signed-in user (not the playset's creator) opens Start
+ * campaign in the playset header, fills the create-campaign form and
+ * lands on the new campaign, where the copied NPC shows. Editing the
+ * copied NPC's voice leaves the playset's NPC unchanged. The
+ * playset's random tables and plot steps copy too (#372): the GM
+ * rolls the copied table from the campaign's oracles list and sees
+ * the copied steps, none done, on the new world's Plot steps tab.
+ *
+ * Nothing here may skip: setup throws without a running stack copy.
+ */
+
+const stamp = Date.now();
+const playsetName = `E2E Start From Playset ${stamp}`;
+const npcName = `E2E Copied Harbour Master ${stamp}`;
+const originalVoice = `E2E original voice ${stamp}`;
+const editedVoice = `E2E edited voice ${stamp} speaks in short, clipped sentences`;
+const campaignName = `E2E Started Campaign ${stamp}`;
+const tableName = `E2E Copied Weather ${stamp}`;
+const calmResult = `Calm ${stamp}`;
+const stormResult = `Storm ${stamp}`;
+const firstStepTitle = `E2E copied step one ${stamp}`;
+const secondStepTitle = `E2E copied step two ${stamp}`;
+const gmOnlyDetail = `E2E only the GM knows ${stamp}`;
+
+test.describe("start a campaign from a playset", () => {
+  let config: StackConfig;
+  let creator: E2EPerson;
+  let secondGm: E2EPerson;
+  let playsetId: string;
+  let npcId: string;
+  let campaignId: string | undefined;
+  let worldId: string | undefined;
+
+  test.beforeAll(async () => {
+    config = stackConfig();
+    creator = await createPerson(config, "e2e-start-from-playset-creator");
+    secondGm = await createPerson(config, "e2e-start-from-playset-gm");
+
+    const failOn = (what: string, message: string | undefined) => {
+      if (message) {
+        throw new Error(`e2e: could not insert ${what}: ${message}`);
+      }
+    };
+
+    const playset = await creator.client
+      .from("playsets")
+      .insert({ name: playsetName, creator: creator.userId })
+      .select("id")
+      .single();
+    failOn("playset", playset.error?.message);
+    playsetId = playset.data!.id;
+
+    const npc = await creator.client
+      .from("playset_npcs")
+      .insert({
+        playset_id: playsetId,
+        name: npcName,
+        voice: originalVoice,
+        shared_with_players: true,
+      })
+      .select("id")
+      .single();
+    failOn("NPC", npc.error?.message);
+    npcId = npc.data!.id;
+
+    // A shared random table the new campaign's GM rolls from its
+    // oracles list once copied (#372).
+    const table = await creator.client
+      .from("playset_random_tables")
+      .insert({
+        playset_id: playsetId,
+        name: tableName,
+        shared_with_players: true,
+        die_size: 6,
+        rows: [
+          { low: 1, high: 3, result: calmResult },
+          { low: 4, high: 6, result: stormResult },
+        ],
+      })
+      .select("id")
+      .single();
+    failOn("random table", table.error?.message);
+
+    // Plot steps inserted out of story order (every row carries every
+    // column, as PostgREST unions keys across a multi-row insert),
+    // the first story step already done in the playset: the copy
+    // keeps order and GM-only details but clears done (#372).
+    const steps = await creator.client
+      .from("playset_plot_steps")
+      .insert([
+        {
+          playset_id: playsetId,
+          title: secondStepTitle,
+          summary: "The harbour darkens.",
+          details: gmOnlyDetail,
+          sort_order: 20,
+          done: false,
+        },
+        {
+          playset_id: playsetId,
+          title: firstStepTitle,
+          summary: "The bell tolls first.",
+          details: "Miri rings it herself.",
+          sort_order: 10,
+          done: true,
+        },
+      ]);
+    failOn("plot steps", steps.error?.message);
+  });
+
+  test.afterAll(async () => {
+    if (config && campaignId) {
+      // Capture the copied world before deleting the campaign, in case
+      // the test failed before the poll helper read it (#391 review).
+      if (!worldId) {
+        const { data } = await adminClient(config)
+          .from("campaigns")
+          .select("world_id")
+          .eq("id", campaignId)
+          .maybeSingle();
+        worldId = data?.world_id ?? undefined;
+      }
+      await deleteCampaignAsAdmin(config, campaignId).catch(() => {});
+    }
+    if (config && worldId) {
+      await adminClient(config).from("worlds").delete().eq("id", worldId);
+    }
+    if (config && playsetId) {
+      await adminClient(config).from("playsets").delete().eq("id", playsetId);
+    }
+    if (creator) {
+      await deletePerson(config, creator.userId).catch(() => {});
+    }
+    if (secondGm) {
+      await deletePerson(config, secondGm.userId).catch(() => {});
+    }
+  });
+
+  async function openCopiedNPC(page: Page) {
+    const sections = page.getByRole("tablist", {
+      name: "Campaign sections",
+    });
+    await expect(
+      sections.getByRole("tab", { name: "NPCs", exact: true })
+    ).toBeVisible();
+    await sections.getByRole("tab", { name: "NPCs", exact: true }).click();
+    await expect(page.getByText(npcName)).toBeVisible();
+    await page.getByText(npcName).first().click();
+    const voice = page.getByLabel("Voice", { exact: true });
+    await expect(voice).toBeVisible();
+    return voice;
+  }
+
+  async function savedCopiedVoice(): Promise<string> {
+    const { data: campaign, error: campaignError } = await secondGm.client
+      .from("campaigns")
+      .select("world_id")
+      .eq("id", campaignId!)
+      .single();
+    expect(campaignError).toBeNull();
+    worldId = campaign?.world_id as string;
+    const { data, error } = await secondGm.client
+      .from("world_npcs")
+      .select("voice")
+      .eq("world_id", worldId)
+      .single();
+    expect(error).toBeNull();
+    return (data?.voice as string | null) ?? "";
+  }
+
+  test("a second GM starts a campaign from someone else's playset, edits the copied NPC, and the playset's NPC is unchanged", async ({
+    page,
+  }) => {
+    await signInAs(page, config, secondGm, `/playsets/${playsetId}`);
+
+    await expect(
+      page.getByRole("heading", { name: playsetName, exact: true })
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Start campaign" })
+      .click();
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel("Campaign Name", { exact: true }).fill(campaignName);
+    // A non-default ruleset pick rides through the same form (#391).
+    await dialog.getByLabel("Ruleset").click();
+    await page
+      .getByRole("option", { name: "Starforged", exact: true })
+      .click();
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+
+    await expect(page).toHaveURL(/\/campaigns\/[^/]+/);
+    await expect(
+      page.getByRole("heading", { name: campaignName, exact: true })
+    ).toBeVisible();
+    campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
+    expect(campaignId).not.toBe("");
+    const { data: startedCampaign, error: startedError } =
+      await secondGm.client
+        .from("campaigns")
+        .select("type,ruleset_id")
+        .eq("id", campaignId)
+        .single();
+    expect(startedError).toBeNull();
+    expect(startedCampaign?.type).toBe("guided");
+    expect(startedCampaign?.ruleset_id).toBe("starforged");
+
+    // The copied NPC is there, carrying the playset NPC's voice.
+    const voice = await openCopiedNPC(page);
+    await expect(voice).toHaveValue(originalVoice);
+
+    // Editing the copy saves to the campaign's world...
+    await voice.fill(editedVoice);
+    await expect
+      .poll(() => savedCopiedVoice(), { timeout: 30000 })
+      .toBe(editedVoice);
+
+    // ...and leaves the playset's NPC exactly as it was.
+    const { data, error } = await adminClient(config)
+      .from("playset_npcs")
+      .select("voice")
+      .eq("id", npcId)
+      .single();
+    expect(error).toBeNull();
+    expect(data?.voice).toBe(originalVoice);
+
+    // The copied random table rolls from the new campaign's oracles
+    // list and posts its result to chat (#372). The Oracles button
+    // sits on the campaign's Chat view, not on the NPC detail the
+    // voice edit left open, so reopen the campaign first (the same
+    // entry the world-random-tables spec rolls from).
+    await signInAs(page, config, secondGm, `/campaigns/${campaignId}`);
+    await expect(page.getByRole("tab", { name: "Chat" })).toBeVisible();
+    await page.getByRole("button", { name: "Oracles", exact: true }).click();
+    const oracles = page.getByRole("dialog");
+    await expect(oracles).toBeVisible();
+    await oracles.getByPlaceholder("Search oracles").fill(tableName);
+    await expect(oracles.getByText(tableName)).toBeVisible();
+    await oracles.getByText(tableName).click();
+    await expect(oracles).toHaveCount(0);
+    await expect(page.getByText("Rolled. Add text, then send.")).toBeVisible();
+    const message = `Copied weather over the harbour ${stamp}`;
+    await page.getByRole("textbox", { name: /Post in #/ }).fill(message);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText(message)).toBeVisible();
+    await expect(
+      page.getByText(new RegExp(`${calmResult}|${stormResult}`)).first()
+    ).toBeVisible();
+
+    // The copied plot steps show in story order on the new world's
+    // Plot steps tab, GM-only details included and none done, even
+    // though the playset's first step was done (#372).
+    expect(worldId).toBeTruthy();
+    await signInAs(page, config, secondGm, `/worlds/${worldId}`);
+    await expect(page.getByRole("tab", { name: "World Details" })).toBeVisible();
+    const stepsTab = page.getByRole("tab", {
+      name: "Plot steps",
+      exact: true,
+    });
+    await expect(stepsTab).toBeVisible();
+    await stepsTab.click();
+    await expect(page.getByText(firstStepTitle)).toBeVisible();
+    await expect
+      .poll(
+        async () => {
+          const texts = await page
+            .getByRole("listitem")
+            .allTextContents()
+            .catch(() => []);
+          const ordered: string[] = [];
+          for (const text of texts) {
+            for (const title of [firstStepTitle, secondStepTitle]) {
+              if (text.includes(title)) ordered.push(title);
+            }
+          }
+          return ordered;
+        },
+        { timeout: 30000 }
+      )
+      .toEqual([firstStepTitle, secondStepTitle]);
+    await expect(page.getByText(gmOnlyDetail)).toBeVisible();
+    await expect(
+      page.getByRole("checkbox", { name: new RegExp(firstStepTitle) })
+    ).not.toBeChecked();
+  });
+});
