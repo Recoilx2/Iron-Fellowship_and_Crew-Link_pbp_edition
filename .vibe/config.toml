@@ -75,11 +75,6 @@ allowlist = [
 ]
 denylist = [
     "find",
-    "python3 tools/agents/setup survey",
-    "python3 tools/agents/setup sync",
-    "python3 tools/agents/setup install",
-    "python3 tools/agents/setup smoke",
-    "python3 tools/agents/setup extras",
 ]
 
 [tools.playwright_browser_navigate]

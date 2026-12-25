@@ -3,12 +3,9 @@
   "verify_command": "npm run lint && npx tsc --noEmit && npx tsc --noEmit -p tsconfig.e2e.json && npm test && node --test \"supabase/tests/*.test.mjs\" \"supabase/mailer/render.test.mjs\"",
   "setup_complete": "8.0",
   "setup_mode": "existing",
-  "evidence_dir": null,
   "paid_run_switch": "PAID_RUN",
-  "job_limit": "2h",
   "survey_every_merged_tickets": 0,
   "checkpoint_after_jobs": 8,
-  "keep_session_logs": 20,
   "ticket_limits": {
     "acceptance_criteria": 8,
     "touches": 10
@@ -84,7 +81,534 @@
       "reviewer"
     ]
   },
-  "mirror": true,
   "stall_minutes": 60,
-  "install_command": "npm ci"
+  "install_command": "npm ci",
+  "allowed_commands": {
+    "Mistral Vibe": [
+      {
+        "pattern": "basename",
+        "effect": "allow"
+      },
+      {
+        "pattern": "basename *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "cat",
+        "effect": "allow"
+      },
+      {
+        "pattern": "cat *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "cd",
+        "effect": "allow"
+      },
+      {
+        "pattern": "cd *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "comm",
+        "effect": "allow"
+      },
+      {
+        "pattern": "comm *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "cut",
+        "effect": "allow"
+      },
+      {
+        "pattern": "cut *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "date",
+        "effect": "allow"
+      },
+      {
+        "pattern": "date *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "diff",
+        "effect": "allow"
+      },
+      {
+        "pattern": "diff *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "dirname",
+        "effect": "allow"
+      },
+      {
+        "pattern": "dirname *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "du",
+        "effect": "allow"
+      },
+      {
+        "pattern": "du *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "file",
+        "effect": "allow"
+      },
+      {
+        "pattern": "file *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "find",
+        "effect": "allow"
+      },
+      {
+        "pattern": "find *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "fmt",
+        "effect": "allow"
+      },
+      {
+        "pattern": "fmt *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "fold",
+        "effect": "allow"
+      },
+      {
+        "pattern": "fold *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "gh",
+        "effect": "allow"
+      },
+      {
+        "pattern": "gh *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "git",
+        "effect": "allow"
+      },
+      {
+        "pattern": "git *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "grep",
+        "effect": "allow"
+      },
+      {
+        "pattern": "grep *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "head",
+        "effect": "allow"
+      },
+      {
+        "pattern": "head *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "join",
+        "effect": "allow"
+      },
+      {
+        "pattern": "join *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "jq",
+        "effect": "allow"
+      },
+      {
+        "pattern": "jq *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "less",
+        "effect": "allow"
+      },
+      {
+        "pattern": "less *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "ls",
+        "effect": "allow"
+      },
+      {
+        "pattern": "ls *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "md5sum",
+        "effect": "allow"
+      },
+      {
+        "pattern": "md5sum *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "more",
+        "effect": "allow"
+      },
+      {
+        "pattern": "more *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "nl",
+        "effect": "allow"
+      },
+      {
+        "pattern": "nl *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "node --test",
+        "effect": "allow"
+      },
+      {
+        "pattern": "node --test *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npm ci",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npm ci *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npm run build",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npm run build *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npm run format",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npm run format *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npm run lint",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npm run lint *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npm run test:supabase",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npm run test:supabase *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npm test",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npm test *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npx eslint",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npx eslint *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npx tsc",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npx tsc *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npx vitest",
+        "effect": "allow"
+      },
+      {
+        "pattern": "npx vitest *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "od",
+        "effect": "allow"
+      },
+      {
+        "pattern": "od *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "paste",
+        "effect": "allow"
+      },
+      {
+        "pattern": "paste *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "pwd",
+        "effect": "allow"
+      },
+      {
+        "pattern": "pwd *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/job.py merge",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/job.py merge *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/job.py revert-check",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/job.py revert-check *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/job.py status",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/job.py status *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/job.py tail",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/job.py tail *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/job.py verify",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/job.py verify *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/job.py wait",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/job.py wait *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/setup check",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/setup check *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/ticket.py",
+        "effect": "allow"
+      },
+      {
+        "pattern": "python3 tools/agents/ticket.py *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "readlink",
+        "effect": "allow"
+      },
+      {
+        "pattern": "readlink *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "sha1sum",
+        "effect": "allow"
+      },
+      {
+        "pattern": "sha1sum *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "sha256sum",
+        "effect": "allow"
+      },
+      {
+        "pattern": "sha256sum *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "shasum",
+        "effect": "allow"
+      },
+      {
+        "pattern": "shasum *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "sort",
+        "effect": "allow"
+      },
+      {
+        "pattern": "sort *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "stat",
+        "effect": "allow"
+      },
+      {
+        "pattern": "stat *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "sum",
+        "effect": "allow"
+      },
+      {
+        "pattern": "sum *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "tac",
+        "effect": "allow"
+      },
+      {
+        "pattern": "tac *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "tail",
+        "effect": "allow"
+      },
+      {
+        "pattern": "tail *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "tr",
+        "effect": "allow"
+      },
+      {
+        "pattern": "tr *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "uname",
+        "effect": "allow"
+      },
+      {
+        "pattern": "uname *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "uniq",
+        "effect": "allow"
+      },
+      {
+        "pattern": "uniq *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "wc",
+        "effect": "allow"
+      },
+      {
+        "pattern": "wc *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "which",
+        "effect": "allow"
+      },
+      {
+        "pattern": "which *",
+        "effect": "allow"
+      },
+      {
+        "pattern": "find",
+        "effect": "deny"
+      },
+      {
+        "pattern": "find *",
+        "effect": "deny"
+      },
+      {
+        "pattern": "python3 tools/agents/setup survey",
+        "effect": "ask"
+      },
+      {
+        "pattern": "python3 tools/agents/setup survey *",
+        "effect": "ask"
+      },
+      {
+        "pattern": "python3 tools/agents/setup sync",
+        "effect": "ask"
+      },
+      {
+        "pattern": "python3 tools/agents/setup sync *",
+        "effect": "ask"
+      },
+      {
+        "pattern": "python3 tools/agents/setup install",
+        "effect": "ask"
+      },
+      {
+        "pattern": "python3 tools/agents/setup install *",
+        "effect": "ask"
+      },
+      {
+        "pattern": "python3 tools/agents/setup smoke",
+        "effect": "ask"
+      },
+      {
+        "pattern": "python3 tools/agents/setup smoke *",
+        "effect": "ask"
+      },
+      {
+        "pattern": "python3 tools/agents/setup extras",
+        "effect": "ask"
+      },
+      {
+        "pattern": "python3 tools/agents/setup extras *",
+        "effect": "ask"
+      }
+    ]
+  },
+  "permission_files": [
+    ".vibe/config.toml",
+    ".vibe/agents/*.toml"
+  ]
 }

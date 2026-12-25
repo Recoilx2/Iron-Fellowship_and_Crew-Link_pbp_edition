@@ -172,7 +172,122 @@
       "effect": "allow"
     },
     {
-      "action": "playwright_*",
+      "action": "playwright_browser_click",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_close",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_console_messages",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_drag",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_drop",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_emulate_media",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_evaluate",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_file_upload",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_fill_form",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_find",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_handle_dialog",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_hover",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_navigate",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_navigate_back",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_network_request",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_network_requests",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_press_key",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_resize",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_select_option",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_snapshot",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_tabs",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_take_screenshot",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_type",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "playwright_browser_wait_for",
       "resource": "*",
       "effect": "allow"
     }
