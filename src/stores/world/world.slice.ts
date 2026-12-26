@@ -14,6 +14,15 @@ import { currentUserIsGm } from "stores/currentUserIsGm";
 
 export const createWorldSlice: CreateSliceType<WorldSlice> = (...params) => {
   const [set, getState] = params;
+  // The loaded world's name labels its random tables' oracle group
+  // (#369), so a world document arriving, changing or going away must
+  // rebuild the rules even when the tables snapshot already landed
+  // (and will not emit again) or the world is renamed live.
+  const rebuildRulesForCurrentWorld = (worldId: string) => {
+    if (worldId === getState().worlds.currentWorld.currentWorldId) {
+      getState().rules.rebuildRules();
+    }
+  };
   return {
     ...defaultWorldSlice,
     currentWorld: createCurrentWorldSlice(...params),
@@ -32,6 +41,7 @@ export const createWorldSlice: CreateSliceType<WorldSlice> = (...params) => {
                 store.worlds.currentWorld.currentWorld = world;
               }
             });
+            rebuildRulesForCurrentWorld(worldId);
           },
           onDocRemove: (worldId) => {
             set((store) => {
@@ -40,6 +50,7 @@ export const createWorldSlice: CreateSliceType<WorldSlice> = (...params) => {
                 store.worlds.currentWorld.currentWorld = undefined;
               }
             });
+            rebuildRulesForCurrentWorld(worldId);
           },
           onLoaded: () => {
             set((store) => {
@@ -77,6 +88,7 @@ export const createWorldSlice: CreateSliceType<WorldSlice> = (...params) => {
                 }
               }
             });
+            rebuildRulesForCurrentWorld(worldId);
           },
           (error) => {
             logError("world.slice", error);

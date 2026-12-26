@@ -1,21 +1,27 @@
 /**
- * The builder's own access check (spec #248, ticket #316): only the
- * creator of a user ruleset may use its builder, checked server-side
- * on every route before anything is read beyond the ruleset row
- * itself. The sign-in check (verifying the caller's token) is shared
- * by every AI function and lives in `../_shared/ai/caller.ts`
- * (ticket #312); what a verified caller may do stays here.
+ * The builder's own access check (spec #248, ticket #316; playset
+ * target #487): only the creator of the conversation's target may use
+ * its builder -- the creator of a user ruleset, or the creator of a
+ * playset -- checked server-side on every route before anything is
+ * read beyond the target row itself. The sign-in check (verifying the
+ * caller's token) is shared by every AI function and lives in
+ * `../_shared/ai/caller.ts` (ticket #312); what a verified caller may
+ * do stays here.
  *
- * The rulesets catalogue is readable by every signed-in user, so this
- * in-code creator check is the gate for the builder routes; the
- * conversation and message tables' row-level security (ticket #315)
- * is the second gate on the data itself. Both reads carry the
- * caller's JWT, so row-level security stays the only other gate and
- * the service role is never used.
+ * The rulesets catalogue and the playsets list are readable by every
+ * signed-in user, so this in-code creator check is the gate for the
+ * builder routes; the conversation and message tables' row-level
+ * security (ticket #315) is the second gate on the data itself. Both
+ * reads carry the caller's JWT, so row-level security stays the only
+ * other gate and the service role is never used.
  */
 import type { BuilderEnv, UpstreamFetch } from "./env.ts";
 import { postgrest } from "../_shared/ai/postgrest.ts";
-import type { BuilderRulesetForSummary } from "./summary.ts";
+import type {
+  BuilderPlaysetItemNames,
+  BuilderRulesetForSummary,
+} from "./summary.ts";
+import { listUploadedPlaysetImageNames } from "./documents.ts";
 
 /** One rulesets catalogue row, as the builder reads it. */
 export interface BuilderRulesetRow extends BuilderRulesetForSummary {
@@ -79,4 +85,163 @@ export async function readCreatorRuleset(
   const row = await readRuleset(env, callerToken, rulesetId, fetchImpl);
   if (!row || row.source !== "user" || row.creator !== userId) return null;
   return row;
+}
+
+/** One playsets row, as the builder reads it. */
+export interface BuilderPlaysetRow {
+  id: string;
+  name: string;
+  creator: string | null;
+}
+
+function playsetRowFrom(
+  raw: Record<string, unknown>,
+): BuilderPlaysetRow | null {
+  if (typeof raw.id !== "string" || !raw.id) return null;
+  return {
+    id: raw.id,
+    name:
+      typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : raw.id,
+    creator: typeof raw.creator === "string" ? raw.creator : null,
+  };
+}
+
+/**
+ * The playset row named by `playsetId`, whoever the caller is, or null
+ * when there is no such readable row (or the read failed).
+ */
+export async function readPlayset(
+  env: BuilderEnv,
+  callerToken: string,
+  playsetId: string,
+  fetchImpl: UpstreamFetch,
+): Promise<BuilderPlaysetRow | null> {
+  const { status, rows } = await postgrest(
+    env,
+    callerToken,
+    `playsets?id=eq.${encodeURIComponent(playsetId)}&select=id,name,creator`,
+    fetchImpl,
+  );
+  if (status !== 200 || rows.length === 0) return null;
+  return playsetRowFrom(rows[0]);
+}
+
+/**
+ * The playset row only when the caller created this playset: another
+ * user's row names someone else, so it reads as null and is refused
+ * by the caller. Failing closed on a failed read, as the ruleset
+ * check does.
+ */
+export async function readCreatorPlayset(
+  env: BuilderEnv,
+  callerToken: string,
+  userId: string,
+  playsetId: string,
+  fetchImpl: UpstreamFetch,
+): Promise<BuilderPlaysetRow | null> {
+  const row = await readPlayset(env, callerToken, playsetId, fetchImpl);
+  if (!row || row.creator !== userId) return null;
+  return row;
+}
+
+/**
+ * The names in one playset items table, in the order rows come back:
+ * the `name` column for locations, NPCs, lore and random tables,
+ * the `title` column for plot steps.
+ */
+async function readPlaysetItemNamesFrom(
+  env: BuilderEnv,
+  callerToken: string,
+  table: string,
+  column: string,
+  playsetId: string,
+  fetchImpl: UpstreamFetch,
+): Promise<string[] | null> {
+  const { status, rows } = await postgrest(
+    env,
+    callerToken,
+    `${table}?playset_id=eq.${encodeURIComponent(playsetId)}&select=${column}`,
+    fetchImpl,
+  );
+  if (status !== 200) return null;
+  return rows.flatMap((row) =>
+    typeof row[column] === "string" ? [row[column] as string] : [],
+  );
+}
+
+/**
+ * The playset's location, NPC and lore names, random table names
+ * and plot step titles (#378, #393), read with the caller's JWT so
+ * the items' creator-only rules stay the gate; null when any read
+ * fails, for the caller to refuse as a failed read — never a
+ * partial summary passed off as the playset's.
+ */
+export async function readPlaysetItemNames(
+  env: BuilderEnv,
+  callerToken: string,
+  playsetId: string,
+  fetchImpl: UpstreamFetch,
+  userId: string,
+): Promise<BuilderPlaysetItemNames | null> {
+  const [locations, npcs, lore, randomTables, plotSteps, uploadedImages] =
+    await Promise.all([
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_locations",
+      "name",
+      playsetId,
+      fetchImpl,
+    ),
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_npcs",
+      "name",
+      playsetId,
+      fetchImpl,
+    ),
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_lore",
+      "name",
+      playsetId,
+      fetchImpl,
+    ),
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_random_tables",
+      "name",
+      playsetId,
+      fetchImpl,
+    ),
+    readPlaysetItemNamesFrom(
+      env,
+      callerToken,
+      "playset_plot_steps",
+      "title",
+      playsetId,
+      fetchImpl,
+    ),
+      listUploadedPlaysetImageNames(
+        env,
+        callerToken,
+        fetchImpl,
+        userId,
+        playsetId,
+      ),
+    ]);
+  if (
+    locations === null ||
+    npcs === null ||
+    lore === null ||
+    randomTables === null ||
+    plotSteps === null ||
+    uploadedImages === null
+  ) {
+    return null;
+  }
+  return { locations, npcs, lore, randomTables, plotSteps, uploadedImages };
 }

@@ -1,0 +1,10 @@
+Licence for harbour-steps.png: this image was drawn pixel by pixel
+for the builder probe (ticket #384), invented from scratch for the
+probe playset, and is released under CC0 1.0 (public domain
+dedication, https://creativecommons.org/publicdomain/zero/1.0/).
+No third-party image is used.
+
+What it shows: stone harbour steps going down from a lantern post
+to the water, with a dark headland across the bay. The probe asks
+the builder to propose a location for the place the image shows,
+with this file named as the location's map background.

@@ -43,9 +43,10 @@ of inventing a second set:
 | `channel-shared:<channelId>` | `private.can_read_channel` |
 | `ruleset:<rulesetId>` | any signed-in user (below) |
 
-`<family>` is one of `notes`, `world`, `locations`, `npcs`, `lore`, `chat`,
-`assistant`. Regex guards fail closed on malformed topics. The 13 older
-prefixes (`character%`, `campaign:%`, `world%`, ...) remain for owner-only
+`<family>` is one of `notes`, `world`, `locations`, `npcs`, `lore`,
+`world_random_tables`, `chat`, `assistant`. Regex guards fail closed on
+malformed topics. The 13 older prefixes (`character%`, `campaign:%`,
+`world%`, ...) remain for owner-only
 listeners; none of them matches the three membership-checked families.
 
 The fourth family carries ruleset changes (#290, decision #276):

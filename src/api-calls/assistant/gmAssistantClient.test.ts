@@ -80,8 +80,8 @@ describe("gmAssistantClient", () => {
     expect(result).toEqual({
       endpointHost: "llm.example:8443",
       models: [
-        { id: "live-chat-model", contextTokens: 4096 },
-        { id: "live-other-model", contextTokens: 8192 },
+        { id: "live-chat-model", contextTokens: 4096, supportsImages: false },
+        { id: "live-other-model", contextTokens: 8192, supportsImages: false },
       ],
     });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];

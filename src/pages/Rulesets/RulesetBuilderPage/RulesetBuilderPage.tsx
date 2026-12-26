@@ -1,9 +1,5 @@
-import { Alert, Box, LinearProgress, Typography } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Head } from "providers/HeadProvider/Head";
-import { PageContent } from "components/shared/Layout/PageContent";
-import { PageHeader } from "components/shared/Layout/PageHeader";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
@@ -15,6 +11,7 @@ import {
   BuilderConversationArea,
   type AppliedRulesetSnapshot,
 } from "./BuilderConversationArea";
+import { BuilderPageFrame } from "./BuilderPageFrame";
 import { BuilderDocumentsArea } from "./BuilderDocumentsArea";
 import { BuilderRulesetViewArea } from "./BuilderRulesetViewArea";
 import { asRecord } from "./asRecord";
@@ -185,75 +182,49 @@ export function RulesetBuilderPage() {
     []
   );
 
-  if (pageState.status === "loading") {
-    return (
-      <LinearProgress
-        sx={{
-          width: "100vw",
-          position: "absolute",
-          left: 0,
-          marginTop: -3,
-        }}
-      />
-    );
-  }
+  const readyAreas =
+    pageState.status === "ready" ? (
+      <>
+        <BuilderConversationArea
+          uid={uid}
+          target={{ rulesetId: pageState.rulesetId }}
+          rulesetContent={pageState.rulesetContent}
+          rulesetSettings={pageState.rulesetSettings}
+          rulesetUpdatedAt={pageState.rulesetUpdatedAt}
+          onRulesetApplied={handleRulesetApplied}
+          refreshRulesetSnapshot={refreshRulesetSnapshot}
+          documentIds={selectedDocumentIds}
+        />
+        <BuilderDocumentsArea
+          uid={uid}
+          rulesetId={pageState.rulesetId}
+          selectedDocumentIds={selectedDocumentIds}
+          onSelectedDocumentIdsChange={handleSelectedDocumentIdsChange}
+        />
+        <BuilderRulesetViewArea
+          rulesetName={pageState.rulesetName}
+          rulesetId={pageState.rulesetId}
+          content={pageState.rulesetContent}
+          settings={pageState.rulesetSettings}
+          updatedAt={pageState.rulesetUpdatedAt}
+          onRulesetApplied={handleRulesetApplied}
+          refreshRulesetSnapshot={refreshRulesetSnapshot}
+        />
+      </>
+    ) : undefined;
 
   return (
-    <>
-      <Head title={"Ruleset builder"} />
-      <PageHeader
-        label={"Ruleset builder"}
-        subLabel={
-          pageState.status === "ready" ? pageState.rulesetName : undefined
-        }
-      />
-      <PageContent isPaper>
-        {pageState.status === "refused" && (
-          <Typography>
-            Only this ruleset&apos;s creator can open its builder.
-          </Typography>
-        )}
-        {pageState.status === "failed" && (
-          <Alert severity={"error"}>Error loading this ruleset.</Alert>
-        )}
-        {pageState.status === "ready" && (
-          <Box
-            sx={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 3,
-              py: 1.5,
-              px: { xs: 2, sm: 0 },
-            }}
-          >
-            <BuilderConversationArea
-              uid={uid}
-              rulesetId={pageState.rulesetId}
-              rulesetContent={pageState.rulesetContent}
-              rulesetSettings={pageState.rulesetSettings}
-              rulesetUpdatedAt={pageState.rulesetUpdatedAt}
-              onRulesetApplied={handleRulesetApplied}
-              refreshRulesetSnapshot={refreshRulesetSnapshot}
-              documentIds={selectedDocumentIds}
-            />
-            <BuilderDocumentsArea
-              uid={uid}
-              rulesetId={pageState.rulesetId}
-              selectedDocumentIds={selectedDocumentIds}
-              onSelectedDocumentIdsChange={handleSelectedDocumentIdsChange}
-            />
-            <BuilderRulesetViewArea
-              rulesetName={pageState.rulesetName}
-              rulesetId={pageState.rulesetId}
-              content={pageState.rulesetContent}
-              settings={pageState.rulesetSettings}
-              updatedAt={pageState.rulesetUpdatedAt}
-              onRulesetApplied={handleRulesetApplied}
-              refreshRulesetSnapshot={refreshRulesetSnapshot}
-            />
-          </Box>
-        )}
-      </PageContent>
-    </>
+    <BuilderPageFrame
+      headTitle={"Ruleset builder"}
+      headerLabel={"Ruleset builder"}
+      targetName={
+        pageState.status === "ready" ? pageState.rulesetName : undefined
+      }
+      status={pageState.status}
+      refusedText={"Only this ruleset's creator can open its builder."}
+      failedText={"Error loading this ruleset."}
+    >
+      {readyAreas}
+    </BuilderPageFrame>
   );
 }

@@ -15,6 +15,7 @@ export type SharedFamily =
   | "locations"
   | "npcs"
   | "lore"
+  | "world_random_tables"
   | "chat"
   | "assistant";
 

@@ -7,12 +7,14 @@
  *
  * Bounds: a piece is served only for an id the creator ticked for
  * this chat request (`documentIds`, never saved on the conversation)
- * that sits in the caller's own folder for this ruleset — the same
- * `<user id>/<ruleset id>/<filename>` shape the upload uses. The
- * storage read carries the caller's JWT, so the bucket's own-folder
- * rules stay the gate even if both checks above were bypassed.
- * Anything else — another user's document, an unticked one, a missing
- * file — answers the tool call as not found and fetches nothing.
+ * that sits in the caller's own folder for this target — the same
+ * `<user id>/<ruleset id>/<filename>` shape a ruleset upload uses, or
+ * `<user id>/playset-<playset id>/<filename>` for a playset target
+ * (#378, decision #359). The storage read carries the caller's JWT, so
+ * the bucket's own-folder rules stay the gate even if both checks
+ * above were bypassed. Anything else — another user's document, an
+ * unticked one, a missing file — answers the tool call as not found
+ * and fetches nothing.
  *
  * Nothing here throws: the model's arguments are never trusted, so a
  * malformed call, an unparsable piece index and a vanished document
@@ -82,22 +84,148 @@ function paragraphCutInLastTenth(
   return best.after <= limit ? best.after : best.start;
 }
 
+/** The MIME type each builder image extension names (#377, #382). */
+const IMAGE_MIME_TYPES: ReadonlyArray<readonly [string, string]> = [
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".webp", "image/webp"],
+];
+
+/**
+ * The MIME type an image document's extension names, or null for none.
+ * An image is not a text document piece, and `read_document` never
+ * serves one as text — ticked images travel to the model as image
+ * input instead (#382).
+ */
+export function imageMimeTypeForDocumentId(documentId: string): string | null {
+  const lower = documentId.toLowerCase();
+  for (const [extension, mimeType] of IMAGE_MIME_TYPES) {
+    if (lower.endsWith(extension)) return mimeType;
+  }
+  return null;
+}
+
+/** True when a document id names an image file (PNG, JPEG or WebP). */
+export function isImageDocumentId(documentId: string): boolean {
+  return imageMimeTypeForDocumentId(documentId) !== null;
+}
+
+/**
+ * The size bounds one turn's ticked images must stay inside (#382):
+ * no single image past the 10 MB the bucket itself allows uploads,
+ * and no more than 25 MB of image bytes in a turn — the server never
+ * trusts the bucket cap alone, and an unbounded tick of 10 MB files
+ * would build a base64 payload far past what one function call (or
+ * one model request) can carry.
+ */
+export const MAX_TICKED_IMAGE_BYTES = 10 * 1024 * 1024;
+export const MAX_TICKED_IMAGES_TOTAL_BYTES = 25 * 1024 * 1024;
+
+/**
+ * Base64 for stored bytes, built in chunks so a multi-megabyte image
+ * never goes through one giant string spread: the Edge Runtime and
+ * Node both offer `btoa` over Latin-1 strings, so each chunk converts
+ * byte by byte.
+ */
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const chunk = bytes.subarray(offset, offset + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+/** The folder segment a playset's builder documents sit under (#359). */
+export function playsetDocumentFolder(playsetId: string): string {
+  return `playset-${playsetId}`;
+}
+
+/**
+ * The file names of the images uploaded to one playset's builder
+ * folder (#383), or null when the listing cannot be read as the
+ * caller. The read rides the caller's JWT to the storage list API,
+ * so the bucket's own-folder rules stay the gate; only entries
+ * naming image files are listed, never other documents.
+ */
+export async function listUploadedPlaysetImageNames(
+  env: BuilderEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  userId: string,
+  playsetId: string,
+  signal?: AbortSignal,
+): Promise<string[] | null> {
+  const pageSize = 100;
+  const names: string[] = [];
+  // Page by page, as the browser listing does: a folder holding
+  // more than a page would otherwise be only partly seen.
+  for (let offset = 0; ; offset += pageSize) {
+    let response: Response;
+    try {
+      const headers = new Headers();
+      headers.set("apikey", env.anonKey);
+      headers.set("Authorization", `Bearer ${callerToken}`);
+      headers.set("Content-Type", "application/json");
+      response = await fetchImpl(
+        `${env.supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/list/${BUILDER_DOCUMENTS_BUCKET}`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            prefix: `${userId}/${playsetDocumentFolder(playsetId)}`,
+            limit: pageSize,
+            offset,
+            sortBy: { column: "name", order: "asc" },
+          }),
+          signal,
+        },
+      );
+    } catch {
+      return null;
+    }
+    if (!response.ok) return null;
+    let entries: unknown;
+    try {
+      entries = await response.json();
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(entries)) return null;
+    for (const entry of entries) {
+      if (
+        entry !== null &&
+        typeof entry === "object" &&
+        typeof (entry as { name?: unknown }).name === "string" &&
+        (entry as { id?: unknown }).id != null &&
+        isImageDocumentId((entry as { name: string }).name)
+      ) {
+        names.push((entry as { name: string }).name);
+      }
+    }
+    if (entries.length < pageSize) return names;
+  }
+}
+
 /**
  * True exactly for a document id in the shape the upload stores —
- * `<user id>/<ruleset id>/<filename>`, the caller's own folder for
- * this ruleset — so no segment tricks its way elsewhere.
+ * `<user id>/<folder>/<filename>`, the caller's own folder for this
+ * target (a ruleset id, or `playset-<playset id>` for a playset) — so
+ * no segment tricks its way elsewhere.
  */
-export function isOwnRulesetDocumentId(
+export function isOwnBuilderDocumentId(
   documentId: unknown,
   userId: string,
-  rulesetId: string,
+  folderSegment: string,
 ): documentId is string {
   if (typeof documentId !== "string") return false;
   const segments = documentId.split("/");
   return (
     segments.length === 3 &&
     segments[0] === userId &&
-    segments[1] === rulesetId &&
+    segments[1] === folderSegment &&
     segments[2].length > 0 &&
     !segments.includes("..") &&
     !segments.includes(".")
@@ -105,17 +233,17 @@ export function isOwnRulesetDocumentId(
 }
 
 /**
- * The pieces of one stored document, or null when it cannot be read
- * as the caller. The read rides the caller's JWT to the storage API,
- * so the bucket rules answer for anything this module missed.
+ * One stored builder document's response, or null when it cannot be
+ * read as the caller. The read rides the caller's JWT to the storage
+ * API, so the bucket rules answer for anything this module missed.
  */
-async function loadDocumentPieces(
+async function fetchStoredDocument(
   env: BuilderEnv,
   callerToken: string,
   fetchImpl: UpstreamFetch,
   documentId: string,
   signal?: AbortSignal,
-): Promise<string[] | null> {
+): Promise<Response | null> {
   const path = documentId.split("/").map(encodeURIComponent).join("/");
   let response: Response;
   try {
@@ -129,7 +257,27 @@ async function loadDocumentPieces(
   } catch {
     return null;
   }
-  if (!response.ok) return null;
+  return response.ok ? response : null;
+}
+
+/**
+ * The pieces of one stored document, or null when it cannot be read.
+ */
+async function loadDocumentPieces(
+  env: BuilderEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  documentId: string,
+  signal?: AbortSignal,
+): Promise<string[] | null> {
+  const response = await fetchStoredDocument(
+    env,
+    callerToken,
+    fetchImpl,
+    documentId,
+    signal,
+  );
+  if (!response) return null;
   let text: string;
   try {
     text = await response.text();
@@ -139,13 +287,75 @@ async function loadDocumentPieces(
   return splitDocumentIntoPieces(text);
 }
 
+/** What loading ticked images for one chat turn reads against (#382). */
+export interface TickedImageContext {
+  env: BuilderEnv;
+  callerToken: string;
+  fetchImpl: UpstreamFetch;
+  userId: string;
+  /** The target's folder segment, as for document reads. */
+  documentFolder: string;
+  signal?: AbortSignal;
+}
+
+/**
+ * The data URLs for ticked image ids (#382), in tick order, or null
+ * when any of them is not the caller's own image for this target,
+ * cannot be read as the caller, or the images together pass the size
+ * bounds above — the turn is then refused whole, nothing partial
+ * reaches the model, and no other folder is fetched.
+ */
+export async function loadTickedImageDataUrls(
+  context: TickedImageContext,
+  documentIds: readonly string[],
+): Promise<string[] | null> {
+  const urls: string[] = [];
+  let totalBytes = 0;
+  for (const documentId of documentIds) {
+    const mimeType = imageMimeTypeForDocumentId(documentId);
+    if (
+      mimeType === null ||
+      !isOwnBuilderDocumentId(documentId, context.userId, context.documentFolder)
+    ) {
+      return null;
+    }
+    const response = await fetchStoredDocument(
+      context.env,
+      context.callerToken,
+      context.fetchImpl,
+      documentId,
+      context.signal,
+    );
+    if (!response) return null;
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await response.arrayBuffer());
+    } catch {
+      return null;
+    }
+    totalBytes += bytes.length;
+    if (
+      bytes.length > MAX_TICKED_IMAGE_BYTES ||
+      totalBytes > MAX_TICKED_IMAGES_TOTAL_BYTES
+    ) {
+      return null;
+    }
+    urls.push(`data:${mimeType};base64,${bytesToBase64(bytes)}`);
+  }
+  return urls;
+}
+
 /** What one `read_document` call reads against, for one chat turn. */
 export interface DocumentReadContext {
   env: BuilderEnv;
   callerToken: string;
   fetchImpl: UpstreamFetch;
   userId: string;
-  rulesetId: string;
+  /**
+   * The target's folder segment: the ruleset id, or
+   * `playset-<playset id>` for a playset target (#378).
+   */
+  documentFolder: string;
   /** The ids ticked for this request (decision #328). */
   documentIds: readonly string[];
   /** Per-turn piece cache, so a document is fetched once per reply. */
@@ -181,7 +391,7 @@ export async function readDocumentPiece(
   if (
     typeof documentId !== "string" ||
     !context.documentIds.includes(documentId) ||
-    !isOwnRulesetDocumentId(documentId, context.userId, context.rulesetId)
+    !isOwnBuilderDocumentId(documentId, context.userId, context.documentFolder)
   ) {
     return toolResult({ error: "Document not found." });
   }

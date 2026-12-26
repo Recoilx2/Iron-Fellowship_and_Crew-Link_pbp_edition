@@ -9,7 +9,8 @@
  * and assistant settings carry a saved `context` choice. The overloads
  * keep each family's document exactly as it was: a row carrying its
  * family's column maps with that family's field, and a row without one
- * maps without it. Both `_getRef.ts` modules re-export these helpers, so
+ * maps without it. A builder message also carries `edited_proposal`
+ * (the owner's edit of the proposal, decision #359). Both `_getRef.ts` modules re-export these helpers, so
  * callers and the stored document shapes are unchanged.
  */
 
@@ -68,6 +69,7 @@ interface MessageRowWithAppliedVersion<ProposalState>
 interface MessageRowWithProposal<ProposalState>
   extends ConversationMessageRowBase<ProposalState> {
   proposal: unknown;
+  edited_proposal?: unknown;
 }
 
 interface ConversationMessageDocumentBase<ProposalState> {
@@ -86,6 +88,7 @@ interface MessageDocumentWithAppliedVersion<ProposalState>
 interface MessageDocumentWithProposal<ProposalState>
   extends ConversationMessageDocumentBase<ProposalState> {
   proposal: unknown;
+  editedProposal: unknown;
 }
 
 export function messageRowToDocument<ProposalState>(
@@ -98,10 +101,12 @@ export function messageRowToDocument(
   row: ConversationMessageRowBase<unknown> & {
     applied_version_id?: string | null;
     proposal?: unknown;
+    edited_proposal?: unknown;
   }
 ): ConversationMessageDocumentBase<unknown> & {
   appliedVersionId?: string | null;
   proposal?: unknown;
+  editedProposal?: unknown;
 } {
   if ("applied_version_id" in row) {
     return {
@@ -119,6 +124,7 @@ export function messageRowToDocument(
     stoppedPartway: row.stopped_partway,
     proposal: row.proposal ?? null,
     proposalState: row.proposal_state ?? null,
+    editedProposal: row.edited_proposal ?? null,
     createdAt: row.created_at,
   };
 }

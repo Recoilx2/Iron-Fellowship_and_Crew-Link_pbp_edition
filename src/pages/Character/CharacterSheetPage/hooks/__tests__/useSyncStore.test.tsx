@@ -43,6 +43,12 @@ vi.mock("stores/world/currentWorld/locations/useListenToLocations", () => ({
 vi.mock("stores/world/currentWorld/lore/useListenToLoreDocuments", () => ({
   useListenToLoreDocuments: () => {},
 }));
+vi.mock(
+  "stores/world/currentWorld/randomTables/useListenToWorldRandomTables",
+  () => ({
+    useListenToWorldRandomTables: () => {},
+  })
+);
 vi.mock("stores/world/currentWorld/npcs/useListenToNPCs", () => ({
   useListenToNPCs: () => {},
 }));

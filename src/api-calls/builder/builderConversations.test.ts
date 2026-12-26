@@ -9,6 +9,7 @@ import { createBuilderConversation } from "api-calls/builder/createBuilderConver
 import { listBuilderConversations } from "api-calls/builder/listBuilderConversations";
 import { fetchBuilderConversation } from "api-calls/builder/fetchBuilderConversation";
 import { saveBuilderProposalState } from "api-calls/builder/saveBuilderProposalState";
+import { saveBuilderProposalEdit } from "api-calls/builder/saveBuilderProposalEdit";
 import { deleteBuilderConversation } from "api-calls/builder/deleteBuilderConversation";
 import {
   fetchBuilderSettings,
@@ -131,6 +132,7 @@ beforeEach(() => {
 const conversationRow = {
   id: "conversation-1",
   ruleset_id: "ruleset-1",
+  playset_id: null,
   owner_id: "creator-1",
   title: "Moves",
   created_at: "2026-12-15T12:00:00.000Z",
@@ -188,6 +190,7 @@ describe("builder conversations client", () => {
       {
         id: "conversation-1",
         rulesetId: "ruleset-1",
+        playsetId: null,
         ownerId: "creator-1",
         title: "Moves",
         createdAt: "2026-12-15T12:00:00.000Z",
@@ -196,6 +199,7 @@ describe("builder conversations client", () => {
       {
         id: "conversation-2",
         rulesetId: "ruleset-1",
+        playsetId: null,
         ownerId: "creator-1",
         title: "Stats",
         createdAt: "2026-12-15T12:00:00.000Z",
@@ -213,6 +217,94 @@ describe("builder conversations client", () => {
     ).rejects.toThrow(/ruleset/i);
   });
 
+  it("creates and lists a conversation for a playset, naming no ruleset", async () => {
+    const id = await createBuilderConversation({
+      playsetId: "playset-1",
+      title: "Locations",
+    });
+
+    expect(state.inserted[0]?.row).toMatchObject({
+      id,
+      playset_id: "playset-1",
+      ruleset_id: null,
+      owner_id: "creator-1",
+      title: "Locations",
+    });
+
+    state.conversationRows = [
+      {
+        id: "conversation-9",
+        ruleset_id: null,
+        playset_id: "playset-1",
+        owner_id: "creator-1",
+        title: "Locations",
+        created_at: "2026-12-15T12:00:00.000Z",
+        updated_at: "2026-12-15T12:01:00.000Z",
+      },
+    ];
+    await expect(
+      listBuilderConversations({ playsetId: "playset-1" })
+    ).resolves.toEqual([
+      {
+        id: "conversation-9",
+        rulesetId: null,
+        playsetId: "playset-1",
+        ownerId: "creator-1",
+        title: "Locations",
+        createdAt: "2026-12-15T12:00:00.000Z",
+        updatedAt: "2026-12-15T12:01:00.000Z",
+      },
+    ]);
+    expect(state.filters).toContain(
+      "builder_conversations.playset_id=playset-1"
+    );
+  });
+
+  it("reads a playset conversation back naming the playset and no ruleset", async () => {
+    state.conversationRow = {
+      id: "conversation-9",
+      ruleset_id: null,
+      playset_id: "playset-1",
+      owner_id: "creator-1",
+      title: "Locations",
+      created_at: "2026-12-15T12:00:00.000Z",
+      updated_at: "2026-12-15T12:01:00.000Z",
+    };
+    state.messageRows = [];
+
+    await expect(
+      fetchBuilderConversation({ conversationId: "conversation-9" })
+    ).resolves.toMatchObject({
+      conversation: {
+        id: "conversation-9",
+        rulesetId: null,
+        playsetId: "playset-1",
+        ownerId: "creator-1",
+        title: "Locations",
+      },
+      messages: [],
+    });
+  });
+
+  it("refuses a conversation naming both targets or neither", async () => {
+    await expect(
+      createBuilderConversation({
+        rulesetId: "ruleset-1",
+        playsetId: "playset-1",
+      } as unknown as { playsetId: string })
+    ).rejects.toThrow(/exactly one/i);
+    await expect(
+      createBuilderConversation({} as unknown as { playsetId: string })
+    ).rejects.toThrow(/exactly one/i);
+    await expect(
+      listBuilderConversations({
+        rulesetId: "ruleset-1",
+        playsetId: "playset-1",
+      } as unknown as { playsetId: string })
+    ).rejects.toThrow(/exactly one/i);
+    expect(state.inserted).toEqual([]);
+  });
+
   it("reads a conversation back with its messages and their proposals", async () => {
     state.conversationRow = conversationRow;
     state.messageRows = [
@@ -224,6 +316,7 @@ describe("builder conversations client", () => {
         stopped_partway: false,
         proposal: null,
         proposal_state: null,
+        edited_proposal: null,
         created_at: "2026-12-15T12:00:30.000Z",
         updated_at: "2026-12-15T12:00:30.000Z",
       },
@@ -235,6 +328,7 @@ describe("builder conversations client", () => {
         stopped_partway: true,
         proposal: { change: "add-move" },
         proposal_state: "pending",
+        edited_proposal: { kind: "npc", name: "Edited ferryman" },
         created_at: "2026-12-15T12:00:40.000Z",
         updated_at: "2026-12-15T12:00:40.000Z",
       },
@@ -246,6 +340,7 @@ describe("builder conversations client", () => {
       conversation: {
         id: "conversation-1",
         rulesetId: "ruleset-1",
+        playsetId: null,
         ownerId: "creator-1",
         title: "Moves",
         createdAt: "2026-12-15T12:00:00.000Z",
@@ -260,6 +355,7 @@ describe("builder conversations client", () => {
           stoppedPartway: false,
           proposal: null,
           proposalState: null,
+          editedProposal: null,
           createdAt: "2026-12-15T12:00:30.000Z",
         },
         {
@@ -270,6 +366,7 @@ describe("builder conversations client", () => {
           stoppedPartway: true,
           proposal: { change: "add-move" },
           proposalState: "pending",
+          editedProposal: { kind: "npc", name: "Edited ferryman" },
           createdAt: "2026-12-15T12:00:40.000Z",
         },
       ],
@@ -342,6 +439,42 @@ describe("builder conversations client", () => {
     ).rejects.toThrow(/not found/i);
   });
 
+  it("saves an edited proposal version on its message (#381)", async () => {
+    const edited = { kind: "npc", name: "Miri of the Tide Gate" };
+    await saveBuilderProposalEdit({
+      messageId: "message-1",
+      editedProposal: edited,
+    });
+
+    expect(state.updated).toEqual([
+      {
+        table: "builder_messages",
+        columns: { edited_proposal: edited },
+      },
+    ]);
+  });
+
+  it("refuses an edited proposal save with no message, no edit, or no matching row (#381)", async () => {
+    await expect(
+      saveBuilderProposalEdit({ messageId: " ", editedProposal: {} })
+    ).rejects.toThrow(/message is required/i);
+    await expect(
+      saveBuilderProposalEdit({
+        messageId: "message-1",
+        editedProposal: null,
+      })
+    ).rejects.toThrow(/edited proposal is required/i);
+    expect(state.updated).toEqual([]);
+
+    state.updateResult = [];
+    await expect(
+      saveBuilderProposalEdit({
+        messageId: "message-9",
+        editedProposal: { kind: "lore", name: "Edited tithe" },
+      })
+    ).rejects.toThrow(/not found/i);
+  });
+
   it("returns null settings until the user saves a model pick", async () => {
     await expect(fetchBuilderSettings()).resolves.toBeNull();
   });
@@ -352,13 +485,20 @@ describe("builder conversations client", () => {
     expect(state.upserted).toEqual([
       {
         table: "builder_settings",
-        row: { user_id: "creator-1", model: "test-model" },
+        row: {
+          user_id: "creator-1",
+          model: "test-model",
+          ruleset_id: null,
+          playset_id: null,
+        },
         onConflict: "user_id",
       },
     ]);
 
     state.settingsRow = {
       user_id: "creator-1",
+      ruleset_id: null,
+      playset_id: null,
       model: "test-model",
       created_at: "2026-12-15T12:00:00.000Z",
       updated_at: "2026-12-15T12:02:00.000Z",
@@ -368,6 +508,39 @@ describe("builder conversations client", () => {
       updatedAt: "2026-12-15T12:02:00.000Z",
     });
     expect(state.filters).toContain("builder_settings.user_id=creator-1");
+  });
+
+  it("saves the model pick naming a playset target, and reads it for that target", async () => {
+    await saveBuilderSettings({
+      model: "playset-model",
+      target: { playsetId: "playset-1" },
+    });
+
+    expect(state.upserted[0]?.row).toMatchObject({
+      user_id: "creator-1",
+      model: "playset-model",
+      ruleset_id: null,
+      playset_id: "playset-1",
+    });
+
+    state.settingsRow = {
+      user_id: "creator-1",
+      ruleset_id: null,
+      playset_id: "playset-1",
+      model: "playset-model",
+      created_at: "2026-12-15T12:00:00.000Z",
+      updated_at: "2026-12-15T12:02:00.000Z",
+    };
+    await expect(
+      fetchBuilderSettings({ playsetId: "playset-1" })
+    ).resolves.toEqual({
+      model: "playset-model",
+      updatedAt: "2026-12-15T12:02:00.000Z",
+    });
+    // A pick saved for a playset is not the pick for a ruleset.
+    await expect(
+      fetchBuilderSettings({ rulesetId: "ruleset-1" })
+    ).resolves.toBeNull();
   });
 
   it("saves clearing the model pick back to null", async () => {

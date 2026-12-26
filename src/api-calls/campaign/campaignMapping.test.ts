@@ -155,6 +155,32 @@ describe("campaign row mapping", () => {
     ).toEqual({ players_move_tokens: true });
   });
 
+  it("carries a campaign's content filter both ways (#374)", () => {
+    const filter = {
+      presetId: "no-supernatural",
+      lines: ["!asset:** [_core.supernatural=true]"],
+    };
+    const assembled = assembleCampaignDocuments(
+      [makeRow({ content_filter: filter })],
+      [makeMember("camp-1", "user-1", "player")],
+      [],
+      "user-1"
+    );
+
+    expect(assembled[0].doc.contentFilter).toEqual(filter);
+    expect(
+      campaignUpdateToColumns(makeRow(), { contentFilter: filter })
+    ).toEqual({ content_filter: filter });
+
+    const unset = assembleCampaignDocuments(
+      [makeRow({ content_filter: {} })],
+      [makeMember("camp-1", "user-1", "player")],
+      [],
+      "user-1"
+    );
+    expect(unset[0].doc.contentFilter).toBeUndefined();
+  });
+
   it("ignores ruleset changes in campaign updates (a campaign's ruleset is fixed)", () => {
     const columns = campaignUpdateToColumns(makeRow(), {
       rulesetId: "starforged",

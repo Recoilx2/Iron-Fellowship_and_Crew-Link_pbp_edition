@@ -2,6 +2,8 @@ import { Truth, World } from "api-calls/world/_world.type";
 import { LocationsSlice } from "./locations/locations.slice.type";
 import { NPCsSlice } from "./npcs/npcs.slice.type";
 import { LoreSlice } from "./lore/lore.slice.type";
+import { PlotStepsSlice } from "./plotSteps/plotSteps.slice.type";
+import { RandomTablesSlice } from "./randomTables/randomTables.slice.type";
 
 export interface CurrentWorldSliceData {
   currentWorldId?: string;
@@ -11,6 +13,8 @@ export interface CurrentWorldSliceData {
   currentWorldLocations: LocationsSlice;
   currentWorldNPCs: NPCsSlice;
   currentWorldLore: LoreSlice;
+  currentWorldPlotSteps: PlotStepsSlice;
+  currentWorldRandomTables: RandomTablesSlice;
 }
 
 export interface CurrentWorldSliceActions {

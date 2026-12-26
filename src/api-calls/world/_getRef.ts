@@ -3,6 +3,7 @@ import type {
   RowChange,
 } from "api-calls/realtime/listenToRows";
 import { worldDescriptionSeedBytes } from "api-calls/notes/noteContent";
+import { definedColumns } from "api-calls/definedColumns";
 import { World } from "api-calls/world/_world.type";
 
 /**
@@ -23,6 +24,7 @@ export interface WorldRow {
   setting_key: string;
   name: string;
   description: string | null;
+  introduction: string | null;
   new_truths: Record<string, unknown>;
   owner_ids: string[];
   created_at: string;
@@ -57,6 +59,9 @@ export function worldRowToDocument(row: WorldRow): World {
     name: row.name,
     ownerIds: row.owner_ids ?? [],
   };
+  if (row.introduction) {
+    doc.introduction = row.introduction;
+  }
   const seed = worldDescriptionSeedBytes(row.description);
   if (seed) {
     doc.worldDescription = seed;
@@ -70,6 +75,7 @@ export function worldRowToDocument(row: WorldRow): World {
 const documentFieldToColumn: Record<string, string> = {
   settingKey: "setting_key",
   name: "name",
+  introduction: "introduction",
   newTruths: "new_truths",
 };
 
@@ -86,14 +92,10 @@ const documentFieldToColumn: Record<string, string> = {
 export function worldUpdateToColumns(
   update: Partial<World>
 ): Record<string, unknown> {
-  const columns: Record<string, unknown> = {};
-  for (const [field, column] of Object.entries(documentFieldToColumn)) {
-    const value = (update as Record<string, unknown>)[field];
-    if (value !== undefined) {
-      columns[column] = value;
-    }
-  }
-  return columns;
+  return definedColumns(
+    update as Record<string, unknown>,
+    documentFieldToColumn
+  );
 }
 
 export function worldPayloadToChange(

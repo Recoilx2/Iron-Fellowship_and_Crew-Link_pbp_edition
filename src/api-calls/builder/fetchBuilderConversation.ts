@@ -13,7 +13,7 @@ import {
 /**
  * Reads one builder conversation back with its messages, oldest first.
  * Null when no such conversation is visible to the signed-in user: the
- * access rules return no row to anyone but the ruleset's creator as
+ * access rules return no row to anyone but its target's creator as
  * owner, so another user's read is indistinguishable from a missing
  * conversation and leaks nothing. A failed read rejects.
  */
@@ -50,6 +50,7 @@ export const fetchBuilderConversation = createApiFunction<
     conversation: {
       id: conversation.id,
       rulesetId: conversation.ruleset_id,
+      playsetId: conversation.playset_id,
       ownerId: conversation.owner_id,
       ...conversationRowToDocument(conversation),
     },
