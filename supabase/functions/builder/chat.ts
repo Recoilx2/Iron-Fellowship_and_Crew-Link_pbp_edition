@@ -9,8 +9,11 @@
  * (#319): each of its calls is checked against the ruleset before it
  * is shown, saved on its own message row as pending (or invalid, with
  * the problem) and sent to the client as a proposal event (or an
- * invalid-proposal one). A reply the creator stops partway keeps its
- * text; tool calls gathered by then are dropped unchecked.
+ * invalid-proposal one). A playset target (#378) runs the same loop
+ * with the `propose_playset_item` tool instead, each call checked
+ * against the shared playset proposal shape. A reply the creator stops
+ * partway keeps its text; tool calls gathered by then are dropped
+ * unchecked.
  *
  * Document reading (#326): the ids ticked for this request travel
  * with it (never saved on the conversation, decision #328) and bound
@@ -25,11 +28,13 @@
  * every read and write carries the caller's JWT (so the row-level
  * security rules stay the only gate on the data), the API key is only
  * ever sent upstream, and errors carry only a generic message plus a
- * correlation ID. A caller who is not the ruleset's creator sees the
- * same answer as for a conversation that does not exist.
+ * correlation ID. A caller who is not the target's creator -- the
+ * ruleset's creator, or a playset's creator for a playset target
+ * (#487) -- sees the same answer as for a conversation that does not
+ * exist, as does a request naming the wrong target kind.
  */
 import type { BuilderEnv, UpstreamFetch } from "./env.ts";
-import { systemPrompt } from "./env.ts";
+import { playsetSystemPrompt, systemPrompt } from "./env.ts";
 import { errorName, errorResponse, corsHeaders } from "../_shared/ai/http.ts";
 import { logServerError } from "../_shared/ai/log.ts";
 import {
@@ -52,13 +57,26 @@ import {
 } from "../_shared/ai/streaming.ts";
 import {
   PROPOSE_CHANGE_TOOL,
+  PROPOSE_PLAYSET_ITEM_TOOL,
   assembleToolCalls,
+  checkPlaysetProposalArguments,
   checkProposalArguments,
   type AssembledToolCall,
 } from "./proposals.ts";
-import { READ_DOCUMENT_TOOL, readDocumentPiece } from "./documents.ts";
-import { readCreatorRuleset } from "./security.ts";
 import {
+  READ_DOCUMENT_TOOL,
+  isImageDocumentId,
+  loadTickedImageDataUrls,
+  playsetDocumentFolder,
+  readDocumentPiece,
+} from "./documents.ts";
+import {
+  readCreatorPlayset,
+  readCreatorRuleset,
+  readPlaysetItemNames,
+} from "./security.ts";
+import {
+  buildPlaysetSummary,
   buildRulesetSummary,
   trimHistoryToContextLimit,
   type ChatHistoryMessage,
@@ -68,10 +86,13 @@ import {
   BUILDER_MAX_MODEL_CALLS,
   BUILDER_STOPPED_AFTER_STEPS_MESSAGE,
   PROPOSE_CHANGE_TOOL_NAME,
+  PROPOSE_PLAYSET_ITEM_TOOL_NAME,
   READ_DOCUMENT_TOOL_NAME,
   approximateTokensForChars,
+  isBuilderTargetKind,
   type BuilderSavedProposal,
   type BuilderStreamEvent,
+  type BuilderTargetKind,
 } from "./protocol.ts";
 import type { BuilderHandlerOptions } from "./handlerOptions.ts";
 
@@ -86,7 +107,10 @@ const EMPTY_REPLY_PROPOSAL_CONTENT = "A change was proposed.";
 
 interface ConversationLookup {
   id: string;
-  rulesetId: string;
+  /** The ruleset this conversation belongs to; null for a playset. */
+  rulesetId: string | null;
+  /** The playset this conversation belongs to; null for a ruleset. */
+  playsetId: string | null;
 }
 
 async function lookupConversation(
@@ -98,15 +122,30 @@ async function lookupConversation(
   const { status, rows } = await postgrest(
     env,
     callerToken,
-    `builder_conversations?id=eq.${encodeURIComponent(conversationId)}&select=id,ruleset_id`,
+    `builder_conversations?id=eq.${encodeURIComponent(conversationId)}&select=id,ruleset_id,playset_id`,
     fetchImpl,
   );
   if (status !== 200 || rows.length === 0) return null;
-  const row = rows[0] as { id?: unknown; ruleset_id?: unknown };
-  if (typeof row.id !== "string" || typeof row.ruleset_id !== "string") {
+  const row = rows[0] as {
+    id?: unknown;
+    ruleset_id?: unknown;
+    playset_id?: unknown;
+  };
+  if (typeof row.id !== "string") {
     return null;
   }
-  return { id: row.id, rulesetId: row.ruleset_id };
+  const targetId = (value: unknown): string | null | undefined =>
+    value === null || value === undefined
+      ? null
+      : typeof value === "string" && value
+        ? value
+        : undefined;
+  const rulesetId = targetId(row.ruleset_id);
+  const playsetId = targetId(row.playset_id);
+  if (rulesetId === undefined || playsetId === undefined) {
+    return null;
+  }
+  return { id: row.id, rulesetId, playsetId };
 }
 
 async function readHistory(
@@ -149,24 +188,49 @@ async function readHistory(
 
 /**
  * The creator's saved builder model pick (one per user, decision #307):
- * used when the request names no model. A failed read reads as no
- * pick; the allowed-list check on the chosen model still runs either
- * way, so a stale pick outside the list is refused, never sent.
+ * used when the request names no model. A pick saved naming a
+ * different target than this conversation's (#487) is not this
+ * conversation's pick and reads as none; a pick naming no target
+ * reads for any target, as picks saved before targets existed did.
+ * A failed read reads as no pick; the allowed-list check on the
+ * chosen model still runs either way, so a stale pick outside the
+ * list is refused, never sent.
  */
 async function readSavedModel(
   env: BuilderEnv,
   callerToken: string,
   userId: string,
+  target: { rulesetId: string | null; playsetId: string | null },
   fetchImpl: UpstreamFetch,
 ): Promise<string | null> {
   const { status, rows } = await postgrest(
     env,
     callerToken,
-    `builder_settings?user_id=eq.${encodeURIComponent(userId)}&select=model`,
+    `builder_settings?user_id=eq.${encodeURIComponent(userId)}&select=model,ruleset_id,playset_id`,
     fetchImpl,
   );
   if (status !== 200 || rows.length === 0) return null;
-  const model = (rows[0] as { model?: unknown }).model;
+  const row = rows[0] as {
+    model?: unknown;
+    ruleset_id?: unknown;
+    playset_id?: unknown;
+  };
+  const namedTarget = (value: unknown): string | null | undefined =>
+    value === null || value === undefined
+      ? null
+      : typeof value === "string" && value
+        ? value
+        : undefined;
+  const namedRuleset = namedTarget(row.ruleset_id);
+  const namedPlayset = namedTarget(row.playset_id);
+  if (namedRuleset === undefined || namedPlayset === undefined) return null;
+  if (
+    (namedRuleset !== null && namedRuleset !== target.rulesetId) ||
+    (namedPlayset !== null && namedPlayset !== target.playsetId)
+  ) {
+    return null;
+  }
+  const model = row.model;
   return typeof model === "string" && model.trim() ? model.trim() : null;
 }
 
@@ -217,6 +281,12 @@ async function saveMessage(
 interface ChatRequestBody {
   conversationId: string;
   message: string;
+  /**
+   * The target kind the request names (#487), or null to read it from
+   * the conversation itself. A named kind that does not match the
+   * conversation's target is refused like a missing conversation.
+   */
+  targetKind: BuilderTargetKind | null;
   /** The model the request chose, or null to use the saved pick. */
   model: string | null;
   /**
@@ -229,11 +299,12 @@ interface ChatRequestBody {
 
 function parseChatBody(body: unknown): ChatRequestBody | null {
   if (!body || typeof body !== "object") return null;
-  const { conversationId, message, model, documentIds } = body as Record<
-    string,
-    unknown
-  >;
+  const { conversationId, message, targetKind, model, documentIds } =
+    body as Record<string, unknown>;
   if (typeof conversationId !== "string" || !UUID_PATTERN.test(conversationId)) {
+    return null;
+  }
+  if (targetKind !== undefined && !isBuilderTargetKind(targetKind)) {
     return null;
   }
   if (typeof message !== "string") return null;
@@ -258,6 +329,7 @@ function parseChatBody(body: unknown): ChatRequestBody | null {
   return {
     conversationId,
     message: trimmed,
+    targetKind: isBuilderTargetKind(targetKind) ? targetKind : null,
     model: typeof model === "string" ? model.trim() : null,
     documentIds: ticked,
   };
@@ -289,26 +361,48 @@ export async function handleChat(
     );
   }
   // The conversation lookup runs with the caller's JWT and the creator
-  // check names the caller against the ruleset row, so anyone who is
-  // not the ruleset's creator sees nothing and gets the same answer as
-  // for a conversation that does not exist. Only after that gate does
-  // the not-set-up answer come back.
+  // check names the caller against its target's row -- its ruleset, or
+  // its playset for a playset conversation (#487) -- so anyone who is
+  // not that target's creator sees nothing and gets the same answer as
+  // for a conversation that does not exist, as does a request naming
+  // the wrong target kind. Only after that gate does the not-set-up
+  // answer come back.
   const conversation = await lookupConversation(
     env,
     callerToken,
     chat.conversationId,
     fetchImpl,
   );
-  const ruleset = conversation
-    ? await readCreatorRuleset(
-        env,
-        callerToken,
-        caller.sub,
-        conversation.rulesetId,
-        fetchImpl,
-      )
+  const conversationTargetKind: BuilderTargetKind | null = conversation
+    ? conversation.rulesetId && !conversation.playsetId
+      ? "ruleset"
+      : conversation.playsetId && !conversation.rulesetId
+        ? "playset"
+        : null
     : null;
-  if (!conversation || !ruleset) {
+  const kindMatches =
+    chat.targetKind === null || chat.targetKind === conversationTargetKind;
+  const ruleset =
+    conversation && kindMatches && conversationTargetKind === "ruleset"
+      ? await readCreatorRuleset(
+          env,
+          callerToken,
+          caller.sub,
+          conversation.rulesetId as string,
+          fetchImpl,
+        )
+      : null;
+  const playset =
+    conversation && kindMatches && conversationTargetKind === "playset"
+      ? await readCreatorPlayset(
+          env,
+          callerToken,
+          caller.sub,
+          conversation.playsetId as string,
+          fetchImpl,
+        )
+      : null;
+  if (!conversation || (!ruleset && !playset)) {
     return errorResponse(
       req,
       env,
@@ -340,7 +434,14 @@ export async function handleChat(
     return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, modelsResult.detail);
   }
   const requestedModel =
-    chat.model ?? (await readSavedModel(env, callerToken, caller.sub, fetchImpl));
+    chat.model ??
+    (await readSavedModel(
+      env,
+      callerToken,
+      caller.sub,
+      { rulesetId: conversation.rulesetId, playsetId: conversation.playsetId },
+      fetchImpl,
+    ));
   const chosenModel = requestedModel
     ? modelsResult.models.find((model) => model.id === requestedModel)
     : modelsResult.models[0];
@@ -359,6 +460,23 @@ export async function handleChat(
     return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, "no usable model");
   }
 
+  // Ticked images (#382): they travel with this message as image
+  // input, but only a model the server config marks as taking images
+  // may receive them. With a text-only model the turn is refused
+  // before anything is saved, read from storage or sent upstream,
+  // asking the creator to pick a model that can see images.
+  const tickedImageIds = chat.documentIds.filter(isImageDocumentId);
+  if (tickedImageIds.length > 0 && !chosenModel.supportsImages) {
+    return errorResponse(
+      req,
+      env,
+      400,
+      "IMAGE_MODEL_REQUIRED",
+      "Pick a model that can see images.",
+      mintReference(),
+    );
+  }
+
   const history = await readHistory(env, callerToken, conversation.id, fetchImpl);
   if (!history) {
     const ref = mintReference();
@@ -366,18 +484,79 @@ export async function handleChat(
   }
 
   // The summary is built here, on the server, from the creator-checked
-  // ruleset row: names and ids plus every setting, never the full
+  // target row: names and ids plus every setting, never the full
   // content (decision #309). The request body carries no context text:
   // parseChatBody drops every other field, so anything context-like
-  // the browser sends never reaches the model.
-  const instruction = systemPrompt(ruleset.name);
-  const summary = buildRulesetSummary(ruleset);
-  // The ticked documents (#326): named by id here so the model can
-  // address its read_document calls, but their text never enters the
-  // prompt — pieces arrive only as tool results, bounded to these ids.
+  // the browser sends never reaches the model. A playset target's
+  // summary lists its location, NPC and lore names, random table
+  // names and plot step titles (#378, #393), read here with the
+  // caller's JWT; a failed read refuses the turn rather than
+  // summarizing a playset the server could not read.
+  const instruction = ruleset
+    ? systemPrompt(ruleset.name)
+    : playsetSystemPrompt(playset?.name ?? "");
+  const playsetItems = playset
+    ? await readPlaysetItemNames(
+        env,
+        callerToken,
+        playset.id,
+        fetchImpl,
+        caller.sub,
+      )
+    : null;
+  if (playset && !playsetItems) {
+    const ref = mintReference();
+    return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, "playset items read failed");
+  }
+  const summary = ruleset
+    ? buildRulesetSummary(ruleset)
+    : buildPlaysetSummary(
+        playset ?? { id: "", name: "" },
+        playsetItems ?? {
+          locations: [],
+          npcs: [],
+          lore: [],
+          randomTables: [],
+          plotSteps: [],
+          uploadedImages: [],
+        },
+      );
+  // The ticked documents (#326, #378): named by id here so the model
+  // can address its read_document calls, but their text never enters
+  // the prompt — pieces arrive only as tool results, bounded to these
+  // ids, for either target. A ticked image is not a document a piece
+  // can be read from (#382), so it is neither listed nor served as one;
+  // instead the ticked images themselves are loaded from storage (the
+  // caller's own folder for this target, with the caller's JWT) and
+  // ride this message as image input below. An image that cannot be
+  // read as the caller's own refuses the turn before anything is saved
+  // or sent upstream.
+  const readableDocumentIds = chat.documentIds.filter(
+    (documentId) => !isImageDocumentId(documentId),
+  );
+  const documentFolder = ruleset
+    ? ruleset.id
+    : playsetDocumentFolder(playset?.id ?? "");
+  const tickedImageDataUrls =
+    tickedImageIds.length > 0
+      ? await loadTickedImageDataUrls(
+          {
+            env,
+            callerToken,
+            fetchImpl,
+            userId: caller.sub,
+            documentFolder,
+          },
+          tickedImageIds,
+        )
+      : [];
+  if (!tickedImageDataUrls) {
+    const ref = mintReference();
+    return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, "image read failed");
+  }
   const documentsPrompt =
-    chat.documentIds.length > 0
-      ? `Documents the creator ticked for this conversation: ${chat.documentIds.join(", ")}. ` +
+    readableDocumentIds.length > 0
+      ? `Documents the creator ticked for this conversation: ${readableDocumentIds.join(", ")}. ` +
         `Read them with the read_document tool, one piece at a time, ` +
         `using these ids exactly.`
       : null;
@@ -413,10 +592,28 @@ export async function handleChat(
       ? [{ role: "system", content: documentsPrompt }]
       : []),
     ...trimmedHistory.map((turn) => ({ role: turn.role, content: turn.content })),
-    { role: "user", content: chat.message },
+    // The creator's message (#382): plain text unless ticked images
+    // ride it, when it carries the words and its images as parts.
+    {
+      role: "user",
+      content:
+        tickedImageDataUrls.length > 0
+          ? [
+              { type: "text" as const, text: chat.message },
+              ...tickedImageDataUrls.map((url) => ({
+                type: "image_url" as const,
+                image_url: { url },
+              })),
+            ]
+          : chat.message,
+    },
   ];
-  const offeredTools = [PROPOSE_CHANGE_TOOL, READ_DOCUMENT_TOOL];
-
+  // Either target offers document reading; the proposal tool is the
+  // target's own (#378): a ruleset target offers `propose_change`
+  // only, a playset target `propose_playset_item` only.
+  const offeredTools = ruleset
+    ? [PROPOSE_CHANGE_TOOL, READ_DOCUMENT_TOOL]
+    : [PROPOSE_PLAYSET_ITEM_TOOL, READ_DOCUMENT_TOOL];
   const upstreamAbort = new AbortController();
   const onClientAbort = (): void => upstreamAbort.abort();
   if (req.signal.aborted) {
@@ -528,7 +725,7 @@ export async function handleChat(
       // Why the model loop failed, for the log line the error
       // event's reference points at (#591, #599).
       let loopFailureDetail = "";
-      // Propose_change calls gathered step by step along the way,
+      // Proposal calls gathered step by step along the way,
       // saved with the finished reply's text once the loop ends.
       const pendingProposalCalls: AssembledToolCall[] = [];
       const documentCache = new Map<string, string[] | null>();
@@ -608,7 +805,10 @@ export async function handleChat(
 
           const calls = assembleToolCalls(toolCallPieces);
           for (const call of calls) {
-            if (call.name === PROPOSE_CHANGE_TOOL_NAME) {
+            if (
+              (call.name === PROPOSE_CHANGE_TOOL_NAME && ruleset) ||
+              (call.name === PROPOSE_PLAYSET_ITEM_TOOL_NAME && playset)
+            ) {
               pendingProposalCalls.push(call);
             }
           }
@@ -655,14 +855,17 @@ export async function handleChat(
                   callerToken,
                   fetchImpl,
                   userId: caller.sub,
-                  rulesetId: conversation.rulesetId,
-                  documentIds: chat.documentIds,
+                  documentFolder,
+                  documentIds: readableDocumentIds,
                   cache: documentCache,
                   signal: upstreamAbort.signal,
                 },
                 call.arguments,
               );
-            } else if (call.name === PROPOSE_CHANGE_TOOL_NAME) {
+            } else if (
+              (call.name === PROPOSE_CHANGE_TOOL_NAME && ruleset) ||
+              (call.name === PROPOSE_PLAYSET_ITEM_TOOL_NAME && playset)
+            ) {
               resultText = JSON.stringify({
                 proposal:
                   "Recorded for the creator to apply or dismiss.",
@@ -700,23 +903,32 @@ export async function handleChat(
           currentUpstream = nextUpstream;
         }
         // The loop finished naturally (a reply with no reads left,
-        // or the step-limit note): check each propose_change call
-        // gathered along the way, save it on its own message row and
-        // send its event, in tool-call order after the streamed
-        // text. A stopped or dropped reply never reaches here with a
-        // client still attached, so its half-gathered calls are
-        // dropped and only the partial text is kept (below).
-        if (finishedNaturally && !clientGone && !req.signal.aborted) {
+        // or the step-limit note): check each proposal call gathered
+        // along the way — a ruleset change against the ruleset, a
+        // playset item against the shared shape (#378) — save it on
+        // its own message row and send its event, in tool-call order
+        // after the streamed text. A stopped or dropped reply never
+        // reaches here with a client still attached, so its
+        // half-gathered calls are dropped and only the partial text
+        // is kept (below).
+        if (
+          finishedNaturally &&
+          !clientGone &&
+          !req.signal.aborted &&
+          (ruleset || playset)
+        ) {
           const proposalContent = reply.trim()
             ? reply
             : EMPTY_REPLY_PROPOSAL_CONTENT;
           for (const call of pendingProposalCalls) {
             proposalsHandled = true;
-            const checked = checkProposalArguments(
-              call.arguments,
-              ruleset.content,
-              ruleset.settings,
-            );
+            const checked = ruleset
+              ? checkProposalArguments(
+                  call.arguments,
+                  ruleset.content,
+                  ruleset.settings,
+                )
+              : checkPlaysetProposalArguments(call.arguments);
             const savedProposal: BuilderSavedProposal =
               checked.state === "pending"
                 ? { change: checked.change }

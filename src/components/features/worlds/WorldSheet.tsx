@@ -3,6 +3,8 @@ import { SectionHeading } from "components/shared/SectionHeading";
 import { WorldNameSection } from "pages/World/WorldSheetPage/components/WorldNameSection";
 import { useStore } from "stores/store";
 import { RtcRichTextEditor } from "components/shared/RichTextEditor/RtcRichTextEditor";
+import { DebouncedOracleInput } from "components/shared/DebouncedOracleInput";
+import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { WorldTruths } from "./WorldTruths";
 import { getWorldDescriptionDocumentName } from "config/hocuspocus.config";
 
@@ -16,8 +18,13 @@ export function WorldSheet(props: WorldSheetProps) {
 
   const world = useStore((store) => store.worlds.currentWorld.currentWorld);
   const worldId = useStore((store) => store.worlds.currentWorld.currentWorldId);
+  const updateCurrentWorld = useStore(
+    (store) => store.worlds.currentWorld.updateCurrentWorld
+  );
 
   if (!world || !worldId) return null;
+
+  const introduction = world.introduction ?? "";
 
   return (
     <>
@@ -31,6 +38,29 @@ export function WorldSheet(props: WorldSheetProps) {
         >
           {world.name}
         </Typography>
+      )}
+      {(canEdit || introduction.trim().length > 0) && (
+        <>
+          <SectionHeading
+            breakContainer
+            label={"Introduction"}
+            sx={{ mt: canEdit ? 4 : 0, mb: 2 }}
+          />
+          {canEdit ? (
+            <DebouncedOracleInput
+              label={"Introduction"}
+              oracleTableId={undefined}
+              initialValue={introduction}
+              updateValue={(value) =>
+                updateCurrentWorld({ introduction: value }).catch(() => {})
+              }
+              multiline
+              minRows={4}
+            />
+          ) : (
+            <MarkdownRenderer markdown={introduction} />
+          )}
+        </>
       )}
       {(canEdit || world.worldDescription) && (
         <>

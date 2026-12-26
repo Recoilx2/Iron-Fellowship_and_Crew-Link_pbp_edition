@@ -6,6 +6,7 @@ import { ThemeProvider, createTheme } from "@mui/material";
 import type {
   BuilderConversationWithId,
   BuilderMessageWithId,
+  BuilderTarget,
 } from "api-calls/builder/_builder.type";
 import { classic } from "@datasworn-community/ironsworn-classic";
 import type {
@@ -28,6 +29,7 @@ const fetchBuilderModels = vi.hoisted(() => vi.fn());
 const fetchBuilderSettings = vi.hoisted(() => vi.fn());
 const saveBuilderSettings = vi.hoisted(() => vi.fn());
 const applyRulesetChange = vi.hoisted(() => vi.fn());
+const applyPlaysetProposal = vi.hoisted(() => vi.fn());
 const saveBuilderProposalState = vi.hoisted(() => vi.fn());
 
 // The builder data calls are the boundary this suite mocks; the shared
@@ -61,6 +63,9 @@ vi.mock("api-calls/builder/builderSettings", () => ({
 vi.mock("api-calls/rulesets/applyRulesetChange", () => ({
   applyRulesetChange,
 }));
+vi.mock("api-calls/builder/applyPlaysetProposal", () => ({
+  applyPlaysetProposal,
+}));
 vi.mock("api-calls/builder/saveBuilderProposalState", () => ({
   saveBuilderProposalState,
 }));
@@ -85,6 +90,7 @@ function conversationRow(
   return {
     id: "conv-1",
     rulesetId: "ruleset-1",
+    playsetId: null,
     ownerId: "me",
     title: "Moves",
     createdAt: "2026-12-15T12:00:00.000Z",
@@ -104,6 +110,7 @@ function savedMessage(
     stoppedPartway: false,
     proposal: null,
     proposalState: null,
+    editedProposal: null,
     createdAt: "2026-12-15T12:00:30.000Z",
     ...overrides,
   };
@@ -236,6 +243,7 @@ describe("BuilderConversationArea", () => {
         updatedAt: string;
       }) => void;
       documentIds?: string[];
+      target?: BuilderTarget;
     } = {}
   ) {
     container = document.createElement("div");
@@ -246,7 +254,7 @@ describe("BuilderConversationArea", () => {
         <ThemeProvider theme={theme}>
           <BuilderConversationArea
             uid={"me"}
-            rulesetId={"ruleset-1"}
+            target={snapshot.target ?? { rulesetId: "ruleset-1" }}
             rulesetContent={snapshot.content ?? {}}
             rulesetSettings={snapshot.settings ?? {}}
             rulesetUpdatedAt={
@@ -513,7 +521,7 @@ describe("BuilderConversationArea", () => {
           <ThemeProvider theme={theme}>
             <BuilderConversationArea
               uid={"me"}
-              rulesetId={"ruleset-1"}
+              target={{ rulesetId: "ruleset-1" }}
               rulesetContent={{}}
               rulesetSettings={{}}
               rulesetUpdatedAt={""}
@@ -589,7 +597,7 @@ describe("BuilderConversationArea", () => {
           <ThemeProvider theme={theme}>
             <BuilderConversationArea
               uid={"me"}
-              rulesetId={"ruleset-1"}
+              target={{ rulesetId: "ruleset-1" }}
               rulesetContent={{}}
               rulesetSettings={{}}
               rulesetUpdatedAt={""}
@@ -685,8 +693,11 @@ describe("BuilderConversationArea", () => {
 
     const view = await renderArea();
 
-    expect(fetchBuilderModels).toHaveBeenCalledWith("ruleset-1");
-    expect(fetchBuilderSettings).toHaveBeenCalledWith();
+    expect(fetchBuilderModels).toHaveBeenCalledWith({ rulesetId: "ruleset-1" });
+    // A ruleset target reads the shared pick unnamed, as before
+    // #376 (#487): a pick naming this ruleset would not show on the
+    // creator's other rulesets.
+    expect(fetchBuilderSettings).toHaveBeenCalledWith(undefined);
     expect(modelPicker(view)?.value).toBe("first-model");
 
     typeMessage(view, "hello");
@@ -700,8 +711,223 @@ describe("BuilderConversationArea", () => {
         conversationId: "conv-1",
         message: "hello",
         model: "first-model",
+        targetKind: "ruleset",
       })
     );
+  });
+
+  it("aims a playset target at the playset's conversations, models, settings and chat (#376)", async () => {
+    stubServerReads([]);
+    createBuilderConversation.mockResolvedValue("conv-1");
+    stubReply("Welcome to the vale.");
+
+    const documentIds = ["me/playset-playset-1/map.png"];
+    const view = await renderArea({
+      target: { playsetId: "playset-1" },
+      documentIds,
+    });
+
+    expect(listBuilderConversations).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+    expect(fetchBuilderModels).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+    expect(fetchBuilderSettings).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+
+    typeMessage(view, "hello");
+    click(view, "Send to builder");
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Welcome to the vale.");
+    });
+
+    expect(createBuilderConversation).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+    expect(streamBuilderChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationId: "conv-1",
+        message: "hello",
+        targetKind: "playset",
+      })
+    );
+    // A playset target sends its ticked documents and images with the
+    // message (#382), as a ruleset target sends its documents (#326).
+    const chatArg = streamBuilderChat.mock.calls.at(-1)?.[0] as {
+      documentIds?: string[];
+    };
+    expect(chatArg.documentIds).toEqual(documentIds);
+  });
+
+  it("saves a playset pick naming the playset target (#376)", async () => {
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+    selectModel(view, "second-model");
+    await flush();
+
+    expect(saveBuilderSettings).toHaveBeenCalledWith({
+      model: "second-model",
+      target: { playsetId: "playset-1" },
+    });
+  });
+
+  it("offers no Apply for a ruleset change on a playset target (#376, #379)", async () => {
+    const fixture = proposalFixture();
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Set up the vale." }),
+      proposalMessage({ change: fixture.change }, "pending"),
+    ];
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+
+    expect(view.textContent).toContain("Here is a move.");
+    // A ruleset change is not a playset proposal: the playset card
+    // refuses it by name and offers no Apply.
+    expect(view.textContent).toContain("unknown playset proposal kind");
+    expect(
+      [...view.querySelectorAll("button")].some((b) =>
+        b.getAttribute("aria-label")?.includes("Apply proposal")
+      )
+    ).toBe(false);
+  });
+
+  it("hosts a pending playset proposal card and applies it through the playset apply call (#379)", async () => {
+    const npcProposal = {
+      kind: "npc",
+      name: "Miri Tidewalker",
+      voice: "Low and quick",
+      gmDetails: { goal: "Get the ferry running" },
+      notes: { public: "Ask for Miri at the tide gate." },
+    };
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Set up the vale." }),
+      proposalMessage({ change: npcProposal }, "pending"),
+    ];
+    // proposalMessage's text is the ruleset fixture's; the card keys
+    // off the saved proposal, not the reply text.
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+    applyPlaysetProposal.mockResolvedValue({
+      itemId: "npc-1",
+      itemKind: "npc",
+    });
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+
+    expect(view.textContent).toContain("Miri Tidewalker");
+    expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
+
+    click(view, "Apply proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Applied");
+    });
+    expect(applyPlaysetProposal).toHaveBeenCalledTimes(1);
+    expect(applyPlaysetProposal).toHaveBeenCalledWith({
+      proposalMessageId: "message-2",
+      item: npcProposal,
+    });
+    expect(applyRulesetChange).not.toHaveBeenCalled();
+    expect(saveBuilderProposalState).not.toHaveBeenCalled();
+    expect(
+      view.querySelectorAll('button[aria-label="Apply proposal"]')
+    ).toHaveLength(0);
+  });
+
+  it("shows a refused playset apply on its card and leaves it pending (#379)", async () => {
+    serverMessages = [
+      proposalMessage(
+        { change: { kind: "lore", name: "The Salt Tithe" } },
+        "pending"
+      ),
+    ];
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+    applyPlaysetProposal.mockRejectedValue(
+      new Error("only a pending proposal can be applied")
+    );
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+    click(view, "Apply proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain(
+        "only a pending proposal can be applied"
+      );
+    });
+    expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
+  });
+
+  it("applies a random table proposal through the playset apply call (#380)", async () => {
+    const tableProposal = {
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [
+        { low: 1, high: 3, result: "Calm" },
+        { low: 4, high: 6, result: "Storm" },
+      ],
+    };
+    serverMessages = [
+      proposalMessage({ change: tableProposal }, "pending"),
+    ];
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+    applyPlaysetProposal.mockResolvedValue({
+      itemId: "table-1",
+      itemKind: "random-table",
+    });
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+    expect(view.textContent).toContain("Harbour weather");
+    click(view, "Apply proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Applied");
+    });
+    expect(applyPlaysetProposal).toHaveBeenCalledTimes(1);
+    expect(applyPlaysetProposal).toHaveBeenCalledWith({
+      proposalMessageId: "message-2",
+      item: tableProposal,
+    });
+    expect(
+      view.querySelectorAll('button[aria-label="Apply proposal"]')
+    ).toHaveLength(0);
+  });
+
+  it("dismisses a pending playset proposal through the saved state (#379)", async () => {
+    serverMessages = [
+      proposalMessage(
+        { change: { kind: "lore", name: "The Salt Tithe" } },
+        "pending"
+      ),
+    ];
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+    saveBuilderProposalState.mockResolvedValue(undefined);
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+    click(view, "Dismiss proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Dismissed");
+    });
+    expect(saveBuilderProposalState).toHaveBeenCalledWith({
+      messageId: "message-2",
+      state: "dismissed",
+    });
+    expect(applyPlaysetProposal).not.toHaveBeenCalled();
   });
 
   it("shows the saved pick when the area reopens", async () => {
@@ -747,6 +973,8 @@ describe("BuilderConversationArea", () => {
     selectModel(view, "second-model");
     await flush();
 
+    // Saved unnamed for a ruleset target, as before #376 (#487), so
+    // the pick stays the creator's shared builder pick.
     expect(saveBuilderSettings).toHaveBeenCalledWith({
       model: "second-model",
     });
@@ -990,7 +1218,7 @@ describe("BuilderConversationArea", () => {
       return (
         <BuilderConversationArea
           uid={"me"}
-          rulesetId={"ruleset-1"}
+          target={{ rulesetId: "ruleset-1" }}
           rulesetContent={snapshot.content}
           rulesetSettings={snapshot.settings}
           rulesetUpdatedAt={snapshot.updatedAt}
@@ -1203,7 +1431,7 @@ describe("BuilderConversationArea", () => {
         <ThemeProvider theme={theme}>
           <BuilderConversationArea
             uid={"me"}
-            rulesetId={"ruleset-1"}
+            target={{ rulesetId: "ruleset-1" }}
             rulesetContent={nextSnapshot.content}
             rulesetSettings={nextSnapshot.settings}
             rulesetUpdatedAt={nextSnapshot.updatedAt}

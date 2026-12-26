@@ -10,6 +10,7 @@ import { useListenToNotes } from "stores/notes/useListenToNotes";
 import { useStore } from "stores/store";
 import { useListenToLocations } from "stores/world/currentWorld/locations/useListenToLocations";
 import { useListenToLoreDocuments } from "stores/world/currentWorld/lore/useListenToLoreDocuments";
+import { useListenToWorldRandomTables } from "stores/world/currentWorld/randomTables/useListenToWorldRandomTables";
 import { useListenToNPCs } from "stores/world/currentWorld/npcs/useListenToNPCs";
 import { useListenToSharedAssets } from "stores/campaign/currentCampaign/sharedAssets/useListenToSharedAssets";
 import { usePlayContextRules } from "hooks/usePlayContextRules";
@@ -101,6 +102,7 @@ export function useSyncStore() {
   useListenToLocations();
   useListenToNPCs();
   useListenToLoreDocuments();
+  useListenToWorldRandomTables();
 
   useListenToLogs();
   useListenToCurrentCampaignCharacters();

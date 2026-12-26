@@ -66,6 +66,79 @@ export function refusalText(error: unknown): string {
 }
 
 /**
+ * The refusal and in-flight state every builder proposal card's
+ * actions share (#321, #379), and the one Dismiss both cards use:
+ * the latest refusal per proposal message, shown on its card while
+ * it stays pending and cleared when an attempt lands, plus the set
+ * of proposals with an apply or dismiss in flight, so a second
+ * click on the same card cannot start a duplicate attempt.
+ *
+ * Dismissing only saves the dismissed state; the proposed content
+ * is untouched either way. A failed save shows as the card's
+ * problem (the builder's fixed failure wording with its
+ * reference, as elsewhere in this area) and the proposal stays
+ * pending.
+ */
+export function useProposalActionState(args: {
+  showProposalState: (messageId: string, state: BuilderProposalState) => void;
+}) {
+  const { showProposalState } = args;
+  const [proposalProblems, setProposalProblems] = useState<
+    Record<string, string>
+  >({});
+  const proposalBusyRef = useRef<Set<string>>(new Set());
+
+  const setProposalProblem = (messageId: string, problem: string): void => {
+    setProposalProblems((previous) => ({ ...previous, [messageId]: problem }));
+  };
+
+  const clearProposalProblem = (messageId: string): void => {
+    setProposalProblems((previous) => {
+      if (!(messageId in previous)) {
+        return previous;
+      }
+      const next = { ...previous };
+      delete next[messageId];
+      return next;
+    });
+  };
+
+  const dismissProposal = async (
+    message: BuilderMessageWithId
+  ): Promise<void> => {
+    if (proposalBusyRef.current.has(message.id)) {
+      return;
+    }
+    proposalBusyRef.current.add(message.id);
+    try {
+      await saveBuilderProposalState({
+        messageId: message.id,
+        state: "dismissed",
+      });
+      clearProposalProblem(message.id);
+      showProposalState(message.id, "dismissed");
+    } catch (error) {
+      const failure = toBuilderFailure(error);
+      setProposalProblem(
+        message.id,
+        withReference(failure.message, failure.ref)
+      );
+    } finally {
+      proposalBusyRef.current.delete(message.id);
+    }
+  };
+
+  return {
+    proposalProblems,
+    setProposalProblems,
+    proposalBusyRef,
+    setProposalProblem,
+    clearProposalProblem,
+    dismissProposal,
+  };
+}
+
+/**
  * The proposal-card actions the builder conversation area hosts
  * (#321): Apply runs the change module on the snapshot the cards
  * were computed against and calls the creator-only apply function
@@ -101,29 +174,13 @@ export function useProposalActions(args: {
     refreshRulesetSnapshot,
     showProposalState,
   } = args;
-  // The latest refusal per proposal message, shown on its card while
-  // it stays pending; cleared when an attempt lands.
-  const [proposalProblems, setProposalProblems] = useState<
-    Record<string, string>
-  >({});
-  // Proposals with an apply or dismiss in flight, so a second click
-  // on the same card cannot start a duplicate attempt.
-  const proposalBusyRef = useRef<Set<string>>(new Set());
-
-  const setProposalProblem = (messageId: string, problem: string): void => {
-    setProposalProblems((previous) => ({ ...previous, [messageId]: problem }));
-  };
-
-  const clearProposalProblem = (messageId: string): void => {
-    setProposalProblems((previous) => {
-      if (!(messageId in previous)) {
-        return previous;
-      }
-      const next = { ...previous };
-      delete next[messageId];
-      return next;
-    });
-  };
+  const {
+    proposalProblems,
+    setProposalProblems,
+    proposalBusyRef,
+    setProposalProblem,
+    dismissProposal,
+  } = useProposalActionState({ showProposalState });
 
   // Applying runs the change module on the snapshot the cards were
   // computed against and calls the creator-only apply function with
@@ -200,35 +257,6 @@ export function useProposalActions(args: {
       } else {
         setProposalProblem(message.id, text);
       }
-    } finally {
-      proposalBusyRef.current.delete(message.id);
-    }
-  };
-
-  // Dismissing only saves the state; the ruleset is untouched. A
-  // failed save shows as the card's problem (the builder's fixed
-  // failure wording with its reference, as elsewhere in this area)
-  // and the proposal stays pending.
-  const dismissProposal = async (
-    message: BuilderMessageWithId
-  ): Promise<void> => {
-    if (proposalBusyRef.current.has(message.id)) {
-      return;
-    }
-    proposalBusyRef.current.add(message.id);
-    try {
-      await saveBuilderProposalState({
-        messageId: message.id,
-        state: "dismissed",
-      });
-      clearProposalProblem(message.id);
-      showProposalState(message.id, "dismissed");
-    } catch (error) {
-      const failure = toBuilderFailure(error);
-      setProposalProblem(
-        message.id,
-        withReference(failure.message, failure.ref)
-      );
     } finally {
       proposalBusyRef.current.delete(message.id);
     }

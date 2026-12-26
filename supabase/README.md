@@ -149,7 +149,7 @@ reference code (the detail stays in the function logs, never with the key).
 CORS answers only the stack's own `SITE_URL` origin, and the system prompt
 names the campaign's ruleset.
 
-Configure it in the stack's env file (all four live beside the other
+Configure it in the stack's env file (all five live beside the other
 assistant settings in `.env.example`):
 
 | Variable | What it is |
@@ -157,6 +157,7 @@ assistant settings in `.env.example`):
 | `GM_ASSISTANT_ENDPOINT` | Base URL of the chat-completions API, e.g. `https://api.openai.com/v1`. Blank (the default) disables the assistant: it reports "not set up on this server". |
 | `GM_ASSISTANT_API_KEY` | Server-side key, sent only to the endpoint. Never commit it, never log it. |
 | `GM_ASSISTANT_ALLOWED_MODELS` | Optional comma-separated allow-list of model ids; blank means every model the endpoint lists. |
+| `GM_ASSISTANT_IMAGE_MODELS` | Optional comma-separated allow-listed model ids that take images in the builder (ticket #382); blank means no model takes images, so a message with a ticked image is refused asking the creator to pick one that does. Marked models show "(images)" in the builder's model picker. |
 | `GM_ASSISTANT_CONTEXT_TOKENS` | Fallback context size for models whose listing reports none (OpenRouter reports `context_length` per model); blank means 8192. The settings screen uses these sizes for its too-big warning. |
 
 After changing any of these, restart the stack (`up -d`) so the functions

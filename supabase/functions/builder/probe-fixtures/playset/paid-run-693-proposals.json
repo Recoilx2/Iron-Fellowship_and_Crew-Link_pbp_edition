@@ -1,0 +1,46 @@
+{
+  "source": {
+    "ticket": 693,
+    "date": "2026-12-23",
+    "model": "~deepseek/deepseek-flash-latest",
+    "note": "The two proposals paid run #693 printed, verbatim, answering this directory's CC0 fixture document (npc.md) and image (harbour-steps.png). The probe prints checked proposals, and the check passes the parsed tool-call arguments through unchanged, so each proposal here is fed to checkPlaysetProposalArguments exactly as the handler received it."
+  },
+  "npc": {
+    "kind": "npc",
+    "name": "Maren Cobalt",
+    "voice": "Mind the tide-flags, love. She will carry you over, but she will not wait.",
+    "gmDetails": {
+      "goal": "Ferry travellers across the drowned causeway at low water, and keep the tide-flags flying.",
+      "role": "Ferryman of the drowned causeway",
+      "descriptor": "Terse, weather-beaten boatwoman who reads the water better than she reads people",
+      "disposition": "Curt but fair; she keeps the schedule she promised and expects you to do the same",
+      "activity": "Loading passengers and gear while the causeway is still above the waterline, checking the tide-flags along the stone",
+      "firstLook": "A short figure in a salt-stiffened coat at the tiller, one hand on the rope, eye on the flagstaffs",
+      "revealedAspect": "The causeway floods twice a day, and she works only the hours when the water is low — miss her window and she truly will not wait."
+    },
+    "notes": {
+      "public": "Maren Cobalt ferries travellers across the drowned causeway at low water and keeps the tide-flags flying.\n\nMind the tide-flags, love. She will carry you over, but she will not wait.",
+      "gmOnly": "The causeway floods twice a day. Maren works the hours when the water is low, so her crossings are a hard deadline for anyone travelling with her."
+    }
+  },
+  "location": {
+    "kind": "location",
+    "name": "The Harbour Steps",
+    "gmDetails": {
+      "descriptor": "A stepped stone landing at the edge of the harbour, one lamp burning on its post above the water",
+      "trouble": "The tide covers the lower steps twice a day, and the lamp on the post is the only fixed mark of where the landing ends and the open water begins",
+      "locationFeatures": "Weathered steps worn smooth in the middle, mooring rings, a single lamp post at the head of the stair, dark water slapping at the lowest tread",
+      "fields": {
+        "Waterline": "Rising and falling with the tide; the number of visible steps tells you the hour without a clock.",
+        "The Lamp": "An oil lamp on an iron post, lit at dusk; its beam picks out the top step and little else.",
+        "Tide-Flags": "Small flags on short staffs planted along the landing, checked and reset by the ferryman at each low water.",
+        "Mooring Rings": "Iron rings set into the stone for tying up small boats; one of them has a frayed length of rope still knotted to it."
+      }
+    },
+    "mapBackgroundImageFilename": "harbour-steps.png",
+    "notes": {
+      "public": "The stone steps where the harbour meets the water, marked by a single lamp on a post. Boats tie up here, and the ferryman works from this landing.",
+      "gmOnly": "Use the picture as the battle map: the blue is open water, the stepped grey block is the landing and quay, the lamp post sits at the top of the stair, and the dark shape to the left is the top of the old causeway wall. The lower steps are submerged at high water."
+    }
+  }
+}

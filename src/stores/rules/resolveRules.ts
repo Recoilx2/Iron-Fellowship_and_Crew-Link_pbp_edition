@@ -34,6 +34,17 @@ export interface ResolveRulesInput {
   ruleset: Datasworn.Ruleset;
   /** The selected expansion packages, in selection order. */
   expansions: ResolveRulesExpansion[];
+  /**
+   * One world's random tables as oracle collections (#369), already
+   * converted by the caller, with the world id the caller converted
+   * them under (the Datasworn package key below). They join the
+   * oracles last, as a root group of their own, and are absent for a
+   * campaign with no world or a world without tables.
+   */
+  worldOracleCollections?: {
+    worldId: string;
+    collections: Record<string, Datasworn.OracleTablesCollection>;
+  };
   homebrew: ResolveRulesHomebrew;
   /** The base ruleset's raw setting values, as the catalogue loaded them. */
   settings: Record<string, unknown>;
@@ -67,6 +78,7 @@ export interface ResolvedRules {
 export function resolveRules({
   ruleset,
   expansions,
+  worldOracleCollections,
   homebrew,
   settings,
 }: ResolveRulesInput): ResolvedRules {
@@ -154,6 +166,31 @@ export function resolveRules({
     impacts = { ...impacts, ...expansion.rules?.impacts };
     worldTruths = { ...worldTruths, ...expansion.truths };
   });
+
+  if (worldOracleCollections) {
+    // Rolling resolves oracles through the Datasworn tree (#369):
+    // the world's collections sit under a package keyed by the world
+    // id they were converted with, the way homebrew oracles sit under
+    // their expansion. Only the oracles are read back through the
+    // tree, so the package stays partial.
+    const { worldId, collections: worldCollections } = worldOracleCollections;
+    const [worldCollection] = Object.values(worldCollections);
+    if (worldCollection) {
+      tree[worldId] = {
+        _id: worldId,
+        type: "expansion",
+        title: worldCollection.name,
+        oracles: worldCollections,
+      } as unknown as Datasworn.Expansion;
+    }
+    const worldOracleMaps = parseOraclesIntoMaps(worldCollections, false, tree);
+    oracleMaps = mergeOracleMaps(oracleMaps, worldOracleMaps, tree);
+    rootOracleCollectionIds = rootOracleCollectionIds.concat(
+      Object.values(worldCollections)
+        .filter((oracle) => !oracle.replaces && !oracle.enhances)
+        .map((oracle) => oracle._id)
+    );
+  }
 
   ({ moveMaps, oracleMaps } = collectEmbeddedContent(
     moveMaps,

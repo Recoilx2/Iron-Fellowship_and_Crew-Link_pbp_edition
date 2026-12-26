@@ -13,6 +13,13 @@ const DICE_TIMEOUT_MS = 6000;
 // of the session, so a result is never held up by that wait twice.
 let diceUnavailable = false;
 
+// The dice-box theme only meshes these die sizes
+// (public/assets/dicebox/themes/default). A roll asking for any other
+// size — a filtered oracle pick rolls 1d<shown total>, say 1d95 or
+// 1d1 — has no mesh to animate; it rolls without animation instead,
+// and must not mark the 3D dice unavailable for later rolls (#673).
+const ANIMATED_DIE_SIDES = new Set([4, 6, 8, 10, 12, 20, 100]);
+
 export function markDiceUnavailable() {
   diceUnavailable = true;
 }
@@ -37,7 +44,11 @@ export async function rollDice(
   groups: DiceGroup[],
   animate: boolean
 ): Promise<number[]> {
-  if (!animate || diceUnavailable) {
+  if (
+    !animate ||
+    diceUnavailable ||
+    groups.some((group) => !ANIMATED_DIE_SIDES.has(group.sides))
+  ) {
     return rollWithoutAnimation(groups);
   }
 

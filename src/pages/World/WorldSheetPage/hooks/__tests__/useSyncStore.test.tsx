@@ -30,6 +30,9 @@ vi.mock("stores/world/currentWorld/lore/useListenToLoreDocuments", () => ({
 vi.mock("stores/world/currentWorld/npcs/useListenToNPCs", () => ({
   useListenToNPCs: () => {},
 }));
+vi.mock("stores/world/currentWorld/plotSteps/useListenToPlotSteps", () => ({
+  useListenToPlotSteps: () => {},
+}));
 vi.mock("stores/store", () => ({
   useStore: (selector: (state: typeof store.state) => unknown) =>
     selector(store.state),

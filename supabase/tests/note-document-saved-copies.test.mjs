@@ -136,12 +136,20 @@ function srcFiles(dir) {
 }
 
 function scanSrc() {
-  return srcFiles(srcDir).flatMap((file) =>
-    findOffences(
-      readFileSync(file, "utf8"),
-      relative(srcDir, file).split("\\").join("/")
+  return srcFiles(srcDir)
+    // Test-support modules are test code, like the *.live.test.ts
+    // files the scanner already skips: the playset live harness
+    // seeds saved copies at insert time, standing in for the
+    // builder/import write. App code stays scanned.
+    .filter((file) =>
+      !relative(srcDir, file).split("\\").join("/").startsWith("api-calls/testing/")
     )
-  );
+    .flatMap((file) =>
+      findOffences(
+        readFileSync(file, "utf8"),
+        relative(srcDir, file).split("\\").join("/")
+      )
+    );
 }
 
 describe("note saved copies stay behind the Note document module (#430)", () => {

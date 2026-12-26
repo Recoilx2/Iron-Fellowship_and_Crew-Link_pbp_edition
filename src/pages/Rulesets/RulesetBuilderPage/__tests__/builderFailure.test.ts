@@ -41,6 +41,21 @@ describe("toBuilderFailure", () => {
     expect(failure.ref).toBe("QQ1Q22");
   });
 
+  it("asks for a model that can see images when a ticked image meets a text-only model (#382)", () => {
+    const failure = toBuilderFailure(
+      new BuilderRequestError("IMAGE_MODEL_REQUIRED", "server wording", {
+        status: 400,
+        ref: "IMG382",
+      })
+    );
+
+    expect(failure).toEqual({
+      code: "IMAGE_MODEL_REQUIRED",
+      message: "Pick a model that can see images.",
+      ref: "IMG382",
+    });
+  });
+
   it("never shows the raw error text", () => {
     const failure = toBuilderFailure(
       new BuilderRequestError("UPSTREAM_ERROR", "connect ECONNREFUSED secret-host", {

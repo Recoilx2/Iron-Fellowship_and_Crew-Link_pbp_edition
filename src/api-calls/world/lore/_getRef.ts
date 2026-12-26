@@ -1,8 +1,9 @@
+import { rowPayloadToChange } from "api-calls/realtime/listenToRows";
 import type {
   PostgresChangePayload,
   RowChange,
 } from "api-calls/realtime/listenToRows";
-import { applyDocumentUpdate } from "api-calls/applyDocumentUpdate";
+import { buildUpdateColumns } from "api-calls/buildUpdateColumns";
 import { DocumentUpdate } from "api-calls/helpers.type";
 import { Lore } from "types/Lore.type";
 
@@ -40,16 +41,9 @@ export function constructWorldLoreFilter(worldId: string): string {
 export function lorePayloadToChange(
   payload: PostgresChangePayload<LoreRow>
 ): RowChange<LoreRow> | null {
-  if (payload.eventType === "DELETE") {
-    const old = payload.old as Partial<LoreRow>;
-    return typeof old.id === "string"
-      ? { kind: "remove", key: old.id }
-      : null;
-  }
-  const row = payload.new as Partial<LoreRow>;
-  return row && typeof row.id === "string"
-    ? { kind: "upsert", row: row as LoreRow }
-    : null;
+  return rowPayloadToChange(payload, (partial) =>
+    typeof partial.id === "string" ? partial.id : null
+  );
 }
 
 export function loreRowToDocument(row: LoreRow): Lore {
@@ -89,20 +83,9 @@ export function loreUpdateToColumns(
     sharedWithPlayers: row.shared_with_players,
     tags: row.tags,
   };
-  const merged = applyDocumentUpdate(
+  return buildUpdateColumns(
     rowByDocumentField,
-    update as Record<string, unknown>
+    update as Record<string, unknown>,
+    loreFieldToColumn
   );
-  const touched = new Set(
-    Object.keys(update as Record<string, unknown>).map(
-      (path) => path.split(".")[0]
-    )
-  );
-  const columns: Record<string, unknown> = {};
-  for (const [field, column] of Object.entries(loreFieldToColumn)) {
-    if (touched.has(field)) {
-      columns[column] = merged[field] ?? null;
-    }
-  }
-  return columns;
 }

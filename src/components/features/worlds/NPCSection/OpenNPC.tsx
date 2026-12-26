@@ -272,6 +272,14 @@ export function OpenNPC(props: OpenNPCProps) {
                 updateValue={(value) => handleUpdateNPC({ pronouns: value })}
               />
             </Grid>
+            <Grid item xs={12} sm={6}>
+              <DebouncedOracleInput
+                oracleTableId={undefined}
+                label={"Voice"}
+                initialValue={npc.voice ?? ""}
+                updateValue={(value) => handleUpdateNPC({ voice: value })}
+              />
+            </Grid>
             {isStarforged && (
               <Grid item xs={12} sm={6}>
                 <DebouncedOracleInput

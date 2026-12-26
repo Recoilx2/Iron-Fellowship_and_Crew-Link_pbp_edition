@@ -1,3 +1,4 @@
+import { rowPayloadToChange } from "api-calls/realtime/listenToRows";
 import type {
   PostgresChangePayload,
   RowChange,
@@ -42,26 +43,8 @@ function assistantChannelFilter(column: string, id: string): string {
   return `${column}=eq.${id}`;
 }
 
-/**
- * One shared shape behind the four payload mappers below: deletes map to
- * a removal keyed by the row's key, anything else maps to an upsert when
- * the key is present. The per-table wrappers only supply how to read the
- * key; the branching stays here. No behavior change.
- */
-function rowPayloadToChange<Row>(
-  payload: PostgresChangePayload<Row>,
-  getKey: (partial: Partial<Row>) => string | null
-): RowChange<Row> | null {
-  if (payload.eventType === "DELETE") {
-    const key = getKey((payload.old ?? {}) as Partial<Row>);
-    return key !== null ? { kind: "remove", key } : null;
-  }
-  const key = getKey(payload.new as Partial<Row>);
-  return key !== null
-    ? { kind: "upsert", row: payload.new as Row }
-    : null;
-}
-
+// The payload branching itself is the shared rowPayloadToChange in
+// realtime/listenToRows; the wrappers below only supply the key.
 function idKey(partial: { id?: unknown }): string | null {
   return typeof partial.id === "string" ? partial.id : null;
 }

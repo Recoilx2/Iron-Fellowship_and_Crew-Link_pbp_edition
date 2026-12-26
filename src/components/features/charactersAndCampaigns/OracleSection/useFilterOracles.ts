@@ -3,6 +3,9 @@ import { useMemo, useState } from "react";
 import { useStore } from "stores/store";
 import { License } from "types/Datasworn";
 import { useAnnounceSearchResults } from "hooks/useAnnounceSearchResults";
+import { useReferenceMode } from "hooks/useReferenceMode";
+import { contentFilterPresetSource } from "stores/rules/helpers/filteredAssetCollections";
+import { selectFilteredOracleMaps } from "stores/rules/helpers/filteredOracles";
 
 export enum CATEGORY_VISIBILITY {
   HIDDEN,
@@ -97,10 +100,12 @@ export function countVisibleOracles(
 
 export function useFilterOracles() {
   const [search, setSearch] = useState("");
-  const oracleCollectionsWithoutPinnedOracles = useStore(
+  const allOracleCollections = useStore(
     (store) => store.rules.oracleMaps.oracleCollectionMap
   );
-  const oracles = useStore((store) => store.rules.oracleMaps.oracleRollableMap);
+  const allOracles = useStore(
+    (store) => store.rules.oracleMaps.oracleRollableMap
+  );
   const rootOraclesWithoutPinnedOracles = useStore(
     (store) => store.rules.rootOracleCollectionIds
   );
@@ -108,6 +113,52 @@ export function useFilterOracles() {
   const pinnedOracles = useStore((store) => store.settings.pinnedOraclesIds);
   const hiddenOracleIds = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign?.hiddenOracleIds
+  );
+  const contentFilter = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.contentFilter
+  );
+  const campaignRulesetId = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
+  );
+  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const baseRuleset = useStore((store) => store.rules.baseRuleset);
+  const isReferenceMode = useReferenceMode();
+
+  // The campaign's content filter hides its tables on top of the
+  // hidden-oracle list above (#392); id lookups elsewhere stay
+  // unfiltered. Reference mode only browses a ruleset to read, so it
+  // is no campaign's picker and keeps the unfiltered maps.
+  const {
+    oracleCollectionMap: oracleCollectionsWithoutPinnedOracles,
+    oracleRollableMap: oracles,
+  } = useMemo(
+    () =>
+      isReferenceMode
+        ? {
+            oracleCollectionMap: allOracleCollections,
+            oracleRollableMap: allOracles,
+          }
+        : selectFilteredOracleMaps(
+            {
+              oracleCollectionMap: allOracleCollections,
+              oracleRollableMap: allOracles,
+            },
+            contentFilter,
+            contentFilterPresetSource(
+              campaignRulesetId,
+              activeRulesetId,
+              baseRuleset,
+            ),
+          ),
+    [
+      isReferenceMode,
+      allOracleCollections,
+      allOracles,
+      contentFilter,
+      campaignRulesetId,
+      activeRulesetId,
+      baseRuleset,
+    ],
   );
 
   const { oracleCollections, rootOracles } = useMemo<{

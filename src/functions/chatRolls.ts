@@ -9,6 +9,7 @@ import {
   Roll,
   StatRoll,
 } from "types/DieRolls.type";
+import type { ContentFilterItem } from "functions/contentFilter";
 import { getRollResultLabel } from "components/features/charactersAndCampaigns/RollDisplay/getRollResultLabel";
 import { markdownToPlainText } from "functions/rollText";
 import { scoreStatRoll } from "stores/appState/rollers/scoreStatRoll";
@@ -50,6 +51,12 @@ export interface ChatRollContext {
   gmsOnly: boolean;
   /** The rolling character's momentum, for the negative-momentum rule. */
   momentum?: number;
+  /**
+   * The campaign content filter's verdict (#392), when the composer is
+   * rolling in a campaign with one: oracle rolls re-roll past hidden
+   * rows and roll nothing for a hidden table.
+   */
+  isContentShown?: (item: ContentFilterItem) => boolean;
 }
 
 export interface ParsedDiceNotation {

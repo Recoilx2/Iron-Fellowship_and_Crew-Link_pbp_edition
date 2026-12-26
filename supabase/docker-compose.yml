@@ -402,6 +402,7 @@ services:
       GM_ASSISTANT_ENDPOINT: ${GM_ASSISTANT_ENDPOINT:-}
       GM_ASSISTANT_API_KEY: ${GM_ASSISTANT_API_KEY:-}
       GM_ASSISTANT_ALLOWED_MODELS: ${GM_ASSISTANT_ALLOWED_MODELS:-}
+      GM_ASSISTANT_IMAGE_MODELS: ${GM_ASSISTANT_IMAGE_MODELS:-}
       GM_ASSISTANT_CONTEXT_TOKENS: ${GM_ASSISTANT_CONTEXT_TOKENS:-}
       # The function echoes only this origin for CORS; it comes from the
       # shared env file. The system prompt names each campaign's ruleset

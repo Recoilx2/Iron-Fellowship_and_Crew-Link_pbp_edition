@@ -8,7 +8,7 @@ import {
   Tab,
   Tabs,
 } from "@mui/material";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AssetDocument } from "api-calls/assets/_asset.type";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithCloseButton";
@@ -16,6 +16,10 @@ import { AssetCardSearch } from "./AssetCardSearch";
 import { AssetCardDialogCard } from "./AssetCardDialogCard";
 import { Datasworn } from "@datasworn-community/core";
 import { useStore } from "stores/store";
+import {
+  contentFilterPresetSource,
+  selectFilteredAssetCollectionMap,
+} from "stores/rules/helpers/filteredAssetCollections";
 
 export interface AssetCardDialogProps {
   open: boolean;
@@ -29,17 +33,51 @@ export interface AssetCardDialogProps {
 export function AssetCardDialog(props: AssetCardDialogProps) {
   const { open, loading, handleClose, handleAssetSelection, actionIsHide = false, campaignId } = props;
 
-  const assetGroups = useStore(
+  const allAssetGroups = useStore(
     (store) => store.rules.assetMaps.assetCollectionMap
   );
-  let hiddenAssets = useStore(
-    (store) => store.campaigns.currentCampaign.currentCampaign?.hiddenAssetIds
+  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const baseRuleset = useStore((store) => store.rules.baseRuleset);
+  const currentCampaign = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign
   );
   const campaigns = useStore((store) => store.campaigns.campaignMap);
 
-  if (!hiddenAssets && campaignId && Object.keys(campaigns).includes(campaignId)) {
-    hiddenAssets = campaigns[campaignId].hiddenAssetIds;
-  }
+  // An explicit campaignId names the campaign this picker is for (the
+  // create-character page passes one), so it wins over whichever
+  // campaign happens to be current; without one, the current campaign
+  // is the picker's campaign.
+  const pickerCampaign =
+    (campaignId ? campaigns[campaignId] : undefined) ?? currentCampaign;
+  const hiddenAssets = pickerCampaign?.hiddenAssetIds;
+  const contentFilter = pickerCampaign?.contentFilter;
+
+  // The campaign's content filter hides matching assets from this
+  // picker (and its search), on top of the hidden-asset list above;
+  // id lookups elsewhere stay unfiltered (#374). The preset is gated
+  // on the picker campaign's own ruleset, not the loaded one — and
+  // when that ruleset is the loaded one, its package is what the
+  // preset is checked against, so a copied ruleset (whose catalogue
+  // id is not a package id) still offers the preset.
+  const assetGroups = useMemo(
+    () =>
+      selectFilteredAssetCollectionMap(
+        allAssetGroups,
+        contentFilter,
+        contentFilterPresetSource(
+          pickerCampaign?.rulesetId,
+          activeRulesetId,
+          baseRuleset
+        )
+      ),
+    [
+      allAssetGroups,
+      contentFilter,
+      pickerCampaign?.rulesetId,
+      activeRulesetId,
+      baseRuleset,
+    ]
+  );
 
   const [selectedTabId, setSelectedTabId] = useState<string>(
     Object.keys(assetGroups)[0]
@@ -69,7 +107,10 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
         onClose={handleClose}
         actions={
           <Box display={{ xs: "none", sm: "block" }}>
-            <AssetCardSearch handleSearch={handleSearch} />
+            <AssetCardSearch
+              handleSearch={handleSearch}
+              assetGroups={assetGroups}
+            />
           </Box>
         }
       >
@@ -78,7 +119,10 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
       <DialogContent>
         <Box sx={{ borderBottom: 1, borderColor: "divider" }}>
           <Box display={{ xs: "block", sm: "none" }}>
-            <AssetCardSearch handleSearch={handleSearch} />
+            <AssetCardSearch
+              handleSearch={handleSearch}
+              assetGroups={assetGroups}
+            />
           </Box>
           <Tabs
             value={selectedTabId}

@@ -5,6 +5,8 @@ import { createLocationsSlice } from "./locations/locations.slice";
 import { updateWorld } from "api-calls/world/updateWorld";
 import { createNPCsSlice } from "./npcs/npcs.slice";
 import { createLoreSlice } from "./lore/lore.slice";
+import { createPlotStepsSlice } from "./plotSteps/plotSteps.slice";
+import { createRandomTablesSlice } from "./randomTables/randomTables.slice";
 import { updateWorldTruth } from "api-calls/world/updateWorldTruth";
 
 export const createCurrentWorldSlice: CreateSliceType<CurrentWorldSlice> = (
@@ -16,6 +18,8 @@ export const createCurrentWorldSlice: CreateSliceType<CurrentWorldSlice> = (
     currentWorldLocations: createLocationsSlice(...params),
     currentWorldNPCs: createNPCsSlice(...params),
     currentWorldLore: createLoreSlice(...params),
+    currentWorldPlotSteps: createPlotStepsSlice(...params),
+    currentWorldRandomTables: createRandomTablesSlice(...params),
     setCurrentWorldId: (worldId) => {
       const store = getState();
       const previousWorldId = store.worlds.currentWorld.currentWorldId;
@@ -57,12 +61,16 @@ export const createCurrentWorldSlice: CreateSliceType<CurrentWorldSlice> = (
       state.worlds.currentWorld.currentWorldLocations.resetStore();
       state.worlds.currentWorld.currentWorldNPCs.resetStore();
       state.worlds.currentWorld.currentWorldLore.resetStore();
+      state.worlds.currentWorld.currentWorldPlotSteps.resetStore();
+      state.worlds.currentWorld.currentWorldRandomTables.resetStore();
       set((store) => {
         store.worlds.currentWorld = {
           ...store.worlds.currentWorld,
           ...defaultCurrentWorldSlice,
         };
       });
+      // The cleared tables leave the rules again (#369).
+      getState().rules.rebuildRules();
     },
   };
 };

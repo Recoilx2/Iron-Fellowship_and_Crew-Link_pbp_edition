@@ -7,9 +7,10 @@
  * with an injected upstream fetch. It proxies to the same
  * operator-configured OpenAI-compatible endpoint as the GM assistant:
  *
- * - `GET /builder/models?rulesetId=<id>` lists the endpoint's models
- *   filtered by the server's allow-list, each with an approximate
- *   context size. Only the ruleset's creator may ask.
+ * - `GET /builder/models?rulesetId=<id>` (or `?playsetId=<id>`, #376)
+ *   lists the endpoint's models filtered by the server's allow-list,
+ *   each with an approximate context size. Only the target's creator
+ *   may ask; exactly one target id must be named.
  * - `POST /builder/chat` takes `{ conversationId, message, model? }`,
  *   saves the creator's message and the streamed reply to
  *   `builder_messages`, and streams the reply back as server-sent
@@ -46,7 +47,7 @@ import {
   type VerifiedCaller,
 } from "../_shared/ai/caller.ts";
 import { endpointHostOf, fetchUpstreamModels } from "../_shared/ai/upstream.ts";
-import { readCreatorRuleset } from "./security.ts";
+import { readCreatorPlayset, readCreatorRuleset } from "./security.ts";
 import { handleChat } from "./chat.ts";
 import type { BuilderHandlerOptions } from "./handlerOptions.ts";
 
@@ -60,8 +61,17 @@ async function handleModels(
   callerToken: string,
   fetchImpl: UpstreamFetch,
 ): Promise<Response> {
-  const rulesetId = new URL(req.url).searchParams.get("rulesetId")?.trim() ?? "";
-  if (!rulesetId || rulesetId.length > 200) {
+  const params = new URL(req.url).searchParams;
+  const rulesetId = params.get("rulesetId")?.trim() ?? "";
+  const playsetId = params.get("playsetId")?.trim() ?? "";
+  // Exactly one target, named within the size bound, as a
+  // conversation's target is (#487): neither or both is not a
+  // request this route can answer.
+  if (
+    Boolean(rulesetId) === Boolean(playsetId) ||
+    rulesetId.length > 200 ||
+    playsetId.length > 200
+  ) {
     return errorResponse(
       req,
       env,
@@ -71,26 +81,36 @@ async function handleModels(
       mintReference(),
     );
   }
-  let ruleset: Awaited<ReturnType<typeof readCreatorRuleset>>;
+  let creatorRow: unknown;
   try {
-    ruleset = await readCreatorRuleset(
-      env,
-      callerToken,
-      caller.sub,
-      rulesetId,
-      fetchImpl,
-    );
+    creatorRow = rulesetId
+      ? await readCreatorRuleset(
+          env,
+          callerToken,
+          caller.sub,
+          rulesetId,
+          fetchImpl,
+        )
+      : await readCreatorPlayset(
+          env,
+          callerToken,
+          caller.sub,
+          playsetId,
+          fetchImpl,
+        );
   } catch (error) {
     const ref = mintReference();
     return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, `creator check failed (${errorName(error)})`);
   }
-  if (!ruleset) {
+  if (!creatorRow) {
     return errorResponse(
       req,
       env,
       403,
       "FORBIDDEN",
-      "Only the ruleset's creator can use the builder.",
+      playsetId
+        ? "Only the playset's creator can use the builder."
+        : "Only the ruleset's creator can use the builder.",
       mintReference(),
     );
   }
@@ -117,6 +137,7 @@ async function handleModels(
       models: result.models.map((model) => ({
         id: model.id,
         context_tokens: model.contextTokens,
+        supports_images: model.supportsImages,
       })),
     },
     { headers },

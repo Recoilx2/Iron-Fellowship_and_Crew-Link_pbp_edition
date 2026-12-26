@@ -10,6 +10,7 @@ import { getSupabaseClient } from "config/supabase.config";
 export const CHARACTER_NOTES_DOCUMENT_SCOPE = "character-notes";
 export const CAMPAIGN_NOTES_DOCUMENT_SCOPE = "campaign-notes";
 export const WORLD_NOTES_DOCUMENT_SCOPE = "world-notes";
+export const PLAYSET_NOTES_DOCUMENT_SCOPE = "playset-notes";
 export const WORLD_DESCRIPTIONS_DOCUMENT_SCOPE = "world-descriptions";
 
 export function getHocuspocusUrl(): string {
@@ -35,6 +36,11 @@ export function getCampaignNoteDocumentName(noteId: string): string {
 
 export function getWorldNoteDocumentName(noteId: string): string {
   return `${WORLD_NOTES_DOCUMENT_SCOPE}/${noteId}`;
+}
+
+/** Names a playset note document (#363); saved-copy reads only for now (see noteDocument.ts). */
+export function getPlaysetNoteDocumentName(noteId: string): string {
+  return `${PLAYSET_NOTES_DOCUMENT_SCOPE}/${noteId}`;
 }
 
 export function getWorldDescriptionDocumentName(worldId: string): string {

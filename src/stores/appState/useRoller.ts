@@ -1,5 +1,5 @@
 import { useStore } from "stores/store";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import {
   ClockProgressionRoll,
   CustomDiceRoll,
@@ -25,6 +25,8 @@ import { rollDice } from "./rollers/rollDice";
 import { scoreStatRoll } from "./rollers/scoreStatRoll";
 import { useHide3dDice } from "hooks/useHide3dDice";
 import { Theme, useTheme } from "@mui/material";
+import { contentFilterPresetSource } from "stores/rules/helpers/filteredAssetCollections";
+import { contentFilterPredicate } from "stores/rules/helpers/filteredOracles";
 
 const SUPPORTED_3D_DIE_SIDES = new Set([4, 6, 8, 10, 12, 20, 100]);
 
@@ -55,6 +57,29 @@ export function useRoller() {
   );
   const campaignId = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaignId
+  );
+  const contentFilter = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.contentFilter
+  );
+  const campaignRulesetId = useStore(
+    (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
+  );
+  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const baseRuleset = useStore((store) => store.rules.baseRuleset);
+  // Rolls made in this campaign skip what its content filter hides
+  // (#392); with no campaign or an empty filter this is undefined and
+  // rolls behave as before.
+  const isContentShown = useMemo(
+    () =>
+      contentFilterPredicate(
+        contentFilter,
+        contentFilterPresetSource(
+          campaignRulesetId,
+          activeRulesetId,
+          baseRuleset,
+        ),
+      ),
+    [contentFilter, campaignRulesetId, activeRulesetId, baseRuleset],
   );
   const addRollToScreen = useStore((store) => store.appState.addRoll);
   const addRollToLog = useStore((store) => store.gameLog.addRoll);
@@ -149,7 +174,7 @@ export function useRoller() {
         return undefined;
       }
 
-      const oracleRoll = await rollOracle(oracle, characterId, uid, gmsOnly, theme, !showSnackbar || hide3dDice);
+      const oracleRoll = await rollOracle(oracle, characterId, uid, gmsOnly, theme, !showSnackbar || hide3dDice, isContentShown);
       if (!oracleRoll) return undefined;
 
       let result = oracleRoll.result ?? "";
@@ -204,7 +229,8 @@ export function useRoller() {
       campaignId,
       verboseScreenReaderRolls,
       theme,
-      hide3dDice
+      hide3dDice,
+      isContentShown
     ]
   );
 
@@ -279,7 +305,7 @@ export function useRoller() {
 
       if (!oracle || oracle.type !== "oracle_rollable") return undefined;
 
-      const result = await rollOracle(oracle, null, uid, true, theme, hide3dDice);
+      const result = await rollOracle(oracle, null, uid, true, theme, hide3dDice, isContentShown);
 
       if (!result) return undefined;
 
@@ -328,7 +354,8 @@ export function useRoller() {
       addRollToLog,
       addRollToScreen,
       theme,
-      hide3dDice
+      hide3dDice,
+      isContentShown
     ]
   );
 

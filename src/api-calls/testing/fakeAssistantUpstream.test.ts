@@ -141,6 +141,85 @@ describe("fake assistant upstream scripted tool calls (#319)", () => {
     expect(JSON.parse(byIndex.get(1) ?? "")).toEqual({ kind: "stat" });
   });
 
+  it("scripts a propose_playset_item call for a playset target (#378)", async () => {
+    fake = await startFakeAssistantUpstream(FAKE_PORT);
+    const proposal = {
+      kind: "npc",
+      name: "Mara Fenwick",
+      voice: "Low and unhurried.",
+      notes: { public: "Guides ships in at dusk." },
+    };
+    fake.chunks = ["Here is Mara."];
+    fake.toolCalls = [
+      { name: "propose_playset_item", arguments: proposal },
+    ];
+
+    const events = await postChat();
+    const pieces = toolCallPieces(events);
+    expect(pieces[0]).toMatchObject({
+      index: 0,
+      type: "function",
+      function: { name: "propose_playset_item" },
+    });
+    const joinedArguments = pieces
+      .map((piece) => piece.function?.arguments)
+      .filter((part): part is string => typeof part === "string")
+      .join("");
+    expect(JSON.parse(joinedArguments)).toEqual(proposal);
+  });
+
+  it("scripts random table, plot step and introduction playset proposals (#393)", async () => {
+    fake = await startFakeAssistantUpstream(FAKE_PORT);
+    const proposals = [
+      {
+        kind: "random-table",
+        name: "Weather Omens",
+        dieSize: 6,
+        rows: [
+          { low: 1, high: 2, result: "Fog closes in." },
+          { low: 3, high: 6, result: "The bell tolls." },
+        ],
+      },
+      {
+        kind: "plot-step",
+        title: "Find the drowned bell",
+        summary: "The party follows the tolling under the lake.",
+      },
+      {
+        kind: "introduction",
+        introduction: "# The Sunken Vale\n\nA drowned vale.",
+      },
+    ];
+    fake.chunks = ["Here they are."];
+    fake.toolCalls = proposals.map((proposal) => ({
+      name: "propose_playset_item",
+      arguments: proposal,
+    }));
+
+    const events = await postChat();
+    const pieces = toolCallPieces(events);
+    expect(
+      pieces
+        .filter((piece) => piece.function?.name)
+        .map((piece) => piece.function?.name),
+    ).toEqual([
+      "propose_playset_item",
+      "propose_playset_item",
+      "propose_playset_item",
+    ]);
+    const byIndex = new Map<number, string>();
+    for (const piece of pieces) {
+      const index = (piece.index as number) ?? 0;
+      byIndex.set(
+        index,
+        (byIndex.get(index) ?? "") + (piece.function?.arguments ?? ""),
+      );
+    }
+    expect(proposals.map((_, index) => JSON.parse(byIndex.get(index) ?? ""))).toEqual(
+      proposals,
+    );
+  });
+
   it("scripts a different reply per step of a tool loop (#326)", async () => {
     fake = await startFakeAssistantUpstream(FAKE_PORT);
     fake.steps = [

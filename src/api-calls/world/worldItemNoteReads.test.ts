@@ -67,6 +67,7 @@ function npcRow(id: string) {
     character_bond_progress: {},
     rank: null,
     callsign: null,
+    voice: "Speaks in short, clipped sentences.",
     created_at: NOW,
     updated_at: NOW,
   };
@@ -148,6 +149,7 @@ describe("world item note reads for export (#427)", () => {
 
     expect(records).toHaveLength(1);
     expect(records[0].doc.name).toBe("NPC npc-1");
+    expect(records[0].doc.voice).toBe("Speaks in short, clipped sentences.");
     expect(textOf(records[0].notes)).toBe("NPC public notes.");
     expect(textOf(records[0].gmNotes)).toBe("NPC secret notes.");
     expect(fake.fromCalls).not.toContain("world_note_contents");

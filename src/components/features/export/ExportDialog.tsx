@@ -45,7 +45,7 @@ export interface ExportDialogProps {
   /** App version stamped into manifest.json. */
   appVersion: string;
   /** Source pointer stamped into manifest.json. */
-  source: { type: "world" | "campaign" | "character"; id: string };
+  source: { type: "world" | "campaign" | "character" | "playset"; id: string };
   /** Available categories. */
   options: ExportOption[];
   /**

@@ -1,4 +1,5 @@
 import { Datasworn } from "@datasworn-community/core";
+import type { ContentFilterItem } from "functions/contentFilter";
 import { OracleTableRoll } from "types/DieRolls.type";
 import { rollDie } from "./rollDie";
 import { Theme } from "@mui/material";
@@ -15,13 +16,14 @@ export async function rollOracle(
   uid: string,
   gmsOnly: boolean,
   theme: Theme,
-  hide3dDice: boolean
+  hide3dDice: boolean,
+  isContentShown?: (item: ContentFilterItem) => boolean
 ): Promise<OracleTableRoll | undefined> {
   return resolveOracleRoll(
     oracle,
     {
       rollExpression: (expression) => rollDie(expression, theme, hide3dDice),
     },
-    { characterId, uid, gmsOnly }
+    { characterId, uid, gmsOnly, isContentShown }
   );
 }

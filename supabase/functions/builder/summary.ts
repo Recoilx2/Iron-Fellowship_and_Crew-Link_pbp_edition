@@ -1,4 +1,69 @@
 /**
+ * The playset summary the builder sends the model in place of the
+ * playset's items (tickets #378 and #393): the playset's location,
+ * NPC and lore names, random table names and plot step titles only
+ * — never a note's or GM detail's text, which stays with the
+ * documents the creator ticks and the items themselves. A name
+ * that is blank in the stored row contributes no line.
+ */
+
+/** One playset's item names, as the summary lists them (#378, #393). */
+export interface BuilderPlaysetItemNames {
+  locations: readonly string[];
+  npcs: readonly string[];
+  lore: readonly string[];
+  randomTables: readonly string[];
+  plotSteps: readonly string[];
+  /** Images uploaded to the playset's builder folder, by file name (#383). */
+  uploadedImages: readonly string[];
+}
+
+/** The trimmed non-blank names one summary section lists. */
+function namedLines(names: readonly string[]): string[] {
+  const lines = names
+    .map((name) => (typeof name === "string" ? name.trim() : ""))
+    .filter((name) => name.length > 0)
+    .map((name) => `- ${name}`);
+  return lines.length > 0 ? lines : ["- none yet"];
+}
+
+/**
+ * Builds the summary text sent to the model for a playset target: the
+ * playset's name and id, then its location, NPC and lore names, its
+ * random table names and its plot step titles. Nothing else from
+ * the playset or its items travels.
+ */
+export function buildPlaysetSummary(
+  playset: { id: string; name: string },
+  items: BuilderPlaysetItemNames,
+): string {
+  return [
+    `Playset summary for "${playset.name}" (${playset.id}): ` +
+      `location, NPC and lore names, random table names, plot ` +
+      `step titles and uploaded image file names. ` +
+      `Notes and GM details are not included.`,
+    "",
+    "Locations:",
+    ...namedLines(items.locations),
+    "",
+    "NPCs:",
+    ...namedLines(items.npcs),
+    "",
+    "Lore:",
+    ...namedLines(items.lore),
+    "",
+    "Random tables:",
+    ...namedLines(items.randomTables),
+    "",
+    "Plot steps:",
+    ...namedLines(items.plotSteps),
+    "",
+    "Uploaded images:",
+    ...namedLines(items.uploadedImages),
+  ].join("\n");
+}
+
+/**
  * The ruleset summary the builder sends the model in place of the full
  * ruleset content (decision #309, ticket #316): names and ids per
  * collection, and every registered setting with its value and
