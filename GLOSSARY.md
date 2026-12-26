@@ -10,13 +10,33 @@ A companion app for Ironsworn and Starforged, reshaped so a group plays a campai
 The complete rules a campaign plays by: stats, moves, oracles and assets. It is a built-in one (Ironsworn, Starforged, Starforged with Sundered Isles) or one built from the owner's documents. Each campaign has exactly one; one server hosts campaigns with different rulesets side by side.
 _Avoid_: Game system, rule set, flavour
 
-**Playset**:
-A reusable world-and-adventure package: locations with maps, NPCs, lore, random tables, plot steps, an introduction for everyone, and content filters. Starting a campaign from a playset copies it into a new world, so play never changes the playset.
-_Avoid_: Module, setting, world (the copy a campaign plays in)
+**Adventure**:
+A reusable world-and-story package: places with maps, NPCs, lore, random tables, the story's chapters and scenes, handouts, a source book, an introduction for everyone, and content filters. It can be a published adventure or the GM's own story, open-ended or not. Starting a campaign from an adventure copies it into a new world, so play never changes the adventure. The code calls it a playset (`playset` tables, `/playsets` routes); screens say adventure.
+_Avoid_: Playset (in prose and on screen), module, setting, world (the copy a campaign plays in)
+
+**Chapter**:
+A named group of scenes in an adventure's story, usually following the source book's chapters.
+_Avoid_: Act, part
+
+**Scene**:
+One situation in an adventure's story: how it opens, what's at stake, who and where it involves, and how it can turn out. Scenes follow the source book's order by default, but play can leave that order, and a campaign's copy of its scenes changes as play goes.
+_Avoid_: Plot step (the flat list scenes replace), encounter, beat
+
+**Source book**:
+The Markdown text of a published adventure, or of the GM's own story, kept with an adventure and copied with it into each campaign's world. Only GMs see it. It is split into sections by its headings, so a GM can read it and the builder and the GM assistant can search it and open only the section they need; a scene can point to its passage.
+_Avoid_: Document (a file uploaded to the builder), PDF, module
+
+**Handout**:
+A player-facing item in an adventure, such as a letter, a wanted poster or a map: text, an image or both, hidden until a GM reveals it.
+_Avoid_: Printout, prop
+
+**Reveal**:
+What a GM does to show a hidden NPC, place, lore entry or handout to a campaign's players, optionally posting it in chat. Everything the builder creates from a source book starts hidden.
+_Avoid_: Share, publish
 
 **Builder**:
-The AI-assisted tool for setting up a ruleset or a playset. It reads the owner's documents (Markdown, plain text, or PDFs with real text) and works with the owner in conversation: extracting content, converting tables, and drafting house rules. Every change is a proposal the owner approves. It is separate from the GM assistant, which helps during play.
-_Avoid_: Importer, parser, playset builder
+The AI-assisted tool for setting up a ruleset or an adventure. It reads the owner's documents (Markdown, plain text, or PDFs with real text) and works with the owner in conversation: extracting content, converting tables, and drafting house rules. Every change is a proposal the owner approves. It is separate from the GM assistant, which helps during play.
+_Avoid_: Importer, parser, playset builder, adventure builder
 
 **Token**:
 A marker on a location's hex map for a character, an NPC or the party. Players move only their own character's token (and the party token when it is assigned to them); GMs move any token.
