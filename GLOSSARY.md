@@ -22,9 +22,25 @@ _Avoid_: Act, part
 One situation in an adventure's story: how it opens, what's at stake, who and where it involves, and how it can turn out. Scenes follow the source book's order by default, but play can leave that order, and a campaign's copy of its scenes changes as play goes.
 _Avoid_: Plot step (the flat list scenes replace), encounter, beat
 
+**Threat**:
+A danger with its own goal in an adventure's story, such as a cult, a demon or a rival, with a menace track that fills as the players ignore it or fail against it. When the track is full, the threat achieves its goal and the story changes. Every ruleset can use threats. Players don't see them unless a GM reveals them.
+_Avoid_: Villain, front, clock
+
+**In play**:
+A scene the group is playing now. Several scenes can be in play at once, for example when the party splits up. The GM marks how each scene turns out, and that drives what comes next.
+_Avoid_: Active scene, current scene
+
 **Source book**:
 The Markdown text of a published adventure, or of the GM's own story, kept with an adventure and copied with it into each campaign's world. Only GMs see it. It is split into sections by its headings, so a GM can read it and the builder and the GM assistant can search it and open only the section they need; a scene can point to its passage.
 _Avoid_: Document (a file uploaded to the builder), PDF, module
+
+**Picture library**:
+An adventure's collection of images: maps, portraits, handouts and lore pictures. GMs and the GM assistant can find a picture by its name or caption, place it on an item, or put it in a post. Pictures stay hidden until revealed.
+_Avoid_: Gallery, assets (those are ruleset assets), media
+
+**Adventure package**:
+A folder or zip, laid out in a documented and versioned way, that the app imports and exports as one adventure. It holds the source book as Markdown, a pictures folder, and a manifest that says what each picture is and can carry ready-made chapters, scenes, threats, NPCs and places. A package can be made by the app's export or by any outside tool.
+_Avoid_: Export zip, bundle, module file
 
 **Handout**:
 A player-facing item in an adventure, such as a letter, a wanted poster or a map: text, an image or both, hidden until a GM reveals it.
