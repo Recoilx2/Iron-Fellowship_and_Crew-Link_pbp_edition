@@ -51,7 +51,7 @@ What a GM does to show a hidden NPC, place, lore entry or handout to a campaign'
 _Avoid_: Share, publish
 
 **Builder**:
-The AI-assisted tool for setting up a ruleset or an adventure. It reads the owner's documents (Markdown, plain text, or PDFs with real text) and works with the owner in conversation: extracting content, converting tables, and drafting house rules. Every change is a proposal the owner approves. It is separate from the GM assistant, which helps during play.
+The AI-assisted tool for setting up a ruleset or an adventure. It reads the owner's documents (Markdown, plain text, or PDFs with real text) and works with the owner in conversation: extracting content, converting tables, and drafting house rules. Every change the builder suggests is a proposal the owner approves; rulesets and adventures can also be edited by hand. It is separate from the GM assistant, which helps during play.
 _Avoid_: Importer, parser, playset builder, adventure builder
 
 **Token**:
