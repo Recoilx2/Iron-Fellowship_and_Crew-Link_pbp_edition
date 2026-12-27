@@ -214,6 +214,25 @@ describe("content filter presets", () => {
     expect(presetsFor(declaredOnly)).toEqual([]);
   });
 
+  it("ignores a nested package's rules.tags declarations too (#681 review)", () => {
+    // contentFilterPresetSource merges enabled expansions under a
+    // synthetic `expansions` key, so an expansion package sits nested
+    // in the scanned object. Its own rules.tags declarations are not
+    // content either: a true-valued declaration alone must not offer
+    // the preset. The skip formerly covered only the depth-0 package,
+    // so a nested declaration offered a preset its content lacks.
+    const base = {
+      _id: "invented",
+      assets: { collection: { contents: { asset: plainAsset } } },
+    };
+    const expansion = {
+      _id: "invented-expansion",
+      rules: { tags: { sundered_isles: { recommended: true } } },
+      assets: { collection: { contents: { asset: plainAsset } } },
+    };
+    expect(presetsFor({ ...base, expansions: [expansion] })).toEqual([]);
+  });
+
   it("offers the presets whose tags the ruleset's content carries", () => {
     const withModes = {
       _id: "invented",
