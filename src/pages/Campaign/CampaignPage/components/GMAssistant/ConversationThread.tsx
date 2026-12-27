@@ -28,6 +28,10 @@ import type {
 } from "api-calls/assistant/_assistant.type";
 import { ConversationThread as SharedConversationThread } from "components/shared/Conversation/ConversationThread";
 import { useConversationStream } from "components/shared/Conversation/useConversationStream";
+// The post-draft shape check is shared with the server function
+// (ticket #409): one source, so the card's reading and the server's
+// verdict cannot drift. The check is dependency-free on purpose.
+import { checkAssistantPostDraft } from "../../../../../../supabase/functions/shared/assistantProposals";
 
 /** Groups proposals by the reply that carries them. */
 function groupByMessage(
@@ -104,6 +108,7 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
 
   const openChannelId = useStore((store) => store.chat.openChannelId);
   const setDraft = useStore((store) => store.chat.setDraft);
+  const setOpenChannelId = useStore((store) => store.chat.setOpenChannelId);
 
   useEffect(
     () =>
@@ -214,6 +219,67 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
   const sendToComposer = (text: string): void => {
     if (openChannelId) {
       setDraft(openChannelId, text);
+    }
+  };
+
+  /**
+   * Sends one post draft to its channel's composer (#409): the draft's
+   * channel opens and its composer holds the drafted text, unsent —
+   * the same composer prefill the reply's Send to composer uses, but
+   * for the channel the draft names rather than the open one. The
+   * assistant never posts: no chat post is written here or anywhere
+   * on the server, and the draft is marked sent on its proposal row so
+   * a reload shows the same card. A draft that cannot be read or names
+   * no resolved channel shows the problem and stays pending.
+   */
+  const sendDraftToComposer = async (
+    proposal: AssistantProposalDocument
+  ): Promise<void> => {
+    setApplyingProposalId(proposal.id);
+    setProposalProblems((current) => {
+      const next = new Map(current);
+      next.delete(proposal.id);
+      return next;
+    });
+    try {
+      const checked = checkAssistantPostDraft(proposal.proposal);
+      if ("problem" in checked) {
+        throw new Error(checked.problem);
+      }
+      const channelId = checked.proposal.channelId;
+      if (!channelId) {
+        throw new Error("This draft names no channel to send to.");
+      }
+      await saveAssistantProposalState({
+        proposalId: proposal.id,
+        state: "sent",
+      });
+      setOpenChannelId(channelId);
+      setDraft(channelId, checked.proposal.text);
+      setProposals((current) =>
+        upsertProposal(current, { ...proposal, state: "sent" })
+      );
+    } catch (error) {
+      setProposalProblems(
+        (current) =>
+          new Map(current).set(
+            proposal.id,
+            error instanceof Error ? error.message : "The send failed."
+          )
+      );
+    } finally {
+      setApplyingProposalId(null);
+    }
+  };
+
+  // A proposal card's primary action depends on its kind (#409): a
+  // post draft sends to its channel's composer and is marked sent,
+  // while a campaign-item proposal applies through the GM's own calls.
+  const activateProposal = (proposal: AssistantProposalDocument): void => {
+    if (proposal.kind === "post-draft") {
+      void sendDraftToComposer(proposal);
+    } else {
+      void applyProposal(proposal);
     }
   };
 
@@ -369,7 +435,7 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
       renderMessageExtra={renderMessageExtra}
       proposalCards={{
         proposals,
-        onApply: (proposal) => void applyProposal(proposal),
+        onApply: activateProposal,
         onDismiss: (proposal) => void dismissProposal(proposal),
         applyingId: applyingProposalId,
         problems: proposalProblems,

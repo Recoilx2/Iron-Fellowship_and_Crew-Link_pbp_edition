@@ -476,4 +476,87 @@ describe("ProposalCardSwitch", () => {
     expect(view.textContent).toContain("was not found in this campaign's world");
     expect(buttonByLabel(view, "Apply proposal")).toBeUndefined();
   });
+
+  // Post drafts (#409): the draft card names the channel and carries
+  // the text, with Send to composer and Dismiss while pending.
+  function draftProposal(
+    overrides: Partial<AssistantProposalDocument> = {}
+  ): AssistantProposalDocument {
+    return {
+      id: "proposal-4",
+      messageId: "reply-1",
+      kind: "post-draft",
+      proposal: {
+        kind: "post-draft",
+        channel: "Out of character",
+        text: "What do you make of the keeper's offer?",
+        channelId: "channel-1",
+      },
+      state: "pending",
+      problem: null,
+      appliedAutomatically: false,
+      createdAt: "2026-12-27T00:00:00Z",
+      ...overrides,
+    };
+  }
+
+  it("renders a post draft's channel and text with Send to composer and Dismiss", () => {
+    const onApply = vi.fn();
+    const onDismiss = vi.fn();
+    const view = render(draftProposal(), { onApply, onDismiss });
+    expect(view.textContent).toContain("Out of character");
+    expect(view.textContent).toContain("What do you make of the keeper's offer?");
+    expect(view.textContent).toMatch(/post draft/i);
+    const send = buttonByLabel(view, "Send draft to composer");
+    const dismiss = buttonByLabel(view, "Dismiss proposal");
+    expect(send).toBeDefined();
+    expect(dismiss).toBeDefined();
+    // The draft card never offers an Apply: the assistant applies
+    // nothing, it only drafts.
+    expect(buttonByLabel(view, "Apply proposal")).toBeUndefined();
+    act(() => {
+      send?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      dismiss?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a sent post draft's chip and no buttons", () => {
+    const view = render(draftProposal({ state: "sent" }), {
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(view.textContent).toContain("Sent");
+    expect(buttonByLabel(view, "Send draft to composer")).toBeUndefined();
+    expect(buttonByLabel(view, "Dismiss proposal")).toBeUndefined();
+  });
+
+  it("shows a dismissed post draft's chip and no buttons", () => {
+    const view = render(draftProposal({ state: "dismissed" }), {
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(view.textContent).toContain("Dismissed");
+    expect(buttonByLabel(view, "Send draft to composer")).toBeUndefined();
+    expect(buttonByLabel(view, "Dismiss proposal")).toBeUndefined();
+  });
+
+  it("shows an invalid post draft's problem and no Send to composer", () => {
+    const view = render(
+      draftProposal({
+        state: "invalid",
+        problem: 'a channel named "Harbour masters" was not found in this campaign',
+        proposal: {
+          kind: "post-draft",
+          channel: "Harbour masters",
+          text: "What do you make of the keeper's offer?",
+        },
+      }),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("Harbour masters");
+    expect(view.textContent).toContain("was not found in this campaign");
+    expect(buttonByLabel(view, "Send draft to composer")).toBeUndefined();
+  });
 });

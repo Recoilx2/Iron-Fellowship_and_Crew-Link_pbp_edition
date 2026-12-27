@@ -120,7 +120,7 @@ function savedAssistantReplies(calls: Recorded[]): unknown[] {
 }
 
 describe("gm assistant read tools", () => {
-  it("lists the search, get and propose tools in the request to the model", async () => {
+  it("lists the search, get, propose and draft tools in the request to the model", async () => {
     const fake = makeFake({ replies: [{ chunks: ["Hello"] }] });
     await runChat(fake, "Who is Mira?");
 
@@ -138,6 +138,7 @@ describe("gm assistant read tools", () => {
       "roll_ruleset_oracle",
       "get_recent_posts",
       "propose_campaign_item",
+      "draft_channel_post",
     ]);
     for (const tool of request.tools ?? []) {
       expect(tool.function.description.length).toBeGreaterThan(20);

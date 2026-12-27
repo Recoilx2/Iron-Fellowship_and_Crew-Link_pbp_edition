@@ -680,7 +680,7 @@ describe("gm assistant chat endpoint", () => {
     expect(outgoing.at(-1)).toMatchObject({ role: "user", content: "What next?" });
   });
 
-  it("offers the search, get and propose tools to the model on a chat turn", async () => {
+  it("offers the search, get, propose and draft tools to the model on a chat turn", async () => {
     const { fetchImpl, calls } = makeFake();
     const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
     const res = await handle(
@@ -704,6 +704,7 @@ describe("gm assistant chat endpoint", () => {
       ["function", "roll_ruleset_oracle"],
       ["function", "get_recent_posts"],
       ["function", "propose_campaign_item"],
+      ["function", "draft_channel_post"],
     ]);
     const prompt = (upstream?.body as { messages: Array<{ content: string }> }).messages[0].content;
     expect(prompt).toContain("look up");

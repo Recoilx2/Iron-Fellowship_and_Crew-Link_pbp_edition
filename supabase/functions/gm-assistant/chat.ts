@@ -16,6 +16,7 @@ import {
   GM_ASSISTANT_STOPPED_AFTER_STEPS_MESSAGE,
   OUTLINE_PROPOSAL_BEGIN,
   OUTLINE_PROPOSAL_END,
+  DRAFT_CHANNEL_POST_TOOL_NAME,
   PROPOSE_CAMPAIGN_ITEM_TOOL_NAME,
   type AssistantRequestMode,
   type GmAssistantProposalEvent,
@@ -41,8 +42,11 @@ import { runToolLoop } from "../_shared/ai/toolLoop.ts";
 import type { AssembledToolCall } from "../_shared/ai/toolLoop.ts";
 import { gmReadLoopTools, gmReadToolDefinitions } from "./readTools.ts";
 import {
+  DRAFT_CHANNEL_POST_TOOL,
   PROPOSE_CAMPAIGN_ITEM_TOOL,
+  checkPostDraftCall,
   checkProposalCall,
+  draftChannelPostLoopTool,
   insertProposal,
   proposeCampaignItemLoopTool,
   proposedChangesLine,
@@ -325,14 +329,14 @@ export async function handleChat(
     { role: "user", content: chat.message },
   ];
 
-  // The read tools (#402) and the proposal tool (#407) go with a chat
-  // turn. An outline revision asks for the whole replacement outline
-  // between markers with nothing else outside, and the outline is
-  // already in its context, so it offers no tools (and so makes one
-  // model call).
+  // The read tools (#402), the proposal tool (#407) and the post-draft
+  // tool (#409) go with a chat turn. An outline revision asks for the
+  // whole replacement outline between markers with nothing else
+  // outside, and the outline is already in its context, so it offers
+  // no tools (and so makes one model call).
   const offeredTools =
     chat.mode === "chat"
-      ? [...gmReadToolDefinitions(), PROPOSE_CAMPAIGN_ITEM_TOOL]
+      ? [...gmReadToolDefinitions(), PROPOSE_CAMPAIGN_ITEM_TOOL, DRAFT_CHANNEL_POST_TOOL]
       : [];
   const upstreamAbort = new AbortController();
   const onClientAbort = (): void => upstreamAbort.abort();
@@ -508,6 +512,7 @@ export async function handleChat(
                     campaignId: conversation.campaignId,
                   }),
                   proposeCampaignItemLoopTool(),
+                  draftChannelPostLoopTool(),
                 ]
               : [],
           maxCalls: GM_ASSISTANT_MAX_MODEL_CALLS,
@@ -519,7 +524,10 @@ export async function handleChat(
           },
           onToolCalls: (calls) => {
             for (const call of calls) {
-              if (call.name === PROPOSE_CAMPAIGN_ITEM_TOOL_NAME) {
+              if (
+                call.name === PROPOSE_CAMPAIGN_ITEM_TOOL_NAME ||
+                call.name === DRAFT_CHANNEL_POST_TOOL_NAME
+              ) {
                 pendingProposalCalls.push(call);
               }
             }
@@ -558,17 +566,27 @@ export async function handleChat(
           );
           // Each call is checked in tool-call order; an edit's check
           // reads the item in this campaign (its world, or its notes),
-          // so the checking is asynchronous (#418, #419).
+          // and a draft's check reads the named channel in this
+          // campaign, so the checking is asynchronous (#418, #419,
+          // #409).
           const checked = await Promise.all(
             pendingProposalCalls.map((call) =>
-              checkProposalCall(
-                env,
-                callerToken,
-                fetchImpl,
-                call.arguments,
-                worldId,
-                conversation.campaignId,
-              ),
+              call.name === DRAFT_CHANNEL_POST_TOOL_NAME
+                ? checkPostDraftCall(
+                    env,
+                    callerToken,
+                    fetchImpl,
+                    call.arguments,
+                    conversation.campaignId,
+                  )
+                : checkProposalCall(
+                    env,
+                    callerToken,
+                    fetchImpl,
+                    call.arguments,
+                    worldId,
+                    conversation.campaignId,
+                  ),
             ),
           );
           const proposalContent = reply.trim()

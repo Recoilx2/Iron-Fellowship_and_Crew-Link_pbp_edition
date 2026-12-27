@@ -26,6 +26,14 @@ export function ProposalCardShell(props: {
   onDismiss?: () => void;
   /** The preview of the proposed item, rendered when it can be read. */
   children?: ReactNode;
+  /**
+   * The primary button's wording, for the cards whose pending action
+   * is not an apply (#409's post draft sends to the composer). Defaults
+   * to "Apply".
+   */
+  applyLabel?: string;
+  /** The primary button's aria label; defaults to "Apply proposal". */
+  applyAriaLabel?: string;
 }) {
   const {
     label,
@@ -37,6 +45,8 @@ export function ProposalCardShell(props: {
     onApply,
     onDismiss,
     children,
+    applyLabel = "Apply",
+    applyAriaLabel = "Apply proposal",
   } = props;
   return (
     <Box
@@ -105,9 +115,9 @@ export function ProposalCardShell(props: {
               variant={"contained"}
               disabled={applying}
               onClick={onApply}
-              aria-label={"Apply proposal"}
+              aria-label={applyAriaLabel}
             >
-              Apply
+              {applyLabel}
             </Button>
           )}
           {onDismiss && (
