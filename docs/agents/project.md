@@ -80,3 +80,5 @@ line per harness, what the setup session checked from inside the harness's shell
 
 <!-- Rules that apply only to this project, each naming the incident that
 caused it. General rules go to the master copy instead. -->
+
+- A ticket whose design has a size or call limit (a cap, a piece size, a call budget) adds a stand-in test at the size the owner will really use, and its acceptance criteria say so (#250: the builder's only real-model probe read a 612-character document while the owner's real use is a book-sized one; ticket #703 added the book-sized stand-in test).
