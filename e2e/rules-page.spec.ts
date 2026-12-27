@@ -162,13 +162,17 @@ test.describe("rules page", () => {
     await nothingRolls(page);
   });
 
-  test("a signed-in person opens Rules from the bottom navigation on phones", async ({
+  test("a signed-in person opens Rules from the menu drawer on phones", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signInAs(page, config, person, "/characters");
 
-    await page.getByRole("link", { name: "Rules", exact: true }).click();
+    await page.getByRole("button", { name: "Main menu" }).click();
+    await page
+      .getByRole("navigation", { name: "Main menu" })
+      .getByRole("link", { name: "Rules", exact: true })
+      .click();
 
     await readTheRules(page);
     await nothingRolls(page);
@@ -208,25 +212,29 @@ test.describe("rules page", () => {
     await expect(page).toHaveURL(/\/login/);
   });
 
-  test("the five-item bottom navigation fits a 320 px phone", async ({
-    page,
-  }) => {
+  test("the menu drawer's items fit a 320 px phone", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await signInAs(page, config, person, "/characters");
 
-    await page.getByRole("link", { name: "Rules", exact: true }).click();
-    await expect(page).toHaveURL(/\/rules$/);
+    await page.getByRole("button", { name: "Main menu" }).click();
+    const drawer = page.getByRole("navigation", { name: "Main menu" });
+    await expect(drawer).toBeVisible();
 
-    // The signed-in bottom bar carries five items (Characters, Campaigns,
-    // Worlds, Homebrew, Rules); at the narrowest supported width each stays
-    // visible and the bar does not overflow (ticket #151).
-    const nav = page.getByRole("navigation").filter({
-      has: page.getByRole("link", { name: "Characters" }),
-    });
-    for (const name of ["Characters", "Campaigns", "Worlds", "Homebrew", "Rules"]) {
-      await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
+    // The signed-in drawer carries five items (Characters, Campaigns,
+    // Worlds, Homebrew, Rules); at the narrowest supported width each
+    // stays visible and the drawer does not overflow sideways (#764).
+    for (const name of [
+      "Characters",
+      "Campaigns",
+      "Worlds",
+      "Homebrew",
+      "Rules",
+    ]) {
+      await expect(
+        drawer.getByRole("link", { name, exact: true })
+      ).toBeVisible();
     }
-    const overflow = await nav.evaluate(
+    const overflow = await drawer.evaluate(
       (el) => el.scrollWidth - el.clientWidth
     );
     expect(overflow).toBeLessThanOrEqual(0);
