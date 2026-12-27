@@ -62,12 +62,16 @@ const mockedUpdateNoteShared = vi.mocked(updateNoteShared);
 const mockedEnsureNotes = vi.mocked(ensureWorldItemNotes);
 const mockedReplaceText = vi.mocked(noteDocumentStore.replaceText);
 
-// Seam under test: the auto-apply module (#412) — which proposals it
-// reads as auto, and that it applies one through Apply's own call
-// (createNPC, the call the world page and Apply use) and saves the
-// outcome on the proposal row. The boundaries (campaign read, NPC
-// create, the proposal state write) are mocked or stubbed; the cards and
-// the thread's wiring are covered by the browser spec.
+// Seam under test: the auto-apply module (#412, extended by #422) — which
+// proposals it reads as auto, and that it applies each through that
+// kind's own Apply calls (createNPC, createLocation and updateLocation,
+// createLore and updateLore, addNote and updateNote, the same calls the
+// world, notes and Apply screens use) with a note body through the Note
+// document module's session, then saves the outcome on the proposal row.
+// The boundaries (campaign read, each item call, note ids, note sessions,
+// the proposal state write and the note-order read) are mocked or
+// stubbed; the cards and the thread's wiring are covered by the browser
+// spec.
 const state = {
   updated: [] as Array<{ table: string; columns: Record<string, unknown> }>,
   updateResult: [{ id: "proposal-1" }] as Array<{ id: string }>,

@@ -43,12 +43,17 @@ type AutoMarkedProposal = (
 ) & { auto?: boolean };
 
 /**
- * The kinds auto-apply saves straight away: every world kind — a new
- * NPC, location, lore entry or note, and an edit to any of them (#422).
- * A post draft is never among them, in any mode: it only ever reaches a
- * channel's composer through the GM's own click, so nothing here writes
- * a chat post. Typed by the shared kind union, so a kind that union
- * gains has to be named here (or deliberately left card-only).
+ * The kinds auto-apply saves straight away: every kind of world content
+ * the assistant proposes — a new NPC, location, lore entry or note, and
+ * an edit to any of them (#422). A post draft is never among them, in any
+ * mode: it only ever reaches a channel's composer through the GM's own
+ * click, so nothing here writes a chat post. Typed by the shared kind
+ * union, so a kind that union gains has to be named here (or deliberately
+ * left card-only).
+ *
+ * This is not the same list as `WORLD_KINDS` in proposalTools: that names
+ * the kinds that need the campaign's linked world, while a campaign note
+ * lives beside it — and auto-apply covers it too.
  */
 const AUTO_KINDS: readonly AssistantProposalKind[] = [
   "npc",
