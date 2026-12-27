@@ -26,6 +26,14 @@ export interface GmAssistantEnv {
    * absent means no model takes images.
    */
   imageModels?: string;
+  /**
+   * Raw comma-separated list of allowed model ids that take tools
+   * (#410, read by the models route's tools mark and the chat path's
+   * fallback); blank or absent means every allowed model takes tools,
+   * the behaviour before the mark existed. A model outside the list is
+   * offered no tools: the reply falls back to the pinned context alone.
+   */
+  toolModels?: string;
   /** Raw default context size; blank or invalid means 8192. */
   contextTokens: string;
   /** Public JWKS the caller's RS256 access token is verified against. */

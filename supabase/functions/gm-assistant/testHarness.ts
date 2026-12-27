@@ -90,6 +90,11 @@ export interface ModelCall {
 export function makeFake(options: {
   tables?: Record<string, Row[]>;
   replies: ScriptedReply[];
+  /**
+   * The upstream's model list; defaults to the one stand-in model. A file
+   * testing the server's model marks (#410) lists its own models here.
+   */
+  models?: Array<Record<string, unknown>>;
 }): {
   fetchImpl: UpstreamFetch;
   calls: Recorded[];
@@ -137,7 +142,9 @@ export function makeFake(options: {
       return Response.json(rows);
     }
     if (url.endsWith("/models")) {
-      return Response.json({ data: [{ id: "test-chat-model", context_length: 4096 }] });
+      return Response.json({
+        data: options.models ?? [{ id: "test-chat-model", context_length: 4096 }],
+      });
     }
     if (url.endsWith("/chat/completions")) {
       const reply = options.replies[Math.min(modelCallCount, options.replies.length - 1)];

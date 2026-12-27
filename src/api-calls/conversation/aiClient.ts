@@ -25,6 +25,12 @@ export interface ConversationModelOption {
    * (#382); absent on lists that never say, true only when marked.
    */
   supportsImages?: boolean;
+  /**
+   * Whether the server config marks this model as taking tools (#410);
+   * absent on lists that never say. A model explicitly marked false
+   * gets no tools server-side, and the thread shows its notice.
+   */
+  supportsTools?: boolean;
 }
 
 export interface ConversationModelsResult {
@@ -191,6 +197,7 @@ export async function fetchConversationModels(args: {
       id?: unknown;
       context_tokens?: unknown;
       supports_images?: unknown;
+      supports_tools?: unknown;
     }>;
   };
   const models = Array.isArray(parsed.models) ? parsed.models : [];
@@ -208,6 +215,10 @@ export async function fetchConversationModels(args: {
             ? Math.trunc(entry.context_tokens)
             : 8192,
         supportsImages: entry.supports_images === true,
+        supportsTools:
+          typeof entry.supports_tools === "boolean"
+            ? entry.supports_tools
+            : undefined,
       })),
   };
 }

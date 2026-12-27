@@ -63,5 +63,18 @@ export function ChatTab(props: {
       </Box>
     );
   }
-  return <ConversationThread campaignId={campaignId} currentModel={currentModel} endpointHost={endpointHost} onTokenEstimate={onTokenEstimate} />;
+  // A model the server config explicitly marks as taking no tools
+  // (#410) gets the v1 fallback: no tools offered, and the thread shows
+  // its notice. A list that never says (an older server) keeps tools.
+  const modelTakesTools =
+    models.find((model) => model.id === currentModel)?.supportsTools !== false;
+  return (
+    <ConversationThread
+      campaignId={campaignId}
+      currentModel={currentModel}
+      endpointHost={endpointHost}
+      onTokenEstimate={onTokenEstimate}
+      modelTakesTools={modelTakesTools}
+    />
+  );
 }

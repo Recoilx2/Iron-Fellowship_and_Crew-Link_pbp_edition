@@ -63,8 +63,17 @@ const initialMessages: ConversationThreadMessage[] = [
  * test hands it: the finished reply lands in the message list the way
  * a messages listener would deliver it.
  */
-function Harness(props: { streamReply: ConversationStreamReply }) {
-  const [messages, setMessages] = useState(initialMessages);
+function Harness(props: {
+  streamReply: ConversationStreamReply;
+  /** A notice the thread shows at the start of each assistant reply. */
+  assistantReplyNotice?: string;
+  /** Extra messages seeded beside the opening user message. */
+  extraMessages?: ConversationThreadMessage[];
+}) {
+  const [messages, setMessages] = useState([
+    ...initialMessages,
+    ...(props.extraMessages ?? []),
+  ]);
   const stream = useConversationStream({
     conversationId: "ruleset-conversation-1",
     messages,
@@ -110,6 +119,7 @@ function Harness(props: { streamReply: ConversationStreamReply }) {
       onStop={stream.stop}
       inputPlaceholder={"Ask about the ruleset…"}
       caption={"Requests go to builder.example via this server."}
+      assistantReplyNotice={props.assistantReplyNotice}
     />
   );
 }
@@ -130,14 +140,21 @@ describe("shared ConversationThread", () => {
     vi.clearAllMocks();
   });
 
-  function render(streamReply: ConversationStreamReply) {
+  function render(
+    streamReply: ConversationStreamReply,
+    options?: { assistantReplyNotice?: string; extraMessages?: ConversationThreadMessage[] }
+  ) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <Harness streamReply={streamReply} />
+          <Harness
+            streamReply={streamReply}
+            assistantReplyNotice={options?.assistantReplyNotice}
+            extraMessages={options?.extraMessages}
+          />
         </ThemeProvider>
       );
     });
@@ -229,6 +246,60 @@ describe("shared ConversationThread", () => {
     expect(view.textContent).toContain("The request failed.");
     expect(view.textContent).toContain("ZZ9Q12");
     expect(view.textContent).not.toContain("ECONNREFUSED");
+  });
+
+  it("starts a fallback reply with the no-tools notice (#410)", async () => {
+    const notice = "This model can't look things up or propose changes.";
+    const view = render(
+      async ({ onChunk }) => {
+        onChunk("Hello there.");
+        return { text: "Hello there.", aborted: false };
+      },
+      {
+        assistantReplyNotice: notice,
+        extraMessages: [
+          {
+            id: "m-a-0",
+            role: "assistant",
+            content: "Earlier reply.",
+            stoppedPartway: false,
+          },
+        ],
+      }
+    );
+
+    // A saved fallback reply starts with the notice, ahead of its text.
+    const saved = view.textContent ?? "";
+    expect(saved).toContain(notice);
+    expect(saved.indexOf(notice)).toBeLessThan(saved.indexOf("Earlier reply."));
+
+    // The reply streaming in starts with the notice too.
+    typeMessage(view, "And now?");
+    act(() => {
+      buttonByLabel(view, "Send message").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+    const streaming = view.textContent ?? "";
+    expect(streaming.indexOf(notice)).toBeLessThan(
+      streaming.indexOf("Hello there.")
+    );
+  });
+
+  it("shows no notice when the thread is given none", async () => {
+    const view = render(async () => ({ text: "Hi.", aborted: false }), {
+      extraMessages: [
+        {
+          id: "m-a-0",
+          role: "assistant",
+          content: "Earlier reply.",
+          stoppedPartway: false,
+        },
+      ],
+    });
+    expect(view.textContent).toContain("Earlier reply.");
+    expect(view.textContent).not.toContain("can't look things up");
   });
 });
 

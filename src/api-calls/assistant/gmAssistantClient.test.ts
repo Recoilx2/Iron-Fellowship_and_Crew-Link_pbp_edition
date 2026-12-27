@@ -93,6 +93,42 @@ describe("gmAssistantClient", () => {
     );
   });
 
+  it("marks the models the server config lists as taking tools (#410)", async () => {
+    globalThis.fetch = (async () =>
+      jsonResponse(200, {
+        endpointHost: "llm.example:8443",
+        models: [
+          { id: "live-chat-model", context_tokens: 4096, supports_tools: true },
+          { id: "live-other-model", context_tokens: 8192, supports_tools: false },
+          { id: "live-third-model", context_tokens: 16384 },
+        ],
+      })) as unknown as typeof fetch;
+
+    const result = await fetchAssistantModels("campaign-1");
+
+    expect(result.models).toEqual([
+      {
+        id: "live-chat-model",
+        contextTokens: 4096,
+        supportsImages: false,
+        supportsTools: true,
+      },
+      {
+        id: "live-other-model",
+        contextTokens: 8192,
+        supportsImages: false,
+        supportsTools: false,
+      },
+      // A list that never says carries no mark, so no notice shows.
+      {
+        id: "live-third-model",
+        contextTokens: 16384,
+        supportsImages: false,
+        supportsTools: undefined,
+      },
+    ]);
+  });
+
   it("treats a missing or non-string endpoint host as unknown", async () => {
     globalThis.fetch = (async () =>
       jsonResponse(200, { endpointHost: 42, models: [] })) as unknown as typeof fetch;
