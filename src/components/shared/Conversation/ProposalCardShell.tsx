@@ -146,3 +146,53 @@ export function ProposalTextField(props: {
     </Box>
   );
 }
+
+/** One changed field's old and new values, as an edit preview lists them (#419). */
+export interface ChangedFieldRow {
+  label: string;
+  current: string;
+  next: string;
+}
+
+/**
+ * The changed-fields preview of an edit (#419), the same pattern the
+ * NPC edit card sets (#418): the item's name and each changed field
+ * with its current value beside the proposed one. Fields the edit does
+ * not name are not listed; a current value the server did not save (an
+ * older proposal) reads as none.
+ */
+export function ProposalEditPreview(props: {
+  name: string;
+  rows: ChangedFieldRow[];
+}) {
+  const { name, rows } = props;
+  return (
+    <Box sx={{ mt: 0.5 }}>
+      <Typography variant={"subtitle2"}>{name}</Typography>
+      {rows.map((row) => (
+        <Box key={row.label} sx={{ mt: 0.5 }}>
+          <Typography variant={"caption"} color={"text.secondary"}>
+            {row.label}
+          </Typography>
+          <Stack direction={"row"} spacing={1} alignItems={"baseline"}>
+            <Typography
+              variant={"body2"}
+              sx={{ flex: 1, whiteSpace: "pre-wrap" }}
+            >
+              {row.current.trim() ? row.current : "—"}
+            </Typography>
+            <Typography variant={"body2"} color={"text.secondary"}>
+              {"→"}
+            </Typography>
+            <Typography
+              variant={"body2"}
+              sx={{ flex: 1, whiteSpace: "pre-wrap" }}
+            >
+              {row.next}
+            </Typography>
+          </Stack>
+        </Box>
+      ))}
+    </Box>
+  );
+}

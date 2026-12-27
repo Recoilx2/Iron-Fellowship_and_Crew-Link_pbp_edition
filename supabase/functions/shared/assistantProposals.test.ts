@@ -353,3 +353,199 @@ describe("checkAssistantProposal location, lore and note (#408)", () => {
     ).toMatch(/shared/);
   });
 });
+
+// Location, lore and note edit proposals (#419): the model names the
+// existing item and the changed fields; the server resolves the item in
+// this campaign (its world, or its notes) and enriches the saved payload
+// with the item's id and the changed fields' current values.
+describe("checkAssistantProposal location, lore and note edits (#419)", () => {
+  const locationEdit = {
+    kind: "location-edit",
+    name: "The Sunken Kee",
+    changes: {
+      description: "A drowned keep in the mere.",
+      gmDetails: "The keeper still walks the walls at night.",
+    },
+  };
+
+  it("accepts a location edit naming a location with changed fields", () => {
+    expect(checkAssistantProposal(locationEdit)).toEqual({
+      ok: true,
+      proposal: locationEdit,
+    });
+  });
+
+  it("accepts a location edit's server-enriched saved shape (locationId and current values)", () => {
+    const saved = {
+      ...locationEdit,
+      locationId: "55555555-5555-4555-8555-aaaaaaaaaaaa",
+      current: {
+        description: "A keep in the mere.",
+        gmDetails: "The keeper walks at night.",
+      },
+    };
+    expect(checkAssistantProposal(saved)).toEqual({ ok: true, proposal: saved });
+  });
+
+  it("accepts a blank description change (clearing the description)", () => {
+    const result = checkAssistantProposal({
+      kind: "location-edit",
+      name: "The Sunken Kee",
+      changes: { description: "" },
+    });
+    expect("ok" in result && result.ok).toBe(true);
+  });
+
+  it("refuses a location edit without a name", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "location-edit",
+          changes: { description: "A keep." },
+        }),
+      ),
+    ).toMatch(/name/);
+  });
+
+  it("refuses a location edit without changes", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({ kind: "location-edit", name: "The Sunken Kee" }),
+      ),
+    ).toMatch(/changes/);
+  });
+
+  it("refuses a location edit whose changes name no known field", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "location-edit",
+          name: "The Sunken Kee",
+          changes: { hatSize: 42 },
+        }),
+      ),
+    ).toMatch(/field/);
+  });
+
+  it("refuses a location edit whose description change is not text", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "location-edit",
+          name: "The Sunken Kee",
+          changes: { description: 42 },
+        }),
+      ),
+    ).toMatch(/description/);
+  });
+
+  it("refuses a location edit with a blank name change", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "location-edit",
+          name: "The Sunken Kee",
+          changes: { name: "  " },
+        }),
+      ),
+    ).toMatch(/name/);
+  });
+
+  const loreEdit = {
+    kind: "lore-edit",
+    name: "The Drowning of the Kee",
+    changes: { text: "The keep sank in a single night, they say." },
+  };
+
+  it("accepts a lore edit naming an entry with changed fields", () => {
+    expect(checkAssistantProposal(loreEdit)).toEqual({
+      ok: true,
+      proposal: loreEdit,
+    });
+  });
+
+  it("accepts a lore edit's server-enriched saved shape (loreId and current values)", () => {
+    const saved = {
+      ...loreEdit,
+      loreId: "66666666-6666-4666-8666-aaaaaaaaaaaa",
+      current: { text: "The keep sank, they say." },
+    };
+    expect(checkAssistantProposal(saved)).toEqual({ ok: true, proposal: saved });
+  });
+
+  it("refuses a lore edit whose text change is not text", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "lore-edit",
+          name: "The Drowning of the Kee",
+          changes: { text: 42 },
+        }),
+      ),
+    ).toMatch(/text/);
+  });
+
+  const noteEdit = {
+    kind: "note-edit",
+    name: "Session secrets",
+    changes: {
+      body: "The harbourmaster knows far more than he says.",
+      shared: true,
+    },
+  };
+
+  it("accepts a note edit naming a note with changed fields", () => {
+    expect(checkAssistantProposal(noteEdit)).toEqual({
+      ok: true,
+      proposal: noteEdit,
+    });
+  });
+
+  it("accepts a note edit's server-enriched saved shape (noteId and current values)", () => {
+    const saved = {
+      ...noteEdit,
+      noteId: "77777777-7777-4777-8777-aaaaaaaaaaaa",
+      current: {
+        body: "The harbourmaster knows more than he says.",
+        shared: false,
+      },
+    };
+    expect(checkAssistantProposal(saved)).toEqual({ ok: true, proposal: saved });
+  });
+
+  it("refuses a note edit whose shared change is not a boolean", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "note-edit",
+          name: "Session secrets",
+          changes: { shared: "yes" },
+        }),
+      ),
+    ).toMatch(/shared/);
+  });
+
+  it("refuses a note edit whose body change is not text", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "note-edit",
+          name: "Session secrets",
+          changes: { body: 42 },
+        }),
+      ),
+    ).toMatch(/body/);
+  });
+
+  it("refuses a note edit whose current shared value is not a boolean", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          ...noteEdit,
+          noteId: "77777777-7777-4777-8777-aaaaaaaaaaaa",
+          current: { shared: "no" },
+        }),
+      ),
+    ).toMatch(/shared/);
+  });
+});

@@ -249,7 +249,7 @@ function toolCall(args: Record<string, unknown>, id = "call-1") {
 }
 
 describe("gm assistant location, lore and note proposals (#408)", () => {
-  it("offers the propose tool with the location, lore and note kinds", async () => {
+  it("offers the propose tool with the location, lore, note and edit kinds", async () => {
     const { calls } = await runTurn({
       chatReplies: [{ chunks: ["Hello"] }],
     });
@@ -275,6 +275,9 @@ describe("gm assistant location, lore and note proposals (#408)", () => {
       "location",
       "lore",
       "note",
+      "location-edit",
+      "lore-edit",
+      "note-edit",
     ]);
   });
 
