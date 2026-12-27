@@ -235,7 +235,8 @@ test.describe("rulesets page", () => {
   // animation ends: wait for every running animation before measuring.
   async function settleAnimations(page: Page): Promise<void> {
     await page.evaluate(() =>
-      Promise.all(
+      // A cancelled animation rejects its promise; either way it is over.
+      Promise.allSettled(
         document
           .getAnimations()
           // A spinner or loading bar repeats for ever and never finishes.
