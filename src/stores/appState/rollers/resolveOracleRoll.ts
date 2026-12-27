@@ -299,6 +299,12 @@ export async function resolveOracleRoll(
       return undefined;
     }
     for (const column of columns) {
+      // A column the filter hides is marked in the result rather than
+      // dropped silently (#681), so the reader sees why it is absent.
+      if (isContentShown && !isContentShown(column)) {
+        lines.push(`* ${column.name}: hidden by the content filter`);
+        continue;
+      }
       const rolled = await resolveOracleColumn(
         column,
         roller,

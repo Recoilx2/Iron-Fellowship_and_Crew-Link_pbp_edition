@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { test, expect } from "./test";
+import { test, expect, type AllowedConsoleError } from "./test";
 import {
   adminClient,
   createPerson,
@@ -47,6 +47,19 @@ interface SeededPlayset {
   npcName: string;
   campaignName: string;
 }
+
+const FORCED_UPLOAD_FAILURE_CONSOLE_ERRORS: AllowedConsoleError[] = [
+  {
+    pattern: /^Failed to load resource: the server responded with a status of 500 \(/,
+    reason:
+      "the failed-copy test forces a 500 on one world-images upload; the browser logs the failed request",
+  },
+  {
+    pattern: /^copyPlaysetStartImages \{[^}]*e2e: forced upload failure/,
+    reason:
+      "the app logs the copy failure the test forced (StorageApiError 500) before naming the image as missing, which is the behaviour under test",
+  },
+];
 
 test.describe("starting from a playset copies its images", () => {
   let config: StackConfig;
@@ -333,57 +346,66 @@ test.describe("starting from a playset copies its images", () => {
     );
   });
 
-  test("a failed image copy is named as missing, and the retry copies only it before landing on the campaign", async ({
-    page,
-  }) => {
-    // Fail the portrait's upload into world-images exactly once:
-    // the copy that lands it is the request being intercepted.
-    let failPortraitUpload = true;
-    await page.route("**/storage/v1/object/world-images/**", async (route) => {
-      const request = route.request();
-      const isUpload =
-        request.method() === "POST" || request.method() === "PUT";
-      if (failPortraitUpload && isUpload && request.url().includes(portraitFilename)) {
-        failPortraitUpload = false;
-        await route.fulfill({
-          status: 500,
-          contentType: "application/json",
-          body: JSON.stringify({ message: "e2e: forced upload failure" }),
-        });
-        return;
-      }
-      await route.continue();
+  test.describe("a forced image copy failure", () => {
+    // The test below forces a 500 on one upload (#714): the browser logs
+    // the failed resource, and the app logs the copy failure it then
+    // names as missing. Declared for this test only.
+    test.use({
+      allowedConsoleErrors: { errors: FORCED_UPLOAD_FAILURE_CONSOLE_ERRORS },
     });
 
-    await signInAs(page, config, secondGm, `/playsets/${retrySeed.playsetId}`);
-    await expect(
-      page.getByRole("heading", { name: retrySeed.playsetName, exact: true })
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Start campaign" }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await dialog
-      .getByLabel("Campaign Name", { exact: true })
-      .fill(retrySeed.campaignName);
-    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    test("a failed image copy is named as missing, and the retry copies only it before landing on the campaign", async ({
+      page,
+    }) => {
+      // Fail the portrait's upload into world-images exactly once:
+      // the copy that lands it is the request being intercepted.
+      let failPortraitUpload = true;
+      await page.route("**/storage/v1/object/world-images/**", async (route) => {
+        const request = route.request();
+        const isUpload =
+          request.method() === "POST" || request.method() === "PUT";
+        if (failPortraitUpload && isUpload && request.url().includes(portraitFilename)) {
+          failPortraitUpload = false;
+          await route.fulfill({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ message: "e2e: forced upload failure" }),
+          });
+          return;
+        }
+        await route.continue();
+      });
 
-    // The GM stays in the form, told the portrait is the missing
-    // image (the copies that landed are not named), with a Retry.
-    await expect(dialog).toContainText(portraitFilename);
-    await expect(dialog).not.toContainText(harbourFilename);
-    expect(page.url()).not.toMatch(/\/campaigns\//);
-    await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+      await signInAs(page, config, secondGm, `/playsets/${retrySeed.playsetId}`);
+      await expect(
+        page.getByRole("heading", { name: retrySeed.playsetName, exact: true })
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Start campaign" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await dialog
+        .getByLabel("Campaign Name", { exact: true })
+        .fill(retrySeed.campaignName);
+      await dialog.getByRole("button", { name: "Create", exact: true }).click();
 
-    await expect(page).toHaveURL(/\/campaigns\/[^/]+/, { timeout: 30000 });
-    await expect(
-      page.getByRole("heading", { name: retrySeed.campaignName, exact: true })
-    ).toBeVisible();
-    const campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
-    expect(campaignId).not.toBe("");
-    startedCampaigns.push({ campaignId });
-    await worldIdOf(campaignId);
+      // The GM stays in the form, told the portrait is the missing
+      // image (the copies that landed are not named), with a Retry.
+      await expect(dialog).toContainText(portraitFilename);
+      await expect(dialog).not.toContainText(harbourFilename);
+      expect(page.url()).not.toMatch(/\/campaigns\//);
+      await dialog.getByRole("button", { name: "Retry", exact: true }).click();
 
-    // The retried copy landed: the campaign shows the portrait.
-    await expectNpcPortrait(page, retrySeed.npcName);
+      await expect(page).toHaveURL(/\/campaigns\/[^/]+/, { timeout: 30000 });
+      await expect(
+        page.getByRole("heading", { name: retrySeed.campaignName, exact: true })
+      ).toBeVisible();
+      const campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
+      expect(campaignId).not.toBe("");
+      startedCampaigns.push({ campaignId });
+      await worldIdOf(campaignId);
+
+      // The retried copy landed: the campaign shows the portrait.
+      await expectNpcPortrait(page, retrySeed.npcName);
+    });
   });
 });

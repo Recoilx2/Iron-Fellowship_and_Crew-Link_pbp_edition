@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
+import { MemoryRouter, useLocation } from "react-router-dom";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -169,11 +170,9 @@ describe("PlaysetPage", () => {
   let root: Root | undefined;
   let container: HTMLDivElement | undefined;
 
-  afterEach(() => {
-    act(() => root?.unmount());
-    container?.remove();
-    root = undefined;
-    container = undefined;
+  beforeEach(() => {
+    // Every test starts from these mocks: none relies on one an
+    // earlier test's cleanup left behind.
     vi.clearAllMocks();
     listPlaysetLocations.mockResolvedValue([]);
     listPlaysetNPCs.mockResolvedValue([]);
@@ -185,6 +184,29 @@ describe("PlaysetPage", () => {
     confirm.mockResolvedValue(undefined);
   });
 
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+  });
+
+  // The memory router's own address, so a test can prove a link moves
+  // within the app (this address changes) rather than loading a page
+  // (it would not).
+  function LocationProbe() {
+    const location = useLocation();
+    return <div data-testid="location">{location.pathname}</div>;
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  }
+
   async function renderPage() {
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -192,7 +214,10 @@ describe("PlaysetPage", () => {
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <PlaysetPage />
+          <MemoryRouter>
+            <PlaysetPage />
+            <LocationProbe />
+          </MemoryRouter>
         </ThemeProvider>
       );
     });
@@ -292,6 +317,79 @@ describe("PlaysetPage", () => {
       playsetId: "playset-1",
       description: "A new description.",
     });
+  });
+
+  it("shows the later save's row when two saves overlap", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    const firstSave = deferred<unknown>();
+    const secondSave = deferred<unknown>();
+    updatePlayset
+      .mockImplementationOnce(() => firstSave.promise)
+      .mockImplementationOnce(() => secondSave.promise);
+
+    const view = await renderPage();
+
+    // Two edits in quick succession, neither save answered yet.
+    const description = fieldByLabel(
+      view,
+      "Description"
+    ) as HTMLTextAreaElement | null;
+    expect(description).not.toBeNull();
+    await act(async () => {
+      setTextareaValue(description!, "A new description.");
+      description!.dispatchEvent(new Event("focusout", { bubbles: true }));
+    });
+    const name = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
+    expect(name).not.toBeNull();
+    await act(async () => {
+      setTextareaValue(name as unknown as HTMLTextAreaElement, "Renamed Playset");
+      name!.dispatchEvent(new Event("focusout", { bubbles: true }));
+    });
+    expect(updatePlayset).toHaveBeenCalledTimes(2);
+
+    // The later save (the name) answers first, then the earlier one
+    // (the description) arrives last.
+    await act(async () => {
+      secondSave.resolve(
+        playsetRow({
+          name: "Renamed Playset",
+          description: "A new description.",
+          updated_at: "2026-12-20T00:02:00.000Z",
+        })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      firstSave.resolve(
+        playsetRow({
+          description: "A new description.",
+          updated_at: "2026-12-20T00:01:00.000Z",
+        })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The page keeps the later save's row: the new name still shows.
+    const nameAfter = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
+    expect(nameAfter?.value).toBe("Renamed Playset");
+  });
+
+  it("restores the saved name when the name field is left blank, saving nothing", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const name = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
+    expect(name).not.toBeNull();
+    await act(async () => {
+      setTextareaValue(name as unknown as HTMLTextAreaElement, "   ");
+      name!.dispatchEvent(new Event("focusout", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(updatePlayset).not.toHaveBeenCalled();
+    const nameAfter = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
+    expect(nameAfter?.value).toBe("My Playset");
   });
 
   it("shows the saved values again when an edit fails to save", async () => {
@@ -538,6 +636,46 @@ describe("PlaysetPage", () => {
     expect(deletePlaysetLore).toHaveBeenCalledWith({ loreId: "lore-1" });
     expect(view.textContent).not.toContain("The Sunken Vault");
     expect(view.textContent).toContain("No lore yet.");
+  });
+
+  it("asks about a lore entry's notes and images, not GM details, when deleting it", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetLore.mockResolvedValue([
+      {
+        lore: {
+          id: "lore-1",
+          playset_id: "playset-1",
+          name: "The Sunken Vault",
+          shared_with_players: false,
+          tags: [],
+          image_filenames: [],
+        },
+        publicNote: undefined,
+        gmOnlyNote: undefined,
+      },
+    ]);
+    deletePlaysetLore.mockResolvedValue(undefined);
+
+    const view = await renderPage();
+
+    const deleteButton = [...view.querySelectorAll("button")].find(
+      (b) =>
+        b.getAttribute("aria-label") === "Delete lore entry The Sunken Vault"
+    );
+    expect(deleteButton).not.toBeUndefined();
+    await act(async () => {
+      deleteButton!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    const prompt = confirm.mock.calls[0][0] as { description?: string };
+    expect(typeof prompt.description).toBe("string");
+    // Lore has notes and images but no GM details, so the prompt must
+    // not warn about GM details it does not have.
+    expect(prompt.description).not.toContain("GM details");
   });
 
   it("shows the creator the Random tables section with its ranges, and deletes a table from it", async () => {
@@ -796,6 +934,48 @@ describe("PlaysetPage", () => {
     expect(link).not.toBeUndefined();
     expect(link!.getAttribute("href")).toBe("/playsets/playset-1/builder");
     expect(link!.textContent?.trim()).toBe("Open builder");
+  });
+
+  it("opens the builder within the app, without a page load", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const link = [...view.querySelectorAll("a")].find(
+      (a) => a.getAttribute("aria-label") === "Open builder for My Playset"
+    );
+    expect(link).not.toBeUndefined();
+    await act(async () => {
+      link!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
+      "/playsets/playset-1/builder"
+    );
+  });
+
+  it("returns to the playsets list within the app from a missing playset's page", async () => {
+    getPlaysetRow.mockResolvedValue(undefined);
+
+    const view = await renderPage();
+
+    const link = [...view.querySelectorAll("a")].find(
+      (a) => a.textContent?.trim() === "Playsets"
+    );
+    expect(link).not.toBeUndefined();
+    await act(async () => {
+      link!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
+      "/playsets"
+    );
   });
 
   it("offers no Open builder to another signed-in user (#376)", async () => {

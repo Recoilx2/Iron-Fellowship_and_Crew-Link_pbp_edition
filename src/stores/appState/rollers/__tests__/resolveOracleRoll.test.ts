@@ -255,6 +255,52 @@ describe("resolveOracleRoll", () => {
     });
   });
 
+  it("marks a hidden column in a shared-rolls result (#681)", () => {
+    const shared = smallTable({
+      oracle_type: "table_shared_rolls",
+      contents: {
+        given: {
+          _id: "oracle_rollable:test/given",
+          type: "oracle_rollable",
+          name: "Given",
+          dice: "1d6",
+          rows: [
+            {
+              _id: "oracle_rollable.row:test/given.1",
+              roll: { min: 1, max: 6 },
+              text: "Aye",
+            },
+          ],
+        },
+        callsign: {
+          _id: "oracle_rollable:test/callsign",
+          type: "oracle_rollable",
+          name: "Callsign",
+          dice: "1d6",
+          rows: [
+            {
+              _id: "oracle_rollable.row:test/callsign.1",
+              roll: { min: 1, max: 6 },
+              text: "Zed",
+            },
+          ],
+        },
+      },
+    });
+    const isContentShown = contentFilterPredicate({
+      lines: ["!oracle_rollable:test/callsign"],
+    });
+    return resolveOracleRoll(
+      shared,
+      rollerFor({ "1d6": 2 }),
+      { ...meta, isContentShown }
+    ).then((roll) => {
+      expect(roll?.result).toBe(
+        "* Callsign: hidden by the content filter\n* Given: Aye"
+      );
+    });
+  });
+
   it("keeps the shown rows' relative chances when rows are filtered (#673)", async () => {
     const table = smallTable({
       rows: [

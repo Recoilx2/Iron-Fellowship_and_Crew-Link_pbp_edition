@@ -5,6 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * The helper itself is exercised in listenToRows.test.ts; here it is replaced
  * with a spy so one table can pin the whole split from #206: shared data
  * binds only to private broadcasts, owner-only rows only to postgres_changes.
+ * For plot steps (#685) the handed-over params are also driven once, pinning
+ * that a successful read signals onFetched -- the signal the slice's error
+ * clearing and the live player probe hang on, which the slice test cannot
+ * see because it replaces the listener with a mock.
  */
 const spies = vi.hoisted(() => {
   const params: Array<{
@@ -50,15 +54,28 @@ vi.mock("config/supabase.config", () => {
     if (table === "chat_channels") return [{ id: "channel-1" }];
     return [];
   };
-  const query = (table: string) => {
-    const result = () => Promise.resolve({ data: dataFor(table), error: null });
-    // Both `.select()` (campaigns) and `.select(...).eq(...)` (world notes,
-    // conversations, channels) are awaited by the topic lookups.
-    return {
-      select: () => query(table),
-      eq: result,
-      then: (resolve: (value: unknown) => unknown) => result().then(resolve),
+  interface MockQuery {
+    select: () => MockQuery;
+    eq: () => MockQuery;
+    order: () => MockQuery;
+    then: (resolve: (value: unknown) => unknown) => Promise<unknown>;
+  }
+  const query = (table: string): MockQuery => {
+    // Chainable and thenable: the topic lookups await `.select(...)` or
+    // `.select(...).eq(...)`, and a listener's fetchRows chains
+    // `.select(...).eq(...).order(...)` before it is awaited (#685). The
+    // then resolves synchronously so nested lookups settle within the
+    // test's microtask flushes.
+    const q: MockQuery = {
+      select: () => q,
+      eq: () => q,
+      order: () => q,
+      then: (resolve) => {
+        resolve({ data: dataFor(table), error: null });
+        return Promise.resolve();
+      },
     };
+    return q;
   };
   return {
     getSupabaseClient: () => ({
@@ -99,6 +116,7 @@ import { listenToLocations } from "api-calls/world/locations/listenToLocations";
 import { listenToLoreDocuments } from "api-calls/world/lore/listenToLoreDocuments";
 import { listenToNPCGMProperties } from "api-calls/world/npcs/listenToNPCGMProperties";
 import { listenToNPCs } from "api-calls/world/npcs/listenToNPCs";
+import { listenToPlotSteps } from "api-calls/world/plotSteps/listenToPlotSteps";
 import { listenToUsersWorlds } from "api-calls/world/listenToUsersWorlds";
 import { listenToWorld } from "api-calls/world/listenToWorld";
 import { listenToWorldNoteContent } from "api-calls/world/worldNotes";
@@ -260,6 +278,41 @@ describe("shared-data listeners use broadcasts only", () => {
         true
       );
     }
+  });
+
+  it("plot steps bind only the GM-only world topic, as an optional join (#685)", async () => {
+    listenToPlotSteps("world-1", noop, noop, noop);
+    await settle();
+
+    expect(spies.params).toHaveLength(1);
+    const params = spies.params[0];
+    expect(params.channelName).toBe("world-plot-steps:world-1");
+    expectBroadcastOnly(params, ["campaign-gm:campaign-1:world"]);
+    // No shared-family topic: plot steps have no player-readable side.
+    expect(
+      topicsOf(params).some((topic) => topic.startsWith("campaign-shared:"))
+    ).toBe(false);
+    // Optional, so a denied join (a player probing the topic) stays silent.
+    expect(params.bindings.every((binding) => binding.optional === true)).toBe(
+      true
+    );
+  });
+
+  it("plot steps signal a successful read through onFetched (#685)", async () => {
+    const onFetched = vi.fn();
+    listenToPlotSteps("world-1", noop, noop, noop, onFetched);
+    await settle();
+
+    expect(spies.params).toHaveLength(1);
+    // Drive the fetchRows the listener handed over: a successful read -- an
+    // empty world included -- signals onFetched. Deleting the signal from
+    // listenToPlotSteps fails this case, which the slice test cannot see
+    // because it replaces the listener with a mock.
+    const params = spies.params[0] as unknown as {
+      fetchRows: () => Promise<unknown[]>;
+    };
+    await expect(params.fetchRows()).resolves.toEqual([]);
+    expect(onFetched).toHaveBeenCalledTimes(1);
   });
 
   it("chat: channels, roster, posts and roll posts use channel topics", async () => {

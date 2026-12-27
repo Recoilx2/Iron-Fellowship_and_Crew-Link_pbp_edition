@@ -6,6 +6,7 @@ import { RulesSliceData } from "./rules.slice.type";
  */
 export const defaultRulesSlice: RulesSliceData = {
   expansionIds: [],
+  expansionPackages: [],
   loadedRulesetId: "",
   baseRuleset: undefined,
   rulesetSettings: {},

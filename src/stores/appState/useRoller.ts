@@ -45,7 +45,7 @@ export const getRolls = async (challengeDice: number, actionDice: number, theme:
   return values.map((value) => ({ value }));
 };
 
-export function useRoller() {
+export function useRoller(campaignIdOverride?: string) {
   const announce = useStore((store) => store.appState.announce);
   const verboseScreenReaderRolls = useStore(
     (store) => store.accessibilitySettings.settings.verboseRollResults
@@ -55,17 +55,29 @@ export function useRoller() {
   const characterId = useStore(
     (store) => store.characters.currentCharacter.currentCharacterId ?? null
   );
-  const campaignId = useStore(
+  const currentCampaignId = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaignId
   );
-  const contentFilter = useStore(
-    (store) => store.campaigns.currentCampaign.currentCampaign?.contentFilter
+  // A caller outside the current campaign (the character create page
+  // opened from a campaign, #681) passes its campaign id; the filter
+  // and ruleset selectors below read from that campaign, not the
+  // current one. The override scopes to those filter reads only: roll
+  // logging still uses the current campaign, so a create-page name
+  // roll stays ephemeral rather than writing to the campaign's log.
+  const campaignId = currentCampaignId;
+  const contentFilter = useStore((store) =>
+    campaignIdOverride
+      ? store.campaigns.campaignMap[campaignIdOverride]?.contentFilter
+      : store.campaigns.currentCampaign.currentCampaign?.contentFilter
   );
-  const campaignRulesetId = useStore(
-    (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
+  const campaignRulesetId = useStore((store) =>
+    campaignIdOverride
+      ? store.campaigns.campaignMap[campaignIdOverride]?.rulesetId
+      : store.campaigns.currentCampaign.currentCampaign?.rulesetId
   );
   const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
   const baseRuleset = useStore((store) => store.rules.baseRuleset);
+  const expansionPackages = useStore((store) => store.rules.expansionPackages);
   // Rolls made in this campaign skip what its content filter hides
   // (#392); with no campaign or an empty filter this is undefined and
   // rolls behave as before.
@@ -77,9 +89,10 @@ export function useRoller() {
           campaignRulesetId,
           loadedRulesetId,
           baseRuleset,
+          expansionPackages,
         ),
       ),
-    [contentFilter, campaignRulesetId, loadedRulesetId, baseRuleset],
+    [contentFilter, campaignRulesetId, loadedRulesetId, baseRuleset, expansionPackages],
   );
   const addRollToScreen = useStore((store) => store.appState.addRoll);
   const addRollToLog = useStore((store) => store.gameLog.addRoll);

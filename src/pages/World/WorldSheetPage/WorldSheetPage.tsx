@@ -23,7 +23,6 @@ import { useUpdateQueryStringValueWithoutNavigation } from "hooks/useUpdateQuery
 import { useWorldPermissions } from "components/features/worlds/useWorldPermissions";
 import { LocationsSection } from "components/features/worlds/Locations";
 import { PlotStepsSection } from "components/features/worlds/PlotSteps";
-import { getIsWorldGM } from "api-calls/world/getIsWorldGM";
 
 enum TABS {
   DETAILS = "details",
@@ -34,7 +33,7 @@ enum TABS {
 }
 
 export function WorldSheetPage() {
-  useSyncStore();
+  const { isWorldGM, gmCheckSettled } = useSyncStore();
 
   const { showGMFields } = useWorldPermissions();
 
@@ -43,6 +42,15 @@ export function WorldSheetPage() {
     (searchParams.get("tab") as TABS) ?? TABS.DETAILS
   );
   useUpdateQueryStringValueWithoutNavigation("tab", selectedTab);
+  // A ?tab=plot-steps visit by a viewer the page knows is not a world GM
+  // falls back to World Details in the address too (#685), not only in
+  // what is displayed. Until the GM check settles the address is left
+  // alone, so a GM whose fetched check lands late stays on plot steps.
+  useEffect(() => {
+    if (gmCheckSettled && !isWorldGM && selectedTab === TABS.PLOT_STEPS) {
+      setSelectedTab(TABS.DETAILS);
+    }
+  }, [gmCheckSettled, isWorldGM, selectedTab]);
   const handleTabChange = (tab: TABS) => {
     setSelectedTab(tab);
   };
@@ -64,47 +72,10 @@ export function WorldSheetPage() {
   const [syncLoading, setSyncLoading] = useState(true);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const userId = useStore((store) => store.auth.uid);
-  const currentCampaign = useStore(
-    (store) => store.campaigns.currentCampaign.currentCampaign
-  );
 
-  // Plot steps are GM-only (ticket #370, decision #394), so the tab
-  // follows the same rule the database enforces: a world GM is an
-  // owner or a GM of a campaign linked to this world. showGMFields
-  // is not that rule -- it stays on for every co-op member and off
-  // for a linked campaign's GM arriving without the world. The
-  // loaded campaign answers at once when there is one; the fetched
-  // linked-campaign check covers a direct visit or reload, where no
-  // campaign is loaded at all.
-  const isLoadedCampaignGM =
-    currentCampaign?.worldId === worldId &&
-    (currentCampaign?.gmIds?.includes(userId) ?? false);
-  const [isLinkedCampaignGM, setIsLinkedCampaignGM] = useState(false);
-  useEffect(() => {
-    let live = true;
-    if (worldId && userId && !canEdit && !isLoadedCampaignGM) {
-      getIsWorldGM(worldId, userId)
-        .then((value) => {
-          if (live) {
-            setIsLinkedCampaignGM(value);
-          }
-        })
-        .catch(() => {
-          if (live) {
-            setIsLinkedCampaignGM(false);
-          }
-        });
-    } else {
-      setIsLinkedCampaignGM(false);
-    }
-    return () => {
-      live = false;
-    };
-  }, [worldId, userId, canEdit, isLoadedCampaignGM]);
-  const isWorldGM = canEdit || isLoadedCampaignGM || isLinkedCampaignGM;
-  // A ?tab=plot-steps visit by anyone else (a player, or a GM whose
-  // fetched check has not landed yet) falls back to World Details
-  // instead of a blank content area under the tabs.
+  // While the GM check is still in flight, a ?tab=plot-steps visit shows
+  // World Details rather than a blank content area under the tabs; once
+  // the check settles, the address follows (the effect above).
   const effectiveTab =
     selectedTab === TABS.PLOT_STEPS && !isWorldGM ? TABS.DETAILS : selectedTab;
 

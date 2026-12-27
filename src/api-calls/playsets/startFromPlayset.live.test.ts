@@ -380,7 +380,8 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       created_by: gm.userId,
     });
     // The campaign came through the create-campaign path (#284): its
-    // founder membership and starting channels bootstrapped with it.
+    // founder membership (a GM, as for every guided campaign, #699) and
+    // starting channels bootstrapped with it.
     const members = await readAsAdmin(
       cfg,
       "campaign_members",
@@ -388,7 +389,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       result.campaignId
     );
     expect(members).toEqual([
-      expect.objectContaining({ user_id: gm.userId, role: "player" }),
+      expect.objectContaining({ user_id: gm.userId, role: "gm" }),
     ]);
     const channels = await readAsAdmin(
       cfg,
@@ -1072,5 +1073,60 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     );
     expect(playsets).toHaveLength(1);
     expect(playsets[0].content_filter).toEqual(filter);
+  });
+
+  it("starts a campaign on a user copy of Starforged in the Forge, not the Ironlands (#684)", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const gm = track(await createPerson(cfg, "starting-gm"));
+    const seeded = await seedPlayset(creator);
+
+    // A user copy of Starforged: a rulesets row with a generated id,
+    // the source Datasworn package in content (its _id still names
+    // starforged), and copied_from pointing at the built-in row
+    // (#314). The start function must read the package id, not the
+    // catalogue row id, to pick the setting (#524, #684).
+    const { data: copyRow, error: copyError } = await adminClient(cfg)
+      .from("rulesets")
+      .insert({
+        name: "Copy of Starforged",
+        creator: creator.userId,
+        source: "user",
+        content: { _id: "starforged", title: "Starforged" },
+        settings: {},
+        copied_from: "starforged",
+      })
+      .select("id")
+      .single();
+    expect(copyError).toBeNull();
+    if (!copyRow) throw new Error("ruleset copy returned no row");
+    const copiedRulesetId = (copyRow as { id: string }).id;
+
+    await signSingletonInAs(gm);
+    const result = trackStart(
+      await startFromPlayset({
+        playsetId: seeded.playsetId,
+        campaignName: "Copied Starforged Harbour",
+        campaignType: CampaignType.Guided,
+        rulesetId: copiedRulesetId,
+      })
+    );
+
+    const worlds = await readAsAdmin(cfg, "worlds", "id", result.worldId);
+    expect(worlds).toHaveLength(1);
+    // The world takes the Forge setting from the copied package's
+    // Datasworn id, as the app's own world creation does (#524).
+    expect(worlds[0].setting_key).toBe("the_forge");
+
+    const campaigns = await readAsAdmin(
+      cfg,
+      "campaigns",
+      "id",
+      result.campaignId
+    );
+    expect(campaigns).toHaveLength(1);
+    expect(campaigns[0].ruleset_id).toBe(copiedRulesetId);
+
+    // Cleanup: the copied ruleset row.
+    await adminClient(cfg).from("rulesets").delete().eq("id", copiedRulesetId);
   });
 });
