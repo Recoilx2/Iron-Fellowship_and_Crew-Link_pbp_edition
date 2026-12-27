@@ -1,4 +1,4 @@
-import { test, expect } from "./test";
+import { test, expect, type AllowedConsoleError } from "./test";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   adminClient,
@@ -63,7 +63,22 @@ function resolveEnvFile(value: string): string {
   return resolve(dirname(__dirname), "supabase", basename(value));
 }
 
+/**
+ * The refusal this spec asserts is a 400 from the builder function
+ * (IMAGE_MODEL_REQUIRED, #382); Chromium logs every non-2xx load as a
+ * console error, so the guard (#532) sees it. Declared here, for this
+ * spec only (#714).
+ */
+const EXPECTED_CONSOLE_ERRORS: AllowedConsoleError[] = [
+  {
+    pattern: /^Failed to load resource: the server responded with a status of 400 \(/,
+    reason:
+      "a ticked image with a text-only model is refused 400 IMAGE_MODEL_REQUIRED by the builder function, which is what this spec asserts; the browser logs the refused request",
+  },
+];
+
 test.describe("images reach the builder's model when it can see them", () => {
+  test.use({ allowedConsoleErrors: EXPECTED_CONSOLE_ERRORS });
   let config: StackConfig;
   let functionsBase: string;
   let target: ComposeTarget | null = null;
