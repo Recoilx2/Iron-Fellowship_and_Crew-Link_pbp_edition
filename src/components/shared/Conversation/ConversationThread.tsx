@@ -138,6 +138,17 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
 
   const selected = conversations.find((entry) => entry.id === selectedId);
 
+  const replyNotice = assistantReplyNotice ? (
+    <Typography
+      variant={"caption"}
+      display={"block"}
+      color={"text.secondary"}
+      sx={{ mb: 0.5 }}
+    >
+      {assistantReplyNotice}
+    </Typography>
+  ) : null;
+
   const copyReply = (text: string): void => {
     try {
       void navigator.clipboard?.writeText(text)?.catch(() => {});
@@ -242,16 +253,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                   fontSize: 14,
                 }}
               >
-                {message.role === "assistant" && assistantReplyNotice && (
-                  <Typography
-                    variant={"caption"}
-                    display={"block"}
-                    color={"text.secondary"}
-                    sx={{ mb: 0.5 }}
-                  >
-                    {assistantReplyNotice}
-                  </Typography>
-                )}
+                {message.role === "assistant" && replyNotice}
                 {message.content}
                 {message.stoppedPartway && (
                   <Typography
@@ -311,16 +313,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                   fontSize: 14,
                 }}
               >
-                {assistantReplyNotice && (
-                  <Typography
-                    variant={"caption"}
-                    display={"block"}
-                    color={"text.secondary"}
-                    sx={{ mb: 0.5 }}
-                  >
-                    {assistantReplyNotice}
-                  </Typography>
-                )}
+                {replyNotice}
                 {streamingText}
                 <Box component={"span"} sx={{ opacity: 0.6 }}>
                   {" "}
