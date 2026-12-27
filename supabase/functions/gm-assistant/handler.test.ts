@@ -672,6 +672,9 @@ describe("gm assistant chat endpoint", () => {
     expect(body.tools.map((tool) => [tool.type, tool.function.name])).toEqual([
       ["function", "search_campaign"],
       ["function", "get_campaign_item"],
+      ["function", "list_plot_steps"],
+      ["function", "get_random_table"],
+      ["function", "roll_random_table"],
     ]);
     const prompt = (upstream?.body as { messages: Array<{ content: string }> }).messages[0].content;
     expect(prompt).toContain("look up");
