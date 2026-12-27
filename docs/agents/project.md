@@ -91,7 +91,7 @@ caused it. General rules go to the master copy instead. -->
   two of them blockers the browser tests missed, because no test ever
   followed a user's path through the slices.
 - A ticket whose design has a size or call limit (a cap, a piece size, a call budget) adds a stand-in test at the size the owner will really use, and its acceptance criteria say so (#250: the builder's only real-model probe read a 612-character document while the owner's real use is a book-sized one; ticket #703 added the book-sized stand-in test).
-- Testing by hand: see Hands-on test stack below.
+- Testing by hand: see project.md, Hands-on test stack
 
 ## Hands-on test stack
 
