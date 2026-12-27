@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apply, undo, refusalText, restore } from "api-calls/rulesets/rulesetChangeModule";
+import type { UsageLists } from "api-calls/rulesets/getRulesetUsage";
 import type { AppliedRulesetChange } from "api-calls/rulesets/listRulesetChanges";
 import type {
   RulesetChange,
@@ -329,11 +330,11 @@ describe("removing an asset", () => {
     targetId: HAWK,
     parentId: "asset_collection:invented/companion",
   };
-  const nobody = {
+  const nobody: UsageLists = {
     campaigns: { named: [], others: 0 },
     characters: { named: [], others: 0 },
   };
-  const maraHolds = {
+  const maraHolds: UsageLists = {
     campaigns: { named: [], others: 0 },
     characters: {
       named: [{ id: "character-1", name: "Mara", campaignId: null }],
@@ -342,7 +343,7 @@ describe("removing an asset", () => {
   };
   const options = { rulesetId: "ruleset-1", refresh: vi.fn() };
 
-  function usage(asset: typeof nobody | null) {
+  function usage(asset: UsageLists | null) {
     return { ...nobody, asset };
   }
   function snapshotWith(retired?: unknown) {
