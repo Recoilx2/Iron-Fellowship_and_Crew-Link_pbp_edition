@@ -177,6 +177,56 @@ describe("filtered asset selector (#374)", () => {
     );
   });
 
+  it("offers presets from the base ruleset and its enabled expansions together (#681)", () => {
+    // A tag that only an enabled expansion carries must still offer the
+    // preset whose lines test it (#681): the preset source is the base
+    // package merged with the expansions' content, not the base alone.
+    const basePackage = {
+      _id: "starforged",
+      assets: {
+        collection: { contents: { asset: plainAsset } },
+      },
+    } as unknown as Datasworn.Ruleset;
+
+    const expansionWithSupernatural = {
+      _id: "test-expansion",
+      assets: {
+        collection: {
+          contents: { [supernaturalAsset._id]: supernaturalAsset },
+        },
+      },
+    } as unknown as Datasworn.Expansion;
+
+    // Without the expansion, the base package carries no supernatural tag.
+    const withoutExpansion = contentFilterPresetSource(
+      "starforged",
+      "starforged",
+      basePackage,
+    );
+    const filteredWithout = selectFilteredAssetCollectionMap(
+      assetCollectionMap,
+      { presetId: "no-supernatural" },
+      withoutExpansion,
+    );
+    // The preset is not offered (no supernatural tag in the base alone),
+    // so the supernatural asset stays.
+    expect(listedAssetIds(filteredWithout)).toContain(supernaturalAsset._id);
+
+    // With the expansion enabled, its supernatural tag offers the preset.
+    const withExpansion = contentFilterPresetSource(
+      "starforged",
+      "starforged",
+      basePackage,
+      [expansionWithSupernatural],
+    );
+    const filteredWith = selectFilteredAssetCollectionMap(
+      assetCollectionMap,
+      { presetId: "no-supernatural" },
+      withExpansion,
+    );
+    expect(listedAssetIds(filteredWith)).toEqual([plainAsset._id]);
+  });
+
   it("changes nothing for an empty or missing filter", () => {
     expect(
       selectFilteredAssetCollectionMap(assetCollectionMap, undefined),
