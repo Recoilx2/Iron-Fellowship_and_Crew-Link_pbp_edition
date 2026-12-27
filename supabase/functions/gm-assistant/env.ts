@@ -36,6 +36,13 @@ export interface GmAssistantEnv {
   anonKey: string;
   /** The site's own origin; the only origin CORS ever echoes. */
   siteUrl: string;
+  /**
+   * The web container's base URL inside the stack network (e.g.
+   * http://site:80); the server fetches built-in and config-file ruleset
+   * JSON from it (#405, decision #416). Blank means ruleset lookups are
+   * unavailable.
+   */
+  webContainerUrl?: string;
 }
 
 /**

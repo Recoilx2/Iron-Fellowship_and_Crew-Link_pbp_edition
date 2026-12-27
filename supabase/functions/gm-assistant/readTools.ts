@@ -1,23 +1,31 @@
 /**
- * The GM assistant's read tools (tickets #402 and #404, spec #251): the
- * model looks up the campaign's NPCs, locations, lore and notes itself,
- * reads the world's plot steps and random tables, and rolls a table's
- * die for prep, in the OpenAI-compatible tools format, through the
+ * The GM assistant's read tools (tickets #402, #404 and #405, spec
+ * #251): the model looks up the campaign's NPCs, locations, lore and
+ * notes itself, reads the world's plot steps and random tables, rolls a
+ * table's die for prep, and searches the campaign's ruleset moves and
+ * oracle tables, in the OpenAI-compatible tools format, through the
  * shared tool loop.
  *
- * Five tools: `search_campaign` finds items of one kind by name or
+ * Nine tools: `search_campaign` finds items of one kind by name or
  * title, `get_campaign_item` reads one item by kind and id,
  * `list_plot_steps` returns the world's plot steps in order with their
  * done flags, `get_random_table` lists the world's random tables or
- * reads one table's rows and ranges, and `roll_random_table` rolls a
- * table's die and returns the row it lands on (never posted to chat).
- * Every read goes through PostgREST with the GM's own JWT (never the
- * service role), so row-level security stays the gate, and every read
- * also names this campaign's id (notes) or its linked world's id (NPCs,
- * locations, lore, plot steps, random tables) in its filters: a GM who
- * runs several campaigns gets only this one's items, and an id from
- * another campaign reads as not found. A campaign with no world answers
- * the world kinds with a "no world linked" result; notes still work.
+ * reads one table's rows and ranges, `roll_random_table` rolls a
+ * table's die and returns the row it lands on (never posted to chat),
+ * `search_ruleset` finds ruleset moves and oracle tables by name,
+ * `get_ruleset_move` reads one move's text, `get_ruleset_oracle` reads
+ * one oracle table's rows and ranges, and `roll_ruleset_oracle` rolls
+ * an oracle table's die (never posted to chat). Every read goes through
+ * PostgREST with the GM's own JWT (never the service role), so
+ * row-level security stays the gate, and every read also names this
+ * campaign's id (notes) or its linked world's id (NPCs, locations,
+ * lore, plot steps, random tables) in its filters: a GM who runs
+ * several campaigns gets only this one's items, and an id from another
+ * campaign reads as not found. A campaign with no world answers the
+ * world kinds with a "no world linked" result; notes still work. The
+ * ruleset tools read the campaign's ruleset content (decision #416):
+ * built-in and config-file rulesets from the web container, user
+ * rulesets from the catalogue table; base ruleset only (decision #417).
  *
  * Later read tools extend `GM_READ_TOOLS`: each entry carries its
  * definition (whose description holds the tool's own guidance, so the
@@ -31,12 +39,22 @@ import type { ToolLoopTool } from "../_shared/ai/toolLoop.ts";
 import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
 import { checkRanges, readRandomTableRows } from "../shared/randomTableRanges.ts";
 import { yjsBase64ToPlainText } from "./yjsText.ts";
+import {
+  loadCampaignRulesetContent,
+  parseDieSize,
+  RulesetLoadFailed,
+  type RulesetContent,
+} from "./rulesetContent.ts";
 
 export const SEARCH_CAMPAIGN_TOOL_NAME = "search_campaign";
 export const GET_CAMPAIGN_ITEM_TOOL_NAME = "get_campaign_item";
 export const LIST_PLOT_STEPS_TOOL_NAME = "list_plot_steps";
 export const GET_RANDOM_TABLE_TOOL_NAME = "get_random_table";
 export const ROLL_RANDOM_TABLE_TOOL_NAME = "roll_random_table";
+export const SEARCH_RULESET_TOOL_NAME = "search_ruleset";
+export const GET_RULESET_MOVE_TOOL_NAME = "get_ruleset_move";
+export const GET_RULESET_ORACLE_TOOL_NAME = "get_ruleset_oracle";
+export const ROLL_RULESET_ORACLE_TOOL_NAME = "roll_ruleset_oracle";
 
 /** The kinds of item the read tools reach. */
 const KINDS = ["npc", "location", "lore", "note"] as const;
@@ -71,10 +89,12 @@ export interface GmReadTool {
   run: (session: GmReadToolSession, args: string) => Promise<string>;
 }
 
-/** A turn's context plus its lazily read, remembered world id. */
+/** A turn's context plus its lazily read, remembered world id and ruleset content. */
 export interface GmReadToolSession extends GmReadToolContext {
   /** The campaign's linked world id, or null when it has none. */
   worldId: () => Promise<string | null>;
+  /** The campaign's ruleset content, or null when it cannot be loaded. */
+  rulesetContent: () => Promise<RulesetContent | null>;
 }
 
 class ReadFailed extends Error {}
@@ -443,6 +463,119 @@ async function runRollRandomTable(session: GmReadToolSession, args: string): Pro
   }
 }
 
+// -- search_ruleset -----------------------------------------------------------
+
+const RULESET_UNAVAILABLE_MESSAGE =
+  "The campaign's ruleset content could not be loaded. Try again, or " +
+  "answer without it.";
+const RULESET_NOT_FOUND = JSON.stringify({
+  found: false,
+  message: "Not found in this campaign's ruleset.",
+});
+
+async function runSearchRuleset(session: GmReadToolSession, args: string): Promise<string> {
+  const parsed = parseArgs(args);
+  if (!parsed) return errorResult("The arguments were not a JSON object.");
+  const query =
+    typeof parsed.query === "string"
+      ? parsed.query.trim().slice(0, QUERY_MAX_CHARS)
+      : "";
+  const rawLimit =
+    typeof parsed.limit === "number" && Number.isFinite(parsed.limit)
+      ? Math.trunc(parsed.limit)
+      : SEARCH_DEFAULT_LIMIT;
+  const limit = Math.min(SEARCH_MAX_LIMIT, Math.max(1, rawLimit));
+  const content = await session.rulesetContent();
+  if (!content) return errorResult(RULESET_UNAVAILABLE_MESSAGE);
+  const needle = query.toLowerCase();
+  const matches = (name: string): boolean =>
+    !needle || name.toLowerCase().includes(needle);
+  const moves = content.moves
+    .filter((move) => matches(move.name))
+    .slice(0, limit)
+    .map((move) => ({ id: move.id, name: move.name, kind: "move" }));
+  const oracles = content.oracles
+    .filter((table) => matches(table.name))
+    .slice(0, limit)
+    .map((table) => ({ id: table.id, name: table.name, kind: "oracle_table" }));
+  return JSON.stringify({
+    count: moves.length + oracles.length,
+    results: [...moves, ...oracles],
+  });
+}
+
+// -- get_ruleset_move ---------------------------------------------------------
+
+async function runGetRulesetMove(session: GmReadToolSession, args: string): Promise<string> {
+  const parsed = parseArgs(args);
+  if (!parsed) return errorResult("The arguments were not a JSON object.");
+  const id = typeof parsed.id === "string" ? parsed.id.trim() : "";
+  if (!id) return errorResult('"id" must be a move id from a search result.');
+  const content = await session.rulesetContent();
+  if (!content) return errorResult(RULESET_UNAVAILABLE_MESSAGE);
+  const move = content.moves.find((entry) => entry.id === id);
+  if (!move) return RULESET_NOT_FOUND;
+  return JSON.stringify({
+    found: true,
+    id: move.id,
+    name: move.name,
+    text: move.text,
+  });
+}
+
+// -- get_ruleset_oracle -------------------------------------------------------
+
+async function runGetRulesetOracle(session: GmReadToolSession, args: string): Promise<string> {
+  const parsed = parseArgs(args);
+  if (!parsed) return errorResult("The arguments were not a JSON object.");
+  const id = typeof parsed.id === "string" ? parsed.id.trim() : "";
+  if (!id) return errorResult('"id" must be a table id from a search result.');
+  const content = await session.rulesetContent();
+  if (!content) return errorResult(RULESET_UNAVAILABLE_MESSAGE);
+  const table = content.oracles.find((entry) => entry.id === id);
+  if (!table) return RULESET_NOT_FOUND;
+  return JSON.stringify({
+    found: true,
+    id: table.id,
+    name: table.name,
+    dice: table.dice,
+    rows: table.rows.map((row) => ({
+      range: { low: row.low, high: row.high },
+      result: row.result,
+    })),
+  });
+}
+
+// -- roll_ruleset_oracle ------------------------------------------------------
+
+async function runRollRulesetOracle(session: GmReadToolSession, args: string): Promise<string> {
+  const parsed = parseArgs(args);
+  if (!parsed) return errorResult("The arguments were not a JSON object.");
+  const id = typeof parsed.id === "string" ? parsed.id.trim() : "";
+  if (!id) return errorResult('"id" must be a table id from a search result.');
+  const content = await session.rulesetContent();
+  if (!content) return errorResult(RULESET_UNAVAILABLE_MESSAGE);
+  const table = content.oracles.find((entry) => entry.id === id);
+  if (!table) return RULESET_NOT_FOUND;
+  const dieSize = parseDieSize(table.dice) ?? 100;
+  const roll = Math.floor(Math.random() * dieSize) + 1;
+  const landed = table.rows.find(
+    (row) => roll >= row.low && roll <= row.high,
+  );
+  if (!landed) {
+    return errorResult("No row of this table covers that roll.");
+  }
+  return JSON.stringify({
+    found: true,
+    id: table.id,
+    name: table.name,
+    die: dieSize,
+    roll,
+    range: { low: landed.low, high: landed.high },
+    result: landed.result,
+  });
+}
+
 // -- The tool list -----------------------------------------------------------
 
 const KIND_PARAMETER = {
@@ -569,6 +702,95 @@ export const GM_READ_TOOLS: readonly GmReadTool[] = [
     },
     run: runRollRandomTable,
   },
+  {
+    definition: {
+      name: SEARCH_RULESET_TOOL_NAME,
+      description:
+        "Search this campaign's ruleset for moves and oracle tables by " +
+        "name (leave the text out to list the first few). Returns ids, " +
+        "names and kinds: call get_ruleset_move or get_ruleset_oracle " +
+        "with an id to read the details. Use it when the GM asks about " +
+        "a rule, a move or an oracle table.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "Text to look for in names. Optional.",
+          },
+          limit: {
+            type: "integer",
+            minimum: 1,
+            maximum: SEARCH_MAX_LIMIT,
+            description: `How many results at most (default ${SEARCH_DEFAULT_LIMIT}).`,
+          },
+        },
+      },
+    },
+    run: runSearchRuleset,
+  },
+  {
+    definition: {
+      name: GET_RULESET_MOVE_TOOL_NAME,
+      description:
+        "Read one move of this campaign's ruleset by id (ids come from " +
+        "search_ruleset). Returns its name and complete rules text. Use " +
+        "it when the GM asks what a move does or how it works.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: {
+            type: "string",
+            description: "The move's id, exactly as a search result gave it.",
+          },
+        },
+        required: ["id"],
+      },
+    },
+    run: runGetRulesetMove,
+  },
+  {
+    definition: {
+      name: GET_RULESET_ORACLE_TOOL_NAME,
+      description:
+        "Read one oracle table of this campaign's ruleset by id (ids " +
+        "come from search_ruleset). Returns its rows and their roll " +
+        "ranges. Use it when the GM asks what an oracle table says or " +
+        "what results it can give.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: {
+            type: "string",
+            description: "The table's id, exactly as a search result gave it.",
+          },
+        },
+        required: ["id"],
+      },
+    },
+    run: runGetRulesetOracle,
+  },
+  {
+    definition: {
+      name: ROLL_RULESET_ORACLE_TOOL_NAME,
+      description:
+        "Roll the die of one oracle table of this campaign's ruleset " +
+        "(id from search_ruleset) and get the row the roll lands on, " +
+        "for prep. The roll is for the GM's eyes only: it never posts " +
+        "to chat. Use it when the GM asks to roll on an oracle table.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: {
+            type: "string",
+            description: "The table's id, exactly as a search result gave it.",
+          },
+        },
+        required: ["id"],
+      },
+    },
+    run: runRollRulesetOracle,
+  },
 ];
 
 /** The tools as the model request offers them. */
@@ -578,12 +800,13 @@ export function gmReadToolDefinitions(): UpstreamToolDefinition[] {
 
 /**
  * The tools for the shared tool loop, bound to one turn: the campaign's
- * world id is read once, on first use, and remembered for the turn. Each
- * call to a read tool makes the loop call the model again with the
- * result.
+ * world id and ruleset content are each read once, on first use, and
+ * remembered for the turn. Each call to a read tool makes the loop call
+ * the model again with the result.
  */
 export function gmReadLoopTools(context: GmReadToolContext): ToolLoopTool[] {
   let worldRead: Promise<string | null> | undefined;
+  let rulesetRead: Promise<RulesetContent | null> | undefined;
   const session: GmReadToolSession = {
     ...context,
     worldId: () => {
@@ -595,6 +818,18 @@ export function gmReadLoopTools(context: GmReadToolContext): ToolLoopTool[] {
         return typeof worldId === "string" && UUID_PATTERN.test(worldId) ? worldId : null;
       });
       return worldRead;
+    },
+    rulesetContent: () => {
+      rulesetRead ??= loadCampaignRulesetContent(
+        context.env,
+        context.callerToken,
+        context.campaignId,
+        context.fetchImpl,
+      ).catch((error: unknown) => {
+        if (error instanceof RulesetLoadFailed) return null;
+        throw error;
+      });
+      return rulesetRead;
     },
   };
   return GM_READ_TOOLS.map((tool) => ({
