@@ -1,20 +1,31 @@
 /** @vitest-environment jsdom */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTH_STATE } from "stores/auth/auth.slice.type";
 import { useSyncStore } from "../useSyncStore";
 
 const store = vi.hoisted(() => ({
   setCurrentWorldId: vi.fn(),
   setRuleset: vi.fn(async () => {}),
+  subscribePlotSteps: vi.fn(() => () => undefined),
+  getIsWorldGM: vi.fn(() => Promise.resolve(false)),
   state: {
-    worlds: {
-      currentWorld: {
-        setCurrentWorldId: () => {},
-        currentWorld: undefined as { settingKey: string } | undefined,
-      },
+    auth: { uid: "" as string, status: 0 as number },
+    campaigns: {
+      currentCampaign: { currentCampaign: undefined as unknown },
     },
     rules: { setRuleset: () => {} },
+    worlds: {
+      currentWorld: {
+        currentWorldId: undefined as string | undefined,
+        currentWorld: undefined as
+          | { settingKey: string; ownerIds: string[] }
+          | undefined,
+        currentWorldPlotSteps: { subscribe: () => () => undefined },
+        setCurrentWorldId: () => {},
+      },
+    },
   },
 }));
 
@@ -30,8 +41,11 @@ vi.mock("stores/world/currentWorld/lore/useListenToLoreDocuments", () => ({
 vi.mock("stores/world/currentWorld/npcs/useListenToNPCs", () => ({
   useListenToNPCs: () => {},
 }));
-vi.mock("stores/world/currentWorld/plotSteps/useListenToPlotSteps", () => ({
-  useListenToPlotSteps: () => {},
+// useListenToPlotSteps stays real: the gating under test (#685) lives in
+// it and in useSyncStore, and the store's subscribe below is the spy that
+// proves whether the listener started.
+vi.mock("api-calls/world/getIsWorldGM", () => ({
+  getIsWorldGM: store.getIsWorldGM,
 }));
 vi.mock("stores/store", () => ({
   useStore: (selector: (state: typeof store.state) => unknown) =>
@@ -40,6 +54,8 @@ vi.mock("stores/store", () => ({
 
 store.state.worlds.currentWorld.setCurrentWorldId = store.setCurrentWorldId;
 store.state.rules.setRuleset = store.setRuleset;
+store.state.worlds.currentWorld.currentWorldPlotSteps.subscribe =
+  store.subscribePlotSteps;
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -49,6 +65,49 @@ function SyncProbe() {
   useSyncStore();
   return null;
 }
+
+async function renderProbe() {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(<SyncProbe />);
+    // Flush the fetched GM check and the re-render it schedules.
+    for (let i = 0; i < 10; i += 1) {
+      await Promise.resolve();
+    }
+  });
+  return { root, container };
+}
+
+function unmountProbe(root: ReturnType<typeof createRoot>, container: HTMLElement) {
+  act(() => root.unmount());
+  container.remove();
+}
+
+/** A signed-in viewer of world-1, with the world document loaded. */
+function signInViewer(uid: string, ownerIds: string[]) {
+  store.state.auth.uid = uid;
+  store.state.auth.status = AUTH_STATE.AUTHENTICATED;
+  store.state.worlds.currentWorld.currentWorldId = "world-1";
+  store.state.worlds.currentWorld.currentWorld = {
+    settingKey: "classic",
+    ownerIds,
+  };
+}
+
+beforeEach(() => {
+  store.setCurrentWorldId.mockClear();
+  store.setRuleset.mockClear();
+  store.subscribePlotSteps.mockClear();
+  store.getIsWorldGM.mockClear();
+  store.getIsWorldGM.mockImplementation(() => Promise.resolve(false));
+  store.state.auth.uid = "";
+  store.state.auth.status = AUTH_STATE.LOADING;
+  store.state.campaigns.currentCampaign.currentCampaign = undefined;
+  store.state.worlds.currentWorld.currentWorldId = undefined;
+  store.state.worlds.currentWorld.currentWorld = undefined;
+});
 
 describe("WorldSheetPage useSyncStore", () => {
   it("loads the profile matching the world's setting key", () => {
@@ -60,6 +119,7 @@ describe("WorldSheetPage useSyncStore", () => {
     // profile (decision #297): the store loads its ruleset by setting key.
     store.state.worlds.currentWorld.currentWorld = {
       settingKey: "the_forge",
+      ownerIds: [],
     };
     act(() => root.render(<SyncProbe />));
     expect(store.setRuleset).toHaveBeenCalledWith("starforged");
@@ -67,11 +127,64 @@ describe("WorldSheetPage useSyncStore", () => {
     store.setRuleset.mockClear();
     store.state.worlds.currentWorld.currentWorld = {
       settingKey: "ironlands",
+      ownerIds: [],
     };
     act(() => root.render(<SyncProbe />));
     expect(store.setRuleset).toHaveBeenCalledWith("classic");
 
     act(() => root.unmount());
     container.remove();
+  });
+
+  it("never starts the plot steps listener for a player (#685)", async () => {
+    signInViewer("player-1", ["owner-1"]);
+
+    const { root, container } = await renderProbe();
+
+    // The page still answers the GM question -- through the fetched
+    // linked-campaign check -- but the answer starts no listener: no
+    // denied GM-topic join and no reads of the GM-only table.
+    expect(store.getIsWorldGM).toHaveBeenCalledWith("world-1", "player-1");
+    expect(store.subscribePlotSteps).not.toHaveBeenCalled();
+
+    unmountProbe(root, container);
+  });
+
+  it("starts the plot steps listener for the world's owner without the fetched check (#685)", async () => {
+    signInViewer("owner-1", ["owner-1"]);
+
+    const { root, container } = await renderProbe();
+
+    expect(store.getIsWorldGM).not.toHaveBeenCalled();
+    expect(store.subscribePlotSteps).toHaveBeenCalledWith("world-1");
+
+    unmountProbe(root, container);
+  });
+
+  it("starts the plot steps listener for a linked-campaign GM once the fetched check lands (#685)", async () => {
+    signInViewer("gm-1", ["owner-1"]);
+    store.getIsWorldGM.mockImplementation(() => Promise.resolve(true));
+
+    const { root, container } = await renderProbe();
+
+    expect(store.getIsWorldGM).toHaveBeenCalledWith("world-1", "gm-1");
+    expect(store.subscribePlotSteps).toHaveBeenCalledWith("world-1");
+
+    unmountProbe(root, container);
+  });
+
+  it("starts the plot steps listener for a GM of the loaded campaign without the fetched check (#685)", async () => {
+    signInViewer("gm-2", ["owner-1"]);
+    store.state.campaigns.currentCampaign.currentCampaign = {
+      worldId: "world-1",
+      gmIds: ["gm-2"],
+    };
+
+    const { root, container } = await renderProbe();
+
+    expect(store.getIsWorldGM).not.toHaveBeenCalled();
+    expect(store.subscribePlotSteps).toHaveBeenCalledWith("world-1");
+
+    unmountProbe(root, container);
   });
 });
