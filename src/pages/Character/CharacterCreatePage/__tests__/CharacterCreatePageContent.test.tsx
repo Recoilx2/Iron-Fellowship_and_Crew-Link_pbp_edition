@@ -37,8 +37,14 @@ vi.mock("components/shared/Layout", () => ({
 vi.mock("../hooks/useSyncHomebrewContent", () => ({
   useSyncHomebrewContent: () => {},
 }));
+const characterDetailsProps = vi.hoisted(() => ({
+  current: null as { campaignId?: string } | null,
+}));
 vi.mock("../components/CharacterDetails", () => ({
-  CharacterDetails: () => <div>details-form</div>,
+  CharacterDetails: (props: { campaignId?: string }) => {
+    characterDetailsProps.current = props;
+    return <div>details-form</div>;
+  },
 }));
 vi.mock("../components/ExpansionsAndHomebrew", async () => {
   // Register the expansion map the way the real section does, so a test
@@ -180,6 +186,7 @@ describe("CharacterCreatePageContent", () => {
     state.rules.loadedRulesetId = "classic";
     state.rules.rulesetLoadError = undefined;
     searchParams.current = "campaignId=campaign-1";
+    characterDetailsProps.current = null;
     vi.clearAllMocks();
   });
 
@@ -245,6 +252,18 @@ describe("CharacterCreatePageContent", () => {
       expect(createButton?.disabled).toBe(false);
     });
 
+    it("passes the campaign id to CharacterDetails so name rolls use its content filter (#681)", async () => {
+      state.rules.loadedRulesetId = "starforged";
+      const view = renderPage();
+      await settle();
+
+      expect(view.textContent).toContain("details-form");
+      // The create page opened from a campaign passes that campaign's id
+      // down, so the name roll's filter comes from the campaign in the
+      // URL, not the (unset) current campaign (#681).
+      expect(characterDetailsProps.current?.campaignId).toBe("campaign-1");
+    });
+
     it("shows a failure and a retry when the campaign's ruleset load fails", async () => {
       setRuleset.mockRejectedValueOnce(new Error("ruleset load failed"));
 
@@ -287,6 +306,26 @@ describe("CharacterCreatePageContent", () => {
   });
 
   describe("on its own (a lone character)", () => {
+    it("passes no campaign id to CharacterDetails for a lone character (#681)", async () => {
+      searchParams.current = "";
+      listRulesets.mockResolvedValue([
+        {
+          id: "classic",
+          name: "Ironsworn",
+          source: "built-in",
+          hasRow: true,
+          creator: null,
+        },
+      ]);
+      state.rules.loadedRulesetId = "classic";
+
+      const view = renderPage();
+      await settle();
+
+      expect(view.textContent).toContain("details-form");
+      expect(characterDetailsProps.current?.campaignId).toBeUndefined();
+    });
+
     it("offers the catalogue rulesets for a lone character and loads the pick (#302)", async () => {
       searchParams.current = "";
       listRulesets.mockResolvedValue([

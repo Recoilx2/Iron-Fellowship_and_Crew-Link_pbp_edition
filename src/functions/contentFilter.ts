@@ -575,10 +575,7 @@ export function presetsFor(
   const found = new Set<string>();
   collectMarkedTags(ruleset, found);
   const offered: string[] = [];
-  if (
-    found.has("sundered_isles.recommended") ||
-    found.has("starforged.recommended")
-  ) {
+  if (found.has("sundered_isles.recommended")) {
     offered.push("recommended-for-sundered-isles");
   }
   if (

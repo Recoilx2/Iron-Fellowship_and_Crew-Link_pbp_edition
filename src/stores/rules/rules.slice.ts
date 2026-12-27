@@ -176,6 +176,7 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
       IdParser.tree = resolved.tree;
 
       set((store) => {
+        store.rules.expansionPackages = expansions.map((e) => e.package);
         store.rules.progressTracks = resolved.progressTracks;
         store.rules.oracleMaps = resolved.oracleMaps;
         store.rules.rootOracleCollectionIds = resolved.rootOracleCollectionIds;

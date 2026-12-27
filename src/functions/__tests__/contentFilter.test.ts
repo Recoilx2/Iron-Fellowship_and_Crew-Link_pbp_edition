@@ -244,6 +244,29 @@ describe("content filter presets", () => {
     ]);
   });
 
+  it("offers recommended-for-sundered-isles only where its lines' tag is marked", () => {
+    // The preset's lines test sundered_isles.recommended alone (#681):
+    // content carrying only starforged.recommended must not offer it,
+    // or the preset would be offered where it changes nothing.
+    const starforgedRecommendedOnly = {
+      _id: "invented",
+      assets: {
+        collection: {
+          contents: {
+            asset: {
+              _id: "asset:sundered_isles/path/shipwright",
+              type: "asset",
+              tags: { starforged: { recommended: true } },
+            } as ContentFilterItem,
+          },
+        },
+      },
+    };
+    expect(
+      presetsFor(starforgedRecommendedOnly).map((preset) => preset.id),
+    ).toEqual([]);
+  });
+
   it("lets supplied untagged content override a known package id", () => {
     // A bare id names a package whose tags are inventoried, but once
     // content is supplied its own tags decide: none marked, no presets.
