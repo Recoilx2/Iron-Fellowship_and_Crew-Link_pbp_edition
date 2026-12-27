@@ -302,14 +302,21 @@ describe("runToolLoop", () => {
     expect(model.callCount).toBe(1);
   });
 
-  it("stops after maxCalls model calls with the stopped note appended", async () => {
+  it("with two scripted tools, stops after 8 model calls with the stopped note appended", async () => {
+    // The stand-in model calls both tools on every reply, so it would go
+    // on forever; the loop must stop at the eighth model call.
     const model = makeStandInModel([
       {
         content: ["Step."],
-        toolCalls: [{ name: "read_document", arguments: "{\"piece\":0}" }],
+        toolCalls: [
+          { name: "read_document", arguments: "{\"piece\":0}" },
+          { name: "look_up_rule", arguments: "{\"term\":\"momentum\"}" },
+        ],
       },
     ]);
     const initialUpstream = await model.fetchNext([]);
+    const readRuns: string[] = [];
+    const lookUpRuns: string[] = [];
     const { options } = makeOptions({
       fetchNext: model.fetchNext,
       initialUpstream,
@@ -317,16 +324,37 @@ describe("runToolLoop", () => {
         {
           name: "read_document",
           continuesLoop: true,
-          run: async () => "piece text",
+          run: async (args) => {
+            readRuns.push(args);
+            return "piece text";
+          },
+        },
+        {
+          name: "look_up_rule",
+          continuesLoop: true,
+          run: async (args) => {
+            lookUpRuns.push(args);
+            return "rule text";
+          },
         },
       ],
     });
     const result = await runToolLoop(options);
-    // The model called read_document every time; the loop ran all 8 calls
-    // and stopped with the note on the eighth.
     expect(model.callCount).toBe(MAX_CALLS);
     expect(result.finishedNaturally).toBe(true);
+    expect(result.failureDetail).toBe("");
     expect(result.reply).toBe("Step.".repeat(MAX_CALLS) + "\n\n" + STOPPED);
+    // Both tools ran for each of the first seven replies; the eighth
+    // reply's calls are not run, as a ninth model call would be needed.
+    expect(readRuns).toHaveLength(MAX_CALLS - 1);
+    expect(lookUpRuns).toHaveLength(MAX_CALLS - 1);
+    // Results went back in call order: read_document first, then look_up_rule.
+    const toolMessages = result.messages.filter((m) => m.role === "tool");
+    expect(toolMessages).toHaveLength(2 * (MAX_CALLS - 1));
+    expect(toolMessages.slice(0, 2).map((m) => m.content)).toEqual([
+      "piece text",
+      "rule text",
+    ]);
   });
 
   it("reports a failed follow-up call as a failure detail", async () => {
