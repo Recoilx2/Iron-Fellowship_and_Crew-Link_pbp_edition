@@ -4,18 +4,14 @@ import {
   DialogContent,
   Stack,
   TextField,
+  Typography,
 } from "@mui/material";
 import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithCloseButton";
 import { MarkdownEditor } from "components/shared/RichTextEditor/MarkdownEditor";
 import { convertIdPart } from "functions/dataswornIdEncoder";
 import { useState } from "react";
 import { Controller, SubmitHandler, useForm } from "react-hook-form";
-import { useStore } from "stores/store";
-import {
-  GenericHomebrewMove,
-  MoveType,
-  HomebrewMoveDocument,
-} from "api-calls/homebrew/moves/moves/_homebrewMove.type";
+import { MoveType } from "api-calls/homebrew/moves/moves/_homebrewMove.type";
 import { MoveAutocomplete } from "../MoveAutocomplete";
 import { MoveTypeInput } from "./MoveTypeInput";
 import { MoveTypeFieldWrapper } from "./MoveTypeFieldWrapper";
@@ -23,148 +19,53 @@ import { LegacyTrackAutocomplete } from "../../RulesSection/LegacyTracks/LegacyT
 import { ConditionMeterAutocomplete } from "../../RulesSection/ConditionMeters/ConditionMeterAutocomplete";
 import { StatAutocomplete } from "../../RulesSection/Stats/StatAutocomplete";
 import { ProgressTrackSelect } from "./ProgressTrackSelect";
+import type { MoveFormChoices, MoveFormDraft } from "./MoveFormTypes";
 
-export interface MoveFormDialogProps {
-  homebrewId: string;
-  categoryId: string;
-  existingMoveId?: string;
-  onClose: () => void;
+export interface MoveDialogFormProps {
+  /** The move being edited, or undefined to add a new one. */
+  draft?: MoveFormDraft;
+  /** The choices the pickers offer. */
+  choices: MoveFormChoices;
+  /** Ids of moves that already exist, for the duplicate-label check. */
+  existingMoveIds?: string[];
+  /** Resolves when the move is stored, rejects with a refusal the form shows. */
+  onSave: (draft: MoveFormDraft) => Promise<void>;
+  onCancel: () => void;
 }
 
-export interface Form {
-  label: string;
-  text: string;
-  replacesId?: string;
-  type: MoveType;
-  stats?: string[];
-  conditionMeters?: string[];
-  assetControls?: string[];
-  progressRollCategory?: string;
-  specialTracks?: string[];
-}
-
-export function MoveDialogForm(props: MoveFormDialogProps) {
-  const { homebrewId, categoryId, existingMoveId, onClose } = props;
-
-  const moves = useStore(
-    (store) => store.homebrew.collections[homebrewId]?.moves?.data ?? {}
-  );
-
-  const existingMove = existingMoveId ? moves[existingMoveId] : undefined;
+export function MoveDialogForm(props: MoveDialogFormProps) {
+  const { draft, choices, existingMoveIds, onSave, onCancel } = props;
 
   const [loading, setLoading] = useState(false);
+  const [refusal, setRefusal] = useState<string>();
 
   const {
     register,
     handleSubmit,
     formState: { errors, touchedFields, disabled },
     control,
-  } = useForm<Form>({
+  } = useForm<MoveFormDraft>({
     disabled: loading,
-    defaultValues: existingMove
-      ? {
-          label: existingMove.label,
-          text: existingMove.text,
-          replacesId: existingMove.replacesId ?? undefined,
-          type: existingMove.type,
-          stats:
-            existingMove.type === MoveType.ActionRoll
-              ? existingMove.stats
-              : undefined,
-          conditionMeters:
-            existingMove.type === MoveType.ActionRoll
-              ? existingMove.conditionMeters
-              : undefined,
-          assetControls:
-            existingMove.type === MoveType.ActionRoll
-              ? existingMove.assetControls
-              : undefined,
-          progressRollCategory:
-            existingMove.type === MoveType.ProgressRoll
-              ? existingMove.category
-              : undefined,
-          specialTracks:
-            existingMove.type === MoveType.SpecialTrack
-              ? existingMove.specialTracks
-              : undefined,
-        }
-      : {},
+    defaultValues: draft ?? {},
   });
 
-  const createMove = useStore((store) => store.homebrew.createMove);
-  const updateMove = useStore((store) => store.homebrew.updateMove);
-
-  const onSubmit: SubmitHandler<Form> = (values) => {
+  const onSubmit: SubmitHandler<MoveFormDraft> = async (values) => {
     setLoading(true);
-
-    let move: HomebrewMoveDocument;
-    const genericMove: GenericHomebrewMove = {
-      collectionId: homebrewId,
-      categoryId: categoryId,
-      label: values.label,
-      text: values.text,
-      type: values.type,
-    };
-
-    genericMove.replacesId = values.replacesId ?? null;
-
-    if (genericMove.type === MoveType.NoRoll) {
-      move = {
-        ...genericMove,
-        type: MoveType.NoRoll,
-      };
-    }
-    if (genericMove.type === MoveType.ActionRoll) {
-      move = {
-        ...genericMove,
-        type: MoveType.ActionRoll,
-        stats: values.stats ?? [],
-        conditionMeters: values.conditionMeters ?? [],
-        assetControls: values.assetControls ?? [],
-      };
-    } else if (genericMove.type === MoveType.ProgressRoll) {
-      if (values.progressRollCategory) {
-        move = {
-          ...genericMove,
-          type: MoveType.ProgressRoll,
-          category: values.progressRollCategory,
-        };
-      } else {
-        throw new Error("Move had no progress category associated.");
-      }
-    } else {
-      move = {
-        ...genericMove,
-        type: MoveType.SpecialTrack,
-        specialTracks: values.specialTracks ?? [],
-      };
-    }
-
-    if (existingMoveId) {
-      updateMove(existingMoveId, move)
-        .then(() => {
-          setLoading(false);
-          onClose();
-        })
-        .catch(() => {
-          setLoading(false);
-        });
-    } else {
-      createMove(move)
-        .then(() => {
-          setLoading(false);
-          onClose();
-        })
-        .catch(() => {
-          setLoading(false);
-        });
+    setRefusal(undefined);
+    try {
+      await onSave(values);
+      onCancel();
+    } catch (e) {
+      setRefusal(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
     <>
-      <DialogTitleWithCloseButton onClose={onClose}>
-        {existingMove ? `Edit ${existingMove.label}` : "Create Move"}
+      <DialogTitleWithCloseButton onClose={onCancel}>
+        {draft ? `Edit ${draft.label}` : "Create Move"}
       </DialogTitleWithCloseButton>
       <form onSubmit={handleSubmit(onSubmit)}>
         <DialogContent>
@@ -184,10 +85,10 @@ export function MoveDialogForm(props: MoveFormDialogProps) {
                 ...register("label", {
                   required: "This field is required.",
                   validate: (value) => {
-                    if (!existingMoveId && value) {
+                    if (!draft && value) {
                       try {
                         const id = convertIdPart(value);
-                        if (moves[id]) {
+                        if (existingMoveIds?.includes(id)) {
                           return `You already have a move with id ${id}. Please try a different label.`;
                         }
                       } catch (e) {
@@ -222,6 +123,7 @@ export function MoveDialogForm(props: MoveFormDialogProps) {
                   disabled={disabled}
                   helperText={"Replaces an existing move with this one."}
                   showOriginalMoveName
+                  options={choices.moves}
                 />
               )}
             />
@@ -239,6 +141,7 @@ export function MoveDialogForm(props: MoveFormDialogProps) {
                     onChange={(ids) => field.onChange(ids)}
                     onBlur={field.onBlur}
                     disabled={disabled}
+                    options={choices.stats}
                   />
                 )}
               />
@@ -251,6 +154,7 @@ export function MoveDialogForm(props: MoveFormDialogProps) {
                     onChange={(ids) => field.onChange(ids)}
                     onBlur={field.onBlur}
                     disabled={disabled}
+                    options={choices.conditionMeters}
                   />
                 )}
               />
@@ -271,6 +175,7 @@ export function MoveDialogForm(props: MoveFormDialogProps) {
                     helperText={
                       "Progress Track Categories you would like to roll against"
                     }
+                    options={choices.progressTrackCategories}
                   />
                 )}
               />
@@ -290,17 +195,23 @@ export function MoveDialogForm(props: MoveFormDialogProps) {
                     onBlur={field.onBlur}
                     disabled={disabled}
                     helperText={"Legacy Tracks you would like to roll against"}
+                    options={choices.specialTracks}
                   />
                 )}
               />
             </MoveTypeFieldWrapper>
+            {refusal && (
+              <Typography role="alert" color="error" variant="body2">
+                {refusal}
+              </Typography>
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button type={"reset"} color={"inherit"} onClick={onClose}>
+          <Button type={"reset"} color={"inherit"} onClick={onCancel}>
             Cancel
           </Button>
-          <Button type={"submit"} variant={"contained"} onClick={() => {}}>
+          <Button type={"submit"} variant={"contained"} disabled={loading}>
             Save
           </Button>
         </DialogActions>
