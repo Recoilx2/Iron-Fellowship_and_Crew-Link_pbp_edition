@@ -43,8 +43,9 @@ test.describe("world item notes", () => {
     gm = await createPerson(config, "e2e-world-notes-gm");
     player = await createPerson(config, "e2e-world-notes-player");
     people = [gm, player];
-    // Guided by default: the GM is the world owner and writes the NPC's
-    // public notes; the joined player reads those same notes.
+    // Guided by default: the founder is the campaign's GM (#699) and the
+    // world owner, and writes the NPC's public notes; the joined player
+    // reads those same notes.
     campaignId = await createCampaignAs(gm, campaignName);
     await joinCampaignAs(player, campaignId);
 
@@ -105,7 +106,10 @@ test.describe("world item notes", () => {
     await sections.getByRole("tab", { name: "NPCs", exact: true }).click();
     await expect(page.getByText(npcName)).toBeVisible();
     await page.getByText(npcName).first().click();
-    const editor = page.getByRole("textbox", { name: "Note text" });
+    // A GM sees two note editors, both labelled "Note text": the GM-only
+    // notes first, the public notes last. A player sees only the public
+    // notes. The public notes are therefore always the last editor.
+    const editor = page.getByRole("textbox", { name: "Note text" }).last();
     await expect(editor).toBeVisible();
     return editor;
   }
