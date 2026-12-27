@@ -1,15 +1,18 @@
 /**
- * Unit tests for the random table range check (#366).
+ * Unit tests for the random table range check (#366) and the shared row
+ * guard (#404).
  *
  * Seam: `checkRanges` over invented tables — the table in, `{ ok: true }`
- * or `{ problem }` naming the first range problem out. What this catches:
- * a full d100 and a full d6 accepted, a table with no die size checked
- * against a d100, and a gap, an overlap and a range past the die size
- * each named. What it misses: anything about storing or rolling tables.
+ * or `{ problem }` naming the first range problem out; `readRandomTableRows`
+ * over invented stored `rows` values — the rows out, or null when misshapen.
+ * What this catches: a full d100 and a full d6 accepted, a table with no die
+ * size checked against a d100, and a gap, an overlap and a range past the die
+ * size each named; well-shaped rows read and non-array or misshapen rows
+ * refused. What it misses: anything about storing or rolling tables.
  */
 import { describe, expect, it } from "vitest";
 
-import { checkRanges } from "./randomTableRanges";
+import { checkRanges, readRandomTableRows } from "./randomTableRanges";
 
 describe("checkRanges", () => {
   it("accepts a full d100 table", () => {
@@ -86,5 +89,32 @@ describe("checkRanges", () => {
       expect(result.problem).toMatch(/past/i);
       expect(result.problem).toContain("6");
     }
+  });
+});
+
+describe("readRandomTableRows", () => {
+  it("reads well-shaped rows", () => {
+    expect(
+      readRandomTableRows([
+        { low: 1, high: 2, result: "Low" },
+        { low: 3, high: 6, result: "High" },
+      ])
+    ).toEqual([
+      { low: 1, high: 2, result: "Low" },
+      { low: 3, high: 6, result: "High" },
+    ]);
+  });
+
+  it("refuses a value that is not an array of rows", () => {
+    expect(readRandomTableRows(null)).toBeNull();
+    expect(readRandomTableRows("rows")).toBeNull();
+    expect(readRandomTableRows({ low: 1 })).toBeNull();
+  });
+
+  it("refuses a misshapen row", () => {
+    expect(readRandomTableRows([{ low: "1", high: 6, result: "Bad" }])).toBeNull();
+    expect(readRandomTableRows([{ low: 1, high: 6 }])).toBeNull();
+    expect(readRandomTableRows([null])).toBeNull();
+    expect(readRandomTableRows([])).toEqual([]);
   });
 });
