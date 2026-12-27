@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { getSupabaseClient } from "config/supabase.config";
 import {
   PLAYSET_IMAGES_BUCKET,
   deletePlaysetImageFolder,
@@ -17,23 +16,13 @@ import {
   type LivePerson,
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
+import {
+  insertPlaysetAs,
+  signSingletonInAs,
+  signSingletonOut,
+} from "api-calls/testing/playsetLiveHarness";
 
 const config = liveStackConfig();
-
-// The playset images calls read through the data-layer singleton, so the
-// live calls below sign that client in as the acting person, as the
-// app's signed-in client would.
-async function signSingletonInAs(person: LivePerson): Promise<void> {
-  const { error } = await getSupabaseClient().auth.signInWithPassword({
-    email: person.email,
-    password: person.password,
-  });
-  if (error) throw error;
-}
-
-async function signSingletonOut(): Promise<void> {
-  await getSupabaseClient().auth.signOut();
-}
 
 function png(name = "harbour.png"): File {
   return new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], name, {
@@ -106,20 +95,9 @@ describe.skipIf(!config)("playset images", () => {
     people = [];
   });
 
-  async function createPlaysetAs(creator: LivePerson): Promise<string> {
-    const { data, error } = await creator.client
-      .from("playsets")
-      .insert({ name: "Imaged Playset", creator: creator.userId })
-      .select("id")
-      .single();
-    expect(error).toBeNull();
-    playsetIds.push(data!.id);
-    return data!.id;
-  }
-
   it("lets the creator upload, list, read and delete an image under their playset's folder", { timeout: 60000 }, async () => {
     const creator = track(await createPerson(cfg, "creator"));
-    const playsetId = await createPlaysetAs(creator);
+    const playsetId = await insertPlaysetAs(creator, "Imaged Playset", playsetIds);
     const itemId = crypto.randomUUID();
 
     await signSingletonInAs(creator);
@@ -153,7 +131,7 @@ describe.skipIf(!config)("playset images", () => {
   it("keeps another signed-in user from reading or uploading under the creator's folder", { timeout: 60000 }, async () => {
     const creator = track(await createPerson(cfg, "creator"));
     const outsider = track(await createPerson(cfg, "outsider"));
-    const playsetId = await createPlaysetAs(creator);
+    const playsetId = await insertPlaysetAs(creator, "Imaged Playset", playsetIds);
     const itemId = crypto.randomUUID();
 
     await signSingletonInAs(creator);

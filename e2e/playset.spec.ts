@@ -19,15 +19,26 @@ import {
  * Nothing here may skip: setup throws without a running stack copy.
  */
 
+/** Creates a playset through the UI as the signed-in creator and returns its id. */
+async function createPlaysetThroughUi(
+  page: import("@playwright/test").Page,
+  playsetName: string
+): Promise<string> {
+  await page.getByLabel("Playset name").fill(playsetName);
+  await page.getByRole("button", { name: "Create playset" }).click();
+  await page.getByRole("link", { name: playsetName }).click();
+  await expect(page).toHaveURL(/\/playsets\/[^/]+$/);
+  const playsetId = page.url().split("/").pop() ?? "";
+  expect(playsetId.length).toBeGreaterThan(0);
+  return playsetId;
+}
+
 test.describe("playset page", () => {
   let config: StackConfig;
   let creator: E2EPerson;
   let otherPerson: E2EPerson;
-  let playsetId: string;
   const stamp = Date.now();
-  const playsetName = `E2E Playset Page ${stamp}`;
-  const descriptionText = `E2E description ${stamp}`;
-  const introductionText = `E2E introduction opening ${stamp}`;
+  const createdPlaysetNames: string[] = [];
   const creatorTag = "e2e-playset-creator";
   const otherTag = "e2e-playset-other";
 
@@ -39,10 +50,12 @@ test.describe("playset page", () => {
 
   test.afterAll(async () => {
     if (config) {
-      await adminClient(config)
-        .from("playsets")
-        .delete()
-        .eq("name", playsetName);
+      for (const name of createdPlaysetNames) {
+        await adminClient(config)
+          .from("playsets")
+          .delete()
+          .eq("name", name);
+      }
     }
     if (creator) {
       await deletePerson(config, creator.userId).catch(() => {});
@@ -55,15 +68,13 @@ test.describe("playset page", () => {
   test("the creator opens the playset from the list, writes its description and introduction, and they survive a reload", async ({
     page,
   }) => {
+    const playsetName = `E2E Playset Page Edit ${stamp}`;
+    const descriptionText = `E2E description ${stamp}`;
+    const introductionText = `E2E introduction opening ${stamp}`;
+    createdPlaysetNames.push(playsetName);
+
     await signInAs(page, config, creator, "/playsets");
-
-    await page.getByLabel("Playset name").fill(playsetName);
-    await page.getByRole("button", { name: "Create playset" }).click();
-
-    await page.getByRole("link", { name: playsetName }).click();
-    await expect(page).toHaveURL(/\/playsets\/[^/]+$/);
-    playsetId = page.url().split("/").pop() ?? "";
-    expect(playsetId.length).toBeGreaterThan(0);
+    const playsetId = await createPlaysetThroughUi(page, playsetName);
 
     // The creator edits the name in the header itself.
     await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
@@ -108,6 +119,26 @@ test.describe("playset page", () => {
   test("another signed-in user reads the playset with no edit or delete controls", async ({
     page,
   }) => {
+    const playsetName = `E2E Playset Page Read ${stamp}`;
+    const descriptionText = `E2E description read ${stamp}`;
+    const introductionText = `E2E introduction read ${stamp}`;
+    createdPlaysetNames.push(playsetName);
+
+    // The creator makes the playset and writes its description and
+    // introduction through the API, so this test stands alone.
+    const { data: playset, error } = await creator.client
+      .from("playsets")
+      .insert({
+        name: playsetName,
+        creator: creator.userId,
+        description: descriptionText,
+        introduction: introductionText,
+      })
+      .select("id")
+      .single();
+    if (error) throw error;
+    const playsetId = playset.id;
+
     await signInAs(page, config, otherPerson, `/playsets/${playsetId}`);
 
     await expect(
@@ -129,7 +160,11 @@ test.describe("playset page", () => {
   test("the creator deletes the playset and it leaves the list", async ({
     page,
   }) => {
-    await signInAs(page, config, creator, `/playsets/${playsetId}`);
+    const playsetName = `E2E Playset Page Delete ${stamp}`;
+    createdPlaysetNames.push(playsetName);
+
+    await signInAs(page, config, creator, "/playsets");
+    const playsetId = await createPlaysetThroughUi(page, playsetName);
 
     await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
     await page.getByRole("button", { name: "Delete playset" }).click();
