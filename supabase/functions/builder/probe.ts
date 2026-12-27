@@ -10,7 +10,7 @@
  *
  * Run it with plain Node (Node 24 strips the types):
  *
- *   node supabase/functions/builder/probe.ts [--playset]
+ *   node supabase/functions/builder/probe.ts [--playset] [--preflight]
  *
  * By default the model is the stand-in below and nothing leaves the
  * process. The real model is called only when `PAID_RUN` is set to
@@ -40,6 +40,14 @@
  * model to be one the server config marks as taking images
  * (`GM_ASSISTANT_IMAGE_MODELS`), as a ticked image only ever travels
  * to such a model (#382).
+ *
+ * `--preflight` (ticket #704, retro of #674 and #676) is the free check
+ * to run before a paid run is approved: with the same environment a
+ * paid run reads (`GM_ASSISTANT_ENDPOINT` and its siblings), it checks
+ * the endpoint, key and model settings are present — printing the
+ * endpoint's host and the model name, never the key — then makes one
+ * minimal call to the model and exits 0 only when it answers (a 429
+ * answer says rate limited). It never sets or needs `PAID_RUN`.
  */
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -49,6 +57,11 @@ import type { BuilderEnv, UpstreamFetch } from "./env.ts";
 import type { RulesetChange } from "../shared/rulesetChanges.ts";
 import type { PlaysetProposal } from "../shared/playsetProposals.ts";
 import { mintRs256, testJwks } from "../gm-assistant/testTokens.ts";
+import { errorName } from "../_shared/ai/http.ts";
+import {
+  endpointHostOf,
+  parseAllowedModels,
+} from "../_shared/ai/upstream.ts";
 
 const CREATOR_ID = "11111111-1111-4111-8111-111111111111";
 const CONVERSATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -1027,6 +1040,102 @@ export async function runPlaysetProbe(
   };
 }
 
+/** What the preflight checked and called (#704): host and model, never the key. */
+export interface PreflightResult {
+  /** The endpoint's host, as printed; never userinfo, path, query or key. */
+  host: string;
+  /** The model the one minimal call went to. */
+  model: string;
+}
+
+export interface PreflightOptions {
+  /**
+   * Settings overrides (tests inject the stand-in's); defaults to the
+   * same environment a paid run reads.
+   */
+  env?: Partial<BuilderEnv>;
+  /** The fetch the one model call goes through (tests inject a stand-in). */
+  realFetch?: UpstreamFetch;
+}
+
+/**
+ * The free preflight (#704, retro of #674 and #676): with the same
+ * environment a paid run reads, checks the endpoint, key and model
+ * settings are present, then makes one minimal call to the model and
+ * resolves only when it answers. It never reads or needs `PAID_RUN` —
+ * the one tiny call proves a paid run's wiring and rate limit hold, so
+ * an approval is asked for only after this passes. Throws naming the
+ * missing setting, or the answer that refused the call (a 429 says rate
+ * limited), when the preflight fails.
+ */
+export async function runPreflight(
+  options: PreflightOptions = {},
+): Promise<PreflightResult> {
+  // The same environment assembly a paid run uses (probeEnv's paid
+  // branch, overrides last); the preflight reads only its upstream
+  // settings and never the paid switch itself.
+  const env = probeEnv(true, "", options.env);
+  const endpoint = (env.endpoint ?? "").trim();
+  const apiKey = (env.apiKey ?? "").trim();
+  const allowedModels = env.allowedModels ?? "";
+  if (!endpoint) {
+    throw new Error(
+      "probe preflight failed: GM_ASSISTANT_ENDPOINT is not set",
+    );
+  }
+  if (!apiKey) {
+    throw new Error("probe preflight failed: GM_ASSISTANT_API_KEY is not set");
+  }
+  const model = parseAllowedModels(allowedModels)?.[0];
+  if (!model) {
+    throw new Error(
+      "probe preflight failed: GM_ASSISTANT_ALLOWED_MODELS is not set",
+    );
+  }
+  const host = endpointHostOf(endpoint);
+  if (!host) {
+    throw new Error(
+      "probe preflight failed: GM_ASSISTANT_ENDPOINT is not a valid URL",
+    );
+  }
+  let response: Response;
+  try {
+    response = await (options.realFetch ?? fetch)(
+      `${endpoint.replace(/\/+$/, "")}/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "user", content: "Reply with the single word OK." },
+          ],
+          max_tokens: 8,
+          stream: false,
+        }),
+      },
+    );
+  } catch (error) {
+    throw new Error(
+      `probe preflight failed: the call to ${host} failed (${errorName(error)})`,
+    );
+  }
+  if (response.status === 429) {
+    throw new Error(
+      `probe preflight failed: rate limited: ${host} answered 429 for model ${model}`,
+    );
+  }
+  if (!response.ok) {
+    throw new Error(
+      `probe preflight failed: ${host} answered status ${response.status} for model ${model}`,
+    );
+  }
+  return { host, model };
+}
+
 function formatResult(result: BuilderProbeResult): string {
   const lines = [
     `Builder probe (${result.mode}): PASS`,
@@ -1065,7 +1174,8 @@ function formatPlaysetResult(result: PlaysetProbeResult): string {
 }
 
 // The command-line entry: `node supabase/functions/builder/probe.ts
-// [--playset]`. Importing the module (the test suite) runs nothing.
+// [--playset] [--preflight]`. Importing the module (the test suite) runs
+// nothing.
 const invokedDirectly = ((): boolean => {
   const entry = process.argv[1];
   if (!entry) return false;
@@ -1077,16 +1187,32 @@ const invokedDirectly = ((): boolean => {
 })();
 
 if (invokedDirectly) {
-  const run = process.argv.includes("--playset")
-    ? runPlaysetProbe().then((result) => formatPlaysetResult(result))
-    : runBuilderProbe().then((result) => formatResult(result));
-  run
-    .then((text) => {
-      process.stdout.write(`${text}\n`);
-    })
-    .catch((error: unknown) => {
-      const detail = error instanceof Error ? error.message : String(error);
-      process.stderr.write(`Builder probe: FAIL ${detail}\n`);
-      process.exitCode = 1;
-    });
+  if (process.argv.includes("--preflight")) {
+    runPreflight()
+      .then((result) => {
+        process.stdout.write(
+          `Builder probe preflight: PASS\n` +
+            `Endpoint host: ${result.host}\n` +
+            `Model: ${result.model}\n`,
+        );
+      })
+      .catch((error: unknown) => {
+        const detail = error instanceof Error ? error.message : String(error);
+        process.stderr.write(`Builder probe preflight: FAIL ${detail}\n`);
+        process.exitCode = 1;
+      });
+  } else {
+    const run = process.argv.includes("--playset")
+      ? runPlaysetProbe().then((result) => formatPlaysetResult(result))
+      : runBuilderProbe().then((result) => formatResult(result));
+    run
+      .then((text) => {
+        process.stdout.write(`${text}\n`);
+      })
+      .catch((error: unknown) => {
+        const detail = error instanceof Error ? error.message : String(error);
+        process.stderr.write(`Builder probe: FAIL ${detail}\n`);
+        process.exitCode = 1;
+      });
+  }
 }

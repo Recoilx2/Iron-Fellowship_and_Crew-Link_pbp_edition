@@ -7,15 +7,19 @@
  * calls a real model. What this catches: the probe drives the builder
  * handler end to end (ticked document read in pieces, a checked
  * `propose_change` oracle-table proposal back), and the real endpoint
- * is touched only when `PAID_RUN` is set.
+ * is touched only when `PAID_RUN` is set. The preflight tests (#704)
+ * sit at the same fetch boundary — the stand-in endpoint injected as
+ * `realFetch` — plus the plain-node CLI for the exit code.
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { runBuilderProbe, runPlaysetProbe } from "./probe";
+import { runBuilderProbe, runPlaysetProbe, runPreflight } from "./probe";
 import { checkPlaysetProposalArguments } from "./proposals";
 
 const EXPECTED_WEATHER_ROWS = [
@@ -529,4 +533,169 @@ describe("paid run #693's real-model playset proposals (#694)", () => {
       ["Mooring Rings", "The Lamp", "Tide-Flags", "Waterline"].sort(),
     );
   });
+});
+
+/** Runs the probe CLI once as a plain node script, capturing its exit. */
+function runProbeCli(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [fileURLToPath(new URL("./probe.ts", import.meta.url)), ...args],
+      { env, timeout: 20000 },
+      (error, stdout, stderr) => {
+        if (error && typeof error.code === "string") {
+          reject(error);
+          return;
+        }
+        resolve({
+          status: error
+            ? typeof error.code === "number"
+              ? error.code
+              : null
+            : 0,
+          stdout,
+          stderr,
+        });
+      },
+    );
+  });
+}
+
+/**
+ * A local stand-in endpoint for the CLI tests: answers `status` with
+ * `body` on POST /chat/completions, 404 anywhere else, so a CLI that
+ * called the wrong path fails its test.
+ */
+async function withStandInEndpoint(
+  status: number,
+  body: unknown,
+  run: (endpoint: string) => Promise<void>,
+): Promise<void> {
+  const server = createServer((req, res) => {
+    if (req.method === "POST" && req.url === "/chat/completions") {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(body));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) =>
+    server.listen(0, "127.0.0.1", resolve),
+  );
+  try {
+    const { port } = server.address() as AddressInfo;
+    await run(`http://127.0.0.1:${port}`);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+/** The env a CLI preflight run gets: the stand-in settings, no PAID_RUN. */
+function standInCliEnv(endpoint: string | null): NodeJS.ProcessEnv {
+  const env = {
+    ...process.env,
+    GM_ASSISTANT_API_KEY: "stand-in-key",
+    GM_ASSISTANT_ALLOWED_MODELS: "stand-in-model",
+  };
+  if (endpoint === null) {
+    delete env.GM_ASSISTANT_ENDPOINT;
+  } else {
+    env.GM_ASSISTANT_ENDPOINT = endpoint;
+  }
+  delete env.PAID_RUN;
+  return env;
+}
+
+describe("builder probe preflight (#704)", () => {
+  const standInSettings = {
+    endpoint: "https://stand-in.test",
+    apiKey: "stand-in-key",
+    allowedModels: "stand-in-model",
+  };
+
+  it("fails naming the missing setting when the endpoint is not configured", async () => {
+    // Every setting missing: the endpoint is checked first, so its name
+    // is the one reported.
+    await expect(
+      runPreflight({
+        env: { endpoint: "", apiKey: "", allowedModels: "" },
+      }),
+    ).rejects.toThrow(/GM_ASSISTANT_ENDPOINT/);
+  });
+
+  it("fails saying rate limited when the stand-in answers 429", async () => {
+    const realFetch = vi.fn(
+      async () => new Response("slow down", { status: 429 }),
+    );
+
+    await expect(
+      runPreflight({ env: standInSettings, realFetch }),
+    ).rejects.toThrow(/rate limited/);
+    // One minimal call, no more.
+    expect(realFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes when the stand-in answers, reporting the host and model name and never the key", async () => {
+    // The preflight never reads the paid switch: the same call passes
+    // with PAID_RUN set, still against the injected stand-in.
+    vi.stubEnv("PAID_RUN", "1");
+    const calls: string[] = [];
+    const realFetch = vi.fn(async (input: string | URL | Request) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      calls.push(url);
+      return Response.json({
+        choices: [{ message: { role: "assistant", content: "OK" } }],
+      });
+    });
+
+    const result = await runPreflight({ env: standInSettings, realFetch });
+
+    expect(result).toEqual({
+      host: "stand-in.test",
+      model: "stand-in-model",
+    });
+    expect(calls).toEqual(["https://stand-in.test/chat/completions"]);
+    // The key travels upstream as the bearer token only; what the
+    // preflight reports never carries it.
+    expect(JSON.stringify(result)).not.toContain("stand-in-key");
+  });
+
+  it("exits 1 naming the missing setting as a plain node script, without PAID_RUN", async () => {
+    const result = await runProbeCli(["--preflight"], standInCliEnv(null));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("GM_ASSISTANT_ENDPOINT");
+  }, 30000);
+
+  it("exits 1 saying rate limited as a plain node script when the stand-in answers 429", async () => {
+    await withStandInEndpoint(429, { error: "rate limited" }, async (endpoint) => {
+      const result = await runProbeCli(["--preflight"], standInCliEnv(endpoint));
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/rate limited/);
+    });
+  }, 30000);
+
+  it("exits 0 as a plain node script when the stand-in answers, printing the host and model name and never the key", async () => {
+    await withStandInEndpoint(
+      200,
+      { choices: [{ message: { role: "assistant", content: "OK" } }] },
+      async (endpoint) => {
+        const result = await runProbeCli(["--preflight"], standInCliEnv(endpoint));
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain("Builder probe preflight: PASS");
+        expect(result.stdout).toContain(`Endpoint host: ${new URL(endpoint).host}`);
+        expect(result.stdout).toContain("Model: stand-in-model");
+        // The key travels upstream as the bearer token only; nothing the
+        // CLI prints carries it.
+        expect(result.stdout + result.stderr).not.toContain("stand-in-key");
+      },
+    );
+  }, 30000);
 });
