@@ -272,6 +272,35 @@ function isStringArray(value: unknown): value is string[] {
   );
 }
 
+/** A record whose values are all true or false, as character bonds are. */
+function isBooleanRecord(value: unknown): value is Record<string, boolean> {
+  return (
+    isRecord(value) &&
+    Object.values(value).every((item) => typeof item === "boolean")
+  );
+}
+
+/** Null or a record whose values are all text, as a location's fields are. */
+function isStringRecordOrNull(
+  value: unknown
+): value is Record<string, string> | null {
+  return (
+    value === null ||
+    (isRecord(value) &&
+      Object.values(value).every((item) => typeof item === "string"))
+  );
+}
+
+/** Null or a record whose cells are all objects, as a hex map is. */
+function isMapRecordOrNull(
+  value: unknown
+): value is Record<string, Record<string, unknown>> | null {
+  return (
+    value === null ||
+    (isRecord(value) && Object.values(value).every((cell) => isRecord(cell)))
+  );
+}
+
 /** Reads one playset_locations row, or undefined when it is not shaped like one. */
 export function readPlaysetLocationRow(
   value: unknown
@@ -309,10 +338,10 @@ export function readPlaysetLocationRow(
     !isStringArray(image_filenames) ||
     !isRecordOrNull(icon) ||
     typeof shared_with_players !== "boolean" ||
-    !isRecord(character_bonds) ||
+    !isBooleanRecord(character_bonds) ||
     !isStringOrNull(type) ||
-    !isRecordOrNull(fields) ||
-    !isRecordOrNull(map) ||
+    !isStringRecordOrNull(fields) ||
+    !isMapRecordOrNull(map) ||
     !isNumberOrNull(map_rows) ||
     !isNumberOrNull(map_cols) ||
     !isNumberOrNull(map_hex_size) ||
@@ -333,10 +362,10 @@ export function readPlaysetLocationRow(
     image_filenames,
     icon,
     shared_with_players,
-    character_bonds: character_bonds as Record<string, boolean>,
+    character_bonds,
     type,
-    fields: fields as Record<string, string> | null,
-    map: map as Record<string, Record<string, unknown>> | null,
+    fields,
+    map,
     map_rows,
     map_cols,
     map_hex_size,
@@ -360,7 +389,7 @@ export function readPlaysetLocationGMDetailsRow(
     value;
   if (
     typeof location_id !== "string" ||
-    !isRecordOrNull(fields) ||
+    !isStringRecordOrNull(fields) ||
     !isStringOrNull(descriptor) ||
     !isStringOrNull(trouble) ||
     !isStringOrNull(location_features) ||
@@ -370,7 +399,7 @@ export function readPlaysetLocationGMDetailsRow(
   }
   return {
     location_id,
-    fields: fields as Record<string, string> | null,
+    fields,
     descriptor,
     trouble,
     location_features,
@@ -562,8 +591,8 @@ export function readPlaysetNPCRow(
     !isStringOrNull(pronouns) ||
     !isStringOrNull(species) ||
     !isStringOrNull(last_location_id) ||
-    !isRecord(character_connections) ||
-    !isRecord(character_bonds) ||
+    !isBooleanRecord(character_connections) ||
+    !isBooleanRecord(character_bonds) ||
     !isNumberRecord(character_bond_progress) ||
     !isStringOrNull(rank) ||
     !isStringOrNull(callsign) ||
@@ -583,8 +612,8 @@ export function readPlaysetNPCRow(
     pronouns,
     species,
     last_location_id,
-    character_connections: character_connections as Record<string, boolean>,
-    character_bonds: character_bonds as Record<string, boolean>,
+    character_connections,
+    character_bonds,
     character_bond_progress,
     rank,
     callsign,
