@@ -202,8 +202,12 @@ test.describe("gm assistant options screen", () => {
       ).toHaveValue(FAKE_THIRD_MODEL);
 
       // The next message uses the chosen chat model: the fake upstream
-      // records the model each chat request carries.
-      await gmPage.getByRole("tab", { name: "Chat" }).click();
+      // records the model each chat request carries. The panel's own Chat
+      // tab, not the campaign screen's tab of the same name.
+      await gmPage
+        .getByTestId("assistant-dock")
+        .getByRole("tab", { name: "Chat" })
+        .click();
       await gmPage.getByRole("button", { name: "New conversation" }).click();
       await gmPage
         .getByPlaceholder(/Ask the assistant/)
