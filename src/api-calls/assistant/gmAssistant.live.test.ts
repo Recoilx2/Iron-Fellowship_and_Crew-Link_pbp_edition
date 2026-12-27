@@ -110,6 +110,10 @@ describe.skipIf(!config)("gm assistant server function", () => {
       GM_ASSISTANT_ENDPOINT: fake.containerUrl,
       GM_ASSISTANT_API_KEY: TEST_API_KEY,
       GM_ASSISTANT_ALLOWED_MODELS: ALLOW_LIST,
+      // One allowed model marked as taking images (#382), so the models
+      // route's image-capable mark (#411) is proven through the real
+      // Deno wiring, not only in the handler unit tests.
+      GM_ASSISTANT_IMAGE_MODELS: FAKE_OTHER_MODEL,
       // The prompt names the campaign's ruleset from the catalogue
       // (ticket #292), and the stack configures the functions server
       // with no site-wide system setting at all (ticket #295).
@@ -325,7 +329,7 @@ describe.skipIf(!config)("gm assistant server function", () => {
     expect(JSON.parse(models.text)).toMatchObject({ code: "UNAUTHORIZED" });
   });
 
-  it("filters the model list by the allow-list with context sizes", { timeout: 120000 }, async () => {
+  it("filters the model list by the allow-list with context sizes and the image mark", { timeout: 120000 }, async () => {
     await ensureConfigured();
     const { gm, campaignId } = await setUpCampaign();
     const token = await personToken(gm);
@@ -335,8 +339,9 @@ describe.skipIf(!config)("gm assistant server function", () => {
       // Host and port only: the fake upstream's address, nothing else.
       endpointHost: new URL(fake?.containerUrl ?? "").host,
       models: [
-        { id: FAKE_CHAT_MODEL, context_tokens: 4096 },
-        { id: FAKE_OTHER_MODEL, context_tokens: 8192 },
+        { id: FAKE_CHAT_MODEL, context_tokens: 4096, supports_images: false },
+        // The server config marks this one as taking images (#382, #411).
+        { id: FAKE_OTHER_MODEL, context_tokens: 8192, supports_images: true },
       ],
     });
   });
@@ -550,6 +555,8 @@ describe.skipIf(!config)("gm assistant server function", () => {
             { id: dmId, postCount: 5 },
           ],
         },
+        approvalMode: "explicit",
+        visionModel: null,
       });
       await signOut();
     }
@@ -654,6 +661,8 @@ describe.skipIf(!config)("gm assistant server function", () => {
           notes: [noteId],
           channels: [{ id: channelId, postCount: 5 }],
         },
+        approvalMode: "explicit",
+        visionModel: null,
       });
       const conversationId = await createConversation({ campaignId, title: "Outline work" });
       await signOut();

@@ -148,6 +148,8 @@ describe.skipIf(!config)("gm assistant data layer end to end", () => {
         notes: [],
         channels: [{ id: "channel-1", postCount: 5 }],
       },
+      approvalMode: "explicit",
+      visionModel: null,
     });
     await expect(
       fetchAssistantSettings({ campaignId })
@@ -244,6 +246,8 @@ describe.skipIf(!config)("gm assistant data layer end to end", () => {
         notes: [],
         channels: [],
       },
+      approvalMode: "explicit",
+      visionModel: null,
     });
     await signOut();
 
