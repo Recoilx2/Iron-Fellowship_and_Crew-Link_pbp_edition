@@ -1,5 +1,6 @@
 import { Alert, Box, Button, Typography } from "@mui/material";
 import { useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { saveAs } from "file-saver";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
@@ -26,10 +27,16 @@ import { constructHomebrewEditorPath } from "pages/Homebrew/routes";
 import { CreateExpansionDialog } from "pages/Homebrew/CreateExpansionDialog/CreateExpansionDialog";
 import { RulesetPanel } from "pages/Rulesets/RulesetPage/RulesetPanel";
 import { PanelRow, type PanelRowAction } from "./PanelRow";
+import { CopyRulesetDialog } from "components/features/rulesets/CopyRulesetDialog";
+import { NewRulesetDialog } from "components/features/rulesets/NewRulesetDialog";
+import { DropTarget } from "components/shared/DropTarget";
 import { PageLoadingBar } from "components/shared/PageLoadingBar";
 import { useLoadCreatorDocuments, useLoadList } from "hooks/useLoadList";
 import { useStore } from "stores/store";
-import { logError } from "functions/errorReference";
+import { logError, shownReference } from "functions/errorReference";
+
+/** The import picker's own accept attribute, shared with the drop target. */
+const RULESET_FILE_ACCEPT = "application/json,.json";
 
 const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
   "built-in": "Built-in",
@@ -54,7 +61,10 @@ const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
  *
  * Any ruleset copies to a new user ruleset the caller created (#314):
  * the copy loads through the catalogue, so built-in and config-file
- * rulesets copy too. Only the creator sees a ruleset's Open builder
+ * rulesets copy too. Copy on a row asks for the new ruleset's name,
+ * filled in as "Copy of <name>", and New ruleset (#735) asks which
+ * ruleset to start from and a name; either opens the new ruleset's page.
+ * Only the creator sees a ruleset's Open builder
  * action, linking to its builder page.
  *
  * Any ruleset exports to a file (#289) through the catalogue load and
@@ -62,7 +72,9 @@ const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
  * ruleset they created, or over a ruleset they created -- the file
  * parses (and, over, its Datasworn id matches the ruleset's current
  * one, #305) before anything is saved, and a refusal names the first
- * problem on this page.
+ * problem on this page. Import as new ruleset also takes a dropped file
+ * through the shared drop target, with the picker's own type and size
+ * checks (#735).
  */
 export function RulesetsPage() {
   const uid = useStore((store) => store.auth.uid);
@@ -84,7 +96,15 @@ export function RulesetsPage() {
   const [inUseRulesetId, setInUseRulesetId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
-  const [copyingId, setCopyingId] = useState<string | null>(null);
+  const navigate = useNavigate();
+  // The ruleset a row's Copy asks a name for; kept while the dialog
+  // fades out so its title does not flash empty.
+  const [copyTarget, setCopyTarget] = useState<RulesetCatalogueEntry | null>(
+    null
+  );
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [newRulesetOpen, setNewRulesetOpen] = useState(false);
+  const [dialogFailure, setDialogFailure] = useState<string | undefined>();
   const [fileError, setFileError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [createExpansionOpen, setCreateExpansionOpen] = useState(false);
@@ -147,41 +167,53 @@ export function RulesetsPage() {
     }
   };
 
-  const handleCopy = async (entry: RulesetCatalogueEntry) => {
+  /**
+   * Copies a ruleset under the chosen name and opens the new ruleset's
+   * page. A failure sets `dialogFailure` (generic, with its "ref:" code)
+   * and rethrows so the dialog stays open to retry.
+   */
+  const copyAs = async (
+    entry: RulesetCatalogueEntry,
+    name: string,
+    verb: "copy" | "create"
+  ) => {
+    setDialogFailure(undefined);
+    try {
+      if (!uid) {
+        throw new Error("Copying a ruleset needs a signed-in user.");
+      }
+      const loaded = await loadRuleset(entry.id);
+      const copyId = await copyRuleset({
+        creator: uid,
+        sourceName: loaded.name,
+        package: loaded.package,
+        settings: loaded.settings,
+        // copied_from references a rulesets row, so a source with no
+        // row yet (a config-file ruleset the table has not caught up
+        // with) copies with it null rather than failing the insert.
+        copiedFrom: entry.hasRow ? entry.id : null,
+        name,
+      });
+      setCopyOpen(false);
+      setNewRulesetOpen(false);
+      navigate(constructRulesetPath(copyId));
+    } catch (e) {
+      setDialogFailure(
+        `Failed to ${verb} ruleset. (ref: ${shownReference(e)})`
+      );
+      throw e;
+    }
+  };
+
+  const openCopyDialog = (entry: RulesetCatalogueEntry) => {
     setFileError(null);
     if (!uid) {
       setFileError("Sign in to copy a ruleset.");
       return;
     }
-    setCopyingId(entry.id);
-    try {
-      let loaded;
-      try {
-        loaded = await loadRuleset(entry.id);
-      } catch (e) {
-        logError("RulesetsPage", e);
-        setFileError(`Could not copy ${entry.name}.`);
-        return;
-      }
-      try {
-        await copyRuleset({
-          creator: uid,
-          sourceName: loaded.name,
-          package: loaded.package,
-          settings: loaded.settings,
-          // copied_from references a rulesets row, so a source with no
-          // row yet (a config-file ruleset the table has not caught up
-          // with) copies with it null rather than failing the insert.
-          copiedFrom: entry.hasRow ? entry.id : null,
-        });
-      } catch {
-        // The copy call already showed the generic failure message.
-        return;
-      }
-      await loadEntries();
-    } finally {
-      setCopyingId(null);
-    }
+    setDialogFailure(undefined);
+    setCopyTarget(entry);
+    setCopyOpen(true);
   };
 
   const openImportPicker = (target: RulesetCatalogueEntry | null) => {
@@ -248,6 +280,16 @@ export function RulesetsPage() {
     }
   };
 
+  // A dropped file goes down the same path a picked one does, as a new
+  // ruleset, never over one.
+  const handleDroppedFile = (file: File) => {
+    if (importing) {
+      return;
+    }
+    importTargetRef.current = null;
+    void handleImportFile(file);
+  };
+
   if (entries === null) {
     return <PageLoadingBar />;
   }
@@ -277,8 +319,7 @@ export function RulesetsPage() {
         key: "copy",
         label: "Copy",
         ariaLabel: `Copy ${entry.name}`,
-        disabled: copyingId === entry.id,
-        onClick: () => void handleCopy(entry),
+        onClick: () => openCopyDialog(entry),
       },
       {
         key: "export",
@@ -352,15 +393,61 @@ export function RulesetsPage() {
             {fileError}
           </Alert>
         )}
-        <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 2 }}>
-          <Button
-            variant={"outlined"}
-            aria-label={"Import as new ruleset"}
-            disabled={importing}
-            onClick={() => openImportPicker(null)}
+        <Box
+          sx={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "flex-start",
+            justifyContent: { sm: "space-between" },
+            gap: 2,
+            mb: 2,
+          }}
+        >
+          <Typography color={"text.secondary"} sx={{ flex: "1 1 20rem" }}>
+            Start a ruleset from any you can see, or bring one in from a file.
+          </Typography>
+          <Box
+            sx={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "flex-start",
+              gap: 1,
+              width: { xs: "100%", sm: "auto" },
+            }}
           >
-            Import as new ruleset
-          </Button>
+            <Button
+              variant={"contained"}
+              onClick={() => {
+                setFileError(null);
+                setDialogFailure(undefined);
+                setNewRulesetOpen(true);
+              }}
+            >
+              New ruleset
+            </Button>
+            <DropTarget
+              accept={RULESET_FILE_ACCEPT}
+              maxSizeBytes={RULESET_FILE_MAX_BYTES}
+              maxSizeLabel={"25 MB"}
+              acceptDescription={"a ruleset file (.json)"}
+              subjectNoun={"file"}
+              onFile={handleDroppedFile}
+              onActivate={() => {
+                if (!importing) {
+                  openImportPicker(null);
+                }
+              }}
+              label={"Import a ruleset file"}
+            >
+              <Button
+                variant={"outlined"}
+                aria-label={"Import as new ruleset"}
+                disabled={importing}
+              >
+                Import as new ruleset
+              </Button>
+            </DropTarget>
+          </Box>
         </Box>
         <input
           ref={fileInputRef}
@@ -437,6 +524,23 @@ export function RulesetsPage() {
             </Box>
           )}
         </RulesetPanel>
+        <NewRulesetDialog
+          open={newRulesetOpen}
+          entries={entries}
+          uid={uid ?? null}
+          onCreate={(source, name) => copyAs(source, name, "create")}
+          onClose={() => setNewRulesetOpen(false)}
+          failureText={dialogFailure}
+        />
+        <CopyRulesetDialog
+          open={copyOpen}
+          sourceName={copyTarget?.name ?? ""}
+          onCopy={(name) =>
+            copyTarget ? copyAs(copyTarget, name, "copy") : Promise.resolve()
+          }
+          onClose={() => setCopyOpen(false)}
+          failureText={dialogFailure}
+        />
         <CreateExpansionDialog
           open={createExpansionOpen}
           onClose={() => setCreateExpansionOpen(false)}
