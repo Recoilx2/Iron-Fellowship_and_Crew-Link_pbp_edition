@@ -2509,6 +2509,34 @@ describe("builder chat playset proposals (#378)", () => {
     expect(messageSaves(calls)).toHaveLength(0);
   });
 
+  it("answers a failed playset items read with a generic message and a reference, naming no detail", async () => {
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      playsetLocationsStatus: 503,
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Set up the vale.",
+        targetKind: "playset",
+      }),
+    );
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as {
+      code: string;
+      message: string;
+      ref: string;
+    };
+    expect(body.code).toBe("UPSTREAM_ERROR");
+    expect(body.message).toBe("The builder request failed.");
+    expect(body.ref).toMatch(/^[0-9A-Z]{6}$/);
+    expect(JSON.stringify(body)).not.toContain("playset_locations");
+    expect(JSON.stringify(body)).not.toContain("503");
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
   it("lists no line for a blank item name and none yet for an empty kind", () => {
     const summary = buildPlaysetSummary(
       { id: PLAYSET_ID, name: "Sunken Vale" },

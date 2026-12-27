@@ -55,14 +55,17 @@ import { pathToFileURL } from "node:url";
 import { createBuilderHandler } from "./handler.ts";
 import type { BuilderEnv, UpstreamFetch } from "./env.ts";
 import type { RulesetChange } from "../shared/rulesetChanges.ts";
-import type { PlaysetProposal } from "../shared/playsetProposals.ts";
+import {
+  checkPlaysetProposal,
+  type PlaysetProposal,
+} from "../shared/playsetProposals.ts";
 import { mintRs256, testJwks } from "../gm-assistant/testTokens.ts";
 import { errorName } from "../_shared/ai/http.ts";
 import {
   endpointHostOf,
   parseAllowedModels,
 } from "../_shared/ai/upstream.ts";
-import { DOCUMENT_PIECE_CHARS } from "./protocol.ts";
+import { DOCUMENT_PIECE_CHARS, type BuilderTargetKind } from "./protocol.ts";
 import { generateBookSizedDocument } from "./probe-fixtures/playset/bookSizedDocument.ts";
 
 const CREATOR_ID = "11111111-1111-4111-8111-111111111111";
@@ -660,7 +663,7 @@ function bookSizedStandInChatResponse(messages: unknown[]): Response {
 
 /** What the probe's fake database holds for one target (ruleset or playset). */
 interface ProbeTarget {
-  kind: "ruleset" | "playset";
+  kind: BuilderTargetKind;
   documentPath: string;
   documentText: string;
   /** The stand-in model's chat answer for this target. */
@@ -897,7 +900,6 @@ interface ProbeTurnOutcome {
   proposals: unknown[];
   /** The problem named by every invalid proposal that came back. */
   problems: string[];
-  capture: UsageCapture;
 }
 
 /**
@@ -961,7 +963,7 @@ async function runProbeTurn(args: {
       );
     }
   }
-  return { replyText, proposals, problems, capture: args.capture };
+  return { replyText, proposals, problems };
 }
 
 /**
@@ -1087,9 +1089,10 @@ export async function runPlaysetProbe(
     },
     capture,
   });
-  const proposals = outcome.proposals.filter(
-    (change): change is PlaysetProposal => isRecord(change),
-  );
+  const proposals = outcome.proposals.flatMap((change) => {
+    const checked = checkPlaysetProposal(change);
+    return "proposal" in checked ? [checked.proposal] : [];
+  });
   const npcProposal = proposals.find(
     (proposal): proposal is Extract<PlaysetProposal, { kind: "npc" }> =>
       proposal.kind === "npc",
@@ -1294,31 +1297,24 @@ export async function runBookSizedProbe(
   };
 }
 
-function formatResult(result: BuilderProbeResult): string {
+/**
+ * One probe result as the command line prints it: the pass line named
+ * by its `label`, the model, the reply, the proposal lines the caller
+ * adds, and the endpoint's reported token use.
+ */
+function formatProbeResult(
+  label: string,
+  result: Pick<
+    BuilderProbeResult,
+    "model" | "replyText" | "usageReports" | "usageTotals"
+  >,
+  proposalLines: string[],
+): string {
   const lines = [
-    `Builder probe (${result.mode}): PASS`,
+    `Builder probe (${label}): PASS`,
     `Model: ${result.model ?? "unknown"}`,
     `Reply: ${result.replyText}`,
-    `Proposal: ${JSON.stringify(result.proposal)}`,
-  ];
-  if (result.usageReports.length > 0) {
-    lines.push(
-      `Token use reported by the endpoint: ${JSON.stringify(result.usageTotals)}`,
-      `Per model call: ${JSON.stringify(result.usageReports)}`,
-    );
-  } else {
-    lines.push("Token use reported by the endpoint: not reported");
-  }
-  return lines.join("\n");
-}
-
-function formatPlaysetResult(result: PlaysetProbeResult): string {
-  const lines = [
-    `Builder probe (playset, ${result.mode}): PASS`,
-    `Model: ${result.model ?? "unknown"}`,
-    `Reply: ${result.replyText}`,
-    `NPC proposal: ${JSON.stringify(result.npcProposal)}`,
-    `Location proposal: ${JSON.stringify(result.locationProposal)}`,
+    ...proposalLines,
   ];
   if (result.usageReports.length > 0) {
     lines.push(
@@ -1361,8 +1357,17 @@ if (invokedDirectly) {
       });
   } else {
     const run = process.argv.includes("--playset")
-      ? runPlaysetProbe().then((result) => formatPlaysetResult(result))
-      : runBuilderProbe().then((result) => formatResult(result));
+      ? runPlaysetProbe().then((result) =>
+          formatProbeResult(`playset, ${result.mode}`, result, [
+            `NPC proposal: ${JSON.stringify(result.npcProposal)}`,
+            `Location proposal: ${JSON.stringify(result.locationProposal)}`,
+          ]),
+        )
+      : runBuilderProbe().then((result) =>
+          formatProbeResult(result.mode, result, [
+            `Proposal: ${JSON.stringify(result.proposal)}`,
+          ]),
+        );
     run
       .then((text) => {
         process.stdout.write(`${text}\n`);
