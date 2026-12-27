@@ -293,4 +293,136 @@ describe("PlaysetProposalEditForm", () => {
       introduction: "The tide towns settle their debts at dusk.",
     });
   });
+
+  it("adds a row to a random table and saves the rows as edited (#683)", async () => {
+    const { view, onSave } = renderForm({
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [{ low: 1, high: 6, result: "Calm" }],
+    });
+
+    // Add a row, splitting the single range into two.
+    const addButton = [...view.querySelectorAll("button")].find(
+      (entry) => entry.getAttribute("aria-label") === "Add random table row"
+    );
+    expect(addButton).toBeDefined();
+    act(() => {
+      addButton!.click();
+    });
+
+    setFieldValue(fieldByLabel(view, "Row 1 high"), "3");
+    setFieldValue(fieldByLabel(view, "Row 2 low"), "4");
+    setFieldValue(fieldByLabel(view, "Row 2 high"), "6");
+    setFieldValue(fieldByLabel(view, "Row 2 result"), "Storm");
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onSave).toHaveBeenCalledWith({
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [
+        { low: 1, high: 3, result: "Calm" },
+        { low: 4, high: 6, result: "Storm" },
+      ],
+    });
+  });
+
+  it("removes a row from a random table and saves the rows as edited (#683)", async () => {
+    const { view, onSave } = renderForm({
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [
+        { low: 1, high: 3, result: "Calm" },
+        { low: 4, high: 6, result: "Storm" },
+      ],
+    });
+
+    const removeButton = [...view.querySelectorAll("button")].find(
+      (entry) => entry.getAttribute("aria-label") === "Remove row 2"
+    );
+    expect(removeButton).toBeDefined();
+    act(() => {
+      removeButton!.click();
+    });
+
+    // With row 2 gone, face 4-6 is uncovered: the save is refused.
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(view.textContent).toContain("Gap in ranges");
+
+    // Extend row 1 to cover the whole die, then save.
+    setFieldValue(fieldByLabel(view, "Row 1 high"), "6");
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onSave).toHaveBeenCalledWith({
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [{ low: 1, high: 6, result: "Calm" }],
+    });
+  });
+
+  it("leaves an unset die size unset when saving without entering one (#683)", async () => {
+    const onSave = vi.fn(async () => undefined);
+    const { view } = renderForm(
+      {
+        kind: "random-table",
+        name: "Harbour weather",
+        rows: [{ low: 1, high: 100, result: "Calm" }],
+      },
+      onSave
+    );
+
+    // The die size field starts empty (not pre-filled with 100).
+    const dieField = fieldByLabel(view, "Die size") as HTMLInputElement | null;
+    expect(dieField?.value).toBe("");
+
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // Saved without a dieSize key: the proposal leaves it unset.
+    expect(onSave).toHaveBeenCalledWith({
+      kind: "random-table",
+      name: "Harbour weather",
+      rows: [{ low: 1, high: 100, result: "Calm" }],
+    });
+    const saved = (onSave.mock.calls as unknown as Array<
+      [Record<string, unknown>]
+    >)[0][0];
+    expect("dieSize" in saved).toBe(false);
+  });
+
+  it("saves a die size the creator enters (#683)", async () => {
+    const { view, onSave } = renderForm({
+      kind: "random-table",
+      name: "Harbour weather",
+      rows: [{ low: 1, high: 6, result: "Calm" }],
+    });
+
+    setFieldValue(fieldByLabel(view, "Die size"), "6");
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onSave).toHaveBeenCalledWith({
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [{ low: 1, high: 6, result: "Calm" }],
+    });
+  });
 });

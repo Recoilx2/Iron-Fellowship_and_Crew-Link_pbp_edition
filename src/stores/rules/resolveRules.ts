@@ -117,11 +117,6 @@ export function resolveRules({
   expansions.forEach(({ package: expansion, isHomebrew = false }) => {
     tree[expansion._id] = expansion;
 
-    const expansionOracleMaps = parseOraclesIntoMaps(
-      expansion.oracles,
-      false,
-      tree
-    );
     const expansionMoveMaps = parseMovesIntoMaps(
       expansion.moves,
       false,
@@ -129,12 +124,12 @@ export function resolveRules({
     );
     const expansionAssetMaps = parseAssetsIntoMaps(expansion.assets, tree);
 
-    oracleMaps = mergeOracleMaps(oracleMaps, expansionOracleMaps, tree);
-    rootOracleCollectionIds = rootOracleCollectionIds.concat(
-      Object.values(expansion.oracles)
-        .filter((oracle) => !oracle.replaces && !oracle.enhances)
-        .map((oracle) => oracle._id)
-    );
+    ({ oracleMaps, rootOracleCollectionIds } = mergePackageOracles(
+      oracleMaps,
+      rootOracleCollectionIds,
+      expansion.oracles,
+      tree
+    ));
 
     moveMaps = mergeMoveMaps(moveMaps, expansionMoveMaps, tree);
     rootMoveCollectionIds = rootMoveCollectionIds.concat(
@@ -170,26 +165,24 @@ export function resolveRules({
   if (worldOracleCollections) {
     // Rolling resolves oracles through the Datasworn tree (#369):
     // the world's collections sit under a package keyed by the world
-    // id they were converted with, the way homebrew oracles sit under
-    // their expansion. Only the oracles are read back through the
-    // tree, so the package stays partial.
+    // id they were converted with, joining through the same path as
+    // every other package. Only the oracles are read back through the
+    // tree, so the package's other branches stay empty.
     const { worldId, collections: worldCollections } = worldOracleCollections;
     const [worldCollection] = Object.values(worldCollections);
     if (worldCollection) {
-      tree[worldId] = {
-        _id: worldId,
-        type: "expansion",
-        title: worldCollection.name,
-        oracles: worldCollections,
-      } as unknown as Datasworn.Expansion;
+      tree[worldId] = worldOraclePackage(
+        worldId,
+        worldCollection.name,
+        worldCollections
+      );
     }
-    const worldOracleMaps = parseOraclesIntoMaps(worldCollections, false, tree);
-    oracleMaps = mergeOracleMaps(oracleMaps, worldOracleMaps, tree);
-    rootOracleCollectionIds = rootOracleCollectionIds.concat(
-      Object.values(worldCollections)
-        .filter((oracle) => !oracle.replaces && !oracle.enhances)
-        .map((oracle) => oracle._id)
-    );
+    ({ oracleMaps, rootOracleCollectionIds } = mergePackageOracles(
+      oracleMaps,
+      rootOracleCollectionIds,
+      worldCollections,
+      tree
+    ));
   }
 
   ({ moveMaps, oracleMaps } = collectEmbeddedContent(
@@ -219,6 +212,62 @@ export function resolveRules({
     specialTracks,
     impacts,
     worldTruths,
+  };
+}
+
+/**
+ * The Datasworn package a world's oracle collections sit under in the
+ * tree (#369): keyed by the world id they were converted with, the way
+ * a homebrew expansion sits under its own id, so rolling resolves the
+ * world's tables through the tree like any other package's. Only the
+ * oracles are read back through the tree, so the package's other
+ * branches and the metadata fields the type requires stay empty.
+ */
+function worldOraclePackage(
+  worldId: string,
+  title: string,
+  oracles: Record<string, Datasworn.OracleTablesCollection>
+): Datasworn.Expansion {
+  return {
+    _id: worldId,
+    type: "expansion",
+    datasworn_version: "0.3.0",
+    title,
+    authors: [],
+    date: "",
+    url: "",
+    license: null,
+    oracles,
+    moves: {},
+    assets: {},
+    ruleset: "",
+  };
+}
+
+/**
+ * One package's oracles joining the resolved state: parsed into maps
+ * against the tree, merged over what resolved so far, and the package's
+ * root collections — neither replacing nor enhancing — appended to the
+ * root list. Expansions and a world's oracle collections join through
+ * this one path.
+ */
+function mergePackageOracles(
+  oracleMaps: RulesSliceData["oracleMaps"],
+  rootOracleCollectionIds: string[],
+  oracles: Record<string, Datasworn.OracleTablesCollection>,
+  tree: DataswornTree
+): {
+  oracleMaps: RulesSliceData["oracleMaps"];
+  rootOracleCollectionIds: string[];
+} {
+  const packageOracleMaps = parseOraclesIntoMaps(oracles, false, tree);
+  return {
+    oracleMaps: mergeOracleMaps(oracleMaps, packageOracleMaps, tree),
+    rootOracleCollectionIds: rootOracleCollectionIds.concat(
+      Object.values(oracles)
+        .filter((oracle) => !oracle.replaces && !oracle.enhances)
+        .map((oracle) => oracle._id)
+    ),
   };
 }
 
