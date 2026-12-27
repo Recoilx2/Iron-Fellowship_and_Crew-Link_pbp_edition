@@ -143,22 +143,22 @@ describe.skipIf(!config)("playset lore table", () => {
       expect(data ?? []).toEqual([]);
     }
 
-    // Direct table writes are refused too, not just the API calls.
+    // Direct table writes are refused too, not just the API calls. An
+    // insert hits the WITH CHECK and errors; an update or delete matches
+    // no row under the USING policy, so it lands empty and the row stands.
     const directInsert = await outsider.client.from("playset_lore").insert({
       playset_id: playsetId,
       name: "Outsider Lore Direct",
     });
-    expect(directInsert.error).toBeTruthy();
+    expect(directInsert.error?.code).toBe("42501");
     const directUpdate = await outsider.client
       .from("playset_lore")
       .update({ name: "Taken Over Direct" })
-      .eq("id", lore.id);
-    expect(directUpdate.error).toBeTruthy();
-    const directDelete = await outsider.client
-      .from("playset_lore")
-      .delete()
-      .eq("id", lore.id);
-    expect(directDelete.error).toBeTruthy();
+      .eq("id", lore.id)
+      .select();
+    expect(directUpdate.data).toEqual([]);
+    await outsider.client.from("playset_lore").delete().eq("id", lore.id);
+    expect(await readAsAdmin(cfg, "playset_lore", "id", lore.id)).toHaveLength(1);
 
     await signSingletonInAs(outsider);
     expect(await listPlaysetLore({ playsetId })).toEqual([]);

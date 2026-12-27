@@ -17,6 +17,7 @@ import {
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
 import {
+  insertPlaysetAs,
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
@@ -94,20 +95,9 @@ describe.skipIf(!config)("playset images", () => {
     people = [];
   });
 
-  async function createPlaysetAs(creator: LivePerson): Promise<string> {
-    const { data, error } = await creator.client
-      .from("playsets")
-      .insert({ name: "Imaged Playset", creator: creator.userId })
-      .select("id")
-      .single();
-    expect(error).toBeNull();
-    playsetIds.push(data!.id);
-    return data!.id;
-  }
-
   it("lets the creator upload, list, read and delete an image under their playset's folder", { timeout: 60000 }, async () => {
     const creator = track(await createPerson(cfg, "creator"));
-    const playsetId = await createPlaysetAs(creator);
+    const playsetId = await insertPlaysetAs(creator, "Imaged Playset", playsetIds);
     const itemId = crypto.randomUUID();
 
     await signSingletonInAs(creator);
@@ -141,7 +131,7 @@ describe.skipIf(!config)("playset images", () => {
   it("keeps another signed-in user from reading or uploading under the creator's folder", { timeout: 60000 }, async () => {
     const creator = track(await createPerson(cfg, "creator"));
     const outsider = track(await createPerson(cfg, "outsider"));
-    const playsetId = await createPlaysetAs(creator);
+    const playsetId = await insertPlaysetAs(creator, "Imaged Playset", playsetIds);
     const itemId = crypto.randomUUID();
 
     await signSingletonInAs(creator);

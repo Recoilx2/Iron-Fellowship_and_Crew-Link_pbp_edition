@@ -33,11 +33,12 @@ async function expectStoredFilter(
   await expect
     .poll(
       async () => {
-        const { data } = await adminClient(config)
+        const { data, error } = await adminClient(config)
           .from("playsets")
           .select("content_filter")
           .eq("id", playsetId)
           .maybeSingle();
+        if (error) throw error;
         return data?.content_filter;
       },
       { timeout: 15_000 }
@@ -154,9 +155,8 @@ test.describe("playset content filters", () => {
     const playsetName = `E2E Playset Filter Malformed ${stamp}`;
     createdPlaysetNames.push(playsetName);
     await signInAs(page, config, creator, "/playsets");
-    const playsetId = await createPlaysetThroughUi(page, playsetName);
+    await createPlaysetThroughUi(page, playsetName);
 
-    await signInAs(page, config, creator, `/playsets/${playsetId}`);
     await expect(
       page.getByRole("heading", { name: "Content filters" })
     ).toBeVisible();

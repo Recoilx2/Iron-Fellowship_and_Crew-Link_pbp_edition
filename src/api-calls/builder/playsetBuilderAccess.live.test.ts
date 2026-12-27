@@ -21,6 +21,7 @@ import {
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
 import {
+  insertPlaysetAs,
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
@@ -54,17 +55,6 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
     const other = await createPerson(cfg, "other");
     people.push(creator, other);
     return { creator, other };
-  }
-
-  async function createPlayset(creator: LivePerson): Promise<string> {
-    const { data, error } = await creator.client
-      .from("playsets")
-      .insert({ name: "Sunken Vale", creator: creator.userId })
-      .select("id")
-      .single();
-    if (error) throw error;
-    playsetIds.push(data.id);
-    return data.id;
   }
 
   async function createUserRuleset(creator: LivePerson): Promise<string> {
@@ -105,7 +95,7 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
 
   it("lets the playset's creator create a conversation and read it back with its messages", { timeout: 120000 }, async () => {
     const { creator } = await setUpPeople();
-    const playsetId = await createPlayset(creator);
+    const playsetId = await insertPlaysetAs(creator, "Sunken Vale", playsetIds);
 
     await signSingletonInAs(creator);
     const conversationId = await createBuilderConversation({
@@ -185,7 +175,7 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
 
   it("lets another signed-in user read none of a playset's builder conversations and create none", { timeout: 120000 }, async () => {
     const { creator, other } = await setUpPeople();
-    const playsetId = await createPlayset(creator);
+    const playsetId = await insertPlaysetAs(creator, "Sunken Vale", playsetIds);
 
     await signSingletonInAs(creator);
     const conversationId = await createBuilderConversation({
@@ -255,7 +245,7 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
 
   it("refuses a conversation naming both targets or neither, and settings naming both", { timeout: 120000 }, async () => {
     const { creator } = await setUpPeople();
-    const playsetId = await createPlayset(creator);
+    const playsetId = await insertPlaysetAs(creator, "Sunken Vale", playsetIds);
     const rulesetId = await createUserRuleset(creator);
 
     // Both targets: the creator passes the access rules for either,
