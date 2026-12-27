@@ -20,6 +20,12 @@ export interface GmAssistantEnv {
   apiKey: string;
   /** Raw comma-separated allow-list; blank means every upstream model. */
   allowedModels: string;
+  /**
+   * Raw comma-separated list of allowed model ids that take images
+   * (#382, read by the models route's image-capable mark #411); blank or
+   * absent means no model takes images.
+   */
+  imageModels?: string;
   /** Raw default context size; blank or invalid means 8192. */
   contextTokens: string;
   /** Public JWKS the caller's RS256 access token is verified against. */

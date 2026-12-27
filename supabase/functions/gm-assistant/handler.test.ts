@@ -449,8 +449,30 @@ describe("gm assistant models endpoint", () => {
     expect(await res.json()).toEqual({
       endpointHost: "llm.test",
       models: [
-        { id: "test-chat-model", context_tokens: 4096 },
-        { id: "third-model", context_tokens: 16384 },
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false },
+        { id: "third-model", context_tokens: 16384, supports_images: false },
+      ],
+    });
+  });
+
+  it("marks the models the server config lists as taking images (#411)", async () => {
+    const { fetchImpl } = makeFake({ rosterRole: "gm" });
+    const handle = createGmAssistantHandler(
+      baseEnv({ imageModels: " third-model " }),
+      fetchImpl,
+    );
+    const res = await handle(
+      new Request(`http://x/gm-assistant/models?campaignId=${CAMPAIGN_ID}`, {
+        headers: { Authorization: `Bearer ${gmToken()}` },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      endpointHost: "llm.test",
+      models: [
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false },
+        { id: "other-model", context_tokens: 8192, supports_images: false },
+        { id: "third-model", context_tokens: 16384, supports_images: true },
       ],
     });
   });
@@ -497,9 +519,9 @@ describe("gm assistant models endpoint", () => {
     expect(await res.json()).toEqual({
       endpointHost: "llm.test",
       models: [
-        { id: "test-chat-model", context_tokens: 4096 },
-        { id: "other-model", context_tokens: 8192 },
-        { id: "third-model", context_tokens: 16384 },
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false },
+        { id: "other-model", context_tokens: 8192, supports_images: false },
+        { id: "third-model", context_tokens: 16384, supports_images: false },
       ],
     });
   });
@@ -513,11 +535,12 @@ describe("gm assistant models endpoint", () => {
       }),
     );
     const body = (await res.json()) as {
-      models: Array<{ id: string; context_tokens: number }>;
+      models: Array<{ id: string; context_tokens: number; supports_images: boolean }>;
     };
     expect(body.models.find((model) => model.id === "other-model")).toEqual({
       id: "other-model",
       context_tokens: 32768,
+      supports_images: false,
     });
   });
 
@@ -657,7 +680,7 @@ describe("gm assistant chat endpoint", () => {
     expect(outgoing.at(-1)).toMatchObject({ role: "user", content: "What next?" });
   });
 
-  it("offers the search and get tools to the model on a chat turn", async () => {
+  it("offers the search, get and propose tools to the model on a chat turn", async () => {
     const { fetchImpl, calls } = makeFake();
     const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
     const res = await handle(
@@ -675,6 +698,7 @@ describe("gm assistant chat endpoint", () => {
       ["function", "list_plot_steps"],
       ["function", "get_random_table"],
       ["function", "roll_random_table"],
+      ["function", "propose_campaign_item"],
     ]);
     const prompt = (upstream?.body as { messages: Array<{ content: string }> }).messages[0].content;
     expect(prompt).toContain("look up");

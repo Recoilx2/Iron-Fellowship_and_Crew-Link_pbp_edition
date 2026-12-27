@@ -108,7 +108,7 @@ describe("assistant messages and settings", () => {
     ).resolves.toBeNull();
   });
 
-  it("saves the model and context choice and reads them back", async () => {
+  it("saves the model, context choice and options and reads them back", async () => {
     const context = {
       ...emptyAssistantContextChoice(),
       includeOutline: true,
@@ -118,6 +118,8 @@ describe("assistant messages and settings", () => {
       campaignId: "campaign-1",
       model: "test-model",
       context,
+      approvalMode: "auto-apply",
+      visionModel: "vision-model",
     });
 
     expect(state.upserted).toHaveLength(1);
@@ -127,6 +129,8 @@ describe("assistant messages and settings", () => {
       gm_id: "gm-1",
       model: "test-model",
       context,
+      approval_mode: "auto-apply",
+      vision_model: "vision-model",
     });
 
     state.settingsRow = {
@@ -134,6 +138,8 @@ describe("assistant messages and settings", () => {
       gm_id: "gm-1",
       model: "test-model",
       context,
+      approval_mode: "auto-apply",
+      vision_model: "vision-model",
       created_at: "2026-11-14T12:00:00.000Z",
       updated_at: "2026-11-14T12:00:00.000Z",
     };
@@ -142,8 +148,45 @@ describe("assistant messages and settings", () => {
     ).resolves.toEqual({
       model: "test-model",
       context,
+      approvalMode: "auto-apply",
+      visionModel: "vision-model",
       updatedAt: "2026-11-14T12:00:00.000Z",
     });
+  });
+
+  it("reads a row with no options saved as explicit approval and no vision model", async () => {
+    state.settingsRow = {
+      campaign_id: "campaign-1",
+      gm_id: "gm-1",
+      model: null,
+      context: emptyAssistantContextChoice(),
+      approval_mode: null,
+      vision_model: null,
+      created_at: "2026-11-14T12:00:00.000Z",
+      updated_at: "2026-11-14T12:00:00.000Z",
+    };
+    await expect(
+      fetchAssistantSettings({ campaignId: "campaign-1" })
+    ).resolves.toEqual({
+      model: null,
+      context: emptyAssistantContextChoice(),
+      approvalMode: "explicit",
+      visionModel: null,
+      updatedAt: "2026-11-14T12:00:00.000Z",
+    });
+  });
+
+  it("refuses an unknown approval mode", async () => {
+    await expect(
+      saveAssistantSettings({
+        campaignId: "campaign-1",
+        model: null,
+        context: emptyAssistantContextChoice(),
+        approvalMode: "sometimes" as unknown as "explicit",
+        visionModel: null,
+      })
+    ).rejects.toThrow(/approval/i);
+    expect(state.upserted).toEqual([]);
   });
 
   it("saves clearing the model choice back to null", async () => {
@@ -151,6 +194,8 @@ describe("assistant messages and settings", () => {
       campaignId: "campaign-1",
       model: null,
       context: emptyAssistantContextChoice(),
+      approvalMode: "explicit",
+      visionModel: null,
     });
 
     expect(state.upserted[0]?.row).toMatchObject({ model: null });
