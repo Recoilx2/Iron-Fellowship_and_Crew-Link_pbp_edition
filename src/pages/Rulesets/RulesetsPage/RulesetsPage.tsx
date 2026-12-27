@@ -234,7 +234,7 @@ export function RulesetsPage() {
     <>
       <Head title={"Rulesets"} />
       <PageHeader label={"Rulesets"} />
-      <PageContent isPaper>
+      <PageContent isPaper setup>
         {loadFailed && <Alert severity={"error"}>Error loading your rulesets.</Alert>}
         {inUseRulesetId && (
           <Alert severity={"warning"} sx={{ mb: 2 }}>
