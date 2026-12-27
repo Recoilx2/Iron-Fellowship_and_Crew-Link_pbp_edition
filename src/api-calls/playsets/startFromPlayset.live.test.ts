@@ -387,7 +387,8 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       created_by: gm.userId,
     });
     // The campaign came through the create-campaign path (#284): its
-    // founder membership and starting channels bootstrapped with it.
+    // founder membership (a GM, as for every guided campaign, #699) and
+    // starting channels bootstrapped with it.
     const members = await readAsAdmin(
       cfg,
       "campaign_members",
@@ -395,7 +396,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       result.campaignId
     );
     expect(members).toEqual([
-      expect.objectContaining({ user_id: gm.userId, role: "player" }),
+      expect.objectContaining({ user_id: gm.userId, role: "gm" }),
     ]);
     const channels = await readAsAdmin(
       cfg,
