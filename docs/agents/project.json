@@ -52,6 +52,18 @@
     },
     "implementer": {
       "harness": "Mistral Vibe",
+      "model": "deepseek-v4-1-flash-1017",
+      "effort": "high",
+      "model_args": [
+        "--model",
+        "deepseek-v4-1-flash-1017",
+        "--thinking",
+        "high"
+      ],
+      "agent_file": ".vibe/agents/implementer.toml"
+    },
+    "reviewer": {
+      "harness": "Mistral Vibe",
       "model": "mistral-5-0-flash",
       "effort": "high",
       "model_args": [
@@ -60,25 +72,12 @@
         "--thinking",
         "high"
       ],
-      "agent_file": ".vibe/agents/implementer.toml"
-    },
-    "reviewer": {
-      "harness": "Mistral Vibe",
-      "model": "zai-glm-5-3-flash",
-      "effort": "high",
-      "model_args": [
-        "--model",
-        "zai-glm-5-3-flash",
-        "--thinking",
-        "high"
-      ],
       "agent_file": ".vibe/agents/reviewer.toml"
     }
   },
   "extras": {
     "Playwright": [
-      "implementer",
-      "reviewer"
+      "implementer"
     ]
   },
   "stall_minutes": 60,
