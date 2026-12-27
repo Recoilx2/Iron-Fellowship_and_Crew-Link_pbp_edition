@@ -6,6 +6,7 @@ import {
   Stack,
   Typography,
 } from "@mui/material";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import {
   PageContent,
   PageHeader,
@@ -117,16 +118,16 @@ export function HomebrewEditorPage() {
           <EmptyState
             isPageTitle
             title={"Homebrew Collection not Found"}
-            message={"Please try again from the homebrew selection page"}
+            message={"Please try again from the Rulesets page."}
             showImage
             callToAction={
               <Button
                 component={Link}
-                to={basePaths[BASE_ROUTES.HOMEBREW]}
+                to={basePaths[BASE_ROUTES.RULESETS]}
                 variant={"contained"}
                 size={"large"}
               >
-                Your Homebrew
+                Rulesets
               </Button>
             }
           />
@@ -191,6 +192,21 @@ export function HomebrewEditorPage() {
       <Head title={homebrewName} />
       <PageHeader label={homebrewName} {...getPageHeaderProps()} />
       <PageContent isPaper>
+        {/* The homebrew list page is retired (#729): the way back to the
+            expansions list is the Rulesets page's Expansions panel. The
+            shared frame already pads this card's top, and the editor adds
+            no top padding of its own, so nothing is dropped here. */}
+        <Box sx={{ mb: 1 }}>
+          <Button
+            component={Link}
+            to={basePaths[BASE_ROUTES.RULESETS]}
+            startIcon={<ArrowBackIcon />}
+            color={"inherit"}
+            sx={{ ml: -1 }}
+          >
+            Rulesets
+          </Button>
+        </Box>
         {loadFailed ? (
           <Stack spacing={2}>
             <Alert severity={"error"}>
