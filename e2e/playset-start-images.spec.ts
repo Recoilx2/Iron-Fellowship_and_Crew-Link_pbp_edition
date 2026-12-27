@@ -351,7 +351,7 @@ test.describe("starting from a playset copies its images", () => {
     // the failed resource, and the app logs the copy failure it then
     // names as missing. Declared for this test only.
     test.use({
-      allowedConsoleErrors: FORCED_UPLOAD_FAILURE_CONSOLE_ERRORS,
+      allowedConsoleErrors: { errors: FORCED_UPLOAD_FAILURE_CONSOLE_ERRORS },
     });
 
     test("a failed image copy is named as missing, and the retry copies only it before landing on the campaign", async ({

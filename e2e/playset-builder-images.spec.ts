@@ -78,7 +78,7 @@ const EXPECTED_CONSOLE_ERRORS: AllowedConsoleError[] = [
 ];
 
 test.describe("images reach the builder's model when it can see them", () => {
-  test.use({ allowedConsoleErrors: EXPECTED_CONSOLE_ERRORS });
+  test.use({ allowedConsoleErrors: { errors: EXPECTED_CONSOLE_ERRORS } });
   let config: StackConfig;
   let functionsBase: string;
   let target: ComposeTarget | null = null;

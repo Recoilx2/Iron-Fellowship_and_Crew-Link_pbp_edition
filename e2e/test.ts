@@ -23,7 +23,7 @@ import {
  *
  * A test that provokes an error on purpose (a refusal it asserts, a
  * failure it forces) declares it for itself with `test.use({
- * allowedConsoleErrors: [...] })` inside its own `test.describe`
+ * allowedConsoleErrors: { errors: [...] } })` inside its own `test.describe`
  * (ticket #714): the same pattern plus reason, but it covers only
  * that block, so the guard stays strict for every other spec.
  */
@@ -63,10 +63,12 @@ function isAllowedConsoleError(text: string): boolean {
 }
 
 export const test = base.extend<{
-  allowedConsoleErrors: AllowedConsoleError[];
+  allowedConsoleErrors: { errors: AllowedConsoleError[] };
   failOnConsoleErrors: void;
 }>({
-  allowedConsoleErrors: [[], { option: true }],
+  // An object, not a bare array: Playwright reads a two-element array
+  // given to `test.use` as a [value, options] fixture tuple.
+  allowedConsoleErrors: [{ errors: [] }, { option: true }],
   failOnConsoleErrors: [
     async ({ browser, context, allowedConsoleErrors }, use) => {
       const collected: string[] = [];
@@ -79,7 +81,7 @@ export const test = base.extend<{
           if (message.type() !== "error") return;
           const text = message.text();
           if (isAllowedConsoleError(text)) return;
-          if (allowedConsoleErrors.some(({ pattern }) => pattern.test(text))) {
+          if (allowedConsoleErrors.errors.some(({ pattern }) => pattern.test(text))) {
             return;
           }
           collected.push(`console.error: ${text}`);
