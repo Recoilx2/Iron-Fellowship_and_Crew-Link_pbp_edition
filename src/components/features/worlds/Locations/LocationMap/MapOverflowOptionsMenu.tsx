@@ -6,9 +6,15 @@ import { useStore } from "stores/store";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { useConfirm } from "material-ui-confirm";
 import {
+  MAX_FILE_SIZE,
+  MAX_FILE_SIZE_LABEL,
   imageSizeError,
   imageSizeRefusalMessage,
 } from "api-calls/storage/imageLimits";
+import {
+  fileMatchesAccept,
+  fileTypeDisplayName,
+} from "components/shared/dropTargetUtils";
 import { ResizeMapDialog } from "./ResizeMapDialog";
 
 export interface MapOverflowOptionsMenuProps {
@@ -28,6 +34,7 @@ export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isResizeDialogOpen, setIsResizeDialogOpen] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
   const menuParentRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const mapInputRef = useRef<HTMLInputElement>(null);
@@ -76,6 +83,25 @@ export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
     });
   };
 
+  const handleDrop = (event: React.DragEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    setIsDragOver(false);
+    const file = event.dataTransfer?.files?.[0];
+    if (!file) return;
+    if (!fileMatchesAccept(file, "image/*")) {
+      error(
+        `That file is a ${fileTypeDisplayName(file)}; pick a PNG, JPEG or WebP picture`
+      );
+      return;
+    }
+    if (file.size > MAX_FILE_SIZE) {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+      error(`That picture is ${sizeMb} MB; the limit is ${MAX_FILE_SIZE_LABEL}`);
+      return;
+    }
+    handleFileUpload(file);
+  };
+
   return (
     <>
       <IconButton
@@ -86,6 +112,20 @@ export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
         aria-expanded={isMenuOpen}
         aria-controls={isMenuOpen ? menuId : undefined}
         onClick={() => setIsMenuOpen(true)}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDragOver(true);
+        }}
+        onDragLeave={(e) => {
+          e.preventDefault();
+          setIsDragOver(false);
+        }}
+        onDrop={handleDrop}
+        sx={{
+          outline: isDragOver ? "2px dashed" : "none",
+          outlineColor: "primary.main",
+          outlineOffset: 2,
+        }}
       >
         <OverflowMenuIcon />
       </IconButton>
