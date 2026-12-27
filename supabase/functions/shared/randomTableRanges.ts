@@ -15,6 +15,27 @@ export interface RandomTableRow {
   result: string;
 }
 
+/**
+ * Reads the stored rows of a random table (the `rows` JSON column), or
+ * null when the value is not an array of well-shaped rows. The one shape
+ * guard for both sides: the browser's table modules and the edge
+ * functions read the same column through it, so a misshapen row is
+ * refused the same way everywhere (rule: no copied guards, #404 review).
+ */
+export function readRandomTableRows(value: unknown): RandomTableRow[] | null {
+  if (!Array.isArray(value)) return null;
+  const rows: RandomTableRow[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") return null;
+    const { low, high, result } = item as Record<string, unknown>;
+    if (typeof low !== "number" || typeof high !== "number" || typeof result !== "string") {
+      return null;
+    }
+    rows.push({ low, high, result });
+  }
+  return rows;
+}
+
 /** What the range check reads off a random table. */
 export interface RandomTableRangesTable {
   /** The die's size, or null/undefined for the default d100. */

@@ -241,6 +241,9 @@ describe("gm assistant proposal tool (#407)", () => {
     expect(body.tools.map((tool) => tool.function.name)).toEqual([
       "search_campaign",
       "get_campaign_item",
+      "list_plot_steps",
+      "get_random_table",
+      "roll_random_table",
       "propose_campaign_item",
     ]);
   });
