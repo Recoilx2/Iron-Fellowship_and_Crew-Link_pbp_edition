@@ -29,6 +29,10 @@ import { createPlaysetPlotStep } from "./playsetPlotSteps";
 import { uploadPlaysetImageBytes } from "./playsetImages";
 import { deletePlayset } from "./deletePlayset";
 import {
+  MAX_FILE_SIZE,
+  MAX_FILE_SIZE_LABEL,
+} from "api-calls/storage/imageLimits";
+import {
   readPlaysetLocationGMDetailsRow,
   readPlaysetLocationRow,
   readPlaysetLoreRow,
@@ -243,6 +247,9 @@ interface ParsedImage {
   bytes: Uint8Array;
 }
 
+/** The most one playset export zip may weigh, checked before it is read. */
+const MAX_PLAYSET_ZIP_SIZE = 200 * 1024 * 1024;
+
 interface ParsedItemExtras {
   /** Whether either note side was present in the export. */
   hasNotes: boolean;
@@ -443,6 +450,21 @@ async function parseItemExtras(
         `playset.json lists an image that is not in the zip: ${path}`
       );
     }
+    // Refuse an oversized image before its bytes are read: the zip
+    // directory carries each entry's uncompressed size (negative when
+    // unknown, e.g. zip64), and a zip bomb must not decompress here.
+    const uncompressedSize = (
+      entry as unknown as { _data?: { uncompressedSize?: number } }
+    )._data?.uncompressedSize;
+    if (
+      typeof uncompressedSize === "number" &&
+      uncompressedSize >= 0 &&
+      uncompressedSize > MAX_FILE_SIZE
+    ) {
+      throw new Error(
+        `playset.json lists an image over the ${MAX_FILE_SIZE_LABEL} limit: ${filename}`
+      );
+    }
     images.push({ filename, bytes: await entry.async("uint8array") });
   }
   // The row's own image names must be among the bundled files: a
@@ -473,6 +495,15 @@ async function parseItemExtras(
 async function parsePlaysetZip(
   zipInput: Blob | ArrayBuffer | Uint8Array
 ): Promise<ParsedPlaysetZip> {
+  // Refuse an oversized file before reading any of it: the cap is on
+  // the input's own reported size, so nothing is decompressed first.
+  const inputSize =
+    typeof Blob !== "undefined" && zipInput instanceof Blob
+      ? zipInput.size
+      : (zipInput as ArrayBuffer | Uint8Array).byteLength;
+  if (inputSize > MAX_PLAYSET_ZIP_SIZE) {
+    throw new Error("This playset zip is over the 200 MB limit.");
+  }
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(zipInput);

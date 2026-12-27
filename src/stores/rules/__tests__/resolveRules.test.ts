@@ -141,4 +141,116 @@ describe("resolveRules", () => {
     expect(classic.progressTracks).toEqual(["Combat", "Vow", "Journey"]);
     expect(starforged.progressTracks).toContain("Scene Challenge");
   });
+
+  it("adds a world's oracle collections through the same path as expansion packages", () => {
+    // A world's random tables roll as oracles (#369): their collections
+    // join under a package keyed by the world id they were converted
+    // with, through the same merge path as every other package — parsed
+    // into the maps, merged over what resolved so far, roots appended.
+    const worldTable = {
+      _id: "oracle_rollable:world-1/tables/weather",
+      type: "oracle_rollable",
+      name: "World weather",
+      oracle_type: "table_text",
+      rows: [],
+    };
+    const worldCollection = {
+      _id: "oracle_collection:world-1/tables",
+      type: "oracle_collection",
+      name: "World tables",
+      oracle_type: "tables",
+      contents: { weather: worldTable },
+      collections: {},
+    } as unknown as Datasworn.OracleTablesCollection;
+    const collections = { [worldCollection._id]: worldCollection };
+
+    const resolved = resolveRules({
+      ruleset: ruleset("classic", "edge", "health"),
+      expansions: [],
+      worldOracleCollections: { worldId: "world-1", collections },
+      homebrew: {},
+      settings: {},
+    });
+
+    // The world's package sits in the tree under the world id, carrying
+    // the world's collections, like any other package.
+    const worldPackage = resolved.tree["world-1"] as Datasworn.Expansion;
+    expect(worldPackage).toBeDefined();
+    expect(worldPackage.oracles).toBe(collections);
+    // Its tables resolve through the same maps as every package's.
+    expect(
+      resolved.oracleMaps.oracleRollableMap[
+        "oracle_rollable:world-1/tables/weather"
+      ],
+    ).toBeDefined();
+    expect(
+      resolved.oracleMaps.oracleCollectionMap[worldCollection._id],
+    ).toBeDefined();
+    // And its root collections join the root list.
+    expect(resolved.rootOracleCollectionIds).toContain(worldCollection._id);
+  });
+
+  it("merges a world collection that enhances a base collection, as an expansion's would", () => {
+    // The shared merge path processes a package's enhances the same way
+    // whatever package it came from: a world collection enhancing a base
+    // collection adds its tables to that collection.
+    const baseCollection = {
+      _id: "oracle_collection:classic/core",
+      type: "oracle_collection",
+      name: "Classic oracles",
+      oracle_type: "tables",
+      contents: {
+        action: {
+          _id: "oracle_rollable:classic/core/action",
+          type: "oracle_rollable",
+          name: "Classic action",
+          oracle_type: "table_text",
+          rows: [],
+        },
+      },
+      collections: {},
+    } as unknown as Datasworn.OracleTablesCollection;
+    const base = {
+      ...packageRules("classic", "edge", "health"),
+      oracles: { core: baseCollection },
+      type: "ruleset",
+    } as unknown as Datasworn.Ruleset;
+
+    const enhancingCollection = {
+      _id: "oracle_collection:world-1/extra",
+      type: "oracle_collection",
+      name: "World extra",
+      oracle_type: "tables",
+      enhances: ["oracle_collection:classic/core"],
+      contents: {
+        extra: {
+          _id: "oracle_rollable:world-1/extra/extra",
+          type: "oracle_rollable",
+          name: "World extra table",
+          oracle_type: "table_text",
+          rows: [],
+        },
+      },
+      collections: {},
+    } as unknown as Datasworn.OracleTablesCollection;
+
+    const resolved = resolveRules({
+      ruleset: base,
+      expansions: [],
+      worldOracleCollections: {
+        worldId: "world-1",
+        collections: { [enhancingCollection._id]: enhancingCollection },
+      },
+      homebrew: {},
+      settings: {},
+    });
+
+    const merged = resolved.oracleMaps.oracleCollectionMap[
+      "oracle_collection:classic/core"
+    ] as Datasworn.OracleTablesCollection;
+    expect(Object.keys(merged.contents ?? {}).sort()).toEqual([
+      "action",
+      "extra",
+    ]);
+  });
 });

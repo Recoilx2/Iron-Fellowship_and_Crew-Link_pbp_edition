@@ -69,6 +69,7 @@ import {
   loadTickedImageDataUrls,
   playsetDocumentFolder,
   readDocumentPiece,
+  type TickedImageLoadResult,
 } from "./documents.ts";
 import {
   readCreatorPlayset,
@@ -530,14 +531,16 @@ export async function handleChat(
   // caller's own folder for this target, with the caller's JWT) and
   // ride this message as image input below. An image that cannot be
   // read as the caller's own refuses the turn before anything is saved
-  // or sent upstream.
+  // or sent upstream, answered as a 4xx naming the problem (#682):
+  // the ticked images are the creator's to fix, never an upstream
+  // failure.
   const readableDocumentIds = chat.documentIds.filter(
     (documentId) => !isImageDocumentId(documentId),
   );
   const documentFolder = ruleset
     ? ruleset.id
     : playsetDocumentFolder(playset?.id ?? "");
-  const tickedImageDataUrls =
+  const tickedImageResult: TickedImageLoadResult =
     tickedImageIds.length > 0
       ? await loadTickedImageDataUrls(
           {
@@ -549,11 +552,20 @@ export async function handleChat(
           },
           tickedImageIds,
         )
-      : [];
-  if (!tickedImageDataUrls) {
+      : { ok: true, urls: [] };
+  if (!tickedImageResult.ok) {
     const ref = mintReference();
-    return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, "image read failed");
+    return errorResponse(
+      req,
+      env,
+      422,
+      "INVALID_IMAGES",
+      tickedImageResult.message,
+      ref,
+      `ticked image refused: ${tickedImageResult.reason}`,
+    );
   }
+  const tickedImageDataUrls = tickedImageResult.urls;
   const documentsPrompt =
     readableDocumentIds.length > 0
       ? `Documents the creator ticked for this conversation: ${readableDocumentIds.join(", ")}. ` +
