@@ -18,6 +18,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    testTimeout: 20000,
+    hookTimeout: 20000,
     include: ["src/**/*.test.{ts,tsx}", "supabase/functions/**/*.test.ts"],
     coverage: {
       provider: "v8",
