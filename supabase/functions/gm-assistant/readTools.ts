@@ -1,17 +1,23 @@
 /**
- * The GM assistant's read tools (ticket #402, spec #251): the model looks
- * up the campaign's NPCs, locations, lore and notes itself, in the
- * OpenAI-compatible tools format, through the shared tool loop.
+ * The GM assistant's read tools (tickets #402 and #404, spec #251): the
+ * model looks up the campaign's NPCs, locations, lore and notes itself,
+ * reads the world's plot steps and random tables, and rolls a table's
+ * die for prep, in the OpenAI-compatible tools format, through the
+ * shared tool loop.
  *
- * Two tools: `search_campaign` finds items of one kind by name or title,
- * and `get_campaign_item` reads one item by kind and id. Every read goes
- * through PostgREST with the GM's own JWT (never the service role), so
- * row-level security stays the gate, and every read also names this
- * campaign's id (notes) or its linked world's id (NPCs, locations, lore)
- * in its filters: a GM who runs several campaigns gets only this one's
- * items, and an id from another campaign reads as not found. A campaign
- * with no world answers the world kinds with a "no world linked" result;
- * notes still work.
+ * Five tools: `search_campaign` finds items of one kind by name or
+ * title, `get_campaign_item` reads one item by kind and id,
+ * `list_plot_steps` returns the world's plot steps in order with their
+ * done flags, `get_random_table` lists the world's random tables or
+ * reads one table's rows and ranges, and `roll_random_table` rolls a
+ * table's die and returns the row it lands on (never posted to chat).
+ * Every read goes through PostgREST with the GM's own JWT (never the
+ * service role), so row-level security stays the gate, and every read
+ * also names this campaign's id (notes) or its linked world's id (NPCs,
+ * locations, lore, plot steps, random tables) in its filters: a GM who
+ * runs several campaigns gets only this one's items, and an id from
+ * another campaign reads as not found. A campaign with no world answers
+ * the world kinds with a "no world linked" result; notes still work.
  *
  * Later read tools extend `GM_READ_TOOLS`: each entry carries its
  * definition (whose description holds the tool's own guidance, so the
@@ -23,10 +29,14 @@ import { logServerError } from "../_shared/ai/log.ts";
 import { postgrest } from "../_shared/ai/postgrest.ts";
 import type { ToolLoopTool } from "../_shared/ai/toolLoop.ts";
 import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
+import { checkRanges, type RandomTableRow } from "../shared/randomTableRanges.ts";
 import { yjsBase64ToPlainText } from "./yjsText.ts";
 
 export const SEARCH_CAMPAIGN_TOOL_NAME = "search_campaign";
 export const GET_CAMPAIGN_ITEM_TOOL_NAME = "get_campaign_item";
+export const LIST_PLOT_STEPS_TOOL_NAME = "list_plot_steps";
+export const GET_RANDOM_TABLE_TOOL_NAME = "get_random_table";
+export const ROLL_RANDOM_TABLE_TOOL_NAME = "roll_random_table";
 
 /** The kinds of item the read tools reach. */
 const KINDS = ["npc", "location", "lore", "note"] as const;
@@ -317,6 +327,137 @@ async function runGet(session: GmReadToolSession, args: string): Promise<string>
   }
 }
 
+// -- list_plot_steps ----------------------------------------------------------
+
+async function runListPlotSteps(session: GmReadToolSession, args: string): Promise<string> {
+  const parsed = parseArgs(args);
+  if (!parsed) return errorResult("The arguments were not a JSON object.");
+  try {
+    const worldId = await session.worldId();
+    if (!worldId) return errorResult(NO_WORLD_MESSAGE);
+    const rows = await readRows(
+      session,
+      `world_plot_steps?world_id=eq.${encodeURIComponent(worldId)}&select=title,summary,details,sort_order,done&order=sort_order.asc`,
+    );
+    return JSON.stringify({
+      count: rows.length,
+      steps: rows.map((row) => ({
+        title: row.title,
+        sort_order: row.sort_order,
+        done: row.done === true,
+        ...present(row, ["summary", "details"]),
+      })),
+    });
+  } catch (error) {
+    if (error instanceof ReadFailed) return errorResult(LOOKUP_FAILED_MESSAGE);
+    throw error;
+  }
+}
+
+// -- get_random_table ---------------------------------------------------------
+
+async function runGetRandomTable(session: GmReadToolSession, args: string): Promise<string> {
+  const parsed = parseArgs(args);
+  if (!parsed) return errorResult("The arguments were not a JSON object.");
+  const id = typeof parsed.id === "string" ? parsed.id.trim() : "";
+  if (id && !UUID_PATTERN.test(id)) {
+    return errorResult('"id" must be a table id from the list result.');
+  }
+  try {
+    const worldId = await session.worldId();
+    if (!worldId) return errorResult(NO_WORLD_MESSAGE);
+    if (!id) {
+      const rows = await readRows(
+        session,
+        `world_random_tables?world_id=eq.${encodeURIComponent(worldId)}&select=id,name,die_size&order=created_at.asc`,
+      );
+      return JSON.stringify({
+        count: rows.length,
+        tables: rows.map((row) => ({ id: row.id, name: row.name, die_size: row.die_size })),
+      });
+    }
+    const rows = await readRows(
+      session,
+      `world_random_tables?id=eq.${encodeURIComponent(id)}&world_id=eq.${encodeURIComponent(worldId)}&select=id,world_id,name,die_size,rows`,
+    );
+    const row = rows[0];
+    if (!row || row.id !== id || row.world_id !== worldId) return NOT_FOUND;
+    return JSON.stringify({
+      id: row.id,
+      name: row.name,
+      die_size: row.die_size,
+      rows: Array.isArray(row.rows) ? row.rows : [],
+    });
+  } catch (error) {
+    if (error instanceof ReadFailed) return errorResult(LOOKUP_FAILED_MESSAGE);
+    throw error;
+  }
+}
+
+// -- roll_random_table --------------------------------------------------------
+
+/** The stored rows of a random table, or null when any row is misshapen. */
+function asTableRows(value: unknown): RandomTableRow[] | null {
+  if (!Array.isArray(value)) return null;
+  const rows: RandomTableRow[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") return null;
+    const { low, high, result } = item as Record<string, unknown>;
+    if (typeof low !== "number" || typeof high !== "number" || typeof result !== "string") {
+      return null;
+    }
+    rows.push({ low, high, result });
+  }
+  return rows;
+}
+
+async function runRollRandomTable(session: GmReadToolSession, args: string): Promise<string> {
+  const parsed = parseArgs(args);
+  if (!parsed) return errorResult("The arguments were not a JSON object.");
+  const id = typeof parsed.id === "string" ? parsed.id.trim() : "";
+  if (!UUID_PATTERN.test(id)) {
+    return errorResult('"id" must be a table id from the list result.');
+  }
+  try {
+    const worldId = await session.worldId();
+    if (!worldId) return errorResult(NO_WORLD_MESSAGE);
+    const rows = await readRows(
+      session,
+      `world_random_tables?id=eq.${encodeURIComponent(id)}&world_id=eq.${encodeURIComponent(worldId)}&select=id,world_id,name,die_size,rows`,
+    );
+    const row = rows[0];
+    if (!row || row.id !== id || row.world_id !== worldId) return NOT_FOUND;
+    const tableRows = asTableRows(row.rows);
+    if (!tableRows) {
+      return errorResult("This table's rows are not shaped like random table rows.");
+    }
+    const dieSize = typeof row.die_size === "number" ? row.die_size : null;
+    // The shared range check (#366) gates the roll: a table whose ranges
+    // do not cover the die face for face is refused, naming its problem.
+    const check = checkRanges({ dieSize, rows: tableRows });
+    if ("problem" in check) {
+      return errorResult(`This table's ranges are invalid: ${check.problem}`);
+    }
+    const die = dieSize ?? 100;
+    const roll = Math.floor(Math.random() * die) + 1;
+    const landed = tableRows.find((entry) => roll >= entry.low && roll <= entry.high);
+    if (!landed) {
+      return errorResult("No row of this table covers that roll.");
+    }
+    return JSON.stringify({
+      id: row.id,
+      name: row.name,
+      die,
+      roll,
+      range: { low: landed.low, high: landed.high },
+      result: landed.result,
+    });
+  } catch (error) {
+    if (error instanceof ReadFailed) return errorResult(LOOKUP_FAILED_MESSAGE);
+    throw error;
+  }
+}
+
 // -- The tool list -----------------------------------------------------------
 
 const KIND_PARAMETER = {
@@ -385,6 +526,63 @@ export const GM_READ_TOOLS: readonly GmReadTool[] = [
       },
     },
     run: runGet,
+  },
+  {
+    definition: {
+      name: LIST_PLOT_STEPS_TOOL_NAME,
+      description:
+        "Read this campaign world's plot steps: the ordered story steps " +
+        "the GM works through in play, each with its title, summary, " +
+        "GM-only details and a done flag. Use it when the GM asks about " +
+        "the story, what happens next, or where the plot stands.",
+      parameters: { type: "object", properties: {} },
+    },
+    run: runListPlotSteps,
+  },
+  {
+    definition: {
+      name: GET_RANDOM_TABLE_TOOL_NAME,
+      description:
+        "Read this campaign world's random tables, for encounter help " +
+        "and prep. With no id, lists the world's tables (id, name and " +
+        "die size; a null die size is the default d100). With an id, " +
+        "returns that table's rows and their roll ranges. Use them when " +
+        "the GM asks for encounter ideas, omens or something to roll " +
+        "for prep.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: {
+            type: "string",
+            description:
+              "The table's id, exactly as the list result gave it. Leave out to list the world's tables.",
+          },
+        },
+      },
+    },
+    run: runGetRandomTable,
+  },
+  {
+    definition: {
+      name: ROLL_RANDOM_TABLE_TOOL_NAME,
+      description:
+        "Roll the die of one of this campaign world's random tables " +
+        "(id from get_random_table) and get the row the roll lands on, " +
+        "for encounter help and prep. The roll is for the GM's eyes " +
+        "only: it never posts to chat. Use it when the GM asks to roll " +
+        "on a table.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: {
+            type: "string",
+            description: "The table's id, exactly as the list result gave it.",
+          },
+        },
+        required: ["id"],
+      },
+    },
+    run: runRollRandomTable,
   },
 ];
 
