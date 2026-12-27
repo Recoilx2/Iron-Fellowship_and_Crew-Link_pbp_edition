@@ -101,7 +101,13 @@ test.describe("expansions on the rulesets page", () => {
     // The move form's label field is named "Category Label" today.
     await moveDialog.getByLabel("Category Label").fill(moveName);
     await moveDialog.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText(moveName).first()).toBeVisible();
+    // The save resolves only when the move is stored, and the dialog then
+    // closes; the preview sidebar also lists the move inside a collapsed
+    // accordion, so assert on a visible copy of the name.
+    await expect(moveDialog).not.toBeVisible();
+    await expect(
+      page.getByText(moveName).filter({ visible: true }).first()
+    ).toBeVisible();
 
     // The editor's back link returns to Rulesets, where the expansion is
     // listed under Expansions, opening its editor.

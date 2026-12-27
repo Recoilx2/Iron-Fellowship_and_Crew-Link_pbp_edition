@@ -31,7 +31,10 @@ const SIGNED_IN_ITEMS = [
   ["Characters", "/characters"],
   ["Campaigns", "/campaigns"],
   ["Worlds", "/worlds"],
-  ["Homebrew", "/homebrew"],
+  // The homebrew list page is retired (#729): its address forwards to the
+  // Rulesets page, so the Homebrew item lands there until the main-menu
+  // ticket removes the item.
+  ["Homebrew", "/rulesets"],
   ["Rules", "/rules"],
 ] as const;
 
