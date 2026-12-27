@@ -256,7 +256,7 @@ test.describe("a ruleset's creator manages it from its page", () => {
     ).toHaveCount(0);
 
     // The builder shows the same entries.
-    await page.getByRole("button", { name: "Open builder" }).click();
+    await page.getByRole("link", { name: "Open builder", exact: true }).click();
     const applied = page.getByRole("region", { name: "Applied changes" });
     await expect(
       applied.getByText("Added the move Read the Tides")
