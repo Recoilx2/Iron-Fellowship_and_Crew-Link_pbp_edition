@@ -70,6 +70,7 @@ const LABELS: Record<RulesetSettingName, string> = {
   progressTracks: "Starting progress tracks",
   oracleThresholds: "Ask the Oracle odds",
   journeyPrompt: "Journey prompt",
+  retiredAssets: "Retired assets",
 };
 
 /**
@@ -141,6 +142,13 @@ const DESCRIBERS: Record<RulesetSettingName, Describer> = {
     }
     return `on; every ${hexes} ${hexes === 1 ? "hex" : "hexes"} the party travels, it is asked to roll ${nameFromId(moveId)}`;
   },
+
+  retiredAssets: (value) =>
+    Array.isArray(value) && value.every((id) => typeof id === "string")
+      ? value.length === 0
+        ? "none"
+        : joinInWords(value.map(nameFromId))
+      : undefined,
 };
 
 function isRegisteredName(name: string): name is RulesetSettingName {

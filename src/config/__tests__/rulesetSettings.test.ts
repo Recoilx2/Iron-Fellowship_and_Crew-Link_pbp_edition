@@ -61,6 +61,7 @@ describe("ruleset settings", () => {
       "progressTracks",
       "oracleThresholds",
       "journeyPrompt",
+      "retiredAssets",
     ]);
     for (const setting of RULESET_SETTINGS) {
       const expected =
@@ -98,6 +99,26 @@ describe("ruleset settings", () => {
     expect(settingFor(loaded(), "oracleThresholds")).toEqual({});
     // The journey prompt is off until a ruleset sets it (#341).
     expect(settingFor(loaded(), "journeyPrompt")).toBeNull();
+  });
+
+  it("reads the retired assets (#740): none by default, the stored ids when sound", () => {
+    expect(settingFor(loaded(), "retiredAssets")).toEqual([]);
+    expect(
+      settingFor(
+        loaded({ retiredAssets: ["asset:invented/companion/hawk"] }),
+        "retiredAssets",
+      ),
+    ).toEqual(["asset:invented/companion/hawk"]);
+    // A malformed stored list retires nothing.
+    for (const retiredAssets of ["hawk", [3], [""], { hawk: true }]) {
+      expect(
+        settingFor(loaded({ retiredAssets }), "retiredAssets"),
+        JSON.stringify(retiredAssets),
+      ).toEqual([]);
+    }
+    // A caller cannot change the default by mutating what it reads.
+    settingFor(loaded(), "retiredAssets").push("asset:invented/path/scout");
+    expect(settingFor(loaded(), "retiredAssets")).toEqual([]);
   });
 
   it("computes a default from the loaded ruleset's content", () => {

@@ -1,4 +1,8 @@
 import { applyRulesetChange } from "api-calls/rulesets/applyRulesetChange";
+import {
+  getRulesetUsage,
+  type UsageLists,
+} from "api-calls/rulesets/getRulesetUsage";
 import type { AppliedRulesetChange } from "api-calls/rulesets/listRulesetChanges";
 import { undoRulesetChange } from "api-calls/rulesets/undoRulesetChange";
 import { withReference } from "components/shared/Conversation/conversationFailure";
@@ -127,7 +131,7 @@ async function refreshQuietly(refresh: () => Promise<unknown>): Promise<void> {
  * builder proposal this applies, which the database marks applied
  * in the same step; a hand edit leaves it out.
  */
-export async function apply(
+async function applyOne(
   snapshot: RulesetSnapshot,
   change: RulesetChange,
   options: RulesetChangeOptions & { proposalMessageId?: string }
@@ -167,6 +171,162 @@ export async function apply(
     await refreshQuietly(options.refresh);
     return { refused };
   }
+}
+
+/** The setting that holds the retired assets' ids (#740). */
+const RETIRED_ASSETS = "retiredAssets";
+
+/** The retired asset ids a snapshot's settings hold; a malformed value holds none. */
+function retiredIds(settings: RulesetSettings): string[] {
+  const stored = settings[RETIRED_ASSETS];
+  return Array.isArray(stored)
+    ? stored.filter((id): id is string => typeof id === "string")
+    : [];
+}
+
+/** The setting change that sets the retired list: an add when none is stored yet, else an edit. */
+function retiredListChange(
+  settings: RulesetSettings,
+  ids: string[]
+): RulesetChange {
+  return {
+    kind: "setting",
+    operation: Object.prototype.hasOwnProperty.call(settings, RETIRED_ASSETS)
+      ? "edit"
+      : "add",
+    targetId: RETIRED_ASSETS,
+    value: ids,
+  };
+}
+
+/** True when any campaign or character, named or counted, holds the asset. */
+function isHeld(holders: UsageLists): boolean {
+  return (
+    holders.campaigns.named.length +
+      holders.campaigns.others +
+      holders.characters.named.length +
+      holders.characters.others >
+    0
+  );
+}
+
+/**
+ * A remove of an asset (#740): an asset a character or campaign holds is
+ * retired instead of deleted -- its id joins the retired assets setting
+ * and its definition stays, because a character stores only the id and
+ * its own marks and a deleted definition would blank the card. The
+ * module asks the creator-only usage function who holds it; when the
+ * holders cannot be read the remove is refused, never taken as unheld.
+ * An asset nobody holds is removed as before, and if it was on the
+ * retired list its id leaves the list first (a recorded setting change of
+ * its own), so the remove, which comes back as the change to undo, is
+ * the last step.
+ */
+async function removeOrRetireAsset(
+  snapshot: RulesetSnapshot,
+  change: RulesetChange,
+  options: RulesetChangeOptions & { proposalMessageId?: string }
+): Promise<RulesetChangeOutcome> {
+  // The change functions' own refusals (an unknown asset, say) come
+  // first, in their words, before anyone is asked who holds it.
+  const check = applyChange(
+    { content: snapshot.content, settings: snapshot.settings },
+    change,
+    (changed) => dataswornPackageProblem(changed)
+  );
+  if ("refused" in check) {
+    return { refused: check.refused };
+  }
+
+  let holders: UsageLists | null;
+  try {
+    holders = (
+      await getRulesetUsage({
+        rulesetId: options.rulesetId,
+        assetId: change.targetId,
+      })
+    ).asset;
+  } catch (error) {
+    return { refused: refusalText(error) };
+  }
+  if (!holders) {
+    return { refused: builderFailureText(new Error("no holders returned")) };
+  }
+
+  const retired = retiredIds(snapshot.settings);
+  const isRetired = retired.includes(change.targetId);
+  if (isHeld(holders)) {
+    if (isRetired) {
+      return { refused: "That asset is already retired." };
+    }
+    return applyOne(
+      snapshot,
+      retiredListChange(snapshot.settings, [...retired, change.targetId]),
+      options
+    );
+  }
+  if (!isRetired) {
+    return applyOne(snapshot, change, options);
+  }
+  const listed = await applyOne(
+    snapshot,
+    retiredListChange(
+      snapshot.settings,
+      retired.filter((id) => id !== change.targetId)
+    ),
+    { rulesetId: options.rulesetId, refresh: options.refresh }
+  );
+  if ("refused" in listed) {
+    return listed;
+  }
+  return applyOne(listed.snapshot, change, options);
+}
+
+/**
+ * Applies one change to the snapshot's ruleset. A remove of an asset
+ * someone holds becomes a retire (#740, see `removeOrRetireAsset`);
+ * every other change is applied as proposed. A refusal by the change
+ * functions or the Datasworn validator comes back in their words with
+ * no database call; the apply function's refusal (a stale snapshot, a
+ * non-creator) comes back worded by `refusalText` and calls `refresh`.
+ * `proposalMessageId` names the builder proposal this applies, which
+ * the database marks applied in the same step; a hand edit leaves it
+ * out.
+ */
+export async function apply(
+  snapshot: RulesetSnapshot,
+  change: RulesetChange,
+  options: RulesetChangeOptions & { proposalMessageId?: string }
+): Promise<RulesetChangeOutcome> {
+  if (change.kind === "asset" && change.operation === "remove") {
+    return removeOrRetireAsset(snapshot, change, options);
+  }
+  return applyOne(snapshot, change, options);
+}
+
+/**
+ * Restores a retired asset (#740): a setting change that takes the
+ * asset's id off the retired list, so the pickers offer it again. It is
+ * recorded and undone like any other change. Refuses an asset that is
+ * not on the list.
+ */
+export async function restore(
+  snapshot: RulesetSnapshot,
+  assetId: string,
+  options: RulesetChangeOptions
+): Promise<RulesetChangeOutcome> {
+  const retired = retiredIds(snapshot.settings);
+  if (!retired.includes(assetId)) {
+    return { refused: "That asset is not retired." };
+  }
+  return applyOne(
+    snapshot,
+    retiredListChange(
+      snapshot.settings,
+      retired.filter((id) => id !== assetId)
+    ),
+    options
+  );
 }
 
 /**
