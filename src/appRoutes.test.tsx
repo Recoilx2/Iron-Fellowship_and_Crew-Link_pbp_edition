@@ -33,33 +33,6 @@ vi.mock("providers/HeadProvider", () => ({
 vi.mock("components/shared/ErrorRoute", () => ({
   ErrorRoute: () => <div>error-route</div>,
 }));
-vi.mock("stores/character/useListenToCharacters", () => ({
-  useListenToCharacters: () => {},
-}));
-vi.mock("stores/campaign/useListenToCampaigns", () => ({
-  useListenToCampaigns: () => {},
-}));
-vi.mock("stores/auth/useListenToAuth", () => ({
-  useListenToAuth: () => {},
-}));
-vi.mock("stores/world/useListenToWorlds", () => ({
-  useListenToWorlds: () => {},
-}));
-vi.mock("stores/settings/useListenToOracleSettings", () => ({
-  useListenToOracleSettings: () => {},
-}));
-vi.mock("stores/accessibilitySettings/useListenToAccessibilitySettings", () => ({
-  useListenToAccessibilitySettings: () => {},
-}));
-vi.mock("stores/homebrew/useListenToHomebrew", () => ({
-  useListenToHomebrew: () => {},
-}));
-vi.mock("hooks/useSyncDataswornTree", () => ({
-  useSyncDataswornTree: () => {},
-}));
-vi.mock("lib/staleChunkReload.lib", () => ({
-  installStaleChunkReload: vi.fn(),
-}));
 vi.mock("pages/Rulesets/RulesetsPage", () => ({
   Component: () => <div>rulesets-page</div>,
 }));
@@ -70,7 +43,7 @@ vi.mock("pages/Homebrew/HomebrewEditorInvitationPage", () => ({
   Component: () => <div>homebrew-invitation-page</div>,
 }));
 
-import { appRoutes } from "./Router";
+import { appRoutes } from "./appRoutes";
 
 const theme = createTheme();
 
@@ -126,7 +99,9 @@ describe("the app route table (#729)", () => {
   it("still opens the editor invitation page at /homebrew/invite/<key>", async () => {
     const { view, router } = await renderAt("/homebrew/invite/invite-key-1");
 
-    expect(router.state.location.pathname).toBe("/homebrew/invite/invite-key-1");
+    expect(router.state.location.pathname).toBe(
+      "/homebrew/invite/invite-key-1"
+    );
     expect(view.textContent).toContain("homebrew-invitation-page");
   });
 });
