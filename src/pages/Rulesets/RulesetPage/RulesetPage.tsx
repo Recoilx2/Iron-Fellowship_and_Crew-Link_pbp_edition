@@ -1,12 +1,24 @@
-import { Alert, Box, Button, Chip, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  IconButton,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import { useEffect, useState } from "react";
+import EditIcon from "@mui/icons-material/Edit";
+import { useEffect, useId, useState } from "react";
+import type { FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { saveAs } from "file-saver";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
 import { PageLoadingBar } from "components/shared/PageLoadingBar";
 import { EmptyState } from "components/shared/EmptyState";
+import { ChangeHistory } from "components/features/rulesets/ChangeHistory";
 import { CopyRulesetDialog } from "components/features/rulesets/CopyRulesetDialog";
 import { RulesetUsageNotice } from "components/features/rulesets/RulesetUsageNotice";
 import { ReferenceModeContext } from "hooks/useReferenceMode";
@@ -18,6 +30,11 @@ import type { RulesetCatalogueEntry } from "data/rulesetCatalogue";
 import { rulesetFileName, writeRulesetFile } from "data/rulesetFile";
 import { copyRuleset } from "api-calls/rulesets/copyRuleset";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
+import { renameRuleset } from "api-calls/rulesets/renameRuleset";
+import {
+  snapshotFromRow,
+  type RulesetSnapshot,
+} from "api-calls/rulesets/rulesetChangeModule";
 import {
   campaignCount,
   getRulesetUsage,
@@ -33,6 +50,7 @@ import { BASE_ROUTES, basePaths } from "routes";
 import { RulesetPageIdContext } from "./RulesetPageContext";
 import { RulesetContentTabs } from "./RulesetContentTabs";
 import { RulesetTermsPanel } from "./RulesetTermsPanel";
+import { RulesetPanel } from "./RulesetPanel";
 import { RulesetSettingsPanel } from "./RulesetSettingsPanel";
 
 const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
@@ -74,13 +92,16 @@ function RulesetsBackLink() {
  * built-in, config-file or user ruleset alike. Copy, the main action for
  * anyone who did not make the ruleset, asks for the new name and opens
  * the copy's page; Export downloads the ruleset as the Rulesets page
- * does; the creator also sees Open builder.
+ * does; the creator also sees Open builder, a pencil beside the title
+ * that renames the ruleset in place (#736, a plain name update that is
+ * not a recorded change), and the History panel: the ruleset's recorded
+ * changes in words with Undo, the same piece the builder shows.
  *
  * The displays read the rules store, so the page loads its ruleset into
  * it as the Rules page does: no expansions, then the store's
  * `setRuleset` with the page's id. Inside reference mode nothing on the
  * page rolls or saves. The id is available to the page's sections
- * through `useRulesetPageId`, for the later tickets whose changes call
+ * through `useRulesetPageId`; a change that lands (an Undo) calls
  * `setRuleset` with it again to refresh the displays.
  */
 export function RulesetPage() {
@@ -134,6 +155,14 @@ function RulesetPageBody(props: { rulesetId: string }) {
   const [copyFailure, setCopyFailure] = useState<string | undefined>();
   const [exporting, setExporting] = useState(false);
   const [exportFailure, setExportFailure] = useState<string | null>(null);
+  // The ruleset as its creator last read it, for the change module's
+  // Undo: content, settings and the `updated_at` they were read at.
+  const [snapshot, setSnapshot] = useState<RulesetSnapshot | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [renameSaving, setRenameSaving] = useState(false);
+  const [renameFailure, setRenameFailure] = useState<string | null>(null);
+  const historyHeadingId = useId();
 
   useEffect(() => {
     let cancelled = false;
@@ -149,17 +178,20 @@ function RulesetPageBody(props: { rulesetId: string }) {
         }
         // Only a user ruleset can be a copy, and only its row says of what.
         let copiedFromName: string | null = null;
+        let rowSnapshot: RulesetSnapshot | null = null;
         if (entry.source === "user") {
           try {
             const row = await getRulesetRow({ rulesetId });
             copiedFromName =
               entries.find((candidate) => candidate.id === row?.copied_from)
                 ?.name ?? null;
+            rowSnapshot = row ? snapshotFromRow(row) : null;
           } catch (e) {
             logError("RulesetPage", e);
           }
         }
         if (!cancelled) {
+          setSnapshot(rowSnapshot);
           setPageState({ status: "ready", entry, copiedFromName });
         }
       } catch (e) {
@@ -277,6 +309,67 @@ function RulesetPageBody(props: { rulesetId: string }) {
     }
   };
 
+  const startRenaming = () => {
+    setRenameDraft(entry.name);
+    setRenameFailure(null);
+    setRenaming(true);
+  };
+
+  const handleRename = async (evt: FormEvent) => {
+    evt.preventDefault();
+    const name = renameDraft.trim();
+    if (!name || renameSaving) {
+      return;
+    }
+    if (name === entry.name) {
+      setRenaming(false);
+      return;
+    }
+    setRenameFailure(null);
+    setRenameSaving(true);
+    try {
+      const renamed = await renameRuleset({ rulesetId: entry.id, name });
+      setPageState((previous) =>
+        previous.status === "ready"
+          ? { ...previous, entry: { ...previous.entry, name: renamed.name } }
+          : previous
+      );
+      // The update moved the row's `updated_at`; keep the snapshot Undo
+      // works from current so the rename does not make it stale.
+      setSnapshot((previous) =>
+        previous ? { ...previous, updatedAt: renamed.updatedAt } : previous
+      );
+      setRenaming(false);
+    } catch (e) {
+      setRenameFailure(
+        `Could not rename this ruleset. (ref: ${shownReference(e)})`
+      );
+    } finally {
+      setRenameSaving(false);
+    }
+  };
+
+  // An Undo landed: keep its snapshot and reload the ruleset into the
+  // rules store the way the page loads it, so the change shows at once.
+  const handleUndoApplied = (applied: RulesetSnapshot) => {
+    setSnapshot(applied);
+    setRulesFailedRef(null);
+    setRuleset(rulesetId).catch((e) => {
+      setRulesFailedRef(shownReference(e));
+    });
+  };
+
+  // After a refused Undo, re-read the row so a retry runs against the
+  // ruleset as it now stands.
+  const refreshSnapshot = async () => {
+    const row = await getRulesetRow({ rulesetId });
+    const fresh = row ? snapshotFromRow(row) : null;
+    if (fresh) {
+      setSnapshot(fresh);
+    }
+    return fresh;
+  };
+
   const handleExport = async () => {
     setExportFailure(null);
     setExporting(true);
@@ -324,14 +417,66 @@ function RulesetPageBody(props: { rulesetId: string }) {
               >
                 Ruleset
               </Typography>
-              <Typography
-                variant={"h4"}
-                component={"h1"}
-                fontFamily={(theme) => theme.fontFamilyTitle}
-                sx={{ overflowWrap: "anywhere" }}
-              >
-                {entry.name}
-              </Typography>
+              {renaming ? (
+                <Box
+                  component={"form"}
+                  onSubmit={(evt: FormEvent) => void handleRename(evt)}
+                  sx={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: 1,
+                    py: 0.5,
+                  }}
+                >
+                  <TextField
+                    autoFocus
+                    size={"small"}
+                    label={"Ruleset name"}
+                    value={renameDraft}
+                    onChange={(evt) => setRenameDraft(evt.target.value)}
+                    disabled={renameSaving}
+                    sx={{ flex: { xs: "1 1 100%", md: "1 1 320px" } }}
+                  />
+                  <Button
+                    type={"submit"}
+                    variant={"contained"}
+                    disabled={renameSaving || !renameDraft.trim()}
+                    sx={{ flex: { xs: "1 1 100%", md: "0 0 auto" } }}
+                  >
+                    Save
+                  </Button>
+                  <Button
+                    color={"inherit"}
+                    disabled={renameSaving}
+                    onClick={() => setRenaming(false)}
+                    sx={{ flex: { xs: "1 1 100%", md: "0 0 auto" } }}
+                  >
+                    Cancel
+                  </Button>
+                </Box>
+              ) : (
+                <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                  <Typography
+                    variant={"h4"}
+                    component={"h1"}
+                    fontFamily={(theme) => theme.fontFamilyTitle}
+                    sx={{ overflowWrap: "anywhere", minWidth: 0 }}
+                  >
+                    {entry.name}
+                  </Typography>
+                  {isCreator && (
+                    <IconButton
+                      aria-label={"Rename ruleset"}
+                      onClick={startRenaming}
+                      sx={{ minWidth: 44, minHeight: 44 }}
+                    >
+                      <EditIcon />
+                    </IconButton>
+                  )}
+                </Box>
+              )}
+              {renameFailure && <Alert severity={"error"}>{renameFailure}</Alert>}
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, pt: 0.5 }}>
                 <Chip label={sourceChip} size={"small"} />
               </Box>
@@ -344,20 +489,6 @@ function RulesetPageBody(props: { rulesetId: string }) {
                 "& > *": { flex: { xs: "1 1 100%", md: "0 0 auto" } },
               }}
             >
-              <Button
-                variant={isCreator ? "outlined" : "contained"}
-                disabled={!uid}
-                onClick={() => setCopyOpen(true)}
-              >
-                Copy
-              </Button>
-              <Button
-                variant={"outlined"}
-                disabled={exporting}
-                onClick={() => void handleExport()}
-              >
-                Export
-              </Button>
               {isCreator && (
                 <Button
                   component={Link}
@@ -367,6 +498,20 @@ function RulesetPageBody(props: { rulesetId: string }) {
                   Open builder
                 </Button>
               )}
+              <Button
+                variant={"outlined"}
+                disabled={exporting}
+                onClick={() => void handleExport()}
+              >
+                Export
+              </Button>
+              <Button
+                variant={isCreator ? "outlined" : "contained"}
+                disabled={!uid}
+                onClick={() => setCopyOpen(true)}
+              >
+                Copy
+              </Button>
             </Box>
           </Box>
 
@@ -392,6 +537,17 @@ function RulesetPageBody(props: { rulesetId: string }) {
               <RulesetContentTabs />
               <RulesetTermsPanel />
               <RulesetSettingsPanel />
+              {isCreator && snapshot && (
+                <RulesetPanel heading={"History"} headingId={historyHeadingId}>
+                  <ChangeHistory
+                    rulesetId={rulesetId}
+                    snapshot={snapshot}
+                    currentUserId={uid}
+                    onApplied={handleUndoApplied}
+                    refreshSnapshot={refreshSnapshot}
+                  />
+                </RulesetPanel>
+              )}
             </>
           )}
           {!rulesLoaded && !rulesFailedRef && <PageLoadingBar />}
