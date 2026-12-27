@@ -1,12 +1,13 @@
 /**
- * The GM assistant's read tools (tickets #402, #404 and #405, spec
+ * The GM assistant's read tools (tickets #402, #404, #405 and #406, spec
  * #251): the model looks up the campaign's NPCs, locations, lore and
  * notes itself, reads the world's plot steps and random tables, rolls a
- * table's die for prep, and searches the campaign's ruleset moves and
- * oracle tables, in the OpenAI-compatible tools format, through the
- * shared tool loop.
+ * table's die for prep, searches the campaign's ruleset moves and
+ * oracle tables, and reads a channel's recent posts so it can suggest
+ * ways to nudge players into the story, in the OpenAI-compatible tools
+ * format, through the shared tool loop.
  *
- * Nine tools: `search_campaign` finds items of one kind by name or
+ * Ten tools: `search_campaign` finds items of one kind by name or
  * title, `get_campaign_item` reads one item by kind and id,
  * `list_plot_steps` returns the world's plot steps in order with their
  * done flags, `get_random_table` lists the world's random tables or
@@ -14,11 +15,13 @@
  * table's die and returns the row it lands on (never posted to chat),
  * `search_ruleset` finds ruleset moves and oracle tables by name,
  * `get_ruleset_move` reads one move's text, `get_ruleset_oracle` reads
- * one oracle table's rows and ranges, and `roll_ruleset_oracle` rolls
- * an oracle table's die (never posted to chat). Every read goes through
+ * one oracle table's rows and ranges, `roll_ruleset_oracle` rolls
+ * an oracle table's die (never posted to chat), and `get_recent_posts`
+ * lists this campaign's channels or reads one channel's latest posts,
+ * oldest first and capped, named by speaker. Every read goes through
  * PostgREST with the GM's own JWT (never the service role), so
  * row-level security stays the gate, and every read also names this
- * campaign's id (notes) or its linked world's id (NPCs, locations,
+ * campaign's id (notes, channels) or its linked world's id (NPCs, locations,
  * lore, plot steps, random tables) in its filters: a GM who runs
  * several campaigns gets only this one's items, and an id from another
  * campaign reads as not found. A campaign with no world answers the
@@ -40,6 +43,11 @@ import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
 import { checkRanges, readRandomTableRows } from "../shared/randomTableRanges.ts";
 import { yjsBase64ToPlainText } from "./yjsText.ts";
 import {
+  postSpeakerNames,
+  readSpeakerRoster,
+  type PostSpeakerContext,
+} from "./postSpeakers.ts";
+import {
   loadCampaignRulesetContent,
   parseDieSize,
   RulesetLoadFailed,
@@ -55,6 +63,7 @@ export const SEARCH_RULESET_TOOL_NAME = "search_ruleset";
 export const GET_RULESET_MOVE_TOOL_NAME = "get_ruleset_move";
 export const GET_RULESET_ORACLE_TOOL_NAME = "get_ruleset_oracle";
 export const ROLL_RULESET_ORACLE_TOOL_NAME = "roll_ruleset_oracle";
+export const GET_RECENT_POSTS_TOOL_NAME = "get_recent_posts";
 
 /** The kinds of item the read tools reach. */
 const KINDS = ["npc", "location", "lore", "note"] as const;
@@ -577,6 +586,119 @@ async function runRollRulesetOracle(session: GmReadToolSession, args: string): P
   });
 }
 
+// -- get_recent_posts ---------------------------------------------------------
+
+const RECENT_POSTS_DEFAULT = 20;
+const RECENT_POSTS_MAX = 50;
+
+/**
+ * The speaker-naming context for this turn: the campaign's linked world id
+ * is read once, on first use, and remembered, exactly as the pinned context
+ * does it. Naming follows `postSpeakers.ts`, so an account's display name
+ * never reaches the model.
+ */
+async function speakerContextOf(
+  session: GmReadToolSession,
+): Promise<PostSpeakerContext> {
+  return {
+    env: session.env,
+    callerToken: session.callerToken,
+    campaignId: session.campaignId,
+    worldId: await session.worldId(),
+    fetchImpl: session.fetchImpl,
+  };
+}
+
+const NO_CHANNEL_MESSAGE =
+  "No channel of this campaign has that id. Call get_recent_posts with no " +
+  "channelId to list the campaign's channels.";
+
+async function runGetRecentPosts(
+  session: GmReadToolSession,
+  args: string,
+): Promise<string> {
+  const parsed = parseArgs(args);
+  if (!parsed) return errorResult("The arguments were not a JSON object.");
+  const channelId =
+    typeof parsed.channelId === "string" ? parsed.channelId.trim() : "";
+  if (channelId && !UUID_PATTERN.test(channelId)) {
+    return errorResult('"channelId" must be a channel id from the channels result.');
+  }
+  const rawCount =
+    typeof parsed.count === "number" && Number.isFinite(parsed.count)
+      ? Math.trunc(parsed.count)
+      : RECENT_POSTS_DEFAULT;
+  const count = Math.min(RECENT_POSTS_MAX, Math.max(1, rawCount));
+  try {
+    if (!channelId) {
+      // This campaign's channels, through the same campaign filter the
+      // app's own channel list makes (`listenToCampaignChannels`): a channel
+      // of another campaign never appears, and the access rules keep a
+      // direct message the GM is not in out of the result.
+      const rows = await readRows(
+        session,
+        `chat_channels?campaign_id=eq.${encodeURIComponent(session.campaignId)}&select=id,name,kind,archived&order=created_at.asc`,
+      );
+      return JSON.stringify({
+        count: rows.length,
+        channels: rows.map((row) => ({
+          id: row.id,
+          name: row.name,
+          kind: row.kind,
+          archived: row.archived === true,
+        })),
+      });
+    }
+    // The channel is read first, with the GM's JWT, exactly as the pinned
+    // context reads one: the access rules hide a direct message the GM is
+    // not in, and the campaign check keeps another campaign's channel from
+    // being read at all.
+    const channelRows = await readRows(
+      session,
+      `chat_channels?id=eq.${encodeURIComponent(channelId)}&select=id,name,campaign_id`,
+    );
+    const channel = channelRows[0];
+    if (
+      !channel ||
+      channel.id !== channelId ||
+      channel.campaign_id !== session.campaignId
+    ) {
+      return JSON.stringify({ found: false, message: NO_CHANNEL_MESSAGE });
+    }
+    const rows = await readRows(
+      session,
+      `chat_posts?channel_id=eq.${encodeURIComponent(channelId)}&select=text,created_at,author_id,speaker_character_id,speaker_npc_id,gms_only&order=created_at.desc&limit=${count}`,
+    );
+    // A deleted post keeps its row with the text cleared (#27), and a
+    // roll-only post has no words: neither carries anything to read.
+    const readable = rows.filter(
+      (row) => typeof row.text === "string" && (row.text as string).trim().length > 0,
+    );
+    const speakers = await speakerContextOf(session);
+    const names = await postSpeakerNames(
+      speakers,
+      readable,
+      await readSpeakerRoster(speakers),
+    );
+    return JSON.stringify({
+      found: true,
+      channel: { id: channel.id, name: channel.name },
+      count: readable.length,
+      // The newest `count` come back newest first; the model reads them
+      // oldest first, as the story unfolded.
+      posts: [...readable].reverse().map((row) => ({
+        at: row.created_at,
+        speaker: names.speakerOf(row),
+        text: (row.text as string).trim(),
+        ...(row.gms_only === true ? { gmOnly: true } : {}),
+      })),
+    });
+  } catch (error) {
+    if (error instanceof ReadFailed) return errorResult(LOOKUP_FAILED_MESSAGE);
+    throw error;
+  }
+}
+
 // -- The tool list -----------------------------------------------------------
 
 const KIND_PARAMETER = {
@@ -791,6 +913,39 @@ export const GM_READ_TOOLS: readonly GmReadTool[] = [
       },
     },
     run: runRollRulesetOracle,
+  },
+  {
+    definition: {
+      name: GET_RECENT_POSTS_TOOL_NAME,
+      description:
+        "Read what the players have said recently in one of this " +
+        "campaign's channels, so you can suggest ways to nudge them into " +
+        "the story. With no channelId, lists the campaign's channels " +
+        "(id, name and kind); with a channelId, returns that channel's " +
+        "latest posts, oldest first, each with who spoke it and its text, " +
+        "at most `count` of them (default 20, at most 50). GM-only posts " +
+        "are included for the GM's eyes. Pair the players' recent posts " +
+        "with the world's next plot steps (list_plot_steps) and suggest " +
+        "nudges the GM could use; never decide for the players, and never " +
+        "write for them.",
+      parameters: {
+        type: "object",
+        properties: {
+          channelId: {
+            type: "string",
+            description:
+              "The channel's id, exactly as the channels result gave it. Leave out to list this campaign's channels.",
+          },
+          count: {
+            type: "integer",
+            minimum: 1,
+            maximum: RECENT_POSTS_MAX,
+            description: `How many of the latest posts at most (default ${RECENT_POSTS_DEFAULT}).`,
+          },
+        },
+      },
+    },
+    run: runGetRecentPosts,
   },
 ];
 
