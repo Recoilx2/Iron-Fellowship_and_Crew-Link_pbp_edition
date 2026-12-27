@@ -110,30 +110,47 @@ export function validateBuilderDocumentFile(
   return null;
 }
 
+const BUILDER_DOCUMENTS_LIST_PAGE_SIZE = 100;
+
 /**
  * The target folder's documents as the uploader sees them, sorted by
  * name: the storage listing names each file and carries its size in its
- * metadata.
+ * metadata. A single list call caps at one page, so the folder is paged
+ * through until a page returns fewer than the limit -- a folder holding
+ * more than a page would otherwise be only partly seen (#682).
  */
 async function listBuilderDocumentsInFolder(
   uid: string,
   folderSegment: string
 ): Promise<BuilderDocument[]> {
   const folder = `${uid}/${folderSegment}`;
-  const { data, error } = await getSupabaseClient()
-    .storage.from(BUILDER_DOCUMENTS_BUCKET)
-    .list(folder, { limit: 100, offset: 0 });
-  if (error) {
-    throw error;
+  const documents: BuilderDocument[] = [];
+  let offset = 0;
+  for (;;) {
+    const { data, error } = await getSupabaseClient()
+      .storage.from(BUILDER_DOCUMENTS_BUCKET)
+      .list(folder, {
+        limit: BUILDER_DOCUMENTS_LIST_PAGE_SIZE,
+        offset,
+      });
+    if (error) {
+      throw error;
+    }
+    const page = data ?? [];
+    documents.push(
+      ...page
+        .filter((entry) => entry.metadata != null)
+        .map((entry) => ({
+          name: entry.name,
+          path: `${folder}/${entry.name}`,
+          size: entry.metadata?.size ?? 0,
+        }))
+    );
+    if (page.length < BUILDER_DOCUMENTS_LIST_PAGE_SIZE) {
+      return documents.sort((a, b) => a.name.localeCompare(b.name));
+    }
+    offset += page.length;
   }
-  return (data ?? [])
-    .filter((entry) => entry.metadata != null)
-    .map((entry) => ({
-      name: entry.name,
-      path: `${folder}/${entry.name}`,
-      size: entry.metadata?.size ?? 0,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**

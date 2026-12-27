@@ -198,7 +198,11 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
   // card checks the playset's builder folder for it, as decision
   // #483 leaves that check to the card (the server checks only the
   // proposal's shape). A missing image shows an error below with
-  // no Apply; a present one previews under a hex grid.
+  // no Apply; a present one previews under a hex grid. A check
+  // that fails -- a network error, say -- shows a Retry instead of
+  // "no longer available", and a named image with no result yet,
+  // including when uid or playsetId is absent so no check can run,
+  // counts as still being checked, with no Apply (#682).
   const rawRecord =
     proposal !== null && typeof proposal === "object" && !Array.isArray(proposal)
       ? (proposal as { kind?: unknown; mapBackgroundImageFilename?: unknown })
@@ -216,8 +220,13 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
   const [imageCheck, setImageCheck] = useState<
     | { key: string; status: "found"; url: string }
     | { key: string; status: "missing" }
+    | { key: string; status: "error" }
     | undefined
   >(undefined);
+  // Retry re-runs the check: the attempt counter sits in the
+  // effect's dependencies, so incrementing it lists the folder
+  // again (#682).
+  const [imageCheckAttempt, setImageCheckAttempt] = useState(0);
   useEffect(() => {
     if (!namedImage || !uid || !playsetId || !imageKey) {
       return;
@@ -251,7 +260,9 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
       })
       .catch(() => {
         if (!cancelled) {
-          setImageCheck({ key: imageKey, status: "missing" });
+          // A failed check is not a missing image: the card offers
+          // Retry rather than "no longer available" (#682).
+          setImageCheck({ key: imageKey, status: "error" });
         }
       });
     return () => {
@@ -260,7 +271,7 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [namedImage, uid, playsetId, imageKey, state.status]);
+  }, [namedImage, uid, playsetId, imageKey, state.status, imageCheckAttempt]);
 
   const checked = checkPlaysetProposal(proposal);
   const eyebrow =
@@ -327,11 +338,21 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
   const currentImageCheck =
     imageKey && imageCheck?.key === imageKey ? imageCheck : undefined;
   const imageMissing = currentImageCheck?.status === "missing";
+  const imageError = currentImageCheck?.status === "error";
   const imageUrl =
     currentImageCheck?.status === "found" ? currentImageCheck.url : undefined;
-  const imageChecking = Boolean(
-    pending && namedImage && uid && playsetId && !currentImageCheck
-  );
+  // A named image with no result yet -- including when uid or
+  // playsetId is absent, so no check can run -- is still being
+  // checked, and Apply waits for the result (#682).
+  const imageChecking = Boolean(pending && namedImage && !currentImageCheck);
+  const imageBlocksApply = imageMissing || imageError || imageChecking;
+
+  // Retry clears the failed result and re-runs the listing+check;
+  // when it finds the image, Apply comes back without a reload.
+  const retryImageCheck = () => {
+    setImageCheck(undefined);
+    setImageCheckAttempt((attempt) => attempt + 1);
+  };
   return (
     <ProposalCardShell eyebrow={eyebrow} state={state}>
       <>
@@ -347,6 +368,28 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
             ) : undefined
           }
         />
+        {pending && imageChecking && (
+          <Alert severity={"info"} sx={{ mt: 1 }}>
+            {`Still checking the uploaded image ${namedImage}.`}
+          </Alert>
+        )}
+        {pending && imageError && (
+          <Alert
+            severity={"error"}
+            sx={{ mt: 1 }}
+            action={
+              <Button
+                size={"small"}
+                onClick={retryImageCheck}
+                aria-label={"Retry image check"}
+              >
+                Retry
+              </Button>
+            }
+          >
+            {`The check for the uploaded image ${namedImage} failed, so this location cannot be applied yet.`}
+          </Alert>
+        )}
         {pending && imageMissing && (
           <Alert severity={"error"} sx={{ mt: 1 }}>
             {`The uploaded image ${namedImage} is no longer available, so this location cannot be applied.`}
@@ -359,7 +402,7 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
         )}
         {pending && (onApply || onDismiss || canEdit) && (
           <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
-            {onApply && !imageMissing && !imageChecking && (
+            {onApply && !imageBlocksApply && (
               <Button
                 size={"small"}
                 variant={"contained"}
