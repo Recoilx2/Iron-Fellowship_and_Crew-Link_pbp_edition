@@ -4,8 +4,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useIsMobile } from "hooks/useIsMobile";
 
-/** One action on a ruleset row, rendered as a button or a menu item. */
-export interface RulesetRowAction {
+/** One action on a panel row, rendered as a button or a menu item. */
+export interface PanelRowAction {
   key: string;
   label: string;
   ariaLabel: string;
@@ -16,18 +16,18 @@ export interface RulesetRowAction {
 }
 
 /**
- * A ruleset row on the Rulesets page (#729): the name, linking to the
- * ruleset's page, a one-line summary, then the row's actions. On a phone
+ * A row in one of the Rulesets page's panels (#729): the name, linking to
+ * the row's page, a one-line summary, then the row's actions. On a phone
  * the actions collapse into one "more" menu per row so nothing sits
  * off-screen; on wider screens they stay the small outlined buttons they
- * have always been.
+ * have always been. A row with no actions renders none.
  */
-export function RulesetRow(props: {
+export function PanelRow(props: {
   name: string;
   summary: string;
-  /** The ruleset page address the name opens. */
+  /** The page address the name opens. */
   to: string;
-  actions: RulesetRowAction[];
+  actions: PanelRowAction[];
 }) {
   const { name, summary, to, actions } = props;
 
@@ -74,7 +74,7 @@ export function RulesetRow(props: {
   );
 }
 
-function RowActions(props: { name: string; actions: RulesetRowAction[] }) {
+function RowActions(props: { name: string; actions: PanelRowAction[] }) {
   const { name, actions } = props;
   const isMobile = useIsMobile();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -120,7 +120,9 @@ function RowActions(props: { name: string; actions: RulesetRowAction[] }) {
                   setAnchor(null);
                   action.onClick?.();
                 }}
-                sx={action.color === "error" ? { color: "error.main" } : undefined}
+                sx={
+                  action.color === "error" ? { color: "error.main" } : undefined
+                }
               >
                 {action.label}
               </MenuItem>

@@ -18,11 +18,14 @@ import type { HomebrewCollectionDocument } from "api-calls/homebrew/_homebrewCol
 import { copyRuleset } from "api-calls/rulesets/copyRuleset";
 import { importRuleset } from "api-calls/rulesets/importRuleset";
 import { updateRuleset } from "api-calls/rulesets/updateRuleset";
-import { constructRulesetBuilderPath, constructRulesetPath } from "pages/Rulesets/routes";
+import {
+  constructRulesetBuilderPath,
+  constructRulesetPath,
+} from "pages/Rulesets/routes";
+import { constructHomebrewEditorPath } from "pages/Homebrew/routes";
 import { CreateExpansionDialog } from "pages/Homebrew/CreateExpansionDialog/CreateExpansionDialog";
 import { RulesetPanel } from "pages/Rulesets/RulesetPage/RulesetPanel";
-import { RulesetRow, type RulesetRowAction } from "./RulesetRow";
-import { ExpansionRow } from "./ExpansionRow";
+import { PanelRow, type PanelRowAction } from "./PanelRow";
 import { PageLoadingBar } from "components/shared/PageLoadingBar";
 import { useLoadCreatorDocuments, useLoadList } from "hooks/useLoadList";
 import { useStore } from "stores/store";
@@ -267,9 +270,9 @@ export function RulesetsPage() {
     .map((collection) => collection.base?.id)
     .filter((id): id is string => Boolean(id));
 
-  const rowActions = (entry: RulesetCatalogueEntry): RulesetRowAction[] => {
+  const rowActions = (entry: RulesetCatalogueEntry): PanelRowAction[] => {
     const isCreator = entry.creator !== null && entry.creator === uid;
-    const actions: RulesetRowAction[] = [
+    const actions: PanelRowAction[] = [
       {
         key: "copy",
         label: "Copy",
@@ -316,7 +319,7 @@ export function RulesetsPage() {
   const rulesetRows = (rows: RulesetCatalogueEntry[]) => (
     <Box component={"ul"} sx={{ listStyle: "none", m: 0, p: 0 }}>
       {rows.map((entry) => (
-        <RulesetRow
+        <PanelRow
           key={entry.id}
           name={entry.name}
           summary={sourceLabel(entry)}
@@ -419,10 +422,16 @@ export function RulesetsPage() {
           ) : (
             <Box component={"ul"} sx={{ listStyle: "none", m: 0, p: 0 }}>
               {expansions.map((collection) => (
-                <ExpansionRow
+                <PanelRow
                   key={collection.id}
-                  collection={collection}
-                  uid={uid}
+                  name={collection.title || "Unnamed Collection"}
+                  summary={
+                    uid && collection.editors.includes(uid)
+                      ? "You edit this expansion"
+                      : "You can view this expansion"
+                  }
+                  to={constructHomebrewEditorPath(collection.id)}
+                  actions={[]}
                 />
               ))}
             </Box>
