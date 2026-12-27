@@ -8,6 +8,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useRef, useState } from "react";
+import { Link as RouterLink } from "react-router-dom";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
 import { PageHeader } from "components/shared/Layout/PageHeader";
@@ -183,7 +184,10 @@ export function PlaysetsPage() {
                 >
                   <Stack>
                     <Typography variant={"subtitle1"} component={"h2"}>
-                      <Link href={constructPlaysetPath(playset.id)}>
+                      <Link
+                        component={RouterLink}
+                        to={constructPlaysetPath(playset.id)}
+                      >
                         {playset.name}
                       </Link>
                     </Typography>
