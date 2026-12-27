@@ -149,7 +149,7 @@ function ProposalPreview(props: {
           </ProposalCardField>
           <ProposalCardField label={"Rows"}>
             {proposal.rows
-              .map((row) => `${formatRangeText(row)}: ${row.result}`)
+              .map((row) => `${formatRangeText(row.low, row.high)}: ${row.result}`)
               .join("\n")}
           </ProposalCardField>
         </>

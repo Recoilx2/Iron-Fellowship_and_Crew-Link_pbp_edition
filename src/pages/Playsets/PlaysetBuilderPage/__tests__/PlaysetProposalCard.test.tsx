@@ -323,6 +323,50 @@ describe("PlaysetProposalCard", () => {
     expect(hasButton(view, "Dismiss")).toBe(true);
   });
 
+  it("shows a proposal carrying a database-refused field as an error card with no Apply (#683)", () => {
+    const withId = renderCard({
+      proposal: {
+        kind: "plot-step",
+        title: "Arrive",
+        id: "some-id",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(withId.textContent).toContain("id");
+    expect(hasButton(withId, "Apply")).toBe(false);
+    expect(hasButton(withId, "Dismiss")).toBe(true);
+
+    const withParent = renderCard({
+      proposal: {
+        kind: "npc",
+        name: "Mara",
+        parentLocationId: "Old Tower",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(withParent.textContent).toContain("parentLocationId");
+    expect(hasButton(withParent, "Apply")).toBe(false);
+    expect(hasButton(withParent, "Dismiss")).toBe(true);
+
+    const badLocationId = renderCard({
+      proposal: {
+        kind: "location",
+        name: "Keep",
+        id: "not-a-uuid",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(badLocationId.textContent).toContain("uuid");
+    expect(hasButton(badLocationId, "Apply")).toBe(false);
+    expect(hasButton(badLocationId, "Dismiss")).toBe(true);
+  });
+
   it("shows an applied card as applied with no buttons, and a dismissed card as dismissed with no buttons", () => {
     const applied = renderCard({
       proposal: { kind: "npc", name: "Applied ferryman" },

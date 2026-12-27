@@ -360,7 +360,7 @@ describe("checkPlaysetProposal (#378)", () => {
     expect(problemOf(introImage)).toContain("mapBackgroundImageFilename");
   });
 
-  it("refuses id and parentLocationId on an NPC, lore entry or random table (#683)", () => {
+  it("refuses id, parentLocationId and mapBackgroundImageFilename on an NPC, lore entry or random table (#683)", () => {
     const npcId = checkPlaysetProposal({ ...npcProposal, id: "some-id" });
     expect(problemOf(npcId)).toContain("npc");
     expect(problemOf(npcId)).toContain("id");
@@ -372,6 +372,13 @@ describe("checkPlaysetProposal (#378)", () => {
     expect(problemOf(npcParent)).toContain("npc");
     expect(problemOf(npcParent)).toContain("parentLocationId");
 
+    const npcImage = checkPlaysetProposal({
+      ...npcProposal,
+      mapBackgroundImageFilename: "map.png",
+    });
+    expect(problemOf(npcImage)).toContain("npc");
+    expect(problemOf(npcImage)).toContain("mapBackgroundImageFilename");
+
     const loreId = checkPlaysetProposal({ ...loreProposal, id: "some-id" });
     expect(problemOf(loreId)).toContain("lore");
     expect(problemOf(loreId)).toContain("id");
@@ -382,6 +389,13 @@ describe("checkPlaysetProposal (#378)", () => {
     });
     expect(problemOf(loreParent)).toContain("lore");
     expect(problemOf(loreParent)).toContain("parentLocationId");
+
+    const loreImage = checkPlaysetProposal({
+      ...loreProposal,
+      mapBackgroundImageFilename: "map.png",
+    });
+    expect(problemOf(loreImage)).toContain("lore");
+    expect(problemOf(loreImage)).toContain("mapBackgroundImageFilename");
 
     const tableId = checkPlaysetProposal({
       ...randomTableProposal,
@@ -396,6 +410,13 @@ describe("checkPlaysetProposal (#378)", () => {
     });
     expect(problemOf(tableParent)).toContain("random-table");
     expect(problemOf(tableParent)).toContain("parentLocationId");
+
+    const tableImage = checkPlaysetProposal({
+      ...randomTableProposal,
+      mapBackgroundImageFilename: "map.png",
+    });
+    expect(problemOf(tableImage)).toContain("random-table");
+    expect(problemOf(tableImage)).toContain("mapBackgroundImageFilename");
   });
 
   it("refuses a location id or parentLocationId that is not a uuid (#683)", () => {
@@ -414,6 +435,22 @@ describe("checkPlaysetProposal (#378)", () => {
     });
     expect(problemOf(badParent)).toContain("parentLocationId");
     expect(problemOf(badParent)).toContain("uuid");
+
+    const nonTextId = checkPlaysetProposal({
+      kind: "location",
+      name: "Keep",
+      id: 42,
+    });
+    expect(problemOf(nonTextId)).toContain("id");
+    expect(problemOf(nonTextId)).toContain("uuid");
+
+    const nonTextParent = checkPlaysetProposal({
+      kind: "location",
+      name: "Keep",
+      parentLocationId: 42,
+    });
+    expect(problemOf(nonTextParent)).toContain("parentLocationId");
+    expect(problemOf(nonTextParent)).toContain("uuid");
   });
 
   it("accepts a location proposal with a uuid id and parentLocationId (#683)", () => {

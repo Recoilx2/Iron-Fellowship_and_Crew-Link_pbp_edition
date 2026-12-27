@@ -51,19 +51,14 @@ import {
 } from "./randomTableRanges.ts";
 
 /**
- * One random-table row's range as every view prints it (#683): one
- * number for a single face, otherwise low to high with spaces, as
- * the oracle dialog prints a roll range. The proposal card, the
- * playset page and the oracle dialog all read this so a range is
- * printed one way everywhere.
+ * A roll range as every view prints it (#683): one number for a
+ * single face, otherwise low to high with spaces, as the oracle
+ * dialog prints a roll range. The proposal card, the playset page
+ * and the oracle dialog all read this so a range is printed one way
+ * everywhere.
  */
-export function formatRangeText(row: {
-  low: number;
-  high: number;
-}): string {
-  return row.low === row.high
-    ? `${row.low}`
-    : `${row.low} - ${row.high}`;
+export function formatRangeText(low: number, high: number): string {
+  return low === high ? `${low}` : `${low} - ${high}`;
 }
 
 export type PlaysetProposalKind =

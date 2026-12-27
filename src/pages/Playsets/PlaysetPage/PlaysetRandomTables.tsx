@@ -46,7 +46,7 @@ export function PlaysetRandomTables(props: { playsetId: string }) {
               variant={"body2"}
               whiteSpace={"pre-wrap"}
             >
-              {`${formatRangeText(row)}: ${row.result}`}
+              {`${formatRangeText(row.low, row.high)}: ${row.result}`}
             </Typography>
           ))}
         </>
