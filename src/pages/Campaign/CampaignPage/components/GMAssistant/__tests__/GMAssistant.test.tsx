@@ -245,6 +245,8 @@ describe("GMAssistant model picker", () => {
     vi.mocked(fetchAssistantSettings).mockResolvedValue({
       model: "m2",
       context: savedContext,
+      approvalMode: "explicit",
+      visionModel: null,
       updatedAt: "2026-11-14T00:00:00Z",
     });
     vi.mocked(saveAssistantSettings).mockResolvedValue(undefined);
@@ -369,6 +371,8 @@ describe("GMAssistant model picker", () => {
       campaignId: "campaign-1",
       model: "m1",
       context: savedContext,
+      approvalMode: "explicit",
+      visionModel: null,
     });
   });
 
@@ -681,6 +685,8 @@ describe("GMAssistant chat thread", () => {
     vi.mocked(fetchAssistantSettings).mockResolvedValue({
       model: null,
       context: emptyAssistantContextChoice(),
+      approvalMode: "explicit",
+      visionModel: null,
       updatedAt: "2026-11-14T00:00:00Z",
     });
     vi.mocked(saveAssistantSettings).mockResolvedValue(undefined);
@@ -952,6 +958,8 @@ describe("GMAssistant streaming", () => {
     vi.mocked(fetchAssistantSettings).mockResolvedValue({
       model: null,
       context: emptyAssistantContextChoice(),
+      approvalMode: "explicit",
+      visionModel: null,
       updatedAt: "2026-11-14T00:00:00Z",
     });
     vi.mocked(saveAssistantSettings).mockResolvedValue(undefined);
@@ -1315,6 +1323,8 @@ describe("GMAssistant outline revisions", () => {
     vi.mocked(fetchAssistantSettings).mockResolvedValue({
       model: null,
       context: emptyAssistantContextChoice(),
+      approvalMode: "explicit",
+      visionModel: null,
       updatedAt: "2026-11-14T00:00:00Z",
     });
     vi.mocked(saveAssistantSettings).mockResolvedValue(undefined);

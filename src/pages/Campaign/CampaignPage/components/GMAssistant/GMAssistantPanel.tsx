@@ -24,22 +24,26 @@ import { ConversationModelPicker } from "components/shared/Conversation/Conversa
 import { ContextSizeBar } from "./ContextSizeBar";
 import { ContextTab } from "./ContextTab";
 import { OutlineTab } from "./OutlineTab";
+import { AssistantOptionsScreen } from "./AssistantOptionsScreen";
 import { ChatTab, type ModelsFailure } from "./ChatTab";
 import type {
+  AssistantApprovalMode,
   AssistantContextChoice,
   AssistantSettingsDocument,
 } from "api-calls/assistant/_assistant.type";
 import { emptyAssistantContextChoice } from "api-calls/assistant/_assistant.type";
 
-type AssistantTab = "chat" | "context" | "outline";
+type AssistantTab = "chat" | "context" | "outline" | "options";
 
 /**
  * The GM assistant panel, variant A from #7 (tickets #130-#132): a header
  * with the title, the model picker and a close button, a size bar showing
  * the approximate total against the chosen model's context size, then Chat,
- * Context and Outline tabs. The Chat tab streams the assistant, the
- * Context tab holds the saved context choice, and the Outline tab edits
- * the campaign's one GM-only outline.
+ * Context, Outline and Options tabs. The Chat tab streams the assistant,
+ * the Context tab holds the saved context choice, the Outline tab edits
+ * the campaign's one GM-only outline, and the Options tab (#411) holds the
+ * per-campaign options: the approval mode, the chat model (the same setting
+ * the header picker saves) and the vision model.
  *
  * The model list comes from the server; the GM's choice is saved to
  * assistant_settings beside their saved context choice. Sizes come from
@@ -135,12 +139,22 @@ export function GMAssistantPanel(props: {
     };
   }, [campaignId, settings?.context, tab]);
 
-  const saveContext = (context: AssistantContextChoice): void => {
+  const saveSettings = (patch: {
+    model?: string | null;
+    context?: AssistantContextChoice;
+    approvalMode?: AssistantApprovalMode;
+    visionModel?: string | null;
+  }): void => {
     const previous = settings;
     setSettingsError(null);
     const next: AssistantSettingsDocument = {
-      model: settings?.model ?? null,
-      context,
+      model: patch.model !== undefined ? patch.model : (settings?.model ?? null),
+      context: patch.context ?? settings?.context ?? emptyAssistantContextChoice(),
+      approvalMode: patch.approvalMode ?? settings?.approvalMode ?? "explicit",
+      visionModel:
+        patch.visionModel !== undefined
+          ? patch.visionModel
+          : (settings?.visionModel ?? null),
       updatedAt: new Date().toISOString(),
     };
     setSettings(next);
@@ -148,30 +162,18 @@ export function GMAssistantPanel(props: {
       campaignId,
       model: next.model,
       context: next.context,
+      approvalMode: next.approvalMode,
+      visionModel: next.visionModel,
     }).catch((error: unknown) => {
       setSettings(previous);
       setSettingsError(toAssistantFailure(error));
     });
   };
 
-  const pickModel = (id: string): void => {
-    const previous = settings;
-    setSettingsError(null);
-    const next: AssistantSettingsDocument = {
-      model: id,
-      context: settings?.context ?? emptyAssistantContextChoice(),
-      updatedAt: new Date().toISOString(),
-    };
-    setSettings(next);
-    saveAssistantSettings({
-      campaignId,
-      model: id,
-      context: next.context,
-    }).catch((error: unknown) => {
-      setSettings(previous);
-      setSettingsError(toAssistantFailure(error));
-    });
-  };
+  const saveContext = (context: AssistantContextChoice): void =>
+    saveSettings({ context });
+
+  const pickModel = (id: string): void => saveSettings({ model: id });
 
   return (
     <Box
@@ -229,6 +231,11 @@ export function GMAssistantPanel(props: {
           label={"Outline"}
           sx={{ minHeight: 40 }}
         />
+        <Tab
+          value={"options"}
+          label={"Options"}
+          sx={{ minHeight: 40 }}
+        />
       </Tabs>
       <Box
         sx={{
@@ -266,6 +273,14 @@ export function GMAssistantPanel(props: {
           />
         )}
         {tab === "outline" && <OutlineTab campaignId={campaignId} />}
+        {tab === "options" && (
+          <AssistantOptionsScreen
+            models={models}
+            settings={settings}
+            chatModel={currentModel}
+            onChanged={saveSettings}
+          />
+        )}
       </Box>
     </Box>
   );

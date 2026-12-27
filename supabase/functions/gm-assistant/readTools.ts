@@ -370,7 +370,8 @@ export const GM_READ_TOOLS: readonly GmReadTool[] = [
         "Read one NPC, location, lore entry or note of this campaign by " +
         "kind and id (ids come from search_campaign). Returns its details " +
         "and note text, including GM-only parts, for the GM's eyes. An id " +
-        "from another campaign reads as not found.",
+        "from another campaign reads as not found. When an NPC's details " +
+        "include a voice, write that NPC's lines in that voice.",
       parameters: {
         type: "object",
         properties: {
