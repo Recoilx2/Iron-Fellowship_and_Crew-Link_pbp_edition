@@ -47,14 +47,14 @@ function upsertProposal(
   proposal: AssistantProposalDocument
 ): ReadonlyMap<string, readonly AssistantProposalDocument[]> {
   const next = new Map(grouped);
-    const list = next.get(proposal.messageId) ?? [];
-    const replaced = list.some((entry) => entry.id === proposal.id);
-    next.set(
-      proposal.messageId,
-      replaced
-        ? list.map((entry) => (entry.id === proposal.id ? proposal : entry))
-        : [...list, proposal]
-    );
+  const list = next.get(proposal.messageId) ?? [];
+  const replaced = list.some((entry) => entry.id === proposal.id);
+  next.set(
+    proposal.messageId,
+    replaced
+      ? list.map((entry) => (entry.id === proposal.id ? proposal : entry))
+      : [...list, proposal]
+  );
   return next;
 }
 
