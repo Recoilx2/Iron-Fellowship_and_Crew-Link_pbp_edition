@@ -231,6 +231,16 @@ test.describe("rulesets page", () => {
     ).toBeVisible();
   });
 
+  // A menu grows in as it opens, so its items measure small until the
+  // animation ends: wait for every running animation before measuring.
+  async function settleAnimations(page: Page): Promise<void> {
+    await page.evaluate(() =>
+      Promise.all(
+        document.getAnimations().map((animation) => animation.finished)
+      )
+    );
+  }
+
   async function openDelete(page: Page): Promise<void> {
     await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
@@ -322,11 +332,13 @@ test.describe("rulesets page", () => {
     await expect(
       page.getByRole("menuitem", { name: "Import over" })
     ).toBeVisible();
+    await settleAnimations(page);
     await layoutCheck(page, more);
     await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
 
     const refusal = page.getByRole("dialog");
     await expect(refusal).toContainText("uses this ruleset");
+    await settleAnimations(page);
     await layoutCheck(page, more);
     await refusal.getByRole("button", { name: "OK" }).click();
     await expect(refusal).toHaveCount(0);
@@ -343,6 +355,7 @@ test.describe("rulesets page", () => {
       await expect(
         page.getByRole("dialog").getByRole("button", { name: "Cancel" })
       ).toBeVisible();
+      await settleAnimations(page);
       await layoutCheck(
         page,
         page.locator('button[aria-label="More actions"]')
