@@ -277,7 +277,7 @@ export function MovesEditorPane(props: MovesEditorPaneProps) {
               ? homebrewMoveToDraft(moves[moveDialogState.openMoveId])
               : undefined
           }
-          choices={buildHomebrewMoveChoices(rules, moves)}
+          choices={buildHomebrewMoveChoices(rules)}
           existingMoveIds={Object.keys(moves)}
           onSave={makeHomebrewMoveSaveCallback({
             createMove,

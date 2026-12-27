@@ -86,7 +86,6 @@ export function draftToHomebrewMove(
 /** Build the choices the form offers from the loaded rules. */
 export function buildHomebrewMoveChoices(
   rules: HomebrewMoveChoicesSource,
-  _homebrewMoves: Record<string, HomebrewMoveDocument>,
 ): MoveFormChoices {
   return {
     stats: rules.stats,

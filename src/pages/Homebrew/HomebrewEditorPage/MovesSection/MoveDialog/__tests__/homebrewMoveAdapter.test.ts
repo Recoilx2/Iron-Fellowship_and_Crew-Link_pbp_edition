@@ -316,7 +316,7 @@ describe("buildHomebrewMoveChoices", () => {
         nonReplacedMoveCategoryMap: {},
       },
     };
-    const choices = buildHomebrewMoveChoices(rules as never, {});
+    const choices = buildHomebrewMoveChoices(rules as never);
     expect(choices.stats).toEqual({ edge: { label: "Edge" } });
     expect(choices.conditionMeters).toEqual({ health: { label: "Health" } });
     expect(choices.specialTracks).toEqual({ supply: { label: "Supply" } });
@@ -339,7 +339,7 @@ describe("buildHomebrewMoveChoices", () => {
         nonReplacedMoveCategoryMap: {},
       },
     };
-    const choices = buildHomebrewMoveChoices(rules as never, {});
+    const choices = buildHomebrewMoveChoices(rules as never);
     expect(choices.stats).toEqual({});
     expect(choices.conditionMeters).toEqual({});
     expect(choices.specialTracks).toEqual({});
