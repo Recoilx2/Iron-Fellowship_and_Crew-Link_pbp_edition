@@ -90,29 +90,46 @@ describe.skipIf(!config)("campaigns end to end", () => {
     await expect(deleteCampaign({ campaignId })).rejects.toBeTruthy();
   });
 
-  it("starts solo and guided founders as players, who still manage their campaign", { timeout: 90000 }, async () => {
+  it("starts a guided founder as GM and a solo founder as a player, both managing their campaign", { timeout: 90000 }, async () => {
     const { gm } = await setUpTrio();
     await signInAs(gm);
 
+    const roleOf = async (campaignId: string) => {
+      const membership = await gm.client
+        .from("campaign_members")
+        .select("role")
+        .eq("campaign_id", campaignId)
+        .eq("user_id", gm.userId)
+        .single();
+      expect(membership.error).toBeNull();
+      return membership.data?.role;
+    };
+
+    // The founder of a guided campaign is its GM from the start (#699):
+    // nothing else can make a guided campaign's first GM, because only
+    // GMs change the roster.
     const guidedId = await createCampaign({
       uid: gm.userId,
       campaignName: "Guided tale",
       campaignType: CampaignType.Guided,
     });
-    const membership = await gm.client
-      .from("campaign_members")
-      .select("role")
-      .eq("campaign_id", guidedId)
-      .eq("user_id", gm.userId)
-      .single();
-    expect(membership.error).toBeNull();
-    expect(membership.data?.role).toBe("player");
+    expect(await roleOf(guidedId)).toBe("gm");
+    expect((await getCampaign(guidedId)).gmIds).toContain(gm.userId);
 
-    // The founding player renames and deletes their own campaign.
+    const soloId = await createCampaign({
+      uid: gm.userId,
+      campaignName: "Solo tale",
+      campaignType: CampaignType.Solo,
+    });
+    expect(await roleOf(soloId)).toBe("player");
+
+    // The founders rename and delete their own campaigns.
     await updateCampaign({ campaignId: guidedId, campaign: { name: "Retitled" } });
     expect((await getCampaign(guidedId)).name).toBe("Retitled");
     await deleteCampaign({ campaignId: guidedId });
     await expect(getCampaign(guidedId)).rejects.toBeTruthy();
+    await deleteCampaign({ campaignId: soloId });
+    await expect(getCampaign(soloId)).rejects.toBeTruthy();
   });
 
   it("runs the invite-link join flow: preview, join, rejoin", { timeout: 90000 }, async () => {
