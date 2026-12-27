@@ -61,23 +61,37 @@ test.describe("the phone menu drawer", () => {
     await page.setViewportSize(PHONE);
     await signInAs(page, config, person, "/characters");
 
-    // No bottom bar: nothing fixed spans the bottom edge of the viewport.
+    // No bottom bar: no short, full-width fixed element is anchored to the
+    // bottom edge of the viewport. (Full-height fixed elements like the
+    // theme's background canvas are not bars.)
     const bottomBar = await page.evaluate(() => {
       const viewportHeight = window.innerHeight;
       const viewportWidth = window.innerWidth;
-      return Array.from(document.querySelectorAll("body *")).some((el) => {
+      const describe = (el: Element): string => {
+        const text = (el.textContent ?? "").trim().replace(/\s+/g, " ");
+        const label = el.getAttribute("aria-label");
+        const named = label ?? text;
+        return `<${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}>${
+          named ? ` "${named.slice(0, 40)}"` : ""
+        }`;
+      };
+      for (const el of Array.from(document.querySelectorAll("body *"))) {
         if (getComputedStyle(el).position !== "fixed") {
-          return false;
+          continue;
         }
         const rect = el.getBoundingClientRect();
-        return (
+        if (
           rect.height > 0 &&
+          rect.height < viewportHeight / 2 &&
           rect.width >= viewportWidth - 1 &&
           Math.abs(rect.bottom - viewportHeight) <= 1
-        );
-      });
+        ) {
+          return describe(el);
+        }
+      }
+      return null;
     });
-    expect(bottomBar).toBe(false);
+    expect(bottomBar).toBeNull();
 
     // The main-menu links are not on the page until the drawer opens.
     await expect(
@@ -162,6 +176,11 @@ test.describe("the phone menu drawer", () => {
       exact: true,
     });
     await expect(firstItem).toBeVisible();
+    // The drawer slides in from the left; the layout check measures
+    // geometry, so wait for the slide to finish (left reaches 0).
+    await expect
+      .poll(() => firstItem.evaluate((el) => el.getBoundingClientRect().left))
+      .toBeGreaterThanOrEqual(0);
     await layoutCheck(page, firstItem);
   });
 });
