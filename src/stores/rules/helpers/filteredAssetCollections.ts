@@ -5,6 +5,7 @@ import {
   parseFilter,
   presetsFor,
   type ContentFilterRulesetSource,
+  type ParsedContentFilter,
 } from "functions/contentFilter";
 
 /**
@@ -74,6 +75,24 @@ export function contentFilterLines(
 }
 
 /**
+ * The campaign's filter parsed, or undefined when it resolves to no
+ * rules and changes nothing: no lines, or lines that parse to no
+ * rules. The oracle filter and the asset selector both parse through
+ * this one function, so a filter behaves the same in both.
+ */
+export function parseCampaignFilter(
+  filter: CampaignContentFilter | undefined,
+  ruleset?: ContentFilterRulesetSource,
+): ParsedContentFilter | undefined {
+  const lines = contentFilterLines(filter, ruleset);
+  if (lines.length === 0) {
+    return undefined;
+  }
+  const parsed = parseFilter(lines);
+  return parsed.rules.length > 0 ? parsed : undefined;
+}
+
+/**
  * The filtered asset collections a picker offers: every collection of
  * the rules store's asset map, with the assets the campaign's content
  * filter hides removed (#374). Id lookups stay unfiltered — the rules
@@ -86,12 +105,8 @@ export function selectFilteredAssetCollectionMap(
   filter: CampaignContentFilter | undefined,
   ruleset?: ContentFilterRulesetSource,
 ): Record<string, Datasworn.AssetCollection> {
-  const lines = contentFilterLines(filter, ruleset);
-  if (lines.length === 0) {
-    return assetCollectionMap;
-  }
-  const parsed = parseFilter(lines);
-  if (parsed.rules.length === 0) {
+  const parsed = parseCampaignFilter(filter, ruleset);
+  if (!parsed) {
     return assetCollectionMap;
   }
 
