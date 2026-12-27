@@ -22,7 +22,6 @@ const MESSAGES_BY_CODE: Record<string, string> = {
   CONVERSATION_NOT_FOUND: "That conversation wasn't found.",
   MODEL_NOT_ALLOWED: "That model isn't available.",
   IMAGE_MODEL_REQUIRED: "Pick a model that can see images.",
-  INVALID_IMAGES: "The ticked images are too large or can't be read. Try smaller images or upload them again.",
   UPSTREAM_ERROR: GENERIC_MESSAGE,
 };
 
