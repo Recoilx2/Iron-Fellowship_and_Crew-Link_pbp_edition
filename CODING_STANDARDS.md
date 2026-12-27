@@ -29,3 +29,4 @@ missed; new rules go in the section below.
 - Copying an existing helper or block verbatim (or nearly) is Important, not advisory: cite the original and reuse it (incident: spec #247, #525).
 - A new or changed database query filter is proven by a live test against the stack (a `*.live.test.ts` case), not only by a mocked client (incident: PR #514 round 2, 2026-12-13).
 - A change that removes a start-up or site-wide source of state names every reader in its PR, with the loader that now feeds each reader and the test that drives it through its route (incident: #296 removed the start-up ruleset load and the home and character card pages of #522 went quietly wrong, 2026-12-16).
+- A ticket that copies, imports or applies data into rows a screen reads is proved by a Playwright test that opens that screen as the role that sees it and asserts the visible value; reading the row back through the API does not count (incident: #700, #678, 2026-12-27).
