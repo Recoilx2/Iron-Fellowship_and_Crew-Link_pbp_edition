@@ -79,7 +79,7 @@ test.describe("expansions on the rulesets page", () => {
     });
     await expect(createButton).toBeEnabled();
     await createButton.click();
-    await expect(page).toHaveURL(/\/homebrew\/[0-9a-f-]{36}$/);
+    await expect(page).toHaveURL(/\/homebrew\/[0-9a-f-]{36}(\?.*)?$/);
     await expect(
       page.getByRole("heading", { name: expansionName })
     ).toBeVisible();
