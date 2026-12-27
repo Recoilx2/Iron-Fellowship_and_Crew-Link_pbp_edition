@@ -315,4 +315,140 @@ describe("checkPlaysetProposal (#378)", () => {
     });
     expect(problemOf(result)).toContain("fields");
   });
+
+  it("refuses id, parentLocationId and mapBackgroundImageFilename on a plot step or introduction (#683)", () => {
+    const plotStepId = checkPlaysetProposal({
+      ...plotStepProposal,
+      id: "some-id",
+    });
+    expect(problemOf(plotStepId)).toContain("plot-step");
+    expect(problemOf(plotStepId)).toContain("id");
+
+    const plotStepParent = checkPlaysetProposal({
+      ...plotStepProposal,
+      parentLocationId: "Old Tower",
+    });
+    expect(problemOf(plotStepParent)).toContain("plot-step");
+    expect(problemOf(plotStepParent)).toContain("parentLocationId");
+
+    const plotStepImage = checkPlaysetProposal({
+      ...plotStepProposal,
+      mapBackgroundImageFilename: "map.png",
+    });
+    expect(problemOf(plotStepImage)).toContain("plot-step");
+    expect(problemOf(plotStepImage)).toContain("mapBackgroundImageFilename");
+
+    const introId = checkPlaysetProposal({
+      ...introductionProposal,
+      id: "some-id",
+    });
+    expect(problemOf(introId)).toContain("introduction");
+    expect(problemOf(introId)).toContain("id");
+
+    const introParent = checkPlaysetProposal({
+      ...introductionProposal,
+      parentLocationId: "Old Tower",
+    });
+    expect(problemOf(introParent)).toContain("introduction");
+    expect(problemOf(introParent)).toContain("parentLocationId");
+
+    const introImage = checkPlaysetProposal({
+      ...introductionProposal,
+      mapBackgroundImageFilename: "map.png",
+    });
+    expect(problemOf(introImage)).toContain("introduction");
+    expect(problemOf(introImage)).toContain("mapBackgroundImageFilename");
+  });
+
+  it("refuses id and parentLocationId on an NPC, lore entry or random table (#683)", () => {
+    const npcId = checkPlaysetProposal({ ...npcProposal, id: "some-id" });
+    expect(problemOf(npcId)).toContain("npc");
+    expect(problemOf(npcId)).toContain("id");
+
+    const npcParent = checkPlaysetProposal({
+      ...npcProposal,
+      parentLocationId: "Old Tower",
+    });
+    expect(problemOf(npcParent)).toContain("npc");
+    expect(problemOf(npcParent)).toContain("parentLocationId");
+
+    const loreId = checkPlaysetProposal({ ...loreProposal, id: "some-id" });
+    expect(problemOf(loreId)).toContain("lore");
+    expect(problemOf(loreId)).toContain("id");
+
+    const loreParent = checkPlaysetProposal({
+      ...loreProposal,
+      parentLocationId: "Old Tower",
+    });
+    expect(problemOf(loreParent)).toContain("lore");
+    expect(problemOf(loreParent)).toContain("parentLocationId");
+
+    const tableId = checkPlaysetProposal({
+      ...randomTableProposal,
+      id: "some-id",
+    });
+    expect(problemOf(tableId)).toContain("random-table");
+    expect(problemOf(tableId)).toContain("id");
+
+    const tableParent = checkPlaysetProposal({
+      ...randomTableProposal,
+      parentLocationId: "Old Tower",
+    });
+    expect(problemOf(tableParent)).toContain("random-table");
+    expect(problemOf(tableParent)).toContain("parentLocationId");
+  });
+
+  it("refuses a location id or parentLocationId that is not a uuid (#683)", () => {
+    const badId = checkPlaysetProposal({
+      kind: "location",
+      name: "Keep",
+      id: "not-a-uuid",
+    });
+    expect(problemOf(badId)).toContain("id");
+    expect(problemOf(badId)).toContain("uuid");
+
+    const badParent = checkPlaysetProposal({
+      kind: "location",
+      name: "Keep",
+      parentLocationId: "Old Tower",
+    });
+    expect(problemOf(badParent)).toContain("parentLocationId");
+    expect(problemOf(badParent)).toContain("uuid");
+  });
+
+  it("accepts a location proposal with a uuid id and parentLocationId (#683)", () => {
+    const withIds = {
+      kind: "location",
+      name: "Keep",
+      id: "123e4567-e89b-12d3-a456-426614174000",
+      parentLocationId: "123e4567-e89b-12d3-a456-426614174001",
+    };
+    expect(checkPlaysetProposal(withIds)).toEqual({
+      ok: true,
+      proposal: withIds,
+    });
+  });
+
+  it("treats a JSON null id, parentLocationId or mapBackgroundImageFilename as absent (#683)", () => {
+    const nullId = checkPlaysetProposal({
+      kind: "npc",
+      name: "Mara Fenwick",
+      id: null,
+    });
+    expect("ok" in nullId).toBe(true);
+
+    const nullParent = checkPlaysetProposal({
+      kind: "plot-step",
+      title: "Arrive",
+      parentLocationId: null,
+    });
+    expect("ok" in nullParent).toBe(true);
+
+    const nullImage = checkPlaysetProposal({
+      kind: "introduction",
+      introduction: "Welcome.",
+      mapBackgroundImageFilename: null,
+    });
+    expect("ok" in nullImage).toBe(true);
+  });
 });

@@ -123,7 +123,9 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
   );
   const [dieSizeText, setDieSizeText] = useState(
     proposal.kind === "random-table"
-      ? String(proposal.dieSize ?? 100)
+      ? proposal.dieSize != null
+        ? String(proposal.dieSize)
+        : ""
       : ""
   );
   const [tableRows, setTableRows] = useState<
@@ -167,16 +169,20 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
 
   const editedProposal = (): Record<string, unknown> => {
     if (proposal.kind === "random-table") {
-      return {
+      const candidate: Record<string, unknown> = {
         kind: proposal.kind,
         name,
-        dieSize: Number(dieSizeText),
         rows: tableRows.map((row) => ({
           low: Number(row.low),
           high: Number(row.high),
           result: row.result,
         })),
       };
+      const dieSizeValue = dieSizeText.trim();
+      if (dieSizeValue.length > 0) {
+        candidate.dieSize = Number(dieSizeValue);
+      }
+      return candidate;
     }
     if (proposal.kind === "plot-step") {
       const candidate: Record<string, unknown> = {
@@ -310,8 +316,31 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
                 fullWidth
                 onChange={rowFieldChange(index, "result")}
               />
+              <Button
+                size={"small"}
+                onClick={() =>
+                  setTableRows((previous) =>
+                    previous.filter((_, itemIndex) => itemIndex !== index)
+                  )
+                }
+                aria-label={`Remove row ${index + 1}`}
+              >
+                Remove
+              </Button>
             </Stack>
           ))}
+          <Button
+            size={"small"}
+            onClick={() =>
+              setTableRows((previous) => [
+                ...previous,
+                { low: "", high: "", result: "" },
+              ])
+            }
+            aria-label={"Add random table row"}
+          >
+            Add row
+          </Button>
         </>
       )}
       {proposal.kind === "plot-step" && (

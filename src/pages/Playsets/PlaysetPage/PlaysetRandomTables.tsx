@@ -4,6 +4,7 @@ import {
   listPlaysetRandomTables,
 } from "api-calls/playsets/playsetRandomTables";
 import type { PlaysetRandomTableTableRow } from "api-calls/playsets/_getRef";
+import { formatRangeText } from "../../../../supabase/functions/shared/playsetProposals";
 import { PlaysetItemSection } from "./PlaysetItemSection";
 
 /**
@@ -45,7 +46,7 @@ export function PlaysetRandomTables(props: { playsetId: string }) {
               variant={"body2"}
               whiteSpace={"pre-wrap"}
             >
-              {`${row.low}-${row.high}: ${row.result}`}
+              {`${formatRangeText(row)}: ${row.result}`}
             </Typography>
           ))}
         </>
