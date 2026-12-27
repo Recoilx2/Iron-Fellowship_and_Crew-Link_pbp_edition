@@ -3,14 +3,23 @@ import {
   Box,
   Button,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  Divider,
   IconButton,
+  Menu,
+  MenuItem,
   Stack,
   TextField,
   Typography,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import EditIcon from "@mui/icons-material/Edit";
-import { useEffect, useId, useState } from "react";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { saveAs } from "file-saver";
@@ -21,14 +30,23 @@ import { EmptyState } from "components/shared/EmptyState";
 import { ChangeHistory } from "components/features/rulesets/ChangeHistory";
 import { CopyRulesetDialog } from "components/features/rulesets/CopyRulesetDialog";
 import { RulesetUsageNotice } from "components/features/rulesets/RulesetUsageNotice";
+import { DropTarget } from "components/shared/DropTarget";
 import { ReferenceModeContext } from "hooks/useReferenceMode";
 import {
   list as listRulesets,
   load as loadRuleset,
 } from "data/rulesetCatalogue";
 import type { RulesetCatalogueEntry } from "data/rulesetCatalogue";
-import { rulesetFileName, writeRulesetFile } from "data/rulesetFile";
+import {
+  RULESET_FILE_MAX_BYTES,
+  RULESET_FILE_TOO_LARGE_MESSAGE,
+  parseRulesetFile,
+  rulesetFileName,
+  writeRulesetFile,
+} from "data/rulesetFile";
 import { copyRuleset } from "api-calls/rulesets/copyRuleset";
+import { deleteRuleset } from "api-calls/rulesets/deleteRuleset";
+import { updateRuleset } from "api-calls/rulesets/updateRuleset";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
 import { renameRuleset } from "api-calls/rulesets/renameRuleset";
 import {
@@ -42,6 +60,7 @@ import {
 } from "api-calls/rulesets/getRulesetUsage";
 import { useStore } from "stores/store";
 import { logError, shownReference } from "functions/errorReference";
+import { isUsed, usageSentences } from "functions/usageInWords";
 import {
   constructRulesetBuilderPath,
   constructRulesetPath,
@@ -52,6 +71,13 @@ import { RulesetContentTabs } from "./RulesetContentTabs";
 import { RulesetTermsPanel } from "./RulesetTermsPanel";
 import { RulesetPanel } from "./RulesetPanel";
 import { RulesetSettingsPanel } from "./RulesetSettingsPanel";
+
+/** The import picker's own accept attribute, shared with the drop target. */
+const RULESET_FILE_ACCEPT = "application/json,.json";
+
+/** Said when the database refuses a delete the usage read did not foresee. */
+const STILL_IN_USE_SENTENCE =
+  "A campaign or character still uses this ruleset.";
 
 const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
   "built-in": "Built-in",
@@ -96,6 +122,16 @@ function RulesetsBackLink() {
  * that renames the ruleset in place (#736, a plain name update that is
  * not a recorded change), and the History panel: the ruleset's recorded
  * changes in words with Undo, the same piece the builder shows.
+ *
+ * The creator's "More actions" menu holds Import over and, after a
+ * divider, Delete (#761). Import over replaces the ruleset's content from
+ * an exported file, picked or dropped on the menu's button through the
+ * shared drop target with the picker's own checks, and refuses a file
+ * for a different ruleset; it then loads the ruleset into the rules store
+ * again so the change shows at once. Delete first reads where the
+ * ruleset is used: while a campaign or character uses it, a dialog names
+ * them and nothing is deleted; otherwise it confirms, deletes and returns
+ * to Rulesets. The database's own refusal stays the last word.
  *
  * The displays read the rules store, so the page loads its ruleset into
  * it as the Rules page does: no expansions, then the store's
@@ -163,6 +199,19 @@ function RulesetPageBody(props: { rulesetId: string }) {
   const [renameSaving, setRenameSaving] = useState(false);
   const [renameFailure, setRenameFailure] = useState<string | null>(null);
   const historyHeadingId = useId();
+  const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const [importFailure, setImportFailure] = useState<string | null>(null);
+  // Delete's dialog: the sentences naming who uses the ruleset (nothing
+  // is deleted), or the confirmation.
+  const [deleteDialog, setDeleteDialog] = useState<
+    { kind: "refused"; sentences: string[] } | { kind: "confirm" } | null
+  >(null);
+  const [deleteChecking, setDeleteChecking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -370,6 +419,114 @@ function RulesetPageBody(props: { rulesetId: string }) {
     return fresh;
   };
 
+  // Import over (#761): the file goes down the picker's own path whether
+  // picked or dropped, and replaces this ruleset's content.
+  const handleImportFile = async (file: File) => {
+    setImportFailure(null);
+    if (file.size > RULESET_FILE_MAX_BYTES) {
+      setImportFailure(RULESET_FILE_TOO_LARGE_MESSAGE);
+      return;
+    }
+    let contents;
+    try {
+      contents = parseRulesetFile(await file.text());
+    } catch (e) {
+      setImportFailure(
+        e instanceof Error ? e.message : "Ruleset file could not be read."
+      );
+      return;
+    }
+    if (!uid) {
+      setImportFailure("Sign in to import a ruleset.");
+      return;
+    }
+    setImporting(true);
+    try {
+      let currentDataswornId: string;
+      try {
+        currentDataswornId = (await loadRuleset(entry.id)).package._id;
+      } catch (e) {
+        setImportFailure(
+          `Could not read this ruleset to import over it. (ref: ${shownReference(e)})`
+        );
+        return;
+      }
+      if (currentDataswornId !== contents.package._id) {
+        setImportFailure(
+          `This file is for a different ruleset than ${entry.name}: import it as a new ruleset instead.`
+        );
+        return;
+      }
+      await updateRuleset({
+        rulesetId: entry.id,
+        name: contents.name,
+        package: contents.package,
+        settings: contents.settings,
+      });
+    } catch {
+      // updateRuleset already showed the generic failure.
+      return;
+    } finally {
+      setImporting(false);
+    }
+    // The change landed: show the new name, keep Undo's snapshot current
+    // and reload the ruleset into the rules store the way the page loads
+    // it, so the change shows at once.
+    setPageState((previous) =>
+      previous.status === "ready"
+        ? { ...previous, entry: { ...previous.entry, name: contents.name } }
+        : previous
+    );
+    refreshSnapshot().catch((e) => logError("RulesetPage", e));
+    setRulesFailedRef(null);
+    setRuleset(rulesetId).catch((e) => {
+      setRulesFailedRef(shownReference(e));
+    });
+  };
+
+  const startDelete = async () => {
+    setDeleteFailure(null);
+    setDeleteChecking(true);
+    try {
+      // Read where the ruleset is used now, not when the page loaded. A
+      // failed read only means nothing explains a refusal: the confirm
+      // goes ahead and the database's own refusal stays the last word.
+      const usage = await getRulesetUsage({ rulesetId });
+      setDeleteDialog(
+        isUsed(usage)
+          ? { kind: "refused", sentences: usageSentences(usage) }
+          : { kind: "confirm" }
+      );
+    } catch (e) {
+      logError("RulesetPage", e);
+      setDeleteDialog({ kind: "confirm" });
+    } finally {
+      setDeleteChecking(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    setDeleting(true);
+    try {
+      const result = await deleteRuleset({ rulesetId });
+      if (result === "in-use") {
+        setDeleteDialog({
+          kind: "refused",
+          sentences: [STILL_IN_USE_SENTENCE],
+        });
+        return;
+      }
+      navigate(basePaths[BASE_ROUTES.RULESETS]);
+    } catch (e) {
+      setDeleteDialog(null);
+      setDeleteFailure(
+        `Could not delete this ruleset. (ref: ${shownReference(e)})`
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const handleExport = async () => {
     setExportFailure(null);
     setExporting(true);
@@ -476,7 +633,9 @@ function RulesetPageBody(props: { rulesetId: string }) {
                   )}
                 </Box>
               )}
-              {renameFailure && <Alert severity={"error"}>{renameFailure}</Alert>}
+              {renameFailure && (
+                <Alert severity={"error"}>{renameFailure}</Alert>
+              )}
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, pt: 0.5 }}>
                 <Chip label={sourceChip} size={"small"} />
               </Box>
@@ -486,7 +645,9 @@ function RulesetPageBody(props: { rulesetId: string }) {
                 display: "flex",
                 flexWrap: "wrap",
                 gap: 1,
-                "& > *": { flex: { xs: "1 1 100%", md: "0 0 auto" } },
+                "& > a, & > button": {
+                  flex: { xs: "1 1 100%", md: "0 0 auto" },
+                },
               }}
             >
               {isCreator && (
@@ -512,6 +673,33 @@ function RulesetPageBody(props: { rulesetId: string }) {
               >
                 Copy
               </Button>
+              {isCreator && (
+                <DropTarget
+                  accept={RULESET_FILE_ACCEPT}
+                  maxSizeBytes={RULESET_FILE_MAX_BYTES}
+                  maxSizeLabel={"25 MB"}
+                  acceptDescription={"a ruleset file (.json)"}
+                  subjectNoun={"file"}
+                  onFile={(file) => {
+                    if (!importing) {
+                      void handleImportFile(file);
+                    }
+                  }}
+                  onActivate={() => setMoreAnchor(moreButtonRef.current)}
+                  label={"Drop a ruleset file to import over this ruleset"}
+                >
+                  <IconButton
+                    ref={moreButtonRef}
+                    aria-label={"More actions"}
+                    aria-haspopup={"menu"}
+                    aria-expanded={moreAnchor !== null}
+                    disabled={importing || deleteChecking}
+                    sx={{ minWidth: 44, minHeight: 44 }}
+                  >
+                    <MoreVertIcon />
+                  </IconButton>
+                </DropTarget>
+              )}
             </Box>
           </Box>
 
@@ -521,6 +709,16 @@ function RulesetPageBody(props: { rulesetId: string }) {
               campaignNames={usage.campaigns.named.map((c) => c.name)}
               otherCampaigns={usage.campaigns.others}
             />
+          )}
+          {importFailure && (
+            <Alert severity={"error"} sx={{ mb: 2 }}>
+              {importFailure}
+            </Alert>
+          )}
+          {deleteFailure && (
+            <Alert severity={"error"} sx={{ mb: 2 }}>
+              {deleteFailure}
+            </Alert>
           )}
           {exportFailure && (
             <Alert severity={"error"} sx={{ mb: 2 }}>
@@ -552,6 +750,109 @@ function RulesetPageBody(props: { rulesetId: string }) {
           )}
           {!rulesLoaded && !rulesFailedRef && <PageLoadingBar />}
 
+          {isCreator && (
+            <>
+              <Menu
+                open={moreAnchor !== null}
+                anchorEl={moreAnchor}
+                onClose={() => setMoreAnchor(null)}
+              >
+                <MenuItem
+                  sx={{ minHeight: 44 }}
+                  onClick={() => {
+                    setMoreAnchor(null);
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  Import over
+                </MenuItem>
+                <Divider />
+                <MenuItem
+                  sx={{ minHeight: 44, color: "error.main" }}
+                  onClick={() => {
+                    setMoreAnchor(null);
+                    void startDelete();
+                  }}
+                >
+                  Delete
+                </MenuItem>
+              </Menu>
+              <input
+                ref={fileInputRef}
+                type={"file"}
+                accept={RULESET_FILE_ACCEPT}
+                hidden
+                aria-label={"Import over ruleset file"}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) {
+                    void handleImportFile(file);
+                  }
+                }}
+              />
+              <Dialog
+                open={deleteDialog?.kind === "refused"}
+                onClose={() => setDeleteDialog(null)}
+                fullWidth
+                maxWidth={"xs"}
+              >
+                <DialogTitle>{`Can't delete ${entry.name}`}</DialogTitle>
+                <DialogContent>
+                  {deleteDialog?.kind === "refused" &&
+                    deleteDialog.sentences.map((sentence) => (
+                      <DialogContentText
+                        key={sentence}
+                        sx={{ overflowWrap: "anywhere" }}
+                      >
+                        {sentence}
+                      </DialogContentText>
+                    ))}
+                </DialogContent>
+                <DialogActions>
+                  <Button
+                    variant={"contained"}
+                    sx={{ minHeight: 44, minWidth: 44 }}
+                    onClick={() => setDeleteDialog(null)}
+                  >
+                    OK
+                  </Button>
+                </DialogActions>
+              </Dialog>
+              <Dialog
+                open={deleteDialog?.kind === "confirm"}
+                onClose={deleting ? undefined : () => setDeleteDialog(null)}
+                fullWidth
+                maxWidth={"xs"}
+              >
+                <DialogTitle>{`Delete ${entry.name}?`}</DialogTitle>
+                <DialogContent>
+                  <DialogContentText>
+                    This deletes the ruleset for good.
+                  </DialogContentText>
+                </DialogContent>
+                <DialogActions>
+                  <Button
+                    color={"inherit"}
+                    disabled={deleting}
+                    sx={{ minHeight: 44, minWidth: 44 }}
+                    onClick={() => setDeleteDialog(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    variant={"contained"}
+                    color={"error"}
+                    disabled={deleting}
+                    sx={{ minHeight: 44, minWidth: 44 }}
+                    onClick={() => void confirmDelete()}
+                  >
+                    Delete
+                  </Button>
+                </DialogActions>
+              </Dialog>
+            </>
+          )}
           <CopyRulesetDialog
             open={copyOpen}
             sourceName={entry.name}

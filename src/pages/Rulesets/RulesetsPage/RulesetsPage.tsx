@@ -5,7 +5,10 @@ import { saveAs } from "file-saver";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
 import { PageHeader } from "components/shared/Layout/PageHeader";
-import { list as listRulesets, load as loadRuleset } from "data/rulesetCatalogue";
+import {
+  list as listRulesets,
+  load as loadRuleset,
+} from "data/rulesetCatalogue";
 import type { RulesetCatalogueEntry } from "data/rulesetCatalogue";
 import {
   RULESET_FILE_MAX_BYTES,
@@ -14,11 +17,9 @@ import {
   rulesetFileName,
   writeRulesetFile,
 } from "data/rulesetFile";
-import { deleteRuleset } from "api-calls/rulesets/deleteRuleset";
 import type { HomebrewCollectionDocument } from "api-calls/homebrew/_homebrewCollection.type";
 import { copyRuleset } from "api-calls/rulesets/copyRuleset";
 import { importRuleset } from "api-calls/rulesets/importRuleset";
-import { updateRuleset } from "api-calls/rulesets/updateRuleset";
 import {
   constructRulesetBuilderPath,
   constructRulesetPath,
@@ -49,32 +50,29 @@ const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
  * config-file rulesets, other GMs' rulesets, and the expansions (the
  * homebrew collections the homebrew list page used to list -- its
  * address now forwards here). Each ruleset's name opens its page; the
- * row actions are unchanged. New expansion opens the existing create
- * expansion dialog, which then opens the new expansion's editor.
+ * rows offer Copy, Export and, for the creator, Open builder. Import
+ * over and Delete live on the ruleset's page (#761). New expansion opens
+ * the existing create expansion dialog, which then opens the new
+ * expansion's editor.
  *
  * Every ruleset this server offers (#288): its name and where it came
  * from. A user ruleset names the user who made it, or marks an orphaned
- * one "creator removed" when their account is gone (#305). Only the user
- * who made a ruleset sees its delete action; deleting one a campaign or
- * character still uses is refused and the page says so, while any other
- * failure takes the usual generic message.
+ * one "creator removed" when their account is gone (#305).
  *
  * Any ruleset copies to a new user ruleset the caller created (#314):
  * the copy loads through the catalogue, so built-in and config-file
  * rulesets copy too. Copy on a row asks for the new ruleset's name,
  * filled in as "Copy of <name>", and New ruleset (#735) asks which
  * ruleset to start from and a name; either opens the new ruleset's page.
- * Only the creator sees a ruleset's Open builder
- * action, linking to its builder page.
+ * Only the creator sees a ruleset's Open builder action, linking to its
+ * builder page.
  *
  * Any ruleset exports to a file (#289) through the catalogue load and
  * the ruleset file module. A signed-in user imports a file as a new
- * ruleset they created, or over a ruleset they created -- the file
- * parses (and, over, its Datasworn id matches the ruleset's current
- * one, #305) before anything is saved, and a refusal names the first
- * problem on this page. Import as new ruleset also takes a dropped file
- * through the shared drop target, with the picker's own type and size
- * checks (#735).
+ * ruleset they created -- the file parses before anything is saved, and
+ * a refusal names the first problem on this page. Import as new ruleset
+ * also takes a dropped file through the shared drop target, with the
+ * picker's own type and size checks (#735).
  */
 export function RulesetsPage() {
   const uid = useStore((store) => store.auth.uid);
@@ -90,11 +88,8 @@ export function RulesetsPage() {
     items: entries,
     loadFailed,
     reload: loadEntries,
-    setItems: setEntries,
   } = useLoadList(listRulesets, "RulesetsPage");
   useLoadCreatorDocuments(entries);
-  const [inUseRulesetId, setInUseRulesetId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [exportingId, setExportingId] = useState<string | null>(null);
   const navigate = useNavigate();
   // The ruleset a row's Copy asks a name for; kept while the dialog
@@ -109,9 +104,6 @@ export function RulesetsPage() {
   const [importing, setImporting] = useState(false);
   const [createExpansionOpen, setCreateExpansionOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // The entry an import-over targets, set by its button before the file
-  // picker opens; null means import as a new ruleset.
-  const importTargetRef = useRef<RulesetCatalogueEntry | null>(null);
 
   const sourceLabel = (entry: RulesetCatalogueEntry): string => {
     if (entry.source !== "user") {
@@ -122,27 +114,6 @@ export function RulesetsPage() {
     }
     const creatorName = userMap[entry.creator]?.doc?.displayName;
     return creatorName ? `User ruleset by ${creatorName}` : "User ruleset";
-  };
-
-  const handleDelete = (entry: RulesetCatalogueEntry) => {
-    setInUseRulesetId(null);
-    setDeletingId(entry.id);
-    deleteRuleset({ rulesetId: entry.id })
-      .then((result) => {
-        if (result === "in-use") {
-          setInUseRulesetId(entry.id);
-          return;
-        }
-        setEntries((current) =>
-          current ? current.filter((candidate) => candidate.id !== entry.id) : current
-        );
-      })
-      .catch(() => {
-        // deleteRuleset already showed the generic failure message.
-      })
-      .finally(() => {
-        setDeletingId(null);
-      });
   };
 
   const handleExport = async (entry: RulesetCatalogueEntry) => {
@@ -216,13 +187,7 @@ export function RulesetsPage() {
     setCopyOpen(true);
   };
 
-  const openImportPicker = (target: RulesetCatalogueEntry | null) => {
-    importTargetRef.current = target;
-    fileInputRef.current?.click();
-  };
-
   const handleImportFile = async (file: File) => {
-    const target = importTargetRef.current;
     setFileError(null);
     if (file.size > RULESET_FILE_MAX_BYTES) {
       setFileError(RULESET_FILE_TOO_LARGE_MESSAGE);
@@ -243,35 +208,12 @@ export function RulesetsPage() {
     }
     setImporting(true);
     try {
-      if (target === null) {
-        await importRuleset({
-          creator: uid,
-          name: contents.name,
-          package: contents.package,
-          settings: contents.settings,
-        });
-      } else {
-        let currentDataswornId: string;
-        try {
-          currentDataswornId = (await loadRuleset(target.id)).package._id;
-        } catch (e) {
-          logError("RulesetsPage", e);
-          setFileError(`Could not read ${target.name} to import over it.`);
-          return;
-        }
-        if (currentDataswornId !== contents.package._id) {
-          setFileError(
-            `This file is for a different ruleset than ${target.name}: import it as a new ruleset instead.`
-          );
-          return;
-        }
-        await updateRuleset({
-          rulesetId: target.id,
-          name: contents.name,
-          package: contents.package,
-          settings: contents.settings,
-        });
-      }
+      await importRuleset({
+        creator: uid,
+        name: contents.name,
+        package: contents.package,
+        settings: contents.settings,
+      });
       await loadEntries();
     } catch {
       // The import/update calls already showed the generic failure.
@@ -280,13 +222,11 @@ export function RulesetsPage() {
     }
   };
 
-  // A dropped file goes down the same path a picked one does, as a new
-  // ruleset, never over one.
+  // A dropped file goes down the same path a picked one does.
   const handleDroppedFile = (file: File) => {
     if (importing) {
       return;
     }
-    importTargetRef.current = null;
     void handleImportFile(file);
   };
 
@@ -305,9 +245,7 @@ export function RulesetsPage() {
   // homebrew list page listed them, each opening its editor.
   const expansions = sortedHomebrewIds
     .map((id) => homebrewCollections[id]?.base)
-    .filter(
-      (base): base is HomebrewCollectionDocument => Boolean(base)
-    );
+    .filter((base): base is HomebrewCollectionDocument => Boolean(base));
   const collectionIds = Object.values(homebrewCollections)
     .map((collection) => collection.base?.id)
     .filter((id): id is string => Boolean(id));
@@ -330,29 +268,12 @@ export function RulesetsPage() {
       },
     ];
     if (isCreator) {
-      actions.push(
-        {
-          key: "builder",
-          label: "Open builder",
-          ariaLabel: `Open builder for ${entry.name}`,
-          href: constructRulesetBuilderPath(entry.id),
-        },
-        {
-          key: "import-over",
-          label: "Import over",
-          ariaLabel: `Import over ${entry.name}`,
-          disabled: importing,
-          onClick: () => openImportPicker(entry),
-        },
-        {
-          key: "delete",
-          label: "Delete",
-          ariaLabel: `Delete ${entry.name}`,
-          disabled: deletingId === entry.id,
-          color: "error",
-          onClick: () => handleDelete(entry),
-        }
-      );
+      actions.push({
+        key: "builder",
+        label: "Open builder",
+        ariaLabel: `Open builder for ${entry.name}`,
+        href: constructRulesetBuilderPath(entry.id),
+      });
     }
     return actions;
   };
@@ -382,11 +303,8 @@ export function RulesetsPage() {
       <Head title={"Rulesets"} />
       <PageHeader label={"Rulesets"} />
       <PageContent isPaper setup>
-        {loadFailed && <Alert severity={"error"}>Error loading your rulesets.</Alert>}
-        {inUseRulesetId && (
-          <Alert severity={"warning"} sx={{ mb: 2 }}>
-            This ruleset is in use by a campaign or character
-          </Alert>
+        {loadFailed && (
+          <Alert severity={"error"}>Error loading your rulesets.</Alert>
         )}
         {fileError && (
           <Alert severity={"error"} sx={{ mb: 2 }}>
@@ -434,7 +352,7 @@ export function RulesetsPage() {
               onFile={handleDroppedFile}
               onActivate={() => {
                 if (!importing) {
-                  openImportPicker(null);
+                  fileInputRef.current?.click();
                 }
               }}
               label={"Import a ruleset file"}

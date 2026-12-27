@@ -13,8 +13,10 @@ import {
 
 /**
  * Importing over a ruleset updates open campaigns without a reload
- * (spec #247, ticket #290): a second browser with a campaign on the
- * ruleset open sees the imported-over move live. The ruleset row update
+ * (spec #247, ticket #290; the import now happens on the ruleset's own
+ * page, a file dropped on its More actions button, ticket #761): a
+ * second browser with a campaign on the ruleset open sees the
+ * imported-over move live. The ruleset row update
  * fires the broadcast trigger (decision #276), the open page's listener
  * reloads the ruleset through the catalogue, and the moves sidebar
  * rebuilds — proven by a window marker that a reload would erase.
@@ -170,34 +172,44 @@ test.describe("importing over a ruleset updates an open campaign live", () => {
 
       // A reload would erase this marker; the update must arrive live.
       await viewerPage.evaluate(() => {
-        (window as unknown as { e2eLiveUpdateMarker?: string }).e2eLiveUpdateMarker =
-          "still-here";
+        (
+          window as unknown as { e2eLiveUpdateMarker?: string }
+        ).e2eLiveUpdateMarker = "still-here";
       });
 
-      // In the other browser, import the replacement file over the
-      // ruleset (same Datasworn id, the new move in place of the old).
-      await signInAs(importerPage, config, gm, "/rulesets");
+      // In the other browser, drop the replacement file on Import over on
+      // the ruleset's page (spec #707, ticket #761): the same Datasworn
+      // id, the new move in place of the old.
+      await signInAs(importerPage, config, gm, `/rulesets/${rulesetId}`);
       await expect(
-        importerPage.getByRole("heading", { name: rulesetName, exact: true })
+        importerPage.getByRole("heading", {
+          name: rulesetName,
+          level: 1,
+          exact: true,
+        })
       ).toBeVisible();
+      const exported = JSON.stringify({
+        format: "iron-fellowship-ruleset",
+        version: 1,
+        name: rulesetName,
+        settings: {},
+        datasworn: packageWithMove("imported_move", importedMoveName),
+      });
+      const dataTransfer = await importerPage.evaluateHandle((text) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(
+          new File([text], "ruleset-over.ruleset.json", {
+            type: "application/json",
+          })
+        );
+        return transfer;
+      }, exported);
       await importerPage
-        .getByRole("button", { name: `Import over ${rulesetName}` })
-        .click();
-      await importerPage
-        .locator('input[aria-label="Import ruleset file"]')
-        .setInputFiles({
-          name: "ruleset-over.ruleset.json",
-          mimeType: "application/json",
-          buffer: Buffer.from(
-            JSON.stringify({
-              format: "iron-fellowship-ruleset",
-              version: 1,
-              name: rulesetName,
-              settings: {},
-              datasworn: packageWithMove("imported_move", importedMoveName),
-            })
-          ),
-        });
+        .getByRole("group", {
+          name: "Drop a ruleset file to import over this ruleset",
+        })
+        .getByTestId("drop-target-zone")
+        .dispatchEvent("drop", { dataTransfer });
 
       // Without any reload, the viewer's campaign rebuilds its rules:
       // the new move shows up and the replaced one is gone.
