@@ -60,8 +60,11 @@ export function useRoller(campaignIdOverride?: string) {
   );
   // A caller outside the current campaign (the character create page
   // opened from a campaign, #681) passes its campaign id; the filter
-  // and ruleset come from that campaign, not the current one.
-  const campaignId = campaignIdOverride ?? currentCampaignId;
+  // and ruleset selectors below read from that campaign, not the
+  // current one. The override scopes to those filter reads only: roll
+  // logging still uses the current campaign, so a create-page name
+  // roll stays ephemeral rather than writing to the campaign's log.
+  const campaignId = currentCampaignId;
   const contentFilter = useStore((store) =>
     campaignIdOverride
       ? store.campaigns.campaignMap[campaignIdOverride]?.contentFilter

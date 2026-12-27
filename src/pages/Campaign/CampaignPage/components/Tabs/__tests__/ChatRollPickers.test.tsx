@@ -43,6 +43,8 @@ const rootCollection = {
 const state = {
   rules: {
     loadedRulesetId: "",
+    rulesetLoadError: undefined as string | undefined,
+    expansionPackages: [] as Datasworn.Expansion[],
     rootOracleCollectionIds: [] as string[],
     oracleMaps: {
       oracleCollectionMap: {} as Record<string, Datasworn.OracleCollection>,
@@ -88,6 +90,8 @@ describe("ChatRollPicker oracle empty state (#681)", () => {
     root = undefined;
     container = undefined;
     state.rules.loadedRulesetId = "";
+    state.rules.rulesetLoadError = undefined;
+    state.rules.expansionPackages = [];
     state.rules.rootOracleCollectionIds = [];
     state.rules.oracleMaps.oracleCollectionMap = {};
     state.rules.oracleMaps.oracleRollableMap = {};
@@ -126,6 +130,16 @@ describe("ChatRollPicker oracle empty state (#681)", () => {
     render();
     expect(document.body.textContent).toContain("Loading oracles…");
     expect(document.body.textContent).not.toContain("content filter");
+  });
+
+  it("shows a load failure instead of loading forever when the ruleset load failed", () => {
+    state.rules.loadedRulesetId = "";
+    state.rules.rulesetLoadError = "Ruleset file is missing on the server";
+    render();
+    expect(document.body.textContent).toContain(
+      "Could not load the ruleset's oracles."
+    );
+    expect(document.body.textContent).not.toContain("Loading oracles…");
   });
 
   it("says no oracle table is shown when the filter hides every table", () => {
