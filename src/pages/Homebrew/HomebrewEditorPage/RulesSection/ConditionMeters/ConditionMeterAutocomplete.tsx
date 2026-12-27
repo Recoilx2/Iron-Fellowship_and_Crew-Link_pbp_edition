@@ -1,4 +1,5 @@
 import { Autocomplete, TextField, capitalize } from "@mui/material";
+import { Datasworn } from "@datasworn-community/core";
 import { useStore } from "stores/store";
 
 export interface ConditionMeterAutocompleteProps {
@@ -7,14 +8,17 @@ export interface ConditionMeterAutocompleteProps {
   onChange: (value: string[]) => void;
   disabled?: boolean;
   onBlur: () => void;
+  /** When given, these are the options; otherwise the store's loaded rules are used. */
+  options?: Datasworn.Rules["condition_meters"];
 }
 
 export function ConditionMeterAutocomplete(
-  props: ConditionMeterAutocompleteProps
+  props: ConditionMeterAutocompleteProps,
 ) {
-  const { label, value, onChange, disabled, onBlur } = props;
+  const { label, value, onChange, disabled, onBlur, options } = props;
 
-  const conditionMeters = useStore((store) => store.rules.conditionMeters);
+  const storeConditionMeters = useStore((store) => store.rules.conditionMeters);
+  const conditionMeters = options ?? storeConditionMeters;
 
   return (
     <Autocomplete
