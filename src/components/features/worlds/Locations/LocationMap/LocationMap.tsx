@@ -42,6 +42,8 @@ import {
   getMapLayout,
   isCellOutOfBounds,
 } from "./mapDimensions";
+import { MapBackgroundImage, MapCellLabel } from "./mapDrawing";
+import { renderHexCells } from "./hexGrid";
 import { getConnections } from "./pathConnections";
 
 export interface LocationMapProps {
@@ -49,9 +51,6 @@ export interface LocationMapProps {
   backgroundImageUrl?: string;
   map?: ILocationMap;
 }
-
-const DEFAULT_LABEL_SIZE = (DEFAULT_MAP_HEX_SIZE * 3) / 4;
-const LABEL_SCALE_EXPONENT = 0.75;
 
 export function LocationMap(props: LocationMapProps) {
   const { locationId, map = {}, backgroundImageUrl } = props;
@@ -61,7 +60,7 @@ export function LocationMap(props: LocationMapProps) {
   const currentLocation = locationMap[locationId];
 
   const mapStrokeColor = backgroundImageUrl
-    ? currentLocation?.mapStrokeColor ?? MapStrokeColors.Dark
+    ? (currentLocation?.mapStrokeColor ?? MapStrokeColors.Dark)
     : MapStrokeColors.Light;
   const mapBackgroundFit =
     currentLocation?.mapBackgroundImageFit ?? MapBackgroundImageFit.Contain;
@@ -84,15 +83,7 @@ export function LocationMap(props: LocationMapProps) {
       mapCols: currentLocation?.mapCols,
     });
 
-  const verticalSpacing: number = 1.5 * hexSize;
-  const horizontalSpacing: number = hexSize * Math.sqrt(3);
-  const offsetX: number = (hexSize * Math.sqrt(3)) / 2;
-  const labelScaleRatio = Math.pow(
-    hexSize / DEFAULT_MAP_HEX_SIZE,
-    LABEL_SCALE_EXPONENT
-  );
-  const labelSize = DEFAULT_LABEL_SIZE * labelScaleRatio;
-  const labelOutlineWidth = Math.max(1.5, labelSize / 9);
+  const gridLayout = { rows, cols, hexSize, firstColOffset, firstRowOffset };
 
   const settingId = useRulesetProfile().world.locationConfigKey;
   const settingConfig = locationConfigs[settingId];
@@ -133,9 +124,7 @@ export function LocationMap(props: LocationMapProps) {
   const npcMap = useStore(
     (store) => store.worlds.currentWorld.currentWorldNPCs.npcMap
   );
-  const subscribeToTokens = useStore(
-    (store) => store.tokens.subscribeToTokens
-  );
+  const subscribeToTokens = useStore((store) => store.tokens.subscribeToTokens);
   const placeCharacterToken = useStore(
     (store) => store.tokens.placeCharacterToken
   );
@@ -179,7 +168,13 @@ export function LocationMap(props: LocationMapProps) {
     if (isOnCampaignPage && campaignId) {
       return subscribeToTokens(campaignId, locationId);
     }
-  }, [isOnCampaignPage, campaignId, locationId, subscribeToTokens, isCampaignGm]);
+  }, [
+    isOnCampaignPage,
+    campaignId,
+    locationId,
+    subscribeToTokens,
+    isCampaignGm,
+  ]);
 
   // Member names for the party token holder picker and label come
   // from the roster preload the current-campaign slice already runs
@@ -381,13 +376,7 @@ export function LocationMap(props: LocationMapProps) {
           }
         } else if (existing) {
           if (!isCellOutOfBounds(row, col, rows, cols)) {
-            movePlacedToken(
-              campaignId,
-              locationId,
-              existing.id,
-              row,
-              col
-            )
+            movePlacedToken(campaignId, locationId, existing.id, row, col)
               .then(() => setMapTool(undefined))
               .catch(() => {});
           }
@@ -400,13 +389,7 @@ export function LocationMap(props: LocationMapProps) {
             mapTool.party === true
               ? placePartyToken(campaignId, locationId, row, col)
               : mapTool.npcId !== undefined
-                ? placeNpcToken(
-                    campaignId,
-                    locationId,
-                    mapTool.npcId,
-                    row,
-                    col
-                  )
+                ? placeNpcToken(campaignId, locationId, mapTool.npcId, row, col)
                 : mapTool.characterId !== undefined
                   ? placeCharacterToken(
                       campaignId,
@@ -416,9 +399,7 @@ export function LocationMap(props: LocationMapProps) {
                       col
                     )
                   : undefined;
-          placed
-            ?.then(() => setMapTool(undefined))
-            .catch(() => {});
+          placed?.then(() => setMapTool(undefined)).catch(() => {});
         }
       }
     } else if (mapTool?.type === MapTools.BackgroundEraser) {
@@ -593,153 +574,98 @@ export function LocationMap(props: LocationMapProps) {
           style={{ minWidth: width, minHeight: height, overflow: "visible" }}
         >
           {backgroundImageUrl && (
-            <image
+            <MapBackgroundImage
+              url={backgroundImageUrl}
               width={width}
               height={height}
-              href={backgroundImageUrl}
-              preserveAspectRatio={
-                mapBackgroundFit === MapBackgroundImageFit.Contain
-                  ? "xMidYMid slice"
-                  : "xMidYMid slice"
-              }
-              style={{
-                background: "none",
-                pointerEvents: "none",
-              }}
-              x={0}
-              y={0}
-            ></image>
+            />
           )}
-          {new Array(rows).fill(0).map((_, row) => {
-            return new Array(getColumnCountForRow(cols, row))
-              .fill(0)
-              .map((_, col) => {
-                const x: number =
-                  col * horizontalSpacing +
-                  (row % 2 === 1 ? offsetX : 0) +
-                  hexSize +
-                  firstColOffset;
-                const y: number =
-                  row * verticalSpacing + hexSize + firstRowOffset;
+          {renderHexCells(gridLayout, ({ row, col, x, y }) => {
+            const mapEntry = map[row]?.[col];
 
-                const mapEntry = map[row]?.[col];
+            let pathConnections: LocationHexagonProps["pathConnections"] =
+              undefined;
 
-                let pathConnections: LocationHexagonProps["pathConnections"] =
-                  undefined;
+            if (mapEntry?.type === MapEntryType.Path) {
+              pathConnections = getConnections(
+                map,
+                row,
+                col,
+                locationId,
+                locationMap
+              );
+            }
 
-                if (mapEntry?.type === MapEntryType.Path) {
-                  pathConnections = getConnections(
-                    map,
-                    row,
-                    col,
-                    locationId,
-                    locationMap
-                  );
-                }
+            const locationIds =
+              mapEntry?.type === MapEntryType.Location
+                ? mapEntry.locationIds
+                : [];
 
-                const locationIds =
-                  mapEntry?.type === MapEntryType.Location
-                    ? mapEntry.locationIds
-                    : [];
+            // With no tool chosen, a hex holding locations opens them, so
+            // it is a button for keyboards and screen readers. Painting
+            // with the tools stays pointer only; the Sub-Locations tab
+            // lists the same locations.
+            const hexLocationIds = !mapTool ? getHexLocationIds(row, col) : [];
 
-                // With no tool chosen, a hex holding locations opens them, so
-                // it is a button for keyboards and screen readers. Painting
-                // with the tools stays pointer only; the Sub-Locations tab
-                // lists the same locations.
-                const hexLocationIds = !mapTool
-                  ? getHexLocationIds(row, col)
-                  : [];
-
-                return (
-                  <LocationHexagon
-                    locationId={locationId}
-                    key={`${x}-${y}`}
-                    x={x}
-                    y={y}
-                    size={hexSize}
-                    locationMap={locationMap}
-                    mapEntry={mapEntry ?? undefined}
-                    tokens={tokensByCell.get(`${row}-${col}`)}
-                    pathConnections={pathConnections}
-                    buttonLabel={getHexLocationName(hexLocationIds)}
-                    opensMenu={hexLocationIds.length > 1}
-                    onClick={(cell) => {
-                      if (
-                        !mapTool ||
-                        (mapTool && !draggableMapTools.includes(mapTool.type))
-                      ) {
-                        handleHexClick(row, col, locationIds, cell);
-                      }
-                    }}
-                    hasBackgroundImage={!!backgroundImageUrl}
-                    mapStrokeColor={mapStrokeColor}
-                    onMouseDown={(cell) => {
-                      if (mapTool && draggableMapTools.includes(mapTool.type)) {
-                        handleHexClick(row, col, locationIds, cell);
-                      }
-                      setIsDragging(true);
-                    }}
-                    onMouseUp={() => setIsDragging(false)}
-                    onMouseEnter={(cell) => {
-                      if (
-                        isDragging &&
-                        mapTool &&
-                        draggableMapTools.includes(mapTool.type)
-                      ) {
-                        handleHexClick(row, col, locationIds, cell);
-                      }
-                    }}
-                  />
-                );
-              });
+            return (
+              <LocationHexagon
+                locationId={locationId}
+                key={`${x}-${y}`}
+                x={x}
+                y={y}
+                size={hexSize}
+                locationMap={locationMap}
+                mapEntry={mapEntry ?? undefined}
+                tokens={tokensByCell.get(`${row}-${col}`)}
+                pathConnections={pathConnections}
+                buttonLabel={getHexLocationName(hexLocationIds)}
+                opensMenu={hexLocationIds.length > 1}
+                onClick={(cell) => {
+                  if (
+                    !mapTool ||
+                    (mapTool && !draggableMapTools.includes(mapTool.type))
+                  ) {
+                    handleHexClick(row, col, locationIds, cell);
+                  }
+                }}
+                hasBackgroundImage={!!backgroundImageUrl}
+                mapStrokeColor={mapStrokeColor}
+                onMouseDown={(cell) => {
+                  if (mapTool && draggableMapTools.includes(mapTool.type)) {
+                    handleHexClick(row, col, locationIds, cell);
+                  }
+                  setIsDragging(true);
+                }}
+                onMouseUp={() => setIsDragging(false)}
+                onMouseEnter={(cell) => {
+                  if (
+                    isDragging &&
+                    mapTool &&
+                    draggableMapTools.includes(mapTool.type)
+                  ) {
+                    handleHexClick(row, col, locationIds, cell);
+                  }
+                }}
+              />
+            );
           })}
-          {new Array(rows).fill(0).map((r, row) => {
-            return new Array(getColumnCountForRow(cols, row))
-              .fill(0)
-              .map((c, col) => {
-                const x: number =
-                  col * horizontalSpacing +
-                  (row % 2 === 1 ? offsetX : 0) +
-                  hexSize +
-                  firstColOffset;
-                const y: number =
-                  row * verticalSpacing + hexSize + firstRowOffset;
-
-                const name = getHexLocationName(getHexLocationIds(row, col));
-
-                if (name) {
-                  return (
-                    // The hex button already reads the name out.
-                    <g key={`${x}-${y}-group`} aria-hidden={!mapTool}>
-                      <text
-                        key={`${x}-${y}`}
-                        x={x}
-                        y={y - labelSize}
-                        fontSize={labelSize}
-                        textAnchor="middle"
-                        fill={"#fff"}
-                        style={{
-                          background: "none",
-                          pointerEvents: "none",
-
-                          paintOrder: "stroke",
-                          stroke: "#000000",
-                          strokeOpacity: backgroundImageUrl ? "100%" : "60%",
-                          strokeWidth: labelOutlineWidth,
-                          strokeLinecap: "butt",
-                          strokeLinejoin: "miter",
-                        }}
-                        strokeWidth={labelOutlineWidth}
-                        color={"#000"}
-                      >
-                        {name}
-                      </text>
-                    </g>
-                  );
-                } else {
-                  return null;
-                }
-              });
+          {renderHexCells(gridLayout, ({ row, col, x, y }) => {
+            const name = getHexLocationName(getHexLocationIds(row, col));
+            if (!name) {
+              return null;
+            }
+            return (
+              // The hex button already reads the name out.
+              <MapCellLabel
+                key={`${x}-${y}-group`}
+                x={x}
+                y={y}
+                hexSize={hexSize}
+                name={name}
+                hasBackgroundImage={!!backgroundImageUrl}
+                ariaHidden={!mapTool}
+              />
+            );
           })}
         </svg>
         <Menu
@@ -798,9 +724,7 @@ export function LocationMap(props: LocationMapProps) {
           onPlayersCanMoveTokensChange={
             isOnCampaignPage && isCampaignGm && campaignId
               ? (enabled) =>
-                  updateCampaign({ playersMoveTokens: enabled }).catch(
-                    () => {}
-                  )
+                  updateCampaign({ playersMoveTokens: enabled }).catch(() => {})
               : undefined
           }
         />
@@ -808,4 +732,3 @@ export function LocationMap(props: LocationMapProps) {
     </Box>
   );
 }
-

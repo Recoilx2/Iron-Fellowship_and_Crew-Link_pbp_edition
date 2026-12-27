@@ -1,9 +1,10 @@
-import { getSupabaseClient } from "config/supabase.config";
-import { imageSizeError } from "api-calls/storage/imageLimits";
 import {
-  MAX_UPLOAD_DIMENSION,
-  shrinkImageFile,
-} from "api-calls/storage/shrinkImage";
+  downloadItemImageBlob,
+  itemImageFilePath,
+  removeItemImageFile,
+  uploadItemImageFile,
+} from "api-calls/storage/itemImageStorage";
+import { MAX_UPLOAD_DIMENSION } from "api-calls/storage/shrinkImage";
 
 /**
  * Image files in the private `world-images` bucket, one folder per world
@@ -19,28 +20,22 @@ export function worldImageFilePath(
   itemId: string,
   filename: string
 ): string {
-  return `${worldId}/${itemId}/${filename}`;
+  return itemImageFilePath(worldId, itemId, filename);
 }
 
-export async function uploadWorldImageFile(
+export function uploadWorldImageFile(
   worldId: string,
   itemId: string,
   image: File,
   maxDimension: number = MAX_UPLOAD_DIMENSION
 ): Promise<string> {
-  const shrunk = await shrinkImageFile(image, maxDimension);
-  const tooLarge = imageSizeError(shrunk.size);
-  if (tooLarge) {
-    throw new Error(tooLarge);
-  }
-  const path = worldImageFilePath(worldId, itemId, shrunk.name);
-  const { error } = await getSupabaseClient()
-    .storage.from(WORLD_IMAGES_BUCKET)
-    .upload(path, shrunk, { upsert: true, contentType: shrunk.type });
-  if (error) {
-    throw error;
-  }
-  return shrunk.name;
+  return uploadItemImageFile(
+    WORLD_IMAGES_BUCKET,
+    worldId,
+    itemId,
+    image,
+    maxDimension
+  );
 }
 
 /**
@@ -55,24 +50,20 @@ export async function getWorldImageUrl(
   itemId: string,
   filename: string
 ): Promise<string> {
-  const { data, error } = await getSupabaseClient()
-    .storage.from(WORLD_IMAGES_BUCKET)
-    .download(worldImageFilePath(worldId, itemId, filename));
-  if (error || !data) {
-    throw error ?? new Error("Failed to load world image.");
-  }
-  return URL.createObjectURL(data);
+  const blob = await downloadItemImageBlob(
+    WORLD_IMAGES_BUCKET,
+    worldId,
+    itemId,
+    filename,
+    "Failed to load world image."
+  );
+  return URL.createObjectURL(blob);
 }
 
-export async function removeWorldImageFile(
+export function removeWorldImageFile(
   worldId: string,
   itemId: string,
   filename: string
 ): Promise<void> {
-  const { error } = await getSupabaseClient()
-    .storage.from(WORLD_IMAGES_BUCKET)
-    .remove([worldImageFilePath(worldId, itemId, filename)]);
-  if (error) {
-    throw error;
-  }
+  return removeItemImageFile(WORLD_IMAGES_BUCKET, worldId, itemId, filename);
 }
