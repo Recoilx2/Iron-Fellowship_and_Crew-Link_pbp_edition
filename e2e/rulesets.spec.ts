@@ -1,5 +1,5 @@
 import { test, expect } from "./test";
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
   adminClient,
   createPerson,
@@ -10,6 +10,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { layoutCheck } from "./layoutCheck";
 
 /**
  * The rulesets page (spec #247, ticket #288): every signed-in user sees the
@@ -254,37 +255,20 @@ test.describe("rulesets page", () => {
       page.getByRole("heading", { name: inUseName, level: 1, exact: true })
     ).toBeVisible();
 
-    async function expectTouchSized(locator: Locator) {
-      const box = await locator.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.height).toBeGreaterThanOrEqual(44);
-      expect(box!.width).toBeGreaterThanOrEqual(44);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
-    }
-    async function expectNoSidewaysScroll() {
-      const wider = await page.evaluate(
-        () =>
-          Math.max(
-            document.documentElement.scrollWidth,
-            document.body.scrollWidth
-          ) > document.documentElement.clientWidth
-      );
-      expect(wider).toBe(false);
-    }
-
+    // The shared layout check: no sideways scroll, and every visible
+    // control (menu items and dialog buttons included) at least 44 px.
     const more = page.getByRole("button", { name: "More actions" });
-    await expectTouchSized(more);
+    await layoutCheck(page, more);
     await more.click();
-    await expectTouchSized(page.getByRole("menuitem", { name: "Import over" }));
-    await expectTouchSized(
-      page.getByRole("menuitem", { name: "Delete", exact: true })
-    );
+    await expect(
+      page.getByRole("menuitem", { name: "Import over" })
+    ).toBeVisible();
+    await layoutCheck(page, more);
     await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
 
     const refusal = page.getByRole("dialog");
     await expect(refusal).toContainText("uses this ruleset");
-    await expectTouchSized(refusal.getByRole("button", { name: "OK" }));
-    await expectNoSidewaysScroll();
+    await layoutCheck(page, more);
     await refusal.getByRole("button", { name: "OK" }).click();
     await expect(refusal).toHaveCount(0);
 
@@ -297,12 +281,13 @@ test.describe("rulesets page", () => {
         page.getByRole("heading", { name: phoneName, level: 1, exact: true })
       ).toBeVisible();
       await openDelete(page);
-      const confirm = page.getByRole("dialog");
-      await expectTouchSized(confirm.getByRole("button", { name: "Cancel" }));
-      await expectTouchSized(
-        confirm.getByRole("button", { name: "Delete", exact: true })
+      await expect(
+        page.getByRole("dialog").getByRole("button", { name: "Cancel" })
+      ).toBeVisible();
+      await layoutCheck(
+        page,
+        page.getByRole("button", { name: "More actions" })
       );
-      await expectNoSidewaysScroll();
     } finally {
       await gm.client.from("rulesets").delete().eq("id", phoneRulesetId);
     }
