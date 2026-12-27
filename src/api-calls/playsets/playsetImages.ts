@@ -3,11 +3,15 @@ import {
   BUILDER_DOCUMENTS_BUCKET,
   playsetBuilderDocumentPath,
 } from "api-calls/rulesets/builderDocuments";
-import { imageSizeError } from "api-calls/storage/imageLimits";
+import {
+  downloadItemImageBlob,
+  itemImageFilePath,
+  removeItemImageFile,
+  uploadItemImageFile,
+} from "api-calls/storage/itemImageStorage";
 import {
   MAX_MAP_BACKGROUND_DIMENSION,
   MAX_UPLOAD_DIMENSION,
-  shrinkImageFile,
 } from "api-calls/storage/shrinkImage";
 
 /**
@@ -24,28 +28,22 @@ export function playsetImageFilePath(
   itemId: string,
   filename: string
 ): string {
-  return `${playsetId}/${itemId}/${filename}`;
+  return itemImageFilePath(playsetId, itemId, filename);
 }
 
-export async function uploadPlaysetImageFile(
+export function uploadPlaysetImageFile(
   playsetId: string,
   itemId: string,
   image: File,
   maxDimension: number = MAX_UPLOAD_DIMENSION
 ): Promise<string> {
-  const shrunk = await shrinkImageFile(image, maxDimension);
-  const tooLarge = imageSizeError(shrunk.size);
-  if (tooLarge) {
-    throw new Error(tooLarge);
-  }
-  const path = playsetImageFilePath(playsetId, itemId, shrunk.name);
-  const { error } = await getSupabaseClient()
-    .storage.from(PLAYSET_IMAGES_BUCKET)
-    .upload(path, shrunk, { upsert: true, contentType: shrunk.type });
-  if (error) {
-    throw error;
-  }
-  return shrunk.name;
+  return uploadItemImageFile(
+    PLAYSET_IMAGES_BUCKET,
+    playsetId,
+    itemId,
+    image,
+    maxDimension
+  );
 }
 
 const IMAGE_CONTENT_TYPES: Record<string, string> = {
@@ -87,18 +85,18 @@ export async function uploadPlaysetImageBytes(
 }
 
 /** Downloads one stored image as a blob, with the creator's own token. */
-async function downloadPlaysetImageBlob(
+function downloadPlaysetImageBlob(
   playsetId: string,
   itemId: string,
   filename: string
 ): Promise<Blob> {
-  const { data, error } = await getSupabaseClient()
-    .storage.from(PLAYSET_IMAGES_BUCKET)
-    .download(playsetImageFilePath(playsetId, itemId, filename));
-  if (error || !data) {
-    throw error ?? new Error("Failed to load playset image.");
-  }
-  return data;
+  return downloadItemImageBlob(
+    PLAYSET_IMAGES_BUCKET,
+    playsetId,
+    itemId,
+    filename,
+    "Failed to load playset image."
+  );
 }
 
 /**
@@ -207,17 +205,12 @@ export async function listPlaysetImageFiles(
   return files.map((file) => file.name);
 }
 
-export async function removePlaysetImageFile(
+export function removePlaysetImageFile(
   playsetId: string,
   itemId: string,
   filename: string
 ): Promise<void> {
-  const { error } = await getSupabaseClient()
-    .storage.from(PLAYSET_IMAGES_BUCKET)
-    .remove([playsetImageFilePath(playsetId, itemId, filename)]);
-  if (error) {
-    throw error;
-  }
+  return removeItemImageFile(PLAYSET_IMAGES_BUCKET, playsetId, itemId, filename);
 }
 
 /**

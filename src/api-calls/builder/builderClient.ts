@@ -1,6 +1,7 @@
 import {
   BUILDER_CHAT_PATH,
   BUILDER_MODELS_PATH,
+  type BuilderTargetKind,
 } from "../../../supabase/functions/builder/protocol";
 import {
   fetchConversationModels,
@@ -76,7 +77,7 @@ export async function streamBuilderChat(args: {
    * Which kind of target the conversation belongs to (a ruleset or a
    * playset, #487); omitted, the server reads it from the conversation.
    */
-  targetKind?: "ruleset" | "playset";
+  targetKind?: BuilderTargetKind;
   /** The picker's chosen model; omitted to use the server's fallback. */
   model?: string;
   /**

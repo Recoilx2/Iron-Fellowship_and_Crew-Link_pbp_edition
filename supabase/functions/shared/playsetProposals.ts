@@ -47,6 +47,7 @@
  */
 import {
   checkRanges,
+  isRandomTableRows,
   type RandomTableRow,
 } from "./randomTableRanges.ts";
 
@@ -353,21 +354,12 @@ function randomTableProblem(value: Record<string, unknown>): string | null {
   if (rows === undefined) {
     return "a random-table proposal must have rows";
   }
-  if (
-    !Array.isArray(rows) ||
-    rows.some(
-      (row) =>
-        !isRecord(row) ||
-        typeof row.low !== "number" ||
-        typeof row.high !== "number" ||
-        typeof row.result !== "string",
-    )
-  ) {
+  if (!isRandomTableRows(rows)) {
     return "a random-table proposal's rows must each carry a low, a high and result text";
   }
   const ranges = checkRanges({
     dieSize: typeof dieSize === "number" ? dieSize : null,
-    rows: rows as unknown as RandomTableRow[],
+    rows,
   });
   return "problem" in ranges ? ranges.problem : null;
 }
