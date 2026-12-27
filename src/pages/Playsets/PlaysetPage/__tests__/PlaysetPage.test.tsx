@@ -516,6 +516,73 @@ describe("PlaysetPage", () => {
     expect(view.textContent).toContain("No locations yet.");
   });
 
+  it("labels a location's GM details the way the builder's proposal card does, with its own fields first", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetLocations.mockResolvedValue([
+      {
+        location: {
+          id: "location-1",
+          playset_id: "playset-1",
+          name: "Harbour Town",
+          shared_with_players: false,
+        },
+        gmDetails: {
+          location_id: "location-1",
+          fields: { danger: "low" },
+          descriptor: "A busy harbour",
+          trouble: "The tide floods the lower streets",
+          location_features: "Old lighthouse",
+          updated_at: "2026-12-20T00:00:00.000Z",
+        },
+        publicNote: undefined,
+        gmOnlyNote: undefined,
+      },
+    ]);
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain(
+      "danger: lowDescriptor: A busy harbourTrouble: The tide floods the lower streetsLocation features: Old lighthouse"
+    );
+  });
+
+  it("labels an NPC's GM details the way the builder's proposal card does, skipping empty ones", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetNPCs.mockResolvedValue([
+      {
+        npc: {
+          id: "npc-1",
+          playset_id: "playset-1",
+          name: "Miri",
+          shared_with_players: false,
+          voice: null,
+          image_filenames: [],
+        },
+        gmDetails: {
+          npc_id: "npc-1",
+          goal: "Keep the harbour lights lit",
+          role: null,
+          descriptor: "Salt-stained coat",
+          disposition: "Wary",
+          activity: "",
+          first_look: "A lantern over one shoulder",
+          revealed_aspect: "She was once a pirate",
+          updated_at: "2026-12-20T00:00:00.000Z",
+        },
+        publicNote: undefined,
+        gmOnlyNote: undefined,
+      },
+    ]);
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain(
+      "Goal: Keep the harbour lights litDescriptor: Salt-stained coatDisposition: WaryFirst look: A lantern over one shoulderRevealed aspect: She was once a pirate"
+    );
+    expect(view.textContent).not.toContain("Role:");
+    expect(view.textContent).not.toContain("Activity:");
+  });
+
   it("shows the creator the NPCs section with voice, GM details and notes as Markdown, and deletes an NPC from it", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow());
     listPlaysetNPCs.mockResolvedValue([
