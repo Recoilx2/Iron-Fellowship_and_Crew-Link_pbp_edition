@@ -242,4 +242,37 @@ describe.skipIf(!config)("playset locations table", () => {
     expect(survivors).toHaveLength(1);
     expect(survivors[0].parent_location_id).toBeNull();
   });
+
+  it("refuses moving a location to another playset, as it does for NPCs and lore (#684)", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const playsetAId = await insertPlaysetAs(creator, "Playset A", playsetIds);
+    const playsetBId = await insertPlaysetAs(creator, "Playset B", playsetIds);
+
+    await signSingletonInAs(creator);
+    const location = await createPlaysetLocation({
+      playsetId: playsetAId,
+      name: "Harbour Town",
+    });
+    const notes = await ensurePlaysetLocationNotes({
+      playsetId: playsetAId,
+      locationId: location.id,
+    });
+
+    // A direct database write moving the location to the other playset
+    // is refused: its notes carry their own playset_id and would be
+    // left pointing at the old playset (#684).
+    const move = await creator.client
+      .from("playset_locations")
+      .update({ playset_id: playsetBId })
+      .eq("id", location.id);
+    expect(move.error).toBeTruthy();
+
+    // The location and its notes stay in the original playset.
+    const locations = await readAsAdmin(cfg, "playset_locations", "id", location.id);
+    expect(locations).toHaveLength(1);
+    expect(locations[0].playset_id).toBe(playsetAId);
+    const noteRows = await readAsAdmin(cfg, "playset_notes", "location_id", location.id);
+    expect(noteRows).toHaveLength(2);
+    expect(noteRows.every((row) => row.playset_id === playsetAId)).toBe(true);
+  });
 });
