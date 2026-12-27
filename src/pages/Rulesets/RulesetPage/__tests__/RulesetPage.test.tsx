@@ -20,10 +20,17 @@ import { useReferenceMode } from "hooks/useReferenceMode";
 const catalogue = vi.hoisted(() => ({ list: vi.fn(), load: vi.fn() }));
 const getRulesetRow = vi.hoisted(() => vi.fn());
 const copyRuleset = vi.hoisted(() => vi.fn());
+const getRulesetUsage = vi.hoisted(() => vi.fn());
 const saveAs = vi.hoisted(() => vi.fn());
 vi.mock("data/rulesetCatalogue", () => catalogue);
 vi.mock("api-calls/rulesets/getRulesetRow", () => ({ getRulesetRow }));
 vi.mock("api-calls/rulesets/copyRuleset", () => ({ copyRuleset }));
+vi.mock("api-calls/rulesets/getRulesetUsage", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("api-calls/rulesets/getRulesetUsage")
+  >()),
+  getRulesetUsage,
+}));
 vi.mock("file-saver", () => ({ saveAs }));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/MarkdownRenderer", () => ({
@@ -128,6 +135,11 @@ describe("RulesetPage", () => {
     setRuleset.mockResolvedValue(undefined);
     catalogue.list.mockResolvedValue([IRONSWORN, OWN]);
     getRulesetRow.mockResolvedValue({ id: "classic", copied_from: null });
+    getRulesetUsage.mockResolvedValue({
+      campaigns: { named: [], others: 0 },
+      characters: { named: [], others: 0 },
+      asset: null,
+    });
     catalogue.load.mockResolvedValue({
       id: "classic",
       name: "Ironsworn",
@@ -312,5 +324,74 @@ describe("RulesetPage", () => {
     );
     expect(view.textContent).not.toContain("secret table name");
     expect(view.querySelector('[role="tab"]')).toBeNull();
+  });
+  // Where the ruleset is used (#728): its creator reads the notice under
+  // the header; nobody else is even asked.
+  describe("the usage notice", () => {
+    it("tells the creator of a ruleset one campaign plays by", async () => {
+      getRulesetUsage.mockResolvedValue({
+        campaigns: { named: [], others: 1 },
+        characters: { named: [], others: 0 },
+        asset: null,
+      });
+
+      const view = await renderAt("/rulesets/own-1");
+
+      expect(getRulesetUsage).toHaveBeenCalledExactlyOnceWith({
+        rulesetId: "own-1",
+      });
+      expect(view.textContent).toContain(
+        "1 campaign uses this ruleset; changes apply to it"
+      );
+    });
+
+    it("names the creator's campaign and counts the others", async () => {
+      getRulesetUsage.mockResolvedValue({
+        campaigns: {
+          named: [{ id: "c1", name: "Saltmere sessions" }],
+          others: 2,
+        },
+        characters: { named: [], others: 0 },
+        asset: null,
+      });
+
+      const view = await renderAt("/rulesets/own-1");
+
+      expect(view.textContent).toContain(
+        "3 campaigns use this ruleset; changes apply to them"
+      );
+      expect(view.textContent).toContain(
+        "Saltmere sessions and 2 other campaigns"
+      );
+    });
+
+    it("shows no notice when no campaign plays by it", async () => {
+      const view = await renderAt("/rulesets/own-1");
+
+      expect(view.textContent).not.toContain("uses this ruleset");
+      expect(view.textContent).not.toContain("use this ruleset");
+    });
+
+    it("does not ask, or show a notice, to anyone but the creator", async () => {
+      getRulesetUsage.mockResolvedValue({
+        campaigns: { named: [], others: 4 },
+        characters: { named: [], others: 0 },
+        asset: null,
+      });
+
+      const view = await renderAt("/rulesets/classic");
+
+      expect(getRulesetUsage).not.toHaveBeenCalled();
+      expect(view.textContent).not.toContain("this ruleset; changes apply");
+    });
+
+    it("shows the page without a notice when the usage cannot be read", async () => {
+      getRulesetUsage.mockRejectedValue(new Error("refused"));
+
+      const view = await renderAt("/rulesets/own-1");
+
+      expect(view.querySelector("h1")?.textContent).toBe("Hearth rules");
+      expect(view.textContent).not.toContain("this ruleset; changes apply");
+    });
   });
 });
