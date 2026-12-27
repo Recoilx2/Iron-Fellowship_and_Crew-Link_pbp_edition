@@ -203,3 +203,153 @@ describe("checkAssistantProposal npc-edit (#418)", () => {
     ).toMatch(/voice/);
   });
 });
+
+// Location, lore and note proposals (#408): text items the model
+// proposes as name plus optional long text, each created through the
+// GM's own calls when applied.
+describe("checkAssistantProposal location, lore and note (#408)", () => {
+  it("accepts a location proposal with a name, description and GM details", () => {
+    const location = {
+      kind: "location",
+      name: "The Sunken Kee",
+      description: "A drowned keep in the mere.",
+      gmDetails: "The keeper still walks the walls at night.",
+    };
+    expect(checkAssistantProposal(location)).toEqual({
+      ok: true,
+      proposal: location,
+    });
+  });
+
+  it("accepts a location proposal with only a name", () => {
+    const location = { kind: "location", name: "The Sunken Kee" };
+    expect(checkAssistantProposal(location)).toEqual({
+      ok: true,
+      proposal: location,
+    });
+  });
+
+  it("refuses a location proposal without a name", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({ kind: "location", description: "A keep." }),
+      ),
+    ).toMatch(/name/);
+  });
+
+  it("refuses a location proposal with a blank name", () => {
+    expect(
+      problemOf(checkAssistantProposal({ kind: "location", name: "  " })),
+    ).toMatch(/name/);
+  });
+
+  it("refuses a location proposal whose description is not text", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "location",
+          name: "The Sunken Kee",
+          description: 42,
+        }),
+      ),
+    ).toMatch(/description/);
+  });
+
+  it("refuses a location proposal whose GM details are not text", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "location",
+          name: "The Sunken Kee",
+          gmDetails: { secret: true },
+        }),
+      ),
+    ).toMatch(/gmDetails/);
+  });
+
+  it("accepts a lore proposal with a name and text", () => {
+    const lore = {
+      kind: "lore",
+      name: "The Drowning of the Kee",
+      text: "The keep sank in a single night, they say.",
+    };
+    expect(checkAssistantProposal(lore)).toEqual({ ok: true, proposal: lore });
+  });
+
+  it("accepts a lore proposal with only a name", () => {
+    const lore = { kind: "lore", name: "The Drowning of the Kee" };
+    expect(checkAssistantProposal(lore)).toEqual({ ok: true, proposal: lore });
+  });
+
+  it("refuses a lore proposal without a name", () => {
+    expect(
+      problemOf(checkAssistantProposal({ kind: "lore", text: "It sank." })),
+    ).toMatch(/name/);
+  });
+
+  it("refuses a lore proposal whose text is not text", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "lore",
+          name: "The Drowning of the Kee",
+          text: 42,
+        }),
+      ),
+    ).toMatch(/text/);
+  });
+
+  it("accepts a note proposal with a name and a body", () => {
+    const note = {
+      kind: "note",
+      name: "Session secrets",
+      body: "The harbourmaster knows more than he says.",
+    };
+    expect(checkAssistantProposal(note)).toEqual({ ok: true, proposal: note });
+  });
+
+  it("accepts a note proposal with only a name (GM-only by default)", () => {
+    const note = { kind: "note", name: "Session secrets" };
+    expect(checkAssistantProposal(note)).toEqual({ ok: true, proposal: note });
+  });
+
+  it("accepts a note proposal shared with players", () => {
+    const note = {
+      kind: "note",
+      name: "Party rumours",
+      body: "Everyone saw the lights.",
+      shared: true,
+    };
+    expect(checkAssistantProposal(note)).toEqual({ ok: true, proposal: note });
+  });
+
+  it("refuses a note proposal without a name", () => {
+    expect(
+      problemOf(checkAssistantProposal({ kind: "note", body: "Secrets." })),
+    ).toMatch(/name/);
+  });
+
+  it("refuses a note proposal whose body is not text", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "note",
+          name: "Session secrets",
+          body: 42,
+        }),
+      ),
+    ).toMatch(/body/);
+  });
+
+  it("refuses a note proposal whose shared flag is not a boolean", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "note",
+          name: "Session secrets",
+          shared: "yes",
+        }),
+      ),
+    ).toMatch(/shared/);
+  });
+});
