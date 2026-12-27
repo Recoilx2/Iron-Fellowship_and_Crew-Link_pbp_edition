@@ -425,4 +425,39 @@ describe("PlaysetProposalEditForm", () => {
       rows: [{ low: 1, high: 6, result: "Calm" }],
     });
   });
+
+  it("shows a database refusal's own message when the host's save rejects, and keeps the form open", async () => {
+    const { view, onSave } = renderForm(
+      { kind: "lore", name: "The Salt Tithe" },
+      vi.fn(async () => {
+        throw { message: "proposal is no longer pending", code: "P0001" };
+      })
+    );
+
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(view.textContent).toContain("proposal is no longer pending");
+    expect(fieldByLabel(view, "Name")).not.toBeNull();
+  });
+
+  it("shows the builder's fixed failure wording with a reference, not the thrown message, for any other save failure", async () => {
+    const { view } = renderForm(
+      { kind: "lore", name: "The Salt Tithe" },
+      vi.fn(async () => {
+        throw new Error("connection to db-internal-7 refused");
+      })
+    );
+
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(view.textContent).toContain("The builder request failed. (ref: ");
+    expect(view.textContent).not.toContain("db-internal-7");
+  });
 });
