@@ -38,6 +38,7 @@ const handleGmAssistant = createGmAssistantHandler({
   supabaseUrl: Deno.env.get("SUPABASE_URL") ?? "",
   anonKey: Deno.env.get("SUPABASE_ANON_KEY") ?? "",
   siteUrl: Deno.env.get("SITE_URL") ?? "",
+  webContainerUrl: Deno.env.get("WEB_CONTAINER_URL") ?? "",
 });
 
 // The builder routes share the GM assistant's endpoint, key and allowed
