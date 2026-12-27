@@ -28,6 +28,30 @@ import { layoutCheck } from "./layoutCheck";
 
 const PHONE = { width: 390, height: 844 };
 
+/** A small valid Datasworn ruleset with no moves, tables or assets. */
+function emptyPackage(title: string) {
+  return {
+    _id: "e2e_usage",
+    type: "ruleset",
+    datasworn_version: "0.3.0",
+    title,
+    url: "https://example.com/e2e-usage",
+    license: "https://creativecommons.org/licenses/by/4.0",
+    date: "2026-11-27",
+    authors: [{ name: "E2E" }],
+    rules: {
+      stats: {},
+      condition_meters: {},
+      special_tracks: {},
+      impacts: {},
+      tags: {},
+    },
+    oracles: {},
+    moves: {},
+    assets: {},
+  };
+}
+
 test.describe("a ruleset's usage notice", () => {
   let config: StackConfig;
   let creator: E2EPerson;
@@ -65,7 +89,7 @@ test.describe("a ruleset's usage notice", () => {
         name,
         creator: creator.userId,
         source: "user",
-        content: { _id: "usage", type: "ruleset", title: name, moves: {} },
+        content: emptyPackage(name),
         settings: {},
       })
       .select("id")
