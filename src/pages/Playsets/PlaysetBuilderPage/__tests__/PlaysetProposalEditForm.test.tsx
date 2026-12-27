@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
 import { PlaysetProposalEditForm } from "../PlaysetProposalEditForm";
-import type { EditablePlaysetProposal } from "../PlaysetProposalEditForm";
+import type { PlaysetProposal } from "../../../../../supabase/functions/shared/playsetProposals";
 
 // Seam under test: the playset proposal edit form (#381, #489) at its
 // public boundary -- given a checked proposal, its fields, saving
@@ -35,7 +35,7 @@ describe("PlaysetProposalEditForm", () => {
   });
 
   function renderForm(
-    proposal: EditablePlaysetProposal,
+    proposal: PlaysetProposal,
     onSave = vi.fn(async () => undefined),
     onCancel = vi.fn()
   ) {

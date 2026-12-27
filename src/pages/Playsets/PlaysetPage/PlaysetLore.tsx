@@ -47,7 +47,7 @@ export function PlaysetLore(props: { playsetId: string }) {
           <PlaysetItemImages
             playsetId={props.playsetId}
             itemId={view.lore.id}
-            filenames={view.lore.image_filenames ?? []}
+            filenames={view.lore.image_filenames}
             name={view.lore.name}
           />
           <PlaysetItemNotes
