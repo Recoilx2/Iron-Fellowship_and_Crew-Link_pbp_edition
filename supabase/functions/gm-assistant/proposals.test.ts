@@ -248,6 +248,7 @@ describe("gm assistant proposal tool (#407)", () => {
       "get_ruleset_move",
       "get_ruleset_oracle",
       "roll_ruleset_oracle",
+      "get_recent_posts",
       "propose_campaign_item",
     ]);
   });

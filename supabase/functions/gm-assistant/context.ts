@@ -21,6 +21,12 @@ import { UUID_PATTERN } from "../_shared/ai/caller.ts";
 import { logServerError } from "../_shared/ai/log.ts";
 import { postgrest } from "../_shared/ai/postgrest.ts";
 import { yjsBase64ToPlainText } from "./yjsText.ts";
+import {
+  postSpeakerNames,
+  readSpeakerRoster,
+  type PostSpeakerContext,
+  type SpeakerRoster,
+} from "./postSpeakers.ts";
 
 export interface AssistantContextItem {
   key: string;
@@ -250,90 +256,21 @@ export async function buildAssistantContext(
     return { publicText, gmText };
   };
 
-  const idsOf = (rows: Array<Record<string, unknown>>, column: string): string[] => [
-    ...new Set(
-      rows
-        .map((row) => row[column])
-        .filter((id): id is string => typeof id === "string" && UUID_PATTERN.test(id)),
-    ),
-  ];
-  const namesById = async (
-    table: string,
-    nameColumn: string,
-    ids: string[],
-    worldId?: string | null,
-  ): Promise<Map<string, string>> => {
-    const map = new Map<string, string>();
-    if (ids.length === 0) return map;
-    const worldFilter = worldId ? `&world_id=eq.${encodeURIComponent(worldId)}` : "";
-    const rows = await readRows(
-      `${table}?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,${nameColumn}${worldFilter}`,
-    );
-    for (const row of rows) {
-      const name = row[nameColumn];
-      if (typeof row.id === "string" && typeof name === "string" && name.trim()) {
-        map.set(row.id, name.trim());
-      }
-    }
-    return map;
+  // Who spoke each post is named by the shared speaker module (#132 wrote
+  // it here; #406's recent-posts tool reads it too). The roster is read once
+  // per turn and remembered; each channel's posts then read only the voices
+  // they used.
+  const speakerContext: PostSpeakerContext = {
+    env,
+    callerToken,
+    campaignId,
+    worldId: campaignWorldId,
+    fetchImpl,
   };
-  let roster: { gmIds: Set<string>; playerNumber: Map<string, number> } | null = null;
-  /**
-   * Who spoke each recent post: the NPC or character voice. Otherwise a
-   * neutral label for the member: "GM", or "Player N" numbered by the
-   * campaign's stable member order. Account display names may be real
-   * names, so they are never sent to the model endpoint. A GM speaking as
-   * an NPC or character carries a "(GM)" suffix, judged by the current GM
-   * roster. A member who cannot be found reads as "Someone".
-   *
-   * Both neutral labels are approximations and say so on purpose: "Player
-   * N" is the member's position in the roster at request time, so it can
-   * shift when members join or leave; every GM reads as "GM" with no
-   * distinction between them. Names are re-read for each request, so a
-   * changed roster only renumbers future context.
-   */
+  let roster: SpeakerRoster | null = null;
   const readSpeakerNames = async (posts: Array<Record<string, unknown>>) => {
-    if (roster === null) {
-      const members = await readRows(
-        `campaign_members?campaign_id=eq.${encodeURIComponent(campaignId)}&select=user_id,role&order=created_at.asc,user_id.asc`,
-      );
-      const gmIds = new Set<string>();
-      const playerNumber = new Map<string, number>();
-      for (const member of members) {
-        if (typeof member.user_id !== "string") continue;
-        if (member.role === "gm") gmIds.add(member.user_id);
-        else if (!playerNumber.has(member.user_id)) playerNumber.set(member.user_id, playerNumber.size + 1);
-      }
-      roster = { gmIds, playerNumber };
-    }
-    const [characters, npcs] = await Promise.all([
-      namesById("characters", "name", idsOf(posts, "speaker_character_id")),
-      // An NPC voice is only used while it belongs to the campaign's
-      // current world: after the world changes, older posts keep a
-      // speaker_npc_id from the former world, and that name must not
-      // reach the model. When there is no world, or the NPC is from
-      // another one, the name reads as nothing and the speaker falls
-      // back to the neutral labels below.
-      campaignWorldId
-        ? namesById("world_npcs", "name", idsOf(posts, "speaker_npc_id"), campaignWorldId)
-        : Promise.resolve(new Map<string, string>()),
-    ]);
-    const { gmIds, playerNumber } = roster;
-    return {
-      speakerOf: (post: Record<string, unknown>): string => {
-        const author = typeof post.author_id === "string" ? post.author_id : "";
-        const isGm = gmIds.has(author);
-        const voice =
-          (typeof post.speaker_npc_id === "string" ? npcs.get(post.speaker_npc_id) : undefined) ??
-          (typeof post.speaker_character_id === "string"
-            ? characters.get(post.speaker_character_id)
-            : undefined);
-        if (voice) return isGm ? `${voice} (GM)` : voice;
-        if (isGm) return "GM";
-        const number = playerNumber.get(author);
-        return number ? `Player ${number}` : "Someone";
-      },
-    };
+    roster ??= await readSpeakerRoster(speakerContext);
+    return postSpeakerNames(speakerContext, posts, roster);
   };
 
   for (const ref of choice.lore) {

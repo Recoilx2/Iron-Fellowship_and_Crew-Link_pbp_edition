@@ -702,6 +702,7 @@ describe("gm assistant chat endpoint", () => {
       ["function", "get_ruleset_move"],
       ["function", "get_ruleset_oracle"],
       ["function", "roll_ruleset_oracle"],
+      ["function", "get_recent_posts"],
       ["function", "propose_campaign_item"],
     ]);
     const prompt = (upstream?.body as { messages: Array<{ content: string }> }).messages[0].content;

@@ -136,6 +136,7 @@ describe("gm assistant read tools", () => {
       "get_ruleset_move",
       "get_ruleset_oracle",
       "roll_ruleset_oracle",
+      "get_recent_posts",
       "propose_campaign_item",
     ]);
     for (const tool of request.tools ?? []) {
