@@ -35,6 +35,27 @@ export interface RulesetSnapshot {
   updatedAt: string;
 }
 
+/**
+ * The snapshot one ruleset row carries for a screen that applies changes, or
+ * null when the row lacks the `updated_at` the apply function checks
+ * (#320): a listing row, say, which never selects it. Such a read is
+ * incomplete for this page -- never an empty timestamp to send.
+ */
+export function snapshotFromRow(row: {
+  content: unknown;
+  settings: unknown;
+  updated_at?: string;
+}): RulesetSnapshot | null {
+  if (!row.updated_at) {
+    return null;
+  }
+  return {
+    content: asRecord(row.content) ?? {},
+    settings: asRecord(row.settings) ?? {},
+    updatedAt: row.updated_at,
+  };
+}
+
 export type RulesetChangeOutcome =
   | { snapshot: RulesetSnapshot; changeId: string }
   | { refused: string };

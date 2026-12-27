@@ -22,6 +22,9 @@ const getRulesetRow = vi.hoisted(() => vi.fn());
 const copyRuleset = vi.hoisted(() => vi.fn());
 const getRulesetUsage = vi.hoisted(() => vi.fn());
 const saveAs = vi.hoisted(() => vi.fn());
+const renameRuleset = vi.hoisted(() => vi.fn());
+const listRulesetChanges = vi.hoisted(() => vi.fn());
+const undoThroughModule = vi.hoisted(() => vi.fn());
 vi.mock("data/rulesetCatalogue", () => catalogue);
 vi.mock("api-calls/rulesets/getRulesetRow", () => ({ getRulesetRow }));
 vi.mock("api-calls/rulesets/copyRuleset", () => ({ copyRuleset }));
@@ -30,6 +33,18 @@ vi.mock("api-calls/rulesets/getRulesetUsage", async (importOriginal) => ({
     typeof import("api-calls/rulesets/getRulesetUsage")
   >()),
   getRulesetUsage,
+}));
+vi.mock("api-calls/rulesets/renameRuleset", () => ({ renameRuleset }));
+vi.mock("api-calls/rulesets/listRulesetChanges", () => ({
+  listRulesetChanges,
+}));
+// The change module's Undo is the boundary; reading a snapshot from a
+// row stays real.
+vi.mock("api-calls/rulesets/rulesetChangeModule", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("api-calls/rulesets/rulesetChangeModule")
+  >()),
+  undo: undoThroughModule,
 }));
 vi.mock("file-saver", () => ({ saveAs }));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
@@ -135,6 +150,7 @@ describe("RulesetPage", () => {
     setRuleset.mockResolvedValue(undefined);
     catalogue.list.mockResolvedValue([IRONSWORN, OWN]);
     getRulesetRow.mockResolvedValue({ id: "classic", copied_from: null });
+    listRulesetChanges.mockResolvedValue([]);
     getRulesetUsage.mockResolvedValue({
       campaigns: { named: [], others: 0 },
       characters: { named: [], others: 0 },
@@ -325,6 +341,206 @@ describe("RulesetPage", () => {
     expect(view.textContent).not.toContain("secret table name");
     expect(view.querySelector('[role="tab"]')).toBeNull();
   });
+  // The creator manages the ruleset from its page (#736): a pencil that
+  // renames in place, and the History panel with Undo.
+  describe("the creator's rename and history", () => {
+    const OWN_ROW = {
+      id: "own-1",
+      copied_from: null,
+      content: { _id: "hearth", moves: {} },
+      settings: {},
+      updated_at: "2026-12-27T09:00:00.000Z",
+    };
+    const CHANGES = [
+      {
+        id: "c2",
+        change: {
+          kind: "oracle-table",
+          operation: "edit",
+          targetId: "oracle_rollable:hearth/rumours",
+          object: { name: "Harbour Rumours" },
+        },
+        before: { name: "Harbour Gossip" },
+        after: { name: "Harbour Rumours" },
+        undone: false,
+        undoOf: null,
+        appliedBy: "me",
+        createdAt: "2026-12-26T14:00:00.000Z",
+      },
+      {
+        id: "c1",
+        change: {
+          kind: "move",
+          operation: "add",
+          targetId: "move:hearth/sea/read_the_tides",
+          object: { name: "Read the Tides" },
+        },
+        before: null,
+        after: { name: "Read the Tides" },
+        undone: true,
+        undoOf: null,
+        appliedBy: "me",
+        createdAt: "2026-12-26T13:00:00.000Z",
+      },
+    ];
+
+    function typeInto(field: HTMLInputElement, value: string) {
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!;
+      act(() => {
+        setter.call(field, value);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+
+    const pencil = () =>
+      document.body.querySelector('button[aria-label="Rename ruleset"]');
+
+    it("shows the pencil, Open builder and Export to the creator only", async () => {
+      getRulesetRow.mockResolvedValue(OWN_ROW);
+      await renderAt("/rulesets/own-1");
+      expect(pencil()).not.toBeNull();
+      expect(button("Open builder")).toBeTruthy();
+      expect(button("Export")).toBeTruthy();
+      act(() => root?.unmount());
+      container?.remove();
+
+      await renderAt("/rulesets/classic");
+      expect(pencil()).toBeNull();
+    });
+
+    it("renames in place, writing only the name, and shows the new name", async () => {
+      getRulesetRow.mockResolvedValue(OWN_ROW);
+      renameRuleset.mockResolvedValue({
+        id: "own-1",
+        name: "Hearth rules v2",
+        updatedAt: "2026-12-27T10:00:00.000Z",
+      });
+      const view = await renderAt("/rulesets/own-1");
+
+      await act(async () => {
+        (pencil() as HTMLElement).click();
+      });
+      const field = view.querySelector("input") as HTMLInputElement;
+      expect(field.value).toBe("Hearth rules");
+      typeInto(field, "  Hearth rules v2 ");
+      await act(async () => {
+        (button("Save") as HTMLElement).click();
+      });
+      await settle();
+
+      expect(renameRuleset).toHaveBeenCalledExactlyOnceWith({
+        rulesetId: "own-1",
+        name: "Hearth rules v2",
+      });
+      expect(view.querySelector("h1")?.textContent).toBe("Hearth rules v2");
+      expect(view.querySelector("input")).toBeNull();
+    });
+
+    it("cancels a rename without writing anything", async () => {
+      getRulesetRow.mockResolvedValue(OWN_ROW);
+      const view = await renderAt("/rulesets/own-1");
+
+      await act(async () => {
+        (pencil() as HTMLElement).click();
+      });
+      await act(async () => {
+        (button("Cancel") as HTMLElement).click();
+      });
+
+      expect(renameRuleset).not.toHaveBeenCalled();
+      expect(view.querySelector("h1")?.textContent).toBe("Hearth rules");
+    });
+
+    it("says generically, with a reference, when the rename fails, and keeps the old name", async () => {
+      getRulesetRow.mockResolvedValue(OWN_ROW);
+      renameRuleset.mockRejectedValue(new Error("rulesets_pkey leaked"));
+      const view = await renderAt("/rulesets/own-1");
+
+      await act(async () => {
+        (pencil() as HTMLElement).click();
+      });
+      typeInto(view.querySelector("input") as HTMLInputElement, "Other");
+      await act(async () => {
+        (button("Save") as HTMLElement).click();
+      });
+      await settle();
+
+      expect(view.textContent).toMatch(
+        /Could not rename this ruleset\. \(ref: [A-Z0-9]{6}\)/
+      );
+      expect(view.textContent).not.toContain("rulesets_pkey");
+      expect(view.querySelector("input")).not.toBeNull();
+    });
+
+    it("lists the ruleset's changes in a History panel after Settings, and none for anyone else", async () => {
+      getRulesetRow.mockResolvedValue(OWN_ROW);
+      listRulesetChanges.mockResolvedValue(CHANGES);
+      const view = await renderAt("/rulesets/own-1");
+
+      expect(listRulesetChanges).toHaveBeenCalledWith({ rulesetId: "own-1" });
+      const headings = Array.from(view.querySelectorAll("h2")).map(
+        (heading) => heading.textContent
+      );
+      expect(headings.indexOf("History")).toBeGreaterThan(
+        headings.indexOf("Settings")
+      );
+      expect(view.textContent).toContain(
+        "Edited the oracle table Harbour Rumours"
+      );
+      expect(view.textContent).toContain("Added the move Read the Tides");
+      act(() => root?.unmount());
+      container?.remove();
+      listRulesetChanges.mockClear();
+
+      const other = await renderAt("/rulesets/classic");
+      expect(other.textContent).not.toContain("History");
+      expect(listRulesetChanges).not.toHaveBeenCalled();
+    });
+
+    it("undoes through the change module, then loads the ruleset into the store again", async () => {
+      getRulesetRow.mockResolvedValue(OWN_ROW);
+      listRulesetChanges.mockResolvedValue(CHANGES);
+      undoThroughModule.mockResolvedValue({
+        snapshot: {
+          content: { _id: "hearth", moves: {} },
+          settings: {},
+          updatedAt: "2026-12-27T11:00:00.000Z",
+        },
+        changeId: "c3",
+      });
+      const view = await renderAt("/rulesets/own-1");
+      expect(setRuleset).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        (
+          view.querySelector(
+            'button[aria-label="Undo Harbour Rumours"]'
+          ) as HTMLElement
+        ).click();
+      });
+      await settle();
+
+      expect(undoThroughModule).toHaveBeenCalledTimes(1);
+      const [calledSnapshot, calledRecorded, options] =
+        undoThroughModule.mock.calls[0] ?? [];
+      expect(calledSnapshot).toEqual({
+        content: OWN_ROW.content,
+        settings: {},
+        updatedAt: OWN_ROW.updated_at,
+      });
+      expect(calledRecorded).toEqual(CHANGES[0]);
+      expect(options.rulesetId).toBe("own-1");
+      // The page's displays refresh: the store loads this id again.
+      expect(setRuleset).toHaveBeenCalledTimes(2);
+      expect(setRuleset).toHaveBeenLastCalledWith("own-1");
+      // The history reads again against the moved snapshot.
+      expect(listRulesetChanges).toHaveBeenCalledTimes(2);
+    });
+  });
+
   // Where the ruleset is used (#728): its creator reads the notice under
   // the header; nobody else is even asked.
   describe("the usage notice", () => {
