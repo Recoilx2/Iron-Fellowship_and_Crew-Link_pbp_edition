@@ -64,6 +64,15 @@ export function extractOutlineProposal(reply: string): string | null {
 /** What the GM asked for: a normal chat turn or a dedicated outline revision. */
 export type AssistantRequestMode = "chat" | "outline-revision";
 
+// -- Tool loop ---------------------------------------------------------------
+
+/** Model calls one GM assistant reply may make before it stops (spec #251, #417). */
+export const GM_ASSISTANT_MAX_MODEL_CALLS = 8;
+
+/** The note appended when the last allowed call still needs another. */
+export const GM_ASSISTANT_STOPPED_AFTER_STEPS_MESSAGE =
+  "stopped after 8 steps; ask me to continue";
+
 // -- Sizes -----------------------------------------------------------------
 
 /**

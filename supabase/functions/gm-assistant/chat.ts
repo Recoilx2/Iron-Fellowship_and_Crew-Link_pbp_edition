@@ -12,6 +12,8 @@
  */
 import {
   GM_ASSISTANT_CHAT_PATH,
+  GM_ASSISTANT_MAX_MODEL_CALLS,
+  GM_ASSISTANT_STOPPED_AFTER_STEPS_MESSAGE,
   OUTLINE_PROPOSAL_BEGIN,
   OUTLINE_PROPOSAL_END,
   type AssistantRequestMode,
@@ -27,8 +29,14 @@ import {
 } from "../_shared/ai/caller.ts";
 import { campaignRulesetName } from "./security.ts";
 import { postgrest } from "../_shared/ai/postgrest.ts";
-import { fetchUpstreamChatCompletion, fetchUpstreamModels } from "../_shared/ai/upstream.ts";
-import { sseChunk, sseEvent, upstreamChatDeltaContent } from "../_shared/ai/streaming.ts";
+import {
+  fetchUpstreamChatCompletion,
+  fetchUpstreamModels,
+  type UpstreamChatMessage,
+} from "../_shared/ai/upstream.ts";
+import { sseChunk, sseEvent } from "../_shared/ai/streaming.ts";
+import { runToolLoop } from "../_shared/ai/toolLoop.ts";
+import { gmReadLoopTools, gmReadToolDefinitions } from "./readTools.ts";
 import {
   buildAssistantContext,
   readSavedContext,
@@ -293,7 +301,7 @@ export async function handleChat(
     conversation.campaignId,
     fetchImpl,
   );
-  const outgoing = [
+  const outgoing: UpstreamChatMessage[] = [
     { role: "system", content: systemPrompt(rulesetName) },
     ...(built.text
       ? [{ role: "system", content: `Campaign context chosen by the GM:\n\n${built.text}` }]
@@ -305,6 +313,11 @@ export async function handleChat(
     { role: "user", content: chat.message },
   ];
 
+  // The read tools (#402) go with a chat turn. An outline revision asks
+  // for the whole replacement outline between markers with nothing else
+  // outside, and the outline is already in its context, so it offers no
+  // tools (and so makes one model call).
+  const offeredTools = chat.mode === "chat" ? gmReadToolDefinitions() : [];
   const upstreamAbort = new AbortController();
   const onClientAbort = (): void => upstreamAbort.abort();
   if (req.signal.aborted) {
@@ -319,6 +332,7 @@ export async function handleChat(
       model: chosen,
       messages: outgoing,
       signal: upstreamAbort.signal,
+      tools: offeredTools,
     });
   } catch (error) {
     req.signal.removeEventListener("abort", onClientAbort);
@@ -401,12 +415,12 @@ export async function handleChat(
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       const encoder = new TextEncoder();
-      const reader = upstream.body!.getReader();
+      // The tool loop's current model-call reader (it changes with each
+      // step), so a hang-up can cancel a parked read.
+      let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
       cancelReader = (): void => {
-        reader.cancel().catch(() => undefined);
+        reader?.cancel().catch(() => undefined);
       };
-      const decoder = new TextDecoder();
-      let buffer = "";
       let reply = "";
       let loopFailed = false;
       // Why the read loop failed, for the log line the error
@@ -445,22 +459,45 @@ export async function handleChat(
         }
       };
       try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-          for (const line of lines) {
-            const content = upstreamChatDeltaContent(line);
-            if (content) {
-              reply += content;
-              if (!clientGone) enqueue(sseChunk(content));
-            }
-          }
-          if (clientGone) break;
+        // The shared tool loop reads each model call's stream, streaming
+        // its text to the GM, and runs the read tools the model calls,
+        // sending their results back for the next call (#402).
+        const loopResult = await runToolLoop({
+          initialUpstream: upstream,
+          messages: outgoing,
+          fetchNext: (messages) =>
+            fetchUpstreamChatCompletion(env, fetchImpl, {
+              model: chosen,
+              messages,
+              signal: upstreamAbort.signal,
+              tools: offeredTools,
+            }),
+          tools:
+            offeredTools.length > 0
+              ? gmReadLoopTools({
+                  env,
+                  callerToken,
+                  fetchImpl,
+                  campaignId: conversation.campaignId,
+                })
+              : [],
+          maxCalls: GM_ASSISTANT_MAX_MODEL_CALLS,
+          stoppedMessage: GM_ASSISTANT_STOPPED_AFTER_STEPS_MESSAGE,
+          signal: upstreamAbort.signal,
+          isClientGone: () => clientGone || req.signal.aborted,
+          onContent: (content) => {
+            if (!clientGone) enqueue(sseChunk(content));
+          },
+          onToolCalls: () => undefined,
+          onReader: (current) => {
+            reader = current;
+          },
+        });
+        reply = loopResult.reply;
+        if (loopResult.failureDetail) {
+          loopFailed = true;
+          loopFailureDetail = loopResult.failureDetail;
         }
-        buffer += decoder.decode();
       } catch (error) {
         // Only the caller's hang-up may count as clientGone: their
         // abort, a cancelled response stream, or a failed enqueue to
