@@ -13,8 +13,14 @@ describe("renderHexCells", () => {
     firstColOffset: 0,
     firstRowOffset: 0,
   };
-  const collect = (l = layout): HexCell[][] =>
-    renderHexCells(l, (cell) => cell) as unknown as HexCell[][];
+  const collect = (l = layout): HexCell[][] => {
+    const rows: HexCell[][] = [];
+    renderHexCells(l, (cell) => {
+      (rows[cell.row] ??= []).push(cell);
+      return null;
+    });
+    return rows;
+  };
 
   it("gives odd rows one fewer column than even rows", () => {
     const grid = collect();
