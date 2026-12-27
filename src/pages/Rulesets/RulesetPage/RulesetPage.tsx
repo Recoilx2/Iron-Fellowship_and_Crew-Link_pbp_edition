@@ -1,0 +1,380 @@
+import { Alert, Box, Button, Chip, Stack, Typography } from "@mui/material";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { saveAs } from "file-saver";
+import { Head } from "providers/HeadProvider/Head";
+import { PageContent } from "components/shared/Layout/PageContent";
+import { PageLoadingBar } from "components/shared/PageLoadingBar";
+import { EmptyState } from "components/shared/EmptyState";
+import { CopyRulesetDialog } from "components/features/rulesets/CopyRulesetDialog";
+import { ReferenceModeContext } from "hooks/useReferenceMode";
+import {
+  list as listRulesets,
+  load as loadRuleset,
+} from "data/rulesetCatalogue";
+import type { RulesetCatalogueEntry } from "data/rulesetCatalogue";
+import { rulesetFileName, writeRulesetFile } from "data/rulesetFile";
+import { copyRuleset } from "api-calls/rulesets/copyRuleset";
+import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
+import { useStore } from "stores/store";
+import { logError, shownReference } from "functions/errorReference";
+import {
+  constructRulesetBuilderPath,
+  constructRulesetPath,
+} from "pages/Rulesets/routes";
+import { BASE_ROUTES, basePaths } from "routes";
+import { RulesetPageIdContext } from "./RulesetPageContext";
+import { RulesetContentTabs } from "./RulesetContentTabs";
+import { RulesetTermsPanel } from "./RulesetTermsPanel";
+import { RulesetSettingsPanel } from "./RulesetSettingsPanel";
+
+const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
+  "built-in": "Built-in",
+  mounted: "Config file",
+  user: "User ruleset",
+};
+
+type PageState =
+  | { status: "loading" }
+  | { status: "not-found" }
+  | { status: "failed"; ref: string }
+  | {
+      status: "ready";
+      entry: RulesetCatalogueEntry;
+      /** The name of the ruleset this one was copied from, when it is a copy. */
+      copiedFromName: string | null;
+    };
+
+function RulesetsBackLink() {
+  return (
+    <Button
+      component={Link}
+      to={basePaths[BASE_ROUTES.RULESETS]}
+      startIcon={<ArrowBackIcon />}
+      color={"inherit"}
+      sx={{ alignSelf: "flex-start", ml: -1 }}
+    >
+      Rulesets
+    </Button>
+  );
+}
+
+/**
+ * One ruleset's page (#726), at /rulesets and the ruleset's id: what a
+ * campaign plays by, in plain words -- its moves by category, oracle
+ * tables by collection and assets by collection, then its stats,
+ * condition meters and settings. Anyone signed in reads it, for a
+ * built-in, config-file or user ruleset alike. Copy, the main action for
+ * anyone who did not make the ruleset, asks for the new name and opens
+ * the copy's page; Export downloads the ruleset as the Rulesets page
+ * does; the creator also sees Open builder.
+ *
+ * The displays read the rules store, so the page loads its ruleset into
+ * it as the Rules page does: no expansions, then the store's
+ * `setRuleset` with the page's id. Inside reference mode nothing on the
+ * page rolls or saves. The id is available to the page's sections
+ * through `useRulesetPageId`, for the later tickets whose changes call
+ * `setRuleset` with it again to refresh the displays.
+ */
+export function RulesetPage() {
+  const { rulesetId } = useParams();
+
+  // A keyed body starts fresh for each ruleset: opening a copy's page
+  // from this one is a new page, not an update to this one.
+  return rulesetId ? (
+    <RulesetPageBody key={rulesetId} rulesetId={rulesetId} />
+  ) : (
+    <RulesetNotFound />
+  );
+}
+
+function RulesetNotFound() {
+  return (
+    <PageContent setup>
+      <Head title={"Ruleset not found"} />
+      <EmptyState
+        isPageTitle
+        title={"Ruleset not found"}
+        message={"There is no ruleset at this address."}
+        callToAction={
+          <Button
+            component={Link}
+            to={basePaths[BASE_ROUTES.RULESETS]}
+            variant={"contained"}
+          >
+            Rulesets
+          </Button>
+        }
+      />
+    </PageContent>
+  );
+}
+
+function RulesetPageBody(props: { rulesetId: string }) {
+  const { rulesetId } = props;
+  const navigate = useNavigate();
+
+  const uid = useStore((store) => store.auth.uid);
+  const setRuleset = useStore((store) => store.rules.setRuleset);
+  const setExpansionIds = useStore((store) => store.rules.setExpansionIds);
+
+  const [pageState, setPageState] = useState<PageState>({ status: "loading" });
+  // Whether the rules store holds this ruleset yet: until it does, the
+  // displays would show whatever it held before.
+  const [rulesLoaded, setRulesLoaded] = useState(false);
+  const [rulesFailedRef, setRulesFailedRef] = useState<string | null>(null);
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [copyFailure, setCopyFailure] = useState<string | undefined>();
+  const [exporting, setExporting] = useState(false);
+  const [exportFailure, setExportFailure] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const entries = await listRulesets();
+        const entry = entries.find((candidate) => candidate.id === rulesetId);
+        if (!entry) {
+          if (!cancelled) {
+            setPageState({ status: "not-found" });
+          }
+          return;
+        }
+        // Only a user ruleset can be a copy, and only its row says of what.
+        let copiedFromName: string | null = null;
+        if (entry.source === "user") {
+          try {
+            const row = await getRulesetRow({ rulesetId });
+            copiedFromName =
+              entries.find((candidate) => candidate.id === row?.copied_from)
+                ?.name ?? null;
+          } catch (e) {
+            logError("RulesetPage", e);
+          }
+        }
+        if (!cancelled) {
+          setPageState({ status: "ready", entry, copiedFromName });
+        }
+      } catch (e) {
+        const ref = shownReference(e);
+        if (!cancelled) {
+          setPageState({ status: "failed", ref });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [rulesetId]);
+
+  const isReady = pageState.status === "ready";
+
+  // Load the ruleset into the rules store the way the Rules page does:
+  // no official expansions, then the page's id. A campaign or character
+  // screen loads its own rules again when opened.
+  useEffect(() => {
+    if (!isReady) {
+      return;
+    }
+    let cancelled = false;
+    setRulesLoaded(false);
+    setRulesFailedRef(null);
+    setExpansionIds([]);
+    setRuleset(rulesetId)
+      .then(() => {
+        if (!cancelled) {
+          setRulesLoaded(true);
+        }
+      })
+      .catch((e) => {
+        const ref = shownReference(e);
+        if (!cancelled) {
+          setRulesFailedRef(ref);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isReady, rulesetId, setRuleset, setExpansionIds]);
+
+  if (pageState.status === "loading") {
+    return <PageLoadingBar />;
+  }
+  if (pageState.status === "not-found") {
+    return <RulesetNotFound />;
+  }
+  if (pageState.status === "failed") {
+    return (
+      <PageContent setup>
+        <Head title={"Ruleset"} />
+        <BackLinkAndAlert>{`This ruleset could not be loaded. (ref: ${pageState.ref})`}</BackLinkAndAlert>
+      </PageContent>
+    );
+  }
+
+  const { entry, copiedFromName } = pageState;
+  const isCreator = entry.creator !== null && entry.creator === uid;
+  const sourceChip = copiedFromName
+    ? `Copy of ${copiedFromName}`
+    : SOURCE_LABELS[entry.source];
+
+  const handleCopy = async (name: string) => {
+    setCopyFailure(undefined);
+    try {
+      if (!uid) {
+        throw new Error("Copying a ruleset needs a signed-in user.");
+      }
+      const loaded = await loadRuleset(entry.id);
+      const copyId = await copyRuleset({
+        creator: uid,
+        sourceName: loaded.name,
+        package: loaded.package,
+        settings: loaded.settings,
+        // copied_from references a rulesets row, so a source with no row
+        // yet (a config-file ruleset the table has not caught up with)
+        // copies with it null rather than failing the insert.
+        copiedFrom: entry.hasRow ? entry.id : null,
+        name,
+      });
+      setCopyOpen(false);
+      navigate(constructRulesetPath(copyId));
+    } catch (e) {
+      setCopyFailure(`Failed to copy ruleset. (ref: ${shownReference(e)})`);
+      throw e;
+    }
+  };
+
+  const handleExport = async () => {
+    setExportFailure(null);
+    setExporting(true);
+    try {
+      const loaded = await loadRuleset(entry.id);
+      const text = writeRulesetFile({
+        name: loaded.name,
+        package: loaded.package,
+        settings: loaded.settings,
+      });
+      saveAs(
+        new Blob([text], { type: "application/json" }),
+        rulesetFileName(loaded.name)
+      );
+    } catch (e) {
+      setExportFailure(
+        `Could not export this ruleset. (ref: ${shownReference(e)})`
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <RulesetPageIdContext.Provider value={rulesetId}>
+      <ReferenceModeContext.Provider value={true}>
+        <Head title={entry.name} />
+        <PageContent setup sx={{ pt: 2 }}>
+          <Box
+            sx={{
+              display: "flex",
+              flexDirection: { xs: "column", md: "row" },
+              alignItems: { md: "flex-end" },
+              justifyContent: "space-between",
+              gap: 2,
+              mb: 3,
+            }}
+          >
+            <Stack spacing={0.5} sx={{ minWidth: 0 }}>
+              <RulesetsBackLink />
+              <Typography
+                variant={"overline"}
+                color={"text.secondary"}
+                component={"p"}
+              >
+                Ruleset
+              </Typography>
+              <Typography
+                variant={"h4"}
+                component={"h1"}
+                fontFamily={(theme) => theme.fontFamilyTitle}
+                sx={{ overflowWrap: "anywhere" }}
+              >
+                {entry.name}
+              </Typography>
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, pt: 0.5 }}>
+                <Chip label={sourceChip} size={"small"} />
+              </Box>
+            </Stack>
+            <Box
+              sx={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 1,
+                "& > *": { flex: { xs: "1 1 100%", md: "0 0 auto" } },
+              }}
+            >
+              <Button
+                variant={isCreator ? "outlined" : "contained"}
+                disabled={!uid}
+                onClick={() => setCopyOpen(true)}
+              >
+                Copy
+              </Button>
+              <Button
+                variant={"outlined"}
+                disabled={exporting}
+                onClick={() => void handleExport()}
+              >
+                Export
+              </Button>
+              {isCreator && (
+                <Button
+                  component={Link}
+                  to={constructRulesetBuilderPath(entry.id)}
+                  variant={"outlined"}
+                >
+                  Open builder
+                </Button>
+              )}
+            </Box>
+          </Box>
+
+          {exportFailure && (
+            <Alert severity={"error"} sx={{ mb: 2 }}>
+              {exportFailure}
+            </Alert>
+          )}
+          {rulesFailedRef && (
+            <Alert severity={"error"} sx={{ mb: 2 }}>
+              {`This ruleset could not be loaded. (ref: ${rulesFailedRef})`}
+            </Alert>
+          )}
+          {rulesLoaded && (
+            <>
+              <RulesetContentTabs />
+              <RulesetTermsPanel />
+              <RulesetSettingsPanel />
+            </>
+          )}
+          {!rulesLoaded && !rulesFailedRef && <PageLoadingBar />}
+
+          <CopyRulesetDialog
+            open={copyOpen}
+            sourceName={entry.name}
+            onCopy={handleCopy}
+            onClose={() => setCopyOpen(false)}
+            failureText={copyFailure}
+          />
+        </PageContent>
+      </ReferenceModeContext.Provider>
+    </RulesetPageIdContext.Provider>
+  );
+}
+
+function BackLinkAndAlert(props: { children: string }) {
+  return (
+    <Stack spacing={2}>
+      <RulesetsBackLink />
+      <Alert severity={"error"}>{props.children}</Alert>
+    </Stack>
+  );
+}
