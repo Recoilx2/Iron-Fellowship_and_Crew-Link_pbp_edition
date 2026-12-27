@@ -25,11 +25,18 @@
  *   which the card previews beside the new ones and Apply uses to
  *   update the right NPC; both are optional here because the model's
  *   own arguments carry neither.
+ * - `location`, `lore` and `note` (#408): text items — a `name` (a
+ *   note's is its title), plus optional long text the item's note
+ *   document holds when applied: a location's `description` (shared
+ *   with players) and `gmDetails` (GM-only), a lore entry's `text`, a
+ *   note's `body`. A note may also carry `shared` (boolean); absent, the
+ *   note is GM-only. The name is required and non-blank; the long text
+ *   fields are optional but must be text when present, and `shared`
+ *   must be a boolean when present.
  *
  * Fields a kind does not name are ignored, not refused: later tickets
- * (#408's locations, lore and notes, #412's auto mark) extend the
- * payload, and a saved proposal is never re-refused by a check that
- * has moved on.
+ * (#412's auto mark) extend the payload, and a saved proposal is never
+ * re-refused by a check that has moved on.
  *
  * Whether the campaign has a linked world an NPC can be created or
  * edited in is not this check's call: it needs the campaign row, so the
@@ -41,7 +48,12 @@
  * tool-call arguments, which are never trusted.
  */
 
-export type AssistantProposalKind = "npc" | "npc-edit";
+export type AssistantProposalKind =
+  | "npc"
+  | "npc-edit"
+  | "location"
+  | "lore"
+  | "note";
 
 /** A proposed new NPC (#407): a name and how they talk. */
 export interface AssistantNPCProposal {
@@ -108,7 +120,46 @@ export interface AssistantNPCEditProposal {
 }
 
 /** One checked GM assistant proposal: the item the model proposed. */
-export type AssistantProposal = AssistantNPCProposal | AssistantNPCEditProposal;
+export type AssistantProposal =
+  | AssistantNPCProposal
+  | AssistantNPCEditProposal
+  | AssistantLocationProposal
+  | AssistantLoreProposal
+  | AssistantNoteProposal;
+
+/**
+ * A proposed new location (#408): a name, plus optional long text —
+ * `description` (shared with players) and `gmDetails` (GM-only) — each
+ * living in the new location's note documents when applied.
+ */
+export interface AssistantLocationProposal {
+  kind: "location";
+  name: string;
+  description?: string;
+  gmDetails?: string;
+}
+
+/**
+ * A proposed new lore entry (#408): a name, plus optional `text` living
+ * in the new entry's note document when applied.
+ */
+export interface AssistantLoreProposal {
+  kind: "lore";
+  name: string;
+  text?: string;
+}
+
+/**
+ * A proposed new campaign note (#408): `name` is the note's title and
+ * `body` its text, living in the note's document when applied. `shared`
+ * is optional; absent, the note is GM-only.
+ */
+export interface AssistantNoteProposal {
+  kind: "note";
+  name: string;
+  body?: string;
+  shared?: boolean;
+}
 
 /** The shape check's verdict: sound, or the first problem named. */
 export type AssistantProposalCheck =
@@ -126,14 +177,39 @@ function isText(value: unknown): value is string {
 /** The problem with one required text field, or null when it holds. */
 function requiredTextProblem(
   kind: AssistantProposalKind,
-  field: "name" | "voice",
+  field: string,
   value: unknown,
 ): string | null {
-  const article = "an";
+  // "an npc", "an npc-edit" (as the existing messages read), "a
+  // location", "a lore entry", "a note".
+  const article = kind === "npc" || kind === "npc-edit" ? "an" : "a";
   if (!isText(value) || !value.trim()) {
     return `${article} ${kind} proposal must have a ${field}`;
   }
   return null;
+}
+
+/**
+ * The location, lore and note branch of the shape check (#408): the
+ * required non-blank name, the optional long-text fields (each text
+ * when present), and — for a note — the optional boolean `shared`.
+ */
+function checkTextItemProposal(
+  value: Record<string, unknown>,
+  kind: "location" | "lore" | "note",
+  textFields: readonly string[],
+): AssistantProposalCheck {
+  const name = requiredTextProblem(kind, "name", value.name);
+  if (name) return { problem: name };
+  for (const field of textFields) {
+    if (field in value && !isText(value[field])) {
+      return { problem: `a ${kind} proposal's ${field} must be text` };
+    }
+  }
+  if (kind === "note" && "shared" in value && typeof value.shared !== "boolean") {
+    return { problem: "a note proposal's shared must be a boolean" };
+  }
+  return { ok: true, proposal: value as unknown as AssistantProposal };
 }
 
 /**
@@ -201,11 +277,26 @@ export function checkAssistantProposal(
     return { problem: "a proposal must be an object" };
   }
   const kind = value.kind;
-  if (kind !== "npc" && kind !== "npc-edit") {
+  if (
+    kind !== "npc" &&
+    kind !== "npc-edit" &&
+    kind !== "location" &&
+    kind !== "lore" &&
+    kind !== "note"
+  ) {
     return { problem: `unknown proposal kind ${String(kind)}` };
   }
   if (kind === "npc-edit") {
     return checkNPCEditProposal(value);
+  }
+  if (kind === "location") {
+    return checkTextItemProposal(value, kind, ["description", "gmDetails"]);
+  }
+  if (kind === "lore") {
+    return checkTextItemProposal(value, kind, ["text"]);
+  }
+  if (kind === "note") {
+    return checkTextItemProposal(value, kind, ["body"]);
   }
   const name = requiredTextProblem(kind, "name", value.name);
   if (name) return { problem: name };

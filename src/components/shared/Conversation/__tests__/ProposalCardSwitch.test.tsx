@@ -144,8 +144,151 @@ describe("ProposalCardSwitch", () => {
   });
 
   it("renders nothing for a kind with no card yet", () => {
-    const view = render(proposal({ kind: "location" }));
+    const view = render(proposal({ kind: "dragon" }));
     expect(view.querySelector("section")).toBeNull();
+  });
+
+  // Location, lore and note proposals (#408): text items with their own
+  // cards through the same switch.
+  function itemProposal(
+    kind: string,
+    payload: Record<string, unknown>,
+    overrides: Partial<AssistantProposalDocument> = {}
+  ): AssistantProposalDocument {
+    return {
+      id: "proposal-3",
+      messageId: "reply-1",
+      kind,
+      proposal: { kind, ...payload },
+      state: "pending",
+      problem: null,
+      appliedAutomatically: false,
+      createdAt: "2026-12-27T00:00:00Z",
+      ...overrides,
+    };
+  }
+
+  it("renders a location proposal's name, description and GM details with Apply and Dismiss", () => {
+    const onApply = vi.fn();
+    const onDismiss = vi.fn();
+    const view = render(
+      itemProposal("location", {
+        name: "The Sunken Kee",
+        description: "A drowned keep in the mere.",
+        gmDetails: "The keeper still walks the walls at night.",
+      }),
+      { onApply, onDismiss }
+    );
+    expect(view.textContent).toContain("The Sunken Kee");
+    expect(view.textContent).toContain("A drowned keep in the mere.");
+    expect(view.textContent).toContain("The keeper still walks the walls at night.");
+    expect(view.textContent).toMatch(/location/i);
+    const apply = buttonByLabel(view, "Apply proposal");
+    const dismiss = buttonByLabel(view, "Dismiss proposal");
+    expect(apply).toBeDefined();
+    expect(dismiss).toBeDefined();
+    act(() => {
+      apply?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      dismiss?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an applied location proposal's chip and no buttons", () => {
+    const view = render(
+      itemProposal(
+        "location",
+        { name: "The Sunken Kee", description: "A drowned keep." },
+        { state: "applied" }
+      ),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("Applied");
+    expect(buttonByLabel(view, "Apply proposal")).toBeUndefined();
+    expect(buttonByLabel(view, "Dismiss proposal")).toBeUndefined();
+  });
+
+  it("shows an invalid location proposal's problem and no Apply", () => {
+    const view = render(
+      itemProposal(
+        "location",
+        { description: "A drowned keep." },
+        { state: "invalid", problem: "a location proposal must have a name" }
+      ),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("a location proposal must have a name");
+    expect(buttonByLabel(view, "Apply proposal")).toBeUndefined();
+  });
+
+  it("renders a lore proposal's name and text with Apply and Dismiss", () => {
+    const view = render(
+      itemProposal("lore", {
+        name: "The Drowning of the Kee",
+        text: "The keep sank in a single night, they say.",
+      }),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("The Drowning of the Kee");
+    expect(view.textContent).toContain("The keep sank in a single night, they say.");
+    expect(view.textContent).toMatch(/lore/i);
+    expect(buttonByLabel(view, "Apply proposal")).toBeDefined();
+    expect(buttonByLabel(view, "Dismiss proposal")).toBeDefined();
+  });
+
+  it("shows a dismissed lore proposal's chip and no buttons", () => {
+    const view = render(
+      itemProposal(
+        "lore",
+        { name: "The Drowning of the Kee" },
+        { state: "dismissed" }
+      ),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("Dismissed");
+    expect(buttonByLabel(view, "Apply proposal")).toBeUndefined();
+  });
+
+  it("renders a note proposal's title and body, GM-only by default", () => {
+    const view = render(
+      itemProposal("note", {
+        name: "Session secrets",
+        body: "The harbourmaster knows more than he says.",
+      }),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("Session secrets");
+    expect(view.textContent).toContain("The harbourmaster knows more than he says.");
+    expect(view.textContent).toMatch(/note/i);
+    expect(view.textContent).toMatch(/GM-only/i);
+    expect(buttonByLabel(view, "Apply proposal")).toBeDefined();
+    expect(buttonByLabel(view, "Dismiss proposal")).toBeDefined();
+  });
+
+  it("names a note proposal shared with players", () => {
+    const view = render(
+      itemProposal("note", {
+        name: "Party rumours",
+        body: "Everyone saw the lights.",
+        shared: true,
+      }),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toMatch(/shared with players/i);
+  });
+
+  it("shows an invalid note proposal's problem and no Apply", () => {
+    const view = render(
+      itemProposal(
+        "note",
+        { body: "Secrets." },
+        { state: "invalid", problem: "a note proposal must have a name" }
+      ),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("a note proposal must have a name");
+    expect(buttonByLabel(view, "Apply proposal")).toBeUndefined();
   });
 
   // NPC edit proposals (#418): the card previews each changed field
