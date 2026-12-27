@@ -18,7 +18,9 @@ import type { Locator, Page } from "@playwright/test";
  *    measured by its label, since tapping the label works;
  * 4. a label or heading is clipped (its scroll width exceeds its client
  *    width under overflow clipping) or overlaps a neighbouring label,
- *    heading or control.
+ *    heading or control. A fixed bar (the phone bottom navigation) over
+ *    page text does not count: it covers whatever scrolls under it by
+ *    design, so only overlaps among the page's own content do.
  *
  * `touchSize: false` skips check 3, for the 1440x900 run where desktop
  * controls keep their desktop size. The other checks still run.
@@ -215,6 +217,14 @@ export async function layoutCheck(
           return `the text ${describe(el)} is clipped: ${el.scrollHeight} px of text in ${el.clientHeight} px`;
         }
       }
+      const isInFixedBar = (el: Element): boolean => {
+        for (let node: Element | null = el; node; node = node.parentElement) {
+          if (getComputedStyle(node).position === "fixed") {
+            return true;
+          }
+        }
+        return false;
+      };
       const neighbours = Array.from(
         new Set([...texts, ...Array.from(document.querySelectorAll(controlSelector))])
       ).filter(isVisible);
@@ -228,6 +238,9 @@ export async function layoutCheck(
             el.contains(other) ||
             other.contains(el)
           ) {
+            continue;
+          }
+          if (isInFixedBar(other) && !isInFixedBar(el)) {
             continue;
           }
           const otherRect = other.getBoundingClientRect();
