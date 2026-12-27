@@ -49,6 +49,9 @@ export function TopNav() {
               },
               py: 0.5,
               px: 1,
+              // A standalone link, so the phone touch size applies to it
+              // (the setup pages' layout check measures it, #726).
+              minHeight: 44,
               borderRadius: theme.shape.borderRadius + "px",
             })}
           >
