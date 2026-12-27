@@ -12,8 +12,16 @@ import {
 import { getCampaign } from "api-calls/campaign/getCampaign";
 import { createNPC } from "api-calls/world/npcs/createNPC";
 import { updateNPC } from "api-calls/world/npcs/updateNPC";
+import { createLocation } from "api-calls/world/locations/createLocation";
+import { updateLocation } from "api-calls/world/locations/updateLocation";
+import { createLore } from "api-calls/world/lore/createLore";
+import { updateLore } from "api-calls/world/lore/updateLore";
+import { addNote } from "api-calls/notes/addNote";
+import { updateNote } from "api-calls/notes/updateNote";
+import { CAMPAIGN_NOTES_TABLE } from "api-calls/notes/_getRef";
 import { ensureWorldItemNotes } from "api-calls/world/worldNotes";
 import {
+  campaignNoteRef,
   noteDocumentStore,
   worldNoteRef,
 } from "api-calls/notes/noteDocument";
@@ -26,6 +34,9 @@ import {
 // drift. The check is dependency-free on purpose.
 import {
   checkAssistantProposal,
+  type AssistantLocationProposal,
+  type AssistantLoreProposal,
+  type AssistantNoteProposal,
   type AssistantNPCEditProposal,
   type AssistantProposal,
 } from "../../../supabase/functions/shared/assistantProposals";
@@ -254,11 +265,17 @@ export const saveAssistantProposalState = createApiFunction<
  * applied: an NPC proposal creates the NPC in the campaign's linked
  * world with createNPC (the same call the world page uses); an NPC edit
  * (#418) updates only the changed fields with updateNPC and writes the
- * changed notes through the Note document module's session. The campaign
- * read and the writes both carry the GM's own session, so a world the GM
- * may not write refuses here, exactly as it would from the world page.
- * Throws when the proposal cannot be read or applied; the card shows the
- * problem and the proposal stays pending.
+ * changed notes through the Note document module's session; a location
+ * or lore proposal (#408) creates the item with createLocation or
+ * createLore, names it with updateLocation or updateLore, and writes its
+ * proposed text into the new item's note documents; a note proposal
+ * (#408) adds a campaign note with addNote (GM-only unless the proposal
+ * shares it), titles it with updateNote and writes its body through the
+ * Note document module. The campaign read and the writes both carry the
+ * GM's own session, so a world the GM may not write refuses here,
+ * exactly as it would from the world page. Throws when the proposal
+ * cannot be read or applied; the card shows the problem and the
+ * proposal stays pending.
  */
 export async function applyAssistantProposal(params: {
   campaignId: string;
@@ -273,25 +290,133 @@ export async function applyAssistantProposal(params: {
   // Widened to string so a future kind the apply does not know still
   // refuses here instead of narrowing to never.
   const kind: string = item.kind;
-  if (kind !== "npc" && kind !== "npc-edit") {
-    throw new Error(`A ${kind} proposal cannot be applied here.`);
-  }
-  const campaign = await getCampaign(campaignId);
-  if (!campaign.worldId) {
-    throw new Error("This campaign has no linked world.");
-  }
-  if (item.kind === "npc") {
-    await createNPC({
-      worldId: campaign.worldId,
-      npc: { name: item.name, voice: item.voice },
-    });
+  if (kind === "note") {
+    // A campaign note belongs to the campaign, not its world (#408).
+    await applyCampaignNote(campaignId, item as AssistantNoteProposal);
   } else {
-    await applyNPCEdit(campaign.worldId, item);
+    const campaign = await getCampaign(campaignId);
+    if (!campaign.worldId) {
+      throw new Error("This campaign has no linked world.");
+    }
+    if (item.kind === "npc") {
+      await createNPC({
+        worldId: campaign.worldId,
+        npc: { name: item.name, voice: item.voice },
+      });
+    } else if (item.kind === "npc-edit") {
+      await applyNPCEdit(campaign.worldId, item);
+    } else if (item.kind === "location") {
+      await applyLocation(campaign.worldId, item);
+    } else if (item.kind === "lore") {
+      await applyLore(campaign.worldId, item);
+    } else {
+      throw new Error(`A ${kind} proposal cannot be applied here.`);
+    }
   }
   await saveAssistantProposalState({
     proposalId: proposal.id,
     state: "applied",
   });
+}
+
+/**
+ * Applies one location proposal (#408): the location is created blank
+ * with createLocation (the same call the world page uses), named with
+ * updateLocation, and its proposed text is written into the new
+ * location's own note documents — the description into the note shared
+ * with players, the GM details into the GM-only note — through the Note
+ * document module's session, never a direct write to the note bytes.
+ */
+async function applyLocation(
+  worldId: string,
+  item: AssistantLocationProposal
+): Promise<void> {
+  const locationId = await createLocation({ worldId });
+  await updateLocation({
+    worldId,
+    locationId,
+    location: { name: item.name },
+  });
+  const ids = await ensureWorldItemNotes(worldId, "location", locationId);
+  if (item.description !== undefined) {
+    await noteDocumentStore.replaceText(
+      worldNoteRef(ids.publicNoteId),
+      item.description
+    );
+  }
+  if (item.gmDetails !== undefined) {
+    await noteDocumentStore.replaceText(
+      worldNoteRef(ids.gmNoteId),
+      item.gmDetails
+    );
+  }
+}
+
+/**
+ * Applies one lore proposal (#408): the lore entry is created blank
+ * with createLore, named with updateLore, and its proposed text is
+ * written into the new entry's public note document through the Note
+ * document module's session.
+ */
+async function applyLore(
+  worldId: string,
+  item: AssistantLoreProposal
+): Promise<void> {
+  const loreId = await createLore({ worldId });
+  await updateLore({ worldId, loreId, lore: { name: item.name } });
+  const ids = await ensureWorldItemNotes(worldId, "lore", loreId);
+  if (item.text !== undefined) {
+    await noteDocumentStore.replaceText(
+      worldNoteRef(ids.publicNoteId),
+      item.text
+    );
+  }
+}
+
+/**
+ * The sort order a new campaign note appends at: one past the highest
+ * existing order, read with the GM's own session (row-level security
+ * stays the gate), or 1 when the campaign has no notes yet.
+ */
+async function nextCampaignNoteOrder(campaignId: string): Promise<number> {
+  const { data, error } = await getSupabaseClient()
+    .from(CAMPAIGN_NOTES_TABLE)
+    .select("sort_order")
+    .eq("campaign_id", campaignId);
+  if (error) {
+    throw error;
+  }
+  const orders = ((data ?? []) as Array<{ sort_order: unknown }>)
+    .map((row) => row.sort_order)
+    .filter((order): order is number => typeof order === "number");
+  return orders.length > 0 ? Math.max(...orders) + 1 : 1;
+}
+
+/**
+ * Applies one note proposal (#408): a campaign note added with addNote
+ * — GM-only unless the proposal shares it — titled with updateNote, its
+ * body written into the note's document through the Note document
+ * module's session. A campaign note needs no linked world.
+ */
+async function applyCampaignNote(
+  campaignId: string,
+  item: AssistantNoteProposal
+): Promise<void> {
+  const order = await nextCampaignNoteOrder(campaignId);
+  const noteId = await addNote({
+    campaignId,
+    order,
+    shared: item.shared ?? false,
+  });
+  await updateNote({
+    campaignId,
+    characterId: undefined,
+    noteId,
+    title: item.name,
+  });
+  if (item.body !== undefined) {
+    await noteDocumentStore.replaceText(campaignNoteRef(noteId), item.body);
+  }
 }
 
 /**

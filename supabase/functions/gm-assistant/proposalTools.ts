@@ -3,9 +3,10 @@
  * `propose_campaign_item` tool the model proposes a new campaign item
  * or an edit to an existing NPC with (#418), and checking each call
  * before it is shown anywhere — the shared shape check (an NPC's name
- * and voice, or an edit's name and changed fields) beside the
- * campaign's linked world, which a new NPC needs to be created in and
- * an edit needs to find its NPC in.
+ * and voice, an edit's name and changed fields, or a text item's name
+ * and optional long text — #408's locations, lore and notes) beside the
+ * campaign's linked world, which the world kinds need to be created in
+ * and an edit needs to find its NPC in.
  *
  * The shape check itself lives in the shared module
  * (`../shared/assistantProposals.ts`) the browser also imports, so the
@@ -55,6 +56,30 @@ export const NO_WORLD_PROBLEM =
 /** The problem a campaign with no linked world gives an NPC edit (#418). */
 export const NO_WORLD_EDIT_PROBLEM =
   "no world is linked to this campaign, so its NPCs cannot be read";
+
+/**
+ * The problem a campaign with no linked world gives one proposal kind
+ * (#408): a location and a lore entry are created in the campaign's
+ * world, so they have nowhere to go without one; a campaign note does
+ * not need a world at all.
+ */
+export function noWorldProblem(kind: string): string {
+  switch (kind) {
+    case "npc":
+      return NO_WORLD_PROBLEM;
+    case "npc-edit":
+      return NO_WORLD_EDIT_PROBLEM;
+    case "location":
+      return "no world is linked to this campaign, so a new location has nowhere to be created";
+    case "lore":
+      return "no world is linked to this campaign, so a new lore entry has nowhere to be created";
+    default:
+      return "no world is linked to this campaign";
+  }
+}
+
+/** The kinds created in (or read from) the campaign's linked world. */
+const WORLD_KINDS: readonly string[] = ["npc", "npc-edit", "location", "lore"];
 
 /**
  * Checks one `propose_campaign_item` call's arguments: the shared
@@ -109,20 +134,12 @@ export function checkProposalArguments(
       problem: checked.problem,
     };
   }
-  if (checked.proposal.kind === "npc" && !worldId) {
+  if (WORLD_KINDS.includes(checked.proposal.kind) && !worldId) {
     return {
       state: "invalid",
       kind,
       proposal: parsed,
-      problem: NO_WORLD_PROBLEM,
-    };
-  }
-  if (checked.proposal.kind === "npc-edit" && !worldId) {
-    return {
-      state: "invalid",
-      kind,
-      proposal: parsed,
-      problem: NO_WORLD_EDIT_PROBLEM,
+      problem: noWorldProblem(checked.proposal.kind),
     };
   }
   return { state: "pending", kind, proposal: checked.proposal };
@@ -289,9 +306,10 @@ export async function readCampaignWorldId(
  * The `propose_campaign_item` tool offered to the model: one call
  * proposes one item or one edit, its arguments the item or the edit
  * itself. The description carries the shared shape's naming (kind,
- * name, voice, changes) because the model sees nothing else of it; the
- * server re-checks every argument regardless. Later kinds extend the
- * kind enum and the fields here.
+ * name, voice, changes, description, gmDetails, text, body, shared)
+ * because the model sees nothing else of it; the server re-checks every
+ * argument regardless. Later kinds extend the kind enum and the fields
+ * here.
  */
 export const PROPOSE_CAMPAIGN_ITEM_TOOL: UpstreamToolDefinition = {
   name: PROPOSE_CAMPAIGN_ITEM_TOOL_NAME,
@@ -299,29 +317,61 @@ export const PROPOSE_CAMPAIGN_ITEM_TOOL: UpstreamToolDefinition = {
     "Propose one new item for the campaign, or one edit to an existing " +
     "NPC. The GM sees the proposal as a card and decides whether to " +
     "apply it; proposing changes nothing itself. Call once per item or " +
-    "edit.",
+    "edit. New items: an npc (name and voice), a location (name, plus " +
+    "an optional description shared with players and optional GM-only " +
+    "details), a lore entry (name, plus optional text) or a campaign " +
+    "note (name as its title, plus an optional body; GM-only unless " +
+    "shared is true).",
   parameters: {
     type: "object",
     properties: {
       kind: {
         type: "string",
-        enum: ["npc", "npc-edit"],
+        enum: ["npc", "npc-edit", "location", "lore", "note"],
         description:
-          "What the proposal is: a new npc, or an npc-edit changing an " +
-          "existing NPC of this campaign's world.",
+          "What the proposal is: a new npc, an npc-edit changing an " +
+          "existing NPC of this campaign's world, a new location, a new " +
+          "lore entry, or a new campaign note.",
       },
       name: {
         type: "string",
         description:
           "The item's name. Every proposal must have one. For an " +
           "npc-edit, the existing NPC's exact current name, used to find " +
-          "them; to rename the NPC, put the new name in changes.name.",
+          "them; to rename the NPC, put the new name in changes.name. " +
+          "For a note, the note's title.",
       },
       voice: {
         type: "string",
         description:
           "Only for a new npc, and required there: how they talk — their " +
           "voice, in a phrase or a few sentences.",
+      },
+      description: {
+        type: "string",
+        description:
+          "Only for a new location: its description, shared with " +
+          "players.",
+      },
+      gmDetails: {
+        type: "string",
+        description:
+          "Only for a new location: GM-only details about it, hidden " +
+          "from players.",
+      },
+      text: {
+        type: "string",
+        description: "Only for a new lore entry: its text.",
+      },
+      body: {
+        type: "string",
+        description: "Only for a new campaign note: the note's body.",
+      },
+      shared: {
+        type: "boolean",
+        description:
+          "Only for a new campaign note: true to share the note with " +
+          "players. Absent, the note is GM-only.",
       },
       changes: {
         type: "object",

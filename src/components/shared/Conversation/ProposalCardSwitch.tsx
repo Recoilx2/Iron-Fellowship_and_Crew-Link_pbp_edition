@@ -1,14 +1,17 @@
 import type { AssistantProposalDocument } from "api-calls/assistant/assistantProposals";
 import { NPCProposalCard } from "./NPCProposalCard";
+import { LocationProposalCard } from "./LocationProposalCard";
+import { LoreProposalCard } from "./LoreProposalCard";
+import { NoteProposalCard } from "./NoteProposalCard";
 
 /**
  * The proposal card switch (ticket #407, spec #251): one proposal in,
- * the card for its kind out. Every later proposal kind (#408's
- * locations, lore and notes, #409's post drafts), the auto-apply flag
- * (#412) and the edit proposals (#418, #419) render through this
- * switch, so a new kind adds its card here and nowhere else — no
- * migration of its own. The NPC card serves both the new-NPC kind and
- * the NPC-edit kind (#418), which previews the changed fields.
+ * the card for its kind out. Every later proposal kind (#409's post
+ * drafts), the auto-apply flag (#412) and the edit proposals (#418,
+ * #419) render through this switch, so a new kind adds its card here
+ * and nowhere else — no migration of its own. The NPC card serves both
+ * the new-NPC kind and the NPC-edit kind (#418), which previews the
+ * changed fields; the text-item kinds (#408) each have their own card.
  *
  * A kind with no card yet renders nothing rather than a broken card.
  */
@@ -26,6 +29,36 @@ export function ProposalCardSwitch(props: {
     case "npc-edit":
       return (
         <NPCProposalCard
+          proposal={proposal}
+          onApply={onApply ? () => onApply(proposal) : undefined}
+          onDismiss={onDismiss ? () => onDismiss(proposal) : undefined}
+          applying={applying}
+          applyProblem={applyProblem}
+        />
+      );
+    case "location":
+      return (
+        <LocationProposalCard
+          proposal={proposal}
+          onApply={onApply ? () => onApply(proposal) : undefined}
+          onDismiss={onDismiss ? () => onDismiss(proposal) : undefined}
+          applying={applying}
+          applyProblem={applyProblem}
+        />
+      );
+    case "lore":
+      return (
+        <LoreProposalCard
+          proposal={proposal}
+          onApply={onApply ? () => onApply(proposal) : undefined}
+          onDismiss={onDismiss ? () => onDismiss(proposal) : undefined}
+          applying={applying}
+          applyProblem={applyProblem}
+        />
+      );
+    case "note":
+      return (
+        <NoteProposalCard
           proposal={proposal}
           onApply={onApply ? () => onApply(proposal) : undefined}
           onDismiss={onDismiss ? () => onDismiss(proposal) : undefined}
