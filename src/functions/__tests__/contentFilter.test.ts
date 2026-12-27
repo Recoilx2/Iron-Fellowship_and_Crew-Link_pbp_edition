@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  builtInPresetCatalogue,
   isShown,
   parseFilter,
   presetsFor,
@@ -214,6 +215,20 @@ describe("content filter presets", () => {
     expect(presetsFor(declaredOnly)).toEqual([]);
   });
 
+  it("ignores the package's own rules.tags declarations, even true-valued ones", () => {
+    // rules.tags declares the tags a package uses; the declarations are
+    // not content. A true-valued declaration must not offer the preset
+    // its tag names: with the `rules` skip removed, the scanner reads
+    // the declaration as marked content and offers the preset, so this
+    // case fails without the skip.
+    const declaredTrue = {
+      _id: "invented",
+      rules: { tags: { _core: { supernatural: true } } },
+      assets: { collection: { contents: { asset: plainAsset } } },
+    };
+    expect(presetsFor(declaredTrue)).toEqual([]);
+  });
+
   it("ignores a nested package's rules.tags declarations too (#681 review)", () => {
     // contentFilterPresetSource merges enabled expansions under a
     // synthetic `expansions` key, so an expansion package sits nested
@@ -379,5 +394,29 @@ describe("content filter presets", () => {
     expect(isShown(filter, supernaturalAsset)).toBe(true);
     // The override names assets only; supernatural rows stay hidden.
     expect(isShown(filter, supernaturalRow)).toBe(false);
+  });
+});
+
+describe("the built-in preset catalogue", () => {
+  it("groups every built-in preset once by its ruleset, with the group names", () => {
+    // The catalogue the playset page's Content filters section renders:
+    // every built-in ruleset and expansion asked through presetsFor, each
+    // preset listed once under the ruleset it belongs to — however many
+    // package ids offer it — and every group heading named.
+    const { groups, names } = builtInPresetCatalogue();
+
+    expect(
+      groups.map(([rulesetId, presets]) => [
+        rulesetId,
+        presets.map((preset) => preset.id),
+      ]),
+    ).toEqual([
+      ["sundered_isles", ["recommended-for-sundered-isles"]],
+      ["starforged", ["no-supernatural", "no-technological"]],
+    ]);
+
+    for (const [rulesetId] of groups) {
+      expect(names.get(rulesetId)).toBeTruthy();
+    }
   });
 });
