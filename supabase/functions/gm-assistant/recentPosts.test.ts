@@ -43,7 +43,6 @@ const CHANNEL_B = "aaaaaaaa-aaaa-4aaa-8aaa-cccccccccccc";
 const PLAYER_ONE = "dddddddd-dddd-4ddd-8ddd-111111111111";
 const PLAYER_TWO = "dddddddd-dddd-4ddd-8ddd-222222222222";
 const KIRA_ID = "eeeeeeee-eeee-4eee-8eee-aaaaaaaaaaaa";
-const TOL_ID = "ffffffff-ffff-4fff-8fff-aaaaaaaaaaaa";
 const NPC_TOL = "13131313-1313-4313-8313-aaaaaaaaaaaa";
 
 function defaultTables(): Record<string, Row[]> {
