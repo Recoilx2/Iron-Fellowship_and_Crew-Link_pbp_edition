@@ -717,13 +717,15 @@ describe("RulesetsPage", () => {
     const view = await setupPage([ownRow()]);
 
     const panels = Array.from(view.querySelectorAll("section"));
+    // The find's `!` satisfies the type checker; the expect below is the
+    // runtime guard that fails the test when the panel is missing.
     const expansionsPanel = panels.find(
       (panel) => panel.querySelector("h2")?.textContent === "Expansions"
-    );
+    )!;
     expect(expansionsPanel).toBeDefined();
     // New expansion sits in the panel's title row.
     const newExpansion = Array.from(
-      expansionsPanel!.querySelectorAll("button")
+      expansionsPanel.querySelectorAll("button")
     ).find((candidate) => candidate.textContent === "New expansion");
     expect(newExpansion).toBeDefined();
 
