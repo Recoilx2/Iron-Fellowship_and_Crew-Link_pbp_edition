@@ -147,4 +147,79 @@ describe("ProposalCardSwitch", () => {
     const view = render(proposal({ kind: "location" }));
     expect(view.querySelector("section")).toBeNull();
   });
+
+  // NPC edit proposals (#418): the card previews each changed field
+  // beside its current value, so the GM sees old and new before Apply.
+  function editProposal(
+    overrides: Partial<AssistantProposalDocument> = {}
+  ): AssistantProposalDocument {
+    return {
+      id: "proposal-2",
+      messageId: "reply-1",
+      kind: "npc-edit",
+      proposal: {
+        kind: "npc-edit",
+        name: "Mira Vale",
+        npcId: "npc-1",
+        changes: {
+          voice: "Gruff and quick.",
+          notes: "She now fears the harbourmaster.",
+        },
+        current: {
+          voice: "Speaks softly, ends every sentence with a question.",
+          notes: "She ferries travellers across the firth.",
+        },
+      },
+      state: "pending",
+      problem: null,
+      appliedAutomatically: false,
+      createdAt: "2026-12-27T00:00:00Z",
+      ...overrides,
+    };
+  }
+
+  it("lists an NPC edit's changed fields with their old and new values", () => {
+    const view = render(editProposal(), { onApply: vi.fn(), onDismiss: vi.fn() });
+    // The NPC's name and the edit's own heading.
+    expect(view.textContent).toContain("Mira Vale");
+    expect(view.textContent).toMatch(/edit/i);
+    // Each changed field, old beside new.
+    expect(view.textContent).toContain("Voice");
+    expect(view.textContent).toContain("Speaks softly, ends every sentence with a question.");
+    expect(view.textContent).toContain("Gruff and quick.");
+    expect(view.textContent).toContain("Notes");
+    expect(view.textContent).toContain("She ferries travellers across the firth.");
+    expect(view.textContent).toContain("She now fears the harbourmaster.");
+    // A field that did not change is not listed.
+    expect(view.textContent).not.toContain("Pronouns");
+    expect(buttonByLabel(view, "Apply proposal")).toBeDefined();
+  });
+
+  it("shows an applied NPC edit's chip and no buttons", () => {
+    const view = render(editProposal({ state: "applied" }), {
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(view.textContent).toContain("Applied");
+    expect(buttonByLabel(view, "Apply proposal")).toBeUndefined();
+    expect(buttonByLabel(view, "Dismiss proposal")).toBeUndefined();
+  });
+
+  it("shows an invalid NPC edit's problem and no Apply", () => {
+    const view = render(
+      editProposal({
+        state: "invalid",
+        problem: 'an NPC named "Mira Dunmore" was not found in this campaign\'s world',
+        proposal: {
+          kind: "npc-edit",
+          name: "Mira Dunmore",
+          changes: { voice: "Gruff." },
+        },
+      }),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("Mira Dunmore");
+    expect(view.textContent).toContain("was not found in this campaign's world");
+    expect(buttonByLabel(view, "Apply proposal")).toBeUndefined();
+  });
 });

@@ -42,7 +42,7 @@ import type { AssembledToolCall } from "../_shared/ai/toolLoop.ts";
 import { gmReadLoopTools, gmReadToolDefinitions } from "./readTools.ts";
 import {
   PROPOSE_CAMPAIGN_ITEM_TOOL,
-  checkProposalArguments,
+  checkProposalCall,
   insertProposal,
   proposeCampaignItemLoopTool,
   proposedChangesLine,
@@ -556,8 +556,13 @@ export async function handleChat(
             conversation.campaignId,
             fetchImpl,
           );
-          const checked = pendingProposalCalls.map((call) =>
-            checkProposalArguments(call.arguments, worldId),
+          // Each call is checked in tool-call order; an NPC edit's check
+          // reads the NPC in the campaign's world, so the checking is
+          // asynchronous (#418).
+          const checked = await Promise.all(
+            pendingProposalCalls.map((call) =>
+              checkProposalCall(env, callerToken, fetchImpl, call.arguments, worldId),
+            ),
           );
           const proposalContent = reply.trim()
             ? reply
