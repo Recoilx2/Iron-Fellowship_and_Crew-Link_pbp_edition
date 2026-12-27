@@ -144,8 +144,8 @@ export async function deletePerson(
 export async function createCampaignAs(
   person: E2EPerson,
   name: string,
-  // Guided by default (the founder plays); co-op makes the founder a GM,
-  // which the GM-only roll tests need for the eye toggle.
+  // Guided by default; guided and co-op founders are both GMs, and a solo
+  // founder is a player.
   ctype = "guided",
   // The campaign's ruleset catalogue id; omitted keeps the function's
   // default.
