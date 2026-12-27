@@ -52,6 +52,7 @@ import {
   proposedChangesLine,
   readCampaignWorldId,
 } from "./proposalTools.ts";
+import { markAutoProposal, readApprovalMode } from "./autoMark.ts";
 import {
   buildAssistantContext,
   readSavedContext,
@@ -570,6 +571,16 @@ export async function handleChat(
             conversation.campaignId,
             fetchImpl,
           );
+          // The GM's approval mode (#412) decides which proposals are
+          // marked auto below: their own settings row, read with their
+          // own JWT, so another GM's mode never applies anything here.
+          const approvalMode = await readApprovalMode(
+            env,
+            callerToken,
+            caller.sub,
+            conversation.campaignId,
+            fetchImpl,
+          );
           // Each call is checked in tool-call order; an edit's check
           // reads the item in this campaign (its world, or its notes),
           // and a draft's check reads the named channel in this
@@ -618,16 +629,20 @@ export async function handleChat(
             logServerError("REPLY_SAVE_FAILED", "assistant reply save failed");
           }
           for (const proposal of checked) {
+            // A world proposal saved under auto-apply is marked auto in
+            // its own payload, on the row and in the event alike, so the
+            // GM's browser applies it without a click (#412). A post
+            // draft is never marked: it only ever goes to the composer.
+            const marked = markAutoProposal(proposal, approvalMode);
             let proposalId: string | null = null;
             if (messageId) {
               try {
                 proposalId = await insertProposal(env, callerToken, fetchImpl, {
                   messageId,
-                  kind: proposal.kind,
-                  proposal: proposal.proposal,
-                  state: proposal.state,
-                  problem:
-                    proposal.state === "invalid" ? proposal.problem : null,
+                  kind: marked.kind,
+                  proposal: marked.proposal,
+                  state: marked.state,
+                  problem: marked.state === "invalid" ? marked.problem : null,
                 });
               } catch {
                 proposalId = null;
@@ -643,11 +658,11 @@ export async function handleChat(
               type: "proposal",
               proposalId,
               messageId,
-              kind: proposal.kind,
-              state: proposal.state,
-              proposal: proposal.proposal,
-              ...(proposal.state === "invalid"
-                ? { problem: proposal.problem }
+              kind: marked.kind,
+              state: marked.state,
+              proposal: marked.proposal,
+              ...(marked.state === "invalid"
+                ? { problem: marked.problem }
                 : {}),
             };
             enqueue(sseEvent(event));

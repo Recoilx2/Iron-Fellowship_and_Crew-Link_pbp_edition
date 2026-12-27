@@ -75,7 +75,26 @@ export type AssistantProposalKind =
   | "lore-edit"
   | "note-edit";
 
-/** A proposed new NPC (#407): a name and how they talk. */
+/**
+ * The payload field the server's auto mark sets (#412, spec #251): with
+ * the GM's approval mode on auto-apply, the server marks each world
+ * proposal it saves and streams with `auto: true`, so the GM's browser
+ * applies it without a click. One name for both sides of the wire, like
+ * the shape check itself.
+ */
+export const ASSISTANT_PROPOSAL_AUTO_MARK = "auto";
+
+/**
+ * A payload as the server's auto mark leaves it (#412): the proposal the
+ * model made, plus the mark when auto-apply was on. The browser reads the
+ * mark to apply the proposal without a click; every other reading of the
+ * proposal ignores it.
+ */
+export type AutoMarkedProposal<T> = T & { auto?: boolean };
+
+/**
+ * A proposed new NPC (#407): a name and how they talk.
+ */
 export interface AssistantNPCProposal {
   kind: "npc";
   name: string;
