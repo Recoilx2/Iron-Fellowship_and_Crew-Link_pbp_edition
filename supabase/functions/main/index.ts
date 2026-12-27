@@ -32,6 +32,7 @@ const handleGmAssistant = createGmAssistantHandler({
   endpoint: Deno.env.get("GM_ASSISTANT_ENDPOINT") ?? "",
   apiKey: Deno.env.get("GM_ASSISTANT_API_KEY") ?? "",
   allowedModels: Deno.env.get("GM_ASSISTANT_ALLOWED_MODELS") ?? "",
+  imageModels: Deno.env.get("GM_ASSISTANT_IMAGE_MODELS") ?? "",
   contextTokens: Deno.env.get("GM_ASSISTANT_CONTEXT_TOKENS") ?? "",
   jwtJwks,
   supabaseUrl: Deno.env.get("SUPABASE_URL") ?? "",

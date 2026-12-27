@@ -8,7 +8,8 @@
  *
  * - `GET /gm-assistant/models?campaignId=<uuid>` lists the endpoint's models
  *   filtered by `GM_ASSISTANT_ALLOWED_MODELS`, each with an approximate
- *   context size.
+ *   context size and the image-capable mark from `GM_ASSISTANT_IMAGE_MODELS`
+ *   (#382, #411).
  * - `GET /gm-assistant/context-size?campaignId=<uuid>` builds the GM's
  *   saved context server-side (the same code the chat path uses) and
  *   returns per-item sizes plus the references it had to skip, so the
@@ -162,6 +163,9 @@ async function handleModels(
       models: result.models.map((model) => ({
         id: model.id,
         context_tokens: model.contextTokens,
+        // The image-capable mark from the server's model config (#382),
+        // so the options screen's vision list shows only these (#411).
+        supports_images: model.supportsImages,
       })),
     },
     { headers },

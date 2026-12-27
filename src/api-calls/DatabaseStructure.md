@@ -43,8 +43,12 @@ assistant_messages             one row per turn in a conversation (user or
                              applied/dismissed plus applied_version_id);
                              deleting the conversation removes its messages
 assistant_settings             one row per (campaign, GM) holding the GM's
-                             model choice and saved context choice
-                             (references only, never text)
+                             model choice, saved context choice
+                             (references only, never text) and options
+                             (#411): approval mode (explicit, the default,
+                             or auto-apply) and vision model (null until
+                             picked, offered only from models the server
+                             marks as image-capable)
 assistant_outline_versions     one row per kept outline text for Undo
                              (campaign, keeping GM, text); shared by the
                              campaign's GMs like the outline; Apply keeps
