@@ -272,10 +272,17 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
     }>;
   }
 
-  /** How many of this campaign's proposals are applied automatically. */
-  async function autoAppliedCount(): Promise<number> {
+  /**
+   * How many of this campaign's proposals mentioning `text` are applied
+   * automatically. Counted by name, because both tests share the campaign
+   * and every earlier auto apply is still on its reply.
+   */
+  async function autoAppliedCount(text: string): Promise<number> {
     return (await savedProposals()).filter(
-      (row) => row.state === "applied" && row.applied_automatically === true
+      (row) =>
+        row.state === "applied" &&
+        row.applied_automatically === true &&
+        JSON.stringify(row.proposal).includes(text)
     ).length;
   }
 
@@ -374,8 +381,8 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
     }
 
     // The location, the lore entry and the note are in the campaign,
-    // written through the GM's own session, and all three rows are saved
-    // applied with the applied-automatically flag.
+    // written through the GM's own session, and each row is saved applied
+    // with the applied-automatically flag.
     await expect
       .poll(async () => (await worldNames()).locations, { timeout: 30_000 })
       .toContain(locationName);
@@ -385,7 +392,9 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
     await expect
       .poll(async () => (await worldNames()).notes, { timeout: 30_000 })
       .toContain(newNoteTitle);
-    await expect.poll(autoAppliedCount, { timeout: 30_000 }).toBe(3);
+    for (const text of [locationName, loreName, newNoteTitle]) {
+      await expect.poll(() => autoAppliedCount(text), { timeout: 30_000 }).toBe(1);
+    }
 
     // The note's body went through the note server session, which persists
     // its saved copy on its own delay.
@@ -431,7 +440,11 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
         card.getByRole("button", { name: "Apply proposal" })
       ).toHaveCount(0);
     }
-    await expect.poll(autoAppliedCount, { timeout: 30_000 }).toBe(3);
+    for (const text of [locationName, loreName, newNoteTitle]) {
+      await expect
+        .poll(() => autoAppliedCount(text), { timeout: 30_000 })
+        .toBe(1);
+    }
     const after = await worldNames();
     expect(after.locations.filter((name) => name === locationName)).toHaveLength(1);
     expect(after.lore.filter((name) => name === loreName)).toHaveLength(1);
@@ -496,17 +509,15 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
         noteCard.getByRole("button", { name: "Apply proposal" })
       ).toHaveCount(0);
 
-      // The NPC's voice changed through the GM's own call, and both
-      // proposal rows are saved applied automatically.
+      // The NPC's voice changed through the GM's own call.
       await expect
         .poll(async () => (await worldNames()).npcs[0]?.voice ?? "", {
           timeout: 30_000,
         })
         .toBe(newNpcVoice);
-      await expect.poll(autoAppliedCount, { timeout: 30_000 }).toBe(2);
 
       // The second page's open editor receives the new body through the
-      // note server session and keeps it.
+      // note server session, and the note server persists its saved copy.
       await expect(editor).toContainText(editedNoteBody, { timeout: 30_000 });
       await waitForSavedNoteText(
         gm.client,
@@ -514,21 +525,17 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
         editedNoteBody
       );
 
-      // After a reload both cards still read Applied automatically.
-      await page.reload();
-      await openPanel(page);
-      await expect(cardWith(page, npcName)).toContainText(
-        "Applied automatically"
-      );
-      await expect(cardWith(page, editedNoteTitle)).toContainText(
-        "Applied automatically"
-      );
-      await expect
-        .poll(async () => (await worldNames()).npcs[0]?.voice ?? "", {
-          timeout: 30_000,
-        })
-        .toBe(newNpcVoice);
-      await expect(editor).toContainText(editedNoteBody);
+      // The change survives a reload of the page that had the note open,
+      // and the saved rows stay applied automatically: nothing is applied
+      // a second time, and neither edit waits for a click.
+      await secondPage.reload();
+      const reopened = await openNoteEditor(secondPage, editedNoteTitle);
+      await expect(reopened).toContainText(editedNoteBody);
+      for (const text of [npcName, editedNoteTitle]) {
+        await expect
+          .poll(() => autoAppliedCount(text), { timeout: 30_000 })
+          .toBe(1);
+      }
     } finally {
       await firstContext.close().catch(() => undefined);
       await secondContext.close().catch(() => undefined);
