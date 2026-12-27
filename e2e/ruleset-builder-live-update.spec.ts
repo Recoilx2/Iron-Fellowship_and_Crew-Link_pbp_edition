@@ -11,6 +11,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { copyRulesetKeepingName } from "./rulesetCopyHelper";
 import {
   startFakeAssistantUpstream,
   type FakeAssistantUpstream,
@@ -220,7 +221,7 @@ test.describe("an applied builder change reaches an open campaign live", () => {
       await expect(
         builderPage.getByRole("heading", { name: "Starforged", exact: true })
       ).toBeVisible();
-      await builderPage.getByRole("button", { name: "Copy Starforged" }).click();
+      await copyRulesetKeepingName(builderPage, "Starforged");
       await expect(
         builderPage
           .getByRole("heading", { name: "Copy of Starforged", exact: true })
