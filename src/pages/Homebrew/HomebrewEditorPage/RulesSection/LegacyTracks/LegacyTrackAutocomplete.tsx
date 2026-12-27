@@ -5,6 +5,7 @@ import {
   TextField,
   capitalize,
 } from "@mui/material";
+import { Datasworn } from "@datasworn-community/core";
 import { useStore } from "stores/store";
 
 export interface LegacyTrackAutocompleteSingleProps {
@@ -15,6 +16,8 @@ export interface LegacyTrackAutocompleteSingleProps {
   onBlur: () => void;
   helperText?: string;
   multiple?: false;
+  /** When given, these are the options; otherwise the store's loaded rules are used. */
+  options?: Datasworn.Rules["special_tracks"];
 }
 
 export interface LegacyTrackAutocompleteMultipleProps {
@@ -25,6 +28,8 @@ export interface LegacyTrackAutocompleteMultipleProps {
   onBlur: () => void;
   helperText?: string;
   multiple: true;
+  /** When given, these are the options; otherwise the store's loaded rules are used. */
+  options?: Datasworn.Rules["special_tracks"];
 }
 
 export type LegacyTrackAutocompleteProps =
@@ -32,10 +37,11 @@ export type LegacyTrackAutocompleteProps =
   | LegacyTrackAutocompleteMultipleProps;
 
 export function LegacyTrackAutocomplete(props: LegacyTrackAutocompleteProps) {
-  const { label, value, onChange, disabled, onBlur, helperText, multiple } =
+  const { label, value, onChange, disabled, onBlur, helperText, multiple, options } =
     props;
 
-  const legacyTrackMap = useStore((store) => store.rules.specialTracks);
+  const storeLegacyTrackMap = useStore((store) => store.rules.specialTracks);
+  const legacyTrackMap = options ?? storeLegacyTrackMap;
 
   return (
     <Autocomplete

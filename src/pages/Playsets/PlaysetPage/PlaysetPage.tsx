@@ -1,6 +1,6 @@
 import { Alert, Button } from "@mui/material";
-import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useConfirm } from "material-ui-confirm";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
@@ -48,6 +48,9 @@ export function PlaysetPage() {
   // Bumped when a save fails, so the editors remount showing the row
   // as it stands instead of the text that never landed.
   const [saveRevision, setSaveRevision] = useState(0);
+  // The newest save started: only its answer may replace the page's
+  // row, so an earlier save answering late cannot undo a later one.
+  const latestSave = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,14 +90,20 @@ export function PlaysetPage() {
       if (!playsetId) {
         return;
       }
+      const save = ++latestSave.current;
       updatePlayset({ playsetId, ...fields })
         .then((row) => {
-          setPageState({ status: "ready", playset: row });
+          if (save === latestSave.current) {
+            setPageState({ status: "ready", playset: row });
+          }
         })
         .catch(() => {
           // updatePlayset already showed the generic failure message;
-          // reset the editors to the row as it stands.
-          setSaveRevision((revision) => revision + 1);
+          // reset the editors to the row as it stands. A save that has
+          // been overtaken by a newer one resets nothing.
+          if (save === latestSave.current) {
+            setSaveRevision((revision) => revision + 1);
+          }
         });
     },
     [playsetId]
@@ -160,7 +169,8 @@ export function PlaysetPage() {
             }
             callToAction={
               <Button
-                href={basePaths[BASE_ROUTES.PLAYSETS]}
+                component={Link}
+                to={basePaths[BASE_ROUTES.PLAYSETS]}
                 variant={"contained"}
                 size={"large"}
               >

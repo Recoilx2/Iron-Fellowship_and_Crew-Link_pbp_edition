@@ -1,0 +1,158 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  readPlaysetLocationGMDetailsRow,
+  readPlaysetLocationRow,
+  readPlaysetNPCRow,
+} from "api-calls/playsets/_getRef";
+
+// Seam under test: the playset row readers' public results (#686). A
+// row whose saved values have the wrong type does not read as the row
+// its type promises, so the import refuses it, names it and creates
+// nothing; the readers are where that promise is kept.
+
+const T = "2026-12-20T00:00:00.000Z";
+
+function locationRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "loc-1",
+    playset_id: "playset-1",
+    name: "Harbour Town",
+    parent_location_id: null,
+    image_filenames: [],
+    icon: null,
+    shared_with_players: true,
+    character_bonds: { "char-1": true, "char-2": false },
+    type: "settlement",
+    fields: { danger: "low" },
+    map: { "0": { "0": { type: "path", locationIds: ["loc-1"] } } },
+    map_rows: 1,
+    map_cols: 1,
+    map_hex_size: 20,
+    map_background_image_filename: null,
+    map_background_image_fit: null,
+    map_stroke_color: null,
+    show_map: true,
+    created_at: T,
+    updated_at: T,
+    ...overrides,
+  };
+}
+
+function npcRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "npc-1",
+    playset_id: "playset-1",
+    name: "Miri",
+    image_filenames: [],
+    icon: null,
+    shared_with_players: false,
+    pronouns: "she/her",
+    species: null,
+    last_location_id: null,
+    character_connections: { "char-1": true },
+    character_bonds: { "char-2": false },
+    character_bond_progress: { "char-2": 2 },
+    rank: "Keeper",
+    callsign: null,
+    voice: "Low and unhurried",
+    created_at: T,
+    updated_at: T,
+    ...overrides,
+  };
+}
+
+function locationGMDetailsRow(overrides: Record<string, unknown> = {}) {
+  return {
+    location_id: "loc-1",
+    fields: { trouble: "Storm" },
+    descriptor: "A busy harbour",
+    trouble: "The tide floods",
+    location_features: "Old lighthouse",
+    updated_at: T,
+    ...overrides,
+  };
+}
+
+describe("readPlaysetLocationRow", () => {
+  it("reads a well-formed location row with its bonds, fields and map", () => {
+    expect(readPlaysetLocationRow(locationRow())).toMatchObject({
+      id: "loc-1",
+      character_bonds: { "char-1": true, "char-2": false },
+      fields: { danger: "low" },
+      map: { "0": { "0": { type: "path", locationIds: ["loc-1"] } } },
+    });
+  });
+
+  it("reads null fields and a null map", () => {
+    expect(
+      readPlaysetLocationRow(locationRow({ fields: null, map: null }))
+    ).toMatchObject({ fields: null, map: null });
+  });
+
+  it("refuses character bonds that are not true or false", () => {
+    expect(
+      readPlaysetLocationRow(
+        locationRow({ character_bonds: { "char-1": 5 } })
+      )
+    ).toBeUndefined();
+    expect(
+      readPlaysetLocationRow(
+        locationRow({ character_bonds: { "char-1": "yes" } })
+      )
+    ).toBeUndefined();
+  });
+
+  it("refuses fields that are not text", () => {
+    expect(
+      readPlaysetLocationRow(locationRow({ fields: { Notes: 5 } }))
+    ).toBeUndefined();
+  });
+
+  it("refuses a map whose cells are not objects", () => {
+    expect(
+      readPlaysetLocationRow(locationRow({ map: { "0": 5 } }))
+    ).toBeUndefined();
+    expect(
+      readPlaysetLocationRow(locationRow({ map: { "0": "north" } }))
+    ).toBeUndefined();
+  });
+});
+
+describe("readPlaysetLocationGMDetailsRow", () => {
+  it("reads a well-formed GM details row", () => {
+    expect(readPlaysetLocationGMDetailsRow(locationGMDetailsRow())).toMatchObject(
+      { location_id: "loc-1", fields: { trouble: "Storm" } }
+    );
+  });
+
+  it("refuses fields that are not text", () => {
+    expect(
+      readPlaysetLocationGMDetailsRow(
+        locationGMDetailsRow({ fields: { trouble: 5 } })
+      )
+    ).toBeUndefined();
+  });
+});
+
+describe("readPlaysetNPCRow", () => {
+  it("reads a well-formed NPC row with its connections and bonds", () => {
+    expect(readPlaysetNPCRow(npcRow())).toMatchObject({
+      id: "npc-1",
+      character_connections: { "char-1": true },
+      character_bonds: { "char-2": false },
+    });
+  });
+
+  it("refuses character connections that are not true or false", () => {
+    expect(
+      readPlaysetNPCRow(npcRow({ character_connections: { "char-1": 5 } }))
+    ).toBeUndefined();
+  });
+
+  it("refuses character bonds that are not true or false", () => {
+    expect(
+      readPlaysetNPCRow(npcRow({ character_bonds: { "char-2": "yes" } }))
+    ).toBeUndefined();
+  });
+});

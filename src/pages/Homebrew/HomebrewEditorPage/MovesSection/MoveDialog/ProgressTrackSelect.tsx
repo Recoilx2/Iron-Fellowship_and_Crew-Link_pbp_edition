@@ -8,12 +8,15 @@ export interface ProgressTrackSelectProps {
   disabled?: boolean;
   onBlur: () => void;
   helperText?: string;
+  /** When given, these are the options; otherwise the store's loaded rules are used. */
+  options?: string[];
 }
 
 export function ProgressTrackSelect(props: ProgressTrackSelectProps) {
-  const { label, value, onChange, disabled, onBlur, helperText } = props;
+  const { label, value, onChange, disabled, onBlur, helperText, options } = props;
 
-  const progressTracks = useStore((store) => store.rules.progressTracks);
+  const storeProgressTracks = useStore((store) => store.rules.progressTracks);
+  const progressTracks = options ?? storeProgressTracks;
 
   return (
     <TextField
