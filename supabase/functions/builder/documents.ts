@@ -25,6 +25,9 @@ import type { BuilderEnv, UpstreamFetch } from "./env.ts";
 import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
 import {
   DOCUMENT_PIECE_CHARS,
+  imageMimeTypeForDocumentId,
+  isImageDocumentId,
+  playsetDocumentFolder,
   READ_DOCUMENT_TOOL_NAME,
 } from "./protocol.ts";
 
@@ -82,33 +85,6 @@ function paragraphCutInLastTenth(
   }
   if (!best) return limit;
   return best.after <= limit ? best.after : best.start;
-}
-
-/** The MIME type each builder image extension names (#377, #382). */
-const IMAGE_MIME_TYPES: ReadonlyArray<readonly [string, string]> = [
-  [".png", "image/png"],
-  [".jpg", "image/jpeg"],
-  [".jpeg", "image/jpeg"],
-  [".webp", "image/webp"],
-];
-
-/**
- * The MIME type an image document's extension names, or null for none.
- * An image is not a text document piece, and `read_document` never
- * serves one as text — ticked images travel to the model as image
- * input instead (#382).
- */
-export function imageMimeTypeForDocumentId(documentId: string): string | null {
-  const lower = documentId.toLowerCase();
-  for (const [extension, mimeType] of IMAGE_MIME_TYPES) {
-    if (lower.endsWith(extension)) return mimeType;
-  }
-  return null;
-}
-
-/** True when a document id names an image file (PNG, JPEG or WebP). */
-export function isImageDocumentId(documentId: string): boolean {
-  return imageMimeTypeForDocumentId(documentId) !== null;
 }
 
 /** The magic bytes each supported image type starts with (#682). */
@@ -171,11 +147,6 @@ function bytesToBase64(bytes: Uint8Array): string {
     binary += String.fromCharCode(...chunk);
   }
   return btoa(binary);
-}
-
-/** The folder segment a playset's builder documents sit under (#359). */
-export function playsetDocumentFolder(playsetId: string): string {
-  return `playset-${playsetId}`;
 }
 
 /**
@@ -330,7 +301,6 @@ export interface TickedImageContext {
   userId: string;
   /** The target's folder segment, as for document reads. */
   documentFolder: string;
-  signal?: AbortSignal;
 }
 
 /**
@@ -384,7 +354,6 @@ export async function loadTickedImageDataUrls(
       context.callerToken,
       context.fetchImpl,
       documentId,
-      context.signal,
     );
     if (!response) {
       return {

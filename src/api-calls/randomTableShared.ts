@@ -3,6 +3,7 @@ import { isNumberOrNull } from "functions/isNumberOrNull";
 import { isRecord } from "functions/isRecord";
 import {
   checkRanges,
+  isRandomTableRows,
   type RandomTableRow,
 } from "../../supabase/functions/shared/randomTableRanges";
 
@@ -59,19 +60,6 @@ export function randomTableInputToColumns(
   return definedColumns(
     input as Record<string, unknown>,
     randomTableFieldToColumn
-  );
-}
-
-function isRandomTableRows(value: unknown): value is RandomTableRow[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item) =>
-        isRecord(item) &&
-        typeof item.low === "number" &&
-        typeof item.high === "number" &&
-        typeof item.result === "string"
-    )
   );
 }
 

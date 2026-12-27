@@ -436,6 +436,11 @@ describe("builder playset probe stand-in run (#384)", () => {
     expect(Array.from(image.subarray(0, 8))).toEqual([
       137, 80, 78, 71, 13, 10, 26, 10,
     ]);
+    // The header chunk follows the signature: a 13-byte IHDR, so the
+    // file is a PNG that starts as one, not only a file that begins
+    // with the right eight bytes.
+    expect(image.readUInt32BE(8)).toBe(13);
+    expect(image.subarray(12, 16).toString("latin1")).toBe("IHDR");
     expect(image.length).toBeGreaterThan(0);
   });
 });
