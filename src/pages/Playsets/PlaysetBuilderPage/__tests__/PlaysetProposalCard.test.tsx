@@ -376,10 +376,32 @@ describe("PlaysetProposalCard", () => {
     expect(view.textContent).toContain("New Random table");
     expect(view.textContent).toContain("Harbour weather");
     expect(view.textContent).toContain("d6");
-    expect(view.textContent).toContain("1–3: Calm");
-    expect(view.textContent).toContain("4–6: Storm");
+    expect(view.textContent).toContain("1 - 3: Calm");
+    expect(view.textContent).toContain("4 - 6: Storm");
     expect(hasButton(view, "Apply")).toBe(true);
     expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
+  it("prints a single-face range as one number, as the oracle dialog does (#683)", () => {
+    const view = renderCard({
+      proposal: {
+        kind: "random-table",
+        name: "Harbour weather",
+        dieSize: 6,
+        rows: [
+          { low: 1, high: 5, result: "Calm" },
+          { low: 6, high: 6, result: "Storm" },
+        ],
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    expect(view.textContent).toContain("1 - 5: Calm");
+    expect(view.textContent).toContain("6: Storm");
+    expect(view.textContent).not.toContain("6 - 6");
+    expect(view.textContent).not.toContain("6–6");
   });
 
   it("previews a pending plot step proposal with its title, summary and details (#393)", () => {
@@ -441,6 +463,50 @@ describe("PlaysetProposalCard", () => {
     expect(view.textContent).toContain("Gap in ranges: no row covers 3.");
     expect(hasButton(view, "Apply")).toBe(false);
     expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
+  it("shows a proposal carrying a database-refused field as an error card with no Apply (#683)", () => {
+    const withId = renderCard({
+      proposal: {
+        kind: "plot-step",
+        title: "Arrive",
+        id: "some-id",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(withId.textContent).toContain("id");
+    expect(hasButton(withId, "Apply")).toBe(false);
+    expect(hasButton(withId, "Dismiss")).toBe(true);
+
+    const withParent = renderCard({
+      proposal: {
+        kind: "npc",
+        name: "Mara",
+        parentLocationId: "Old Tower",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(withParent.textContent).toContain("parentLocationId");
+    expect(hasButton(withParent, "Apply")).toBe(false);
+    expect(hasButton(withParent, "Dismiss")).toBe(true);
+
+    const badLocationId = renderCard({
+      proposal: {
+        kind: "location",
+        name: "Keep",
+        id: "not-a-uuid",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    expect(badLocationId.textContent).toContain("uuid");
+    expect(hasButton(badLocationId, "Apply")).toBe(false);
+    expect(hasButton(badLocationId, "Dismiss")).toBe(true);
   });
 
   it("shows an applied card as applied with no buttons, and a dismissed card as dismissed with no buttons", () => {
@@ -627,6 +693,121 @@ describe("PlaysetProposalCard", () => {
       kind: "plot-step",
       title: "Row the ferry in",
       summary: "Miri works the winch at low tide.",
+    });
+  });
+
+  it("hands a saved location edit to the host from its card (#683)", async () => {
+    const onEdit = vi.fn(async () => undefined);
+    const view = renderCard({
+      proposal: {
+        kind: "location",
+        name: "The Drowned Bell",
+        gmDetails: { descriptor: "A bell beneath the harbour" },
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      onEdit,
+    });
+
+    clickButton(view, "Edit proposal");
+    setFieldValue(fieldByLabel(view, "Name"), "The Sunken Bell");
+    clickButton(view, "Save edited proposal");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onEdit).toHaveBeenCalledWith({
+      kind: "location",
+      name: "The Sunken Bell",
+      gmDetails: { descriptor: "A bell beneath the harbour" },
+    });
+  });
+
+  it("hands a saved lore edit to the host from its card (#683)", async () => {
+    const onEdit = vi.fn(async () => undefined);
+    const view = renderCard({
+      proposal: {
+        kind: "lore",
+        name: "The Salt Tithe",
+        notes: { public: "Every harbour pays in salt." },
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      onEdit,
+    });
+
+    clickButton(view, "Edit proposal");
+    setFieldValue(fieldByLabel(view, "Name"), "The Salt Debt");
+    clickButton(view, "Save edited proposal");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onEdit).toHaveBeenCalledWith({
+      kind: "lore",
+      name: "The Salt Debt",
+      notes: { public: "Every harbour pays in salt." },
+    });
+  });
+
+  it("hands a saved random table edit to the host from its card (#683)", async () => {
+    const onEdit = vi.fn(async () => undefined);
+    const view = renderCard({
+      proposal: {
+        kind: "random-table",
+        name: "Harbour weather",
+        dieSize: 6,
+        rows: [{ low: 1, high: 6, result: "Calm" }],
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      onEdit,
+    });
+
+    clickButton(view, "Edit proposal");
+    setFieldValue(fieldByLabel(view, "Name"), "Harbour omens");
+    clickButton(view, "Save edited proposal");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onEdit).toHaveBeenCalledWith({
+      kind: "random-table",
+      name: "Harbour omens",
+      dieSize: 6,
+      rows: [{ low: 1, high: 6, result: "Calm" }],
+    });
+  });
+
+  it("hands a saved introduction edit to the host from its card (#683)", async () => {
+    const onEdit = vi.fn(async () => undefined);
+    const view = renderCard({
+      proposal: {
+        kind: "introduction",
+        introduction: "The harbour towns pay the salt tithe at dawn.",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      onEdit,
+    });
+
+    clickButton(view, "Edit proposal");
+    setFieldValue(
+      fieldByLabel(view, "Introduction"),
+      "The tide towns settle their debts at dusk."
+    );
+    clickButton(view, "Save edited proposal");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onEdit).toHaveBeenCalledWith({
+      kind: "introduction",
+      introduction: "The tide towns settle their debts at dusk.",
     });
   });
 

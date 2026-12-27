@@ -7,6 +7,7 @@ import {
 } from "pages/Rulesets/RulesetBuilderPage/ProposalCardShell";
 import {
   checkPlaysetProposal,
+  formatRangeText,
   type PlaysetProposal,
 } from "../../../../supabase/functions/shared/playsetProposals";
 import { PLAYSET_PROPOSAL_KIND_LABELS } from "./playsetProposalKindLabels";
@@ -148,7 +149,7 @@ function ProposalPreview(props: {
           </ProposalCardField>
           <ProposalCardField label={"Rows"}>
             {proposal.rows
-              .map((row) => `${row.low}–${row.high}: ${row.result}`)
+              .map((row) => `${formatRangeText(row.low, row.high)}: ${row.result}`)
               .join("\n")}
           </ProposalCardField>
         </>
