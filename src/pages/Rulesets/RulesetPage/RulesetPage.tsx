@@ -8,6 +8,7 @@ import { PageContent } from "components/shared/Layout/PageContent";
 import { PageLoadingBar } from "components/shared/PageLoadingBar";
 import { EmptyState } from "components/shared/EmptyState";
 import { CopyRulesetDialog } from "components/features/rulesets/CopyRulesetDialog";
+import { RulesetUsageNotice } from "components/features/rulesets/RulesetUsageNotice";
 import { ReferenceModeContext } from "hooks/useReferenceMode";
 import {
   list as listRulesets,
@@ -17,6 +18,11 @@ import type { RulesetCatalogueEntry } from "data/rulesetCatalogue";
 import { rulesetFileName, writeRulesetFile } from "data/rulesetFile";
 import { copyRuleset } from "api-calls/rulesets/copyRuleset";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
+import {
+  campaignCount,
+  getRulesetUsage,
+  type RulesetUsage,
+} from "api-calls/rulesets/getRulesetUsage";
 import { useStore } from "stores/store";
 import { logError, shownReference } from "functions/errorReference";
 import {
@@ -169,6 +175,32 @@ function RulesetPageBody(props: { rulesetId: string }) {
   }, [rulesetId]);
 
   const isReady = pageState.status === "ready";
+  const isCreatorOfReady =
+    pageState.status === "ready" &&
+    pageState.entry.creator !== null &&
+    pageState.entry.creator === uid;
+
+  // Where the ruleset is used (#728), asked only of its creator: the
+  // database function refuses everyone else. A failed read shows no
+  // notice; the page reads on without it.
+  const [usage, setUsage] = useState<RulesetUsage | null>(null);
+  useEffect(() => {
+    setUsage(null);
+    if (!isCreatorOfReady) {
+      return;
+    }
+    let cancelled = false;
+    getRulesetUsage({ rulesetId })
+      .then((result) => {
+        if (!cancelled) {
+          setUsage(result);
+        }
+      })
+      .catch((e) => logError("RulesetPage", e));
+    return () => {
+      cancelled = true;
+    };
+  }, [isCreatorOfReady, rulesetId]);
 
   // Load the ruleset into the rules store the way the Rules page does:
   // no official expansions, then the page's id. A campaign or character
@@ -338,6 +370,13 @@ function RulesetPageBody(props: { rulesetId: string }) {
             </Box>
           </Box>
 
+          {isCreator && usage && (
+            <RulesetUsageNotice
+              campaignCount={campaignCount(usage)}
+              campaignNames={usage.campaigns.named.map((c) => c.name)}
+              otherCampaigns={usage.campaigns.others}
+            />
+          )}
           {exportFailure && (
             <Alert severity={"error"} sx={{ mb: 2 }}>
               {exportFailure}
