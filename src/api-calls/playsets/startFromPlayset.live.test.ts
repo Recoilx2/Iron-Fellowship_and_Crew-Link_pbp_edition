@@ -120,7 +120,14 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     const { data, error } = await person.client.storage
       .from(PLAYSET_IMAGES_BUCKET)
       .download(path);
-    return !error && data !== null;
+    if (!error) return data !== null;
+    // A storage refusal (RLS/policy) reads as a 400 or 403; any other
+    // error (network, server) must not pass as a refusal.
+    const statusCode = Number(
+      (error as { statusCode?: string }).statusCode
+    );
+    if (statusCode === 400 || statusCode === 403) return false;
+    throw error;
   };
 
   afterEach(async () => {
@@ -814,7 +821,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
         campaignName: "Doomed Campaign",
         campaignType: CampaignType.Guided,
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "P0002" }));
     await expect(
       startFromPlayset({
         playsetId: seeded.playsetId,
@@ -822,7 +829,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
         campaignType: CampaignType.Guided,
         rulesetId: "no-such-ruleset",
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "23503" }));
 
     // A failure mid-copy (after the campaign and world rows exist)
     // rolls both back: a malformed hex map makes the location copy
@@ -838,7 +845,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
         campaignName: "Doomed Midcopy",
         campaignType: CampaignType.Guided,
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "22023" }));
 
     expect(await scopedCounts()).toEqual(before);
   });
@@ -996,7 +1003,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       completePlaysetImageCopy({
         playsetStartId: result.playsetStartId,
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "42501" }));
     const stillIncomplete = await readAsAdmin(
       cfg,
       "playset_starts",

@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { getSupabaseClient } from "config/supabase.config";
 import { createBuilderConversation } from "api-calls/builder/createBuilderConversation";
 import { listBuilderConversations } from "api-calls/builder/listBuilderConversations";
 import { fetchBuilderConversation } from "api-calls/builder/fetchBuilderConversation";
@@ -21,23 +20,12 @@ import {
   type LivePerson,
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
+import {
+  signSingletonInAs,
+  signSingletonOut,
+} from "api-calls/testing/playsetLiveHarness";
 
 const config = liveStackConfig();
-
-// The builder client calls go through the data-layer singleton, so the
-// live tests sign that client in as the person acting, as the app's
-// signed-in client would.
-async function signInAs(person: LivePerson): Promise<void> {
-  const { error } = await getSupabaseClient().auth.signInWithPassword({
-    email: person.email,
-    password: person.password,
-  });
-  if (error) throw error;
-}
-
-async function signOut(): Promise<void> {
-  await getSupabaseClient().auth.signOut();
-}
 
 describe.skipIf(!config)("builder conversations for a playset end to end (#487)", () => {
   const cfg = config as LiveStackConfig;
@@ -46,7 +34,7 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
   let rulesetIds: string[] = [];
 
   afterEach(async () => {
-    await signOut().catch(() => {});
+    await signSingletonOut().catch(() => {});
     if (playsetIds.length > 0) {
       await adminClient(cfg).from("playsets").delete().in("id", playsetIds);
       playsetIds = [];
@@ -119,7 +107,7 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
     const { creator } = await setUpPeople();
     const playsetId = await createPlayset(creator);
 
-    await signInAs(creator);
+    await signSingletonInAs(creator);
     const conversationId = await createBuilderConversation({
       playsetId,
       title: "Locations",
@@ -199,7 +187,7 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
     const { creator, other } = await setUpPeople();
     const playsetId = await createPlayset(creator);
 
-    await signInAs(creator);
+    await signSingletonInAs(creator);
     const conversationId = await createBuilderConversation({
       playsetId,
       title: "Locations",
@@ -210,9 +198,9 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
       proposal: { change: "add-location" },
       proposal_state: "pending",
     });
-    await signOut();
+    await signSingletonOut();
 
-    await signInAs(other);
+    await signSingletonInAs(other);
     await expect(
       listBuilderConversations({ playsetId })
     ).resolves.toEqual([]);
@@ -256,8 +244,8 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
     expect(messageAttempt.error).toBeTruthy();
 
     // The creator's rows are untouched.
-    await signOut();
-    await signInAs(creator);
+    await signSingletonOut();
+    await signSingletonInAs(creator);
     const read = await fetchBuilderConversation({ conversationId });
     expect(read?.conversation).toMatchObject({ title: "Locations" });
     expect(read?.messages).toMatchObject([
@@ -282,11 +270,13 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
       });
     expect(both.error?.code).toBe("23514");
 
-    // Neither target is refused too.
-    const neither = await creator.client
+    // Neither target is refused too. The service role passes row-level
+    // security, so the CHECK constraint is what refuses it: the error
+    // must be the CHECK's own code, not an RLS refusal.
+    const neither = await adminClient(cfg)
       .from(BUILDER_CONVERSATIONS_TABLE)
       .insert({ owner_id: creator.userId, title: "Neither" });
-    expect(neither.error).toBeTruthy();
+    expect(neither.error?.code).toBe("23514");
 
     // A settings row naming both targets is refused the same way.
     const settingsBoth = await creator.client
@@ -300,7 +290,7 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
     expect(settingsBoth.error?.code).toBe("23514");
 
     // Nothing was created by the refused writes.
-    await signInAs(creator);
+    await signSingletonInAs(creator);
     await expect(listBuilderConversations({ playsetId })).resolves.toEqual(
       []
     );
@@ -315,7 +305,11 @@ describe.skipIf(!config)("builder conversations for a playset end to end (#487)"
       model: "surviving-model",
       target: { playsetId },
     });
-    await adminClient(cfg).from("playsets").delete().eq("id", playsetId);
+    const { error: deleteError } = await adminClient(cfg)
+      .from("playsets")
+      .delete()
+      .eq("id", playsetId);
+    expect(deleteError).toBeNull();
     await expect(fetchBuilderSettings()).resolves.toMatchObject({
       model: "surviving-model",
     });

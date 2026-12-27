@@ -127,11 +127,13 @@ describe.skipIf(!config)("playset lore table", () => {
     );
 
     // Another signed-in user (a GM elsewhere) reads none of the
-    // tables, directly or through the API.
+    // tables -- every lore row and both notes' contents -- directly or
+    // through the API.
     for (const [table, column, value] of [
       ["playset_lore", "id", lore.id],
       ["playset_notes", "lore_id", lore.id],
       ["playset_note_contents", "note_id", notes.publicNoteId],
+      ["playset_note_contents", "note_id", notes.gmNoteId],
     ] as const) {
       const { data, error } = await outsider.client
         .from(table)
@@ -141,15 +143,34 @@ describe.skipIf(!config)("playset lore table", () => {
       expect(data ?? []).toEqual([]);
     }
 
+    // Direct table writes are refused too, not just the API calls.
+    const directInsert = await outsider.client.from("playset_lore").insert({
+      playset_id: playsetId,
+      name: "Outsider Lore Direct",
+    });
+    expect(directInsert.error).toBeTruthy();
+    const directUpdate = await outsider.client
+      .from("playset_lore")
+      .update({ name: "Taken Over Direct" })
+      .eq("id", lore.id);
+    expect(directUpdate.error).toBeTruthy();
+    const directDelete = await outsider.client
+      .from("playset_lore")
+      .delete()
+      .eq("id", lore.id);
+    expect(directDelete.error).toBeTruthy();
+
     await signSingletonInAs(outsider);
     expect(await listPlaysetLore({ playsetId })).toEqual([]);
     await expect(
       createPlaysetLore({ playsetId, name: "Outsider Lore" })
-    ).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "42501" }));
     await expect(
       updatePlaysetLore({ loreId: lore.id, name: "Taken Over" })
-    ).rejects.toThrow();
-    await expect(deletePlaysetLore({ loreId: lore.id })).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "PGRST116" }));
+    await expect(deletePlaysetLore({ loreId: lore.id })).rejects.toThrow(
+      "Playset lore entry not found"
+    );
     expect(await readAsAdmin(cfg, "playset_lore", "id", lore.id)).toHaveLength(1);
   });
 
@@ -184,5 +205,39 @@ describe.skipIf(!config)("playset lore table", () => {
     expect(
       await readAsAdmin(cfg, "playset_note_contents", "note_id", notes.gmNoteId)
     ).toEqual([]);
+  });
+
+  it("refuses moving a lore entry to another playset and linking a note to another playset's lore", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const playsetId = await insertPlaysetAs(creator, "Lore Playset", playsetIds);
+    const otherPlaysetId = await insertPlaysetAs(creator, "Other Lore Playset", playsetIds);
+
+    await signSingletonInAs(creator);
+    const lore = await createPlaysetLore({
+      playsetId,
+      name: "Staying Lore",
+    });
+    const otherLore = await createPlaysetLore({
+      playsetId: otherPlaysetId,
+      name: "Foreign Lore",
+    });
+
+    // A lore entry cannot move to another playset by a direct update.
+    const moveAttempt = await creator.client
+      .from("playset_lore")
+      .update({ playset_id: otherPlaysetId })
+      .eq("id", lore.id);
+    expect(moveAttempt.error?.code).toBe("23514");
+    expect(await readAsAdmin(cfg, "playset_lore", "id", lore.id)).toMatchObject([
+      { playset_id: playsetId },
+    ]);
+
+    // A note in one playset cannot link to a lore entry of another.
+    const noteAttempt = await creator.client.from("playset_notes").insert({
+      playset_id: playsetId,
+      lore_id: otherLore.id,
+      gm_only: false,
+    });
+    expect(noteAttempt.error?.code).toBe("23514");
   });
 });
