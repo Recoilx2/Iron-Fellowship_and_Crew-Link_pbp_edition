@@ -26,6 +26,63 @@ import { layoutCheck } from "./layoutCheck";
  * Nothing here may skip: setup throws without a running stack copy.
  */
 
+const SOURCE = {
+  title: "E2E rulesets page",
+  url: "https://example.com/e2e-rulesets-page",
+  license: "https://creativecommons.org/licenses/by/4.0",
+  date: "2026-11-27",
+  authors: [{ name: "E2E" }],
+};
+
+/**
+ * A small valid Datasworn ruleset with one move. A ruleset's own page
+ * loads its content into the rules store, so the seeded rows must be
+ * valid, not a stub.
+ */
+function validPackage(title: string) {
+  return {
+    _id: "e2e_rulesets_page",
+    type: "ruleset",
+    datasworn_version: "0.3.0",
+    title,
+    url: SOURCE.url,
+    license: SOURCE.license,
+    date: SOURCE.date,
+    authors: SOURCE.authors,
+    rules: {
+      stats: {},
+      condition_meters: {},
+      special_tracks: {},
+      impacts: {},
+      tags: {},
+    },
+    oracles: {},
+    moves: {
+      sea_moves: {
+        _id: "move_category:e2e_rulesets_page/sea_moves",
+        type: "move_category",
+        name: "Sea moves",
+        _source: SOURCE,
+        contents: {
+          cast_off: {
+            _id: "move:e2e_rulesets_page/sea_moves/cast_off",
+            type: "move",
+            roll_type: "no_roll",
+            name: "Cast Off",
+            _source: SOURCE,
+            text: "When you cast off, take a breath.",
+            trigger: { text: "When you cast off", conditions: [] },
+            allow_momentum_burn: false,
+            outcomes: null,
+          },
+        },
+        collections: {},
+      },
+    },
+    assets: {},
+  };
+}
+
 test.describe("rulesets page", () => {
   let config: StackConfig;
   let gm: E2EPerson;
@@ -54,7 +111,7 @@ test.describe("rulesets page", () => {
         name,
         creator: person.userId,
         source: "user",
-        content: { _id: "e2e-rulesets-page", type: "ruleset" },
+        content: validPackage(name),
         settings: {},
       })
       .select()
