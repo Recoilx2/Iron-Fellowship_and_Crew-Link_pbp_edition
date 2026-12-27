@@ -44,7 +44,7 @@ describe("ExpansionSelector", () => {
     useStore.setState((store) => {
       store.homebrew.collections = {};
       store.homebrew.sortedHomebrewCollectionIds = [];
-      store.rules.activeRulesetId = "";
+      store.rules.loadedRulesetId = "";
       store.rules.baseRuleset = undefined;
     });
   });
@@ -75,7 +75,7 @@ describe("ExpansionSelector", () => {
     // The store still holds the classic ruleset: the selector must follow
     // the ruleset it is given, not the site's loaded one.
     useStore.setState((store) => {
-      store.rules.activeRulesetId = "classic";
+      store.rules.loadedRulesetId = "classic";
       store.rules.baseRuleset = {
         _id: "classic",
         title: "Ironsworn",
@@ -111,7 +111,7 @@ describe("ExpansionSelector", () => {
 
   it("given classic, lists Ironsworn's expansions and none of Starforged's", () => {
     useStore.setState((store) => {
-      store.rules.activeRulesetId = "starforged";
+      store.rules.loadedRulesetId = "starforged";
       store.rules.baseRuleset = {
         _id: "starforged",
         title: "Starforged",

@@ -36,7 +36,11 @@ export const updateLocationGMProperties = createApiFunction<Params, void>(
       .from(WORLD_LOCATION_GM_DETAILS_TABLE)
       .upsert({
         location_id: locationId,
-        fields: locationGMProperties.fields ?? current.fields ?? null,
+        // The form saves one field at a time: merge it over the stored
+        // fields so saving one never drops the others.
+        fields: locationGMProperties.fields
+          ? { ...(current.fields ?? {}), ...locationGMProperties.fields }
+          : current.fields ?? null,
         descriptor:
           locationGMProperties.descriptor ?? current.descriptor ?? null,
         trouble: locationGMProperties.trouble ?? current.trouble ?? null,

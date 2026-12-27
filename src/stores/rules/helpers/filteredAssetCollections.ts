@@ -15,17 +15,30 @@ import {
  * vanish. When the campaign's ruleset is the one loaded in the store,
  * the loaded package decides instead — presetsFor scans its content,
  * so a copy (or a mounted ruleset) offers the presets its tagged
- * content carries. While another ruleset is loaded (or none is), there
- * is no package to scan and the campaign's ruleset id decides on its
- * own, as it did before.
+ * content carries. Enabled expansions join the scan (#681): a tag that
+ * only an expansion carries still offers the preset whose lines test
+ * it. While another ruleset is loaded (or none is), there is no package
+ * to scan and the campaign's ruleset id decides on its own, as it did
+ * before.
  */
 export function contentFilterPresetSource(
   campaignRulesetId: string | undefined,
-  activeRulesetId: string,
+  loadedRulesetId: string,
   baseRuleset: Datasworn.Ruleset | undefined,
+  expansionPackages: readonly Datasworn.Expansion[] = [],
 ): ContentFilterRulesetSource {
-  const rulesetId = campaignRulesetId ?? activeRulesetId;
-  if (baseRuleset && rulesetId === activeRulesetId) {
+  const rulesetId = campaignRulesetId ?? loadedRulesetId;
+  if (baseRuleset && rulesetId === loadedRulesetId) {
+    if (expansionPackages.length > 0) {
+      // Merge the base package with the expansions' content so presetsFor
+      // scans every enabled package's tags, not the base alone (#681).
+      // The synthetic `expansions` key is scanned recursively by
+      // collectMarkedTags alongside the base package's own content keys.
+      return {
+        ...baseRuleset,
+        expansions: [...expansionPackages],
+      } as unknown as ContentFilterRulesetSource;
+    }
     return baseRuleset as unknown as ContentFilterRulesetSource;
   }
   return rulesetId;

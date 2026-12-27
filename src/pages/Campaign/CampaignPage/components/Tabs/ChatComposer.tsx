@@ -125,7 +125,7 @@ export function ChatComposer(props: {
   const campaignRulesetId = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
   );
-  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
   const baseRuleset = useStore((store) => store.rules.baseRuleset);
   const npcMap = useStore(
     (store) => store.worlds.currentWorld.currentWorldNPCs.npcMap ?? {}
@@ -309,11 +309,11 @@ export function ChatComposer(props: {
         contentFilter,
         contentFilterPresetSource(
           campaignRulesetId,
-          activeRulesetId,
+          loadedRulesetId,
           baseRuleset,
         ),
       ),
-    [contentFilter, campaignRulesetId, activeRulesetId, baseRuleset],
+    [contentFilter, campaignRulesetId, loadedRulesetId, baseRuleset],
   );
 
   const context: ChatRollContext = {

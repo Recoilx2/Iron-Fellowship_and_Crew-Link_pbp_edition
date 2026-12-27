@@ -16,9 +16,9 @@ import { formatActionTotal } from "components/features/charactersAndCampaigns/Ro
 import { getTrackTypeLabel } from "components/features/charactersAndCampaigns/RollDisplay/clipboardFormatter";
 import {
   getCurrentRuleset,
-  settingFor,
   type RulesetSettingsSource,
 } from "config/rulesetSettings";
+import { cappedActionTotal } from "functions/cappedActionTotal";
 
 /** "a 7", but "an 8", "an 11" and "an 18". */
 export function withArticle(value: number): string {
@@ -73,19 +73,14 @@ function getStatTotals(
   roll: StatRoll,
   ruleset: RulesetSettingsSource | undefined
 ) {
-  const rawTotal =
-    (roll.matchedNegativeMomentum ? 0 : roll.action) +
-    (roll.modifier ?? 0) +
-    (roll.adds ?? 0);
   // The total is capped at the given ruleset's `actionTotalCap` setting
   // (10 for the shipped games), the cap `scoreStatRoll` scores with.
-  const actionTotalCap = settingFor(ruleset, "actionTotalCap");
-  const total = Math.min(actionTotalCap, rawTotal);
+  const { rawTotal, actionTotalCap } = cappedActionTotal(roll, ruleset);
   const totalText = formatActionTotal(rawTotal, actionTotalCap, ", the maximum");
   const modifiersText =
     formatSigned(roll.modifier) +
     (roll.adds ? ` plus ${roll.adds} ${roll.adds === 1 ? "add" : "adds"}` : "");
-  return { total, totalText, modifiersText };
+  return { totalText, modifiersText };
 }
 
 function getTrackRollTitle(roll: TrackProgressRoll): string {

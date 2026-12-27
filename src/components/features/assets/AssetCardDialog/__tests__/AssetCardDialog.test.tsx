@@ -110,7 +110,7 @@ describe("AssetCardDialog with a copied ruleset's campaign (#374)", () => {
     root = undefined;
     container = undefined;
     useStore.setState((store) => {
-      store.rules.activeRulesetId = "";
+      store.rules.loadedRulesetId = "";
       store.rules.baseRuleset = undefined;
       store.rules.assetMaps = {
         assetCollectionMap: {},
@@ -124,7 +124,7 @@ describe("AssetCardDialog with a copied ruleset's campaign (#374)", () => {
 
   function renderDialog(): void {
     useStore.setState((store) => {
-      store.rules.activeRulesetId = copiedRulesetId;
+      store.rules.loadedRulesetId = copiedRulesetId;
       store.rules.baseRuleset = loadedPackage;
       store.rules.assetMaps = parseAssetsIntoMaps(
         { [pathCollection._id]: pathCollection },

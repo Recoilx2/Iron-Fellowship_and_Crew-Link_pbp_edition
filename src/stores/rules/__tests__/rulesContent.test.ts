@@ -36,7 +36,7 @@ function buildRules(ruleset: Datasworn.Ruleset, expansionIds: string[] = []) {
   );
 
   state.rules.baseRuleset = ruleset;
-  state.rules.activeRulesetId = ruleset._id;
+  state.rules.loadedRulesetId = ruleset._id;
   state.rules.expansionIds = expansionIds;
   state.rules.rebuildRules();
 
@@ -196,7 +196,7 @@ describe("homebrew expansions", () => {
       undefined as never,
     );
     state.rules.baseRuleset = classic;
-    state.rules.activeRulesetId = "classic";
+    state.rules.loadedRulesetId = "classic";
     state.rules.expansionIds = ["my_homebrew"];
     state.rules.rebuildRules();
     return state.rules;

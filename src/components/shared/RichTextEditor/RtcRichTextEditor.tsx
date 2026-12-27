@@ -13,12 +13,7 @@ import { logError } from "functions/errorReference";
 export interface RtcRichTextEditorProps {
   id: string;
   documentName: string;
-  onSave?: (
-    documentId: string,
-    notes: Uint8Array,
-    isBeaconRequest?: boolean,
-    title?: string
-  ) => Promise<boolean | void>;
+  onSave?: (documentId: string, title?: string) => Promise<boolean | void>;
   /**
    * Whether the editor is editable, decided here instead of from having
    * a save callback (ticket #428): server-persisted editors whose saves
@@ -64,7 +59,7 @@ export function RtcRichTextEditor(props: RtcRichTextEditorProps) {
   const [synced, setSynced] = useState<boolean>(false);
 
   const handleSave = useCallback(
-    (idToPass: string, doc: Y.Doc, isBeaconRequest?: boolean) => {
+    (idToPass: string, doc: Y.Doc) => {
       if (onSave) {
         const title = showTitle ? extractTitle(doc) : undefined;
         // Server-persisted scopes only need the title: the bytes already
@@ -75,11 +70,10 @@ export function RtcRichTextEditor(props: RtcRichTextEditorProps) {
           return;
         }
         lastSavedTitleRef.current = title;
-        const notes = Y.encodeStateAsUpdate(doc);
         setHasUnsavedChanges(false);
         hasUnsavedChangesRef.current = false;
         setSaving(true);
-        onSave(idToPass, notes, isBeaconRequest, title)
+        onSave(idToPass, title)
           .catch((e) => {
             logError("RtcRichTextEditor", e);
           })
@@ -152,7 +146,7 @@ export function RtcRichTextEditor(props: RtcRichTextEditorProps) {
         hasUnsavedChangesRef.current &&
         yDoc
       ) {
-        handleSave(id, yDoc, !serverPersisted);
+        handleSave(id, yDoc);
       }
     };
     document.addEventListener("visibilitychange", onUnloadFunction);
@@ -160,7 +154,7 @@ export function RtcRichTextEditor(props: RtcRichTextEditorProps) {
     return () => {
       document.removeEventListener("visibilitychange", onUnloadFunction);
     };
-  }, [handleSave, yDoc, id, serverPersisted]);
+  }, [handleSave, yDoc, id]);
 
   useEffect(() => {
     let timeout: NodeJS.Timeout;

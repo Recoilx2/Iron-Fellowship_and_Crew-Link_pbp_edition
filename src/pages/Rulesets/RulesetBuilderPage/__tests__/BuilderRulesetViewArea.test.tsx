@@ -345,6 +345,10 @@ describe("BuilderRulesetViewArea (#322)", () => {
 
   it("shows the refusal on the change when undo is refused, and saves nothing", async () => {
     const onRulesetApplied = vi.fn();
+    // The change module's refusal arrives as a plain Error (thrown by
+    // undoRulesetChange), not as the database's plain-object refusal:
+    // per #592 only the curated database text is kept verbatim, and any
+    // other failure shows the fixed failure text with a reference.
     undoRulesetChange.mockRejectedValue(
       new Error(
         "move move:invented/combat/advanced/sneak has changed since this change was applied"
@@ -360,7 +364,10 @@ describe("BuilderRulesetViewArea (#322)", () => {
     });
 
     const changes = sectionByLabel(view, "Applied changes");
-    expect(changes.textContent).toContain("has changed since");
+    expect(changes.textContent).toMatch(
+      /The builder request failed\. \(ref: [A-Z0-9]{6}\)/
+    );
+    expect(changes.textContent).not.toContain("has changed since");
     expect(onRulesetApplied).not.toHaveBeenCalled();
     expect(buttonByLabel(view, "Undo Sneak")).toBeTruthy();
   });
@@ -374,6 +381,7 @@ describe("BuilderRulesetViewArea (#322)", () => {
     });
     undoRulesetChange.mockRejectedValue({
       message: "the ruleset changed; try again",
+      code: "P0001",
     });
 
     const view = await renderView({

@@ -7,7 +7,7 @@ A companion app for Ironsworn and Starforged, reshaped so a group plays a campai
 ### Play
 
 **Ruleset**:
-The complete rules a campaign plays by: stats, moves, oracles and assets. It is a built-in one (Ironsworn, Starforged, Starforged with Sundered Isles) or one built from the owner's documents. Each campaign has exactly one; one server hosts campaigns with different rulesets side by side.
+The complete rules a campaign plays by: stats, moves, oracles and assets. It is a built-in one (Ironsworn, Starforged, Starforged with Sundered Isles) or one built from the owner's documents. Planned: each campaign will have exactly one, and one server will host campaigns with different rulesets side by side.
 _Avoid_: Game system, rule set, flavour
 
 **Adventure**:
@@ -15,39 +15,39 @@ A reusable world-and-story package: places with maps, NPCs, lore, random tables,
 _Avoid_: Playset (in prose and on screen), module, setting, world (the copy a campaign plays in)
 
 **Chapter**:
-A named group of scenes in an adventure's story, usually following the source book's chapters.
+Planned: a named group of scenes in an adventure's story, usually following the source book's chapters.
 _Avoid_: Act, part
 
 **Scene**:
-One situation in an adventure's story: how it opens, what's at stake, who and where it involves, and how it can turn out. Scenes follow the source book's order by default, but play can leave that order, and a campaign's copy of its scenes changes as play goes.
+Planned: one situation in an adventure's story: how it opens, what's at stake, who and where it involves, and how it can turn out. Scenes follow the source book's order by default, but play can leave that order, and a campaign's copy of its scenes changes as play goes.
 _Avoid_: Plot step (the flat list scenes replace), encounter, beat
 
 **Threat**:
-A danger with its own goal in an adventure's story, such as a cult, a demon or a rival, with a menace track that fills as the players ignore it or fail against it. When the track is full, the threat achieves its goal and the story changes. Every ruleset can use threats. Players don't see them unless a GM reveals them.
+Planned: a danger with its own goal in an adventure's story, such as a cult, a demon or a rival, with a menace track that fills as the players ignore it or fail against it. When the track is full, the threat achieves its goal and the story changes. Every ruleset can use threats. Players don't see them unless a GM reveals them.
 _Avoid_: Villain, front, clock
 
 **In play**:
-A scene the group is playing now. Several scenes can be in play at once, for example when the party splits up. The GM marks how each scene turns out, and that drives what comes next.
+Planned: a scene the group is playing now. Several scenes can be in play at once, for example when the party splits up. The GM marks how each scene turns out, and that drives what comes next.
 _Avoid_: Active scene, current scene
 
 **Source book**:
-The Markdown text of a published adventure, or of the GM's own story, kept with an adventure and copied with it into each campaign's world. Only GMs see it. It is split into sections by its headings, so a GM can read it and the builder and the GM assistant can search it and open only the section they need; a scene can point to its passage.
+Planned: the Markdown text of a published adventure, or of the GM's own story, kept with an adventure and copied with it into each campaign's world. Only GMs see it. It is split into sections by its headings, so a GM can read it and the builder and the GM assistant can search it and open only the section they need; a scene can point to its passage.
 _Avoid_: Document (a file uploaded to the builder), PDF, module
 
 **Picture library**:
-An adventure's collection of images: maps, portraits, handouts and lore pictures. GMs and the GM assistant can find a picture by its name or caption, place it on an item, or put it in a post. Pictures stay hidden until revealed.
+Planned: an adventure's collection of images: maps, portraits, handouts and lore pictures. GMs and the GM assistant can find a picture by its name or caption, place it on an item, or put it in a post. Pictures stay hidden until revealed.
 _Avoid_: Gallery, assets (those are ruleset assets), media
 
 **Adventure package**:
-A folder or zip, laid out in a documented and versioned way, that the app imports and exports as one adventure. It holds the source book as Markdown, a pictures folder, and a manifest that says what each picture is and can carry ready-made chapters, scenes, threats, NPCs and places. A package can be made by the app's export or by any outside tool.
+Planned: a folder or zip, laid out in a documented and versioned way, that the app imports and exports as one adventure. It holds the source book as Markdown, a pictures folder, and a manifest that says what each picture is and can carry ready-made chapters, scenes, threats, NPCs and places. A package can be made by the app's export or by any outside tool.
 _Avoid_: Export zip, bundle, module file
 
 **Handout**:
-A player-facing item in an adventure, such as a letter, a wanted poster or a map: text, an image or both, hidden until a GM reveals it.
+Planned: a player-facing item in an adventure, such as a letter, a wanted poster or a map: text, an image or both, hidden until a GM reveals it.
 _Avoid_: Printout, prop
 
 **Reveal**:
-What a GM does to show a hidden NPC, place, lore entry or handout to a campaign's players, optionally posting it in chat. Everything the builder creates from a source book starts hidden.
+Planned: what a GM does to show a hidden NPC, place, lore entry or handout to a campaign's players, optionally posting it in chat. Everything the builder creates from a source book starts hidden.
 _Avoid_: Share, publish
 
 **Builder**:
@@ -55,11 +55,11 @@ The AI-assisted tool for setting up a ruleset or an adventure. It reads the owne
 _Avoid_: Importer, parser, playset builder, adventure builder
 
 **Token**:
-A marker on a location's hex map for a character, an NPC or the party. Players move only their own character's token (and the party token when it is assigned to them); GMs move any token.
+Planned: a marker on a location's hex map for a character, an NPC or the party. Players move only their own character's token (and the party token when it is assigned to them); GMs move any token.
 _Avoid_: Pin, marker, mini
 
 **Party token**:
-One token standing for the whole group, which the GM assigns to a single player to move.
+Planned: one token standing for the whole group, which the GM assigns to a single player to move.
 _Avoid_: Group token, team token
 
 **Campaign**:
@@ -117,25 +117,25 @@ A single entry in a channel: text, images, a roll, or a mix. It can be edited by
 _Avoid_: Message, entry
 
 **Whisper**:
-A post in a shared channel that only its author, its chosen recipients and the campaign's GMs can read. Everyone else sees nothing of it, not even that it exists. It stays in the channel's flow; it is not a separate channel.
+Planned: a post in a shared channel that only its author, its chosen recipients and the campaign's GMs can read. Everyone else sees nothing of it, not even that it exists. It stays in the channel's flow; it is not a separate channel.
 _Avoid_: Secret post, private post, direct message (that is its own channel)
 
 **Reaction**:
-One of a fixed set of emoji that a person attaches to a post; each person can add several different ones to the same post.
+Planned: one of a fixed set of emoji that a person attaches to a post; each person can add several different ones to the same post.
 _Avoid_: Like, emote
 
 **Thread**:
-A post together with the posts that reply to it. It is one level deep: a post inside a thread cannot start its own thread.
+Planned: a post together with the posts that reply to it. It is one level deep: a post inside a thread cannot start its own thread.
 _Avoid_: Reply chain, reply (the GM assistant's answers are its replies)
 
 ### Oracles
 
 **Cursed die**:
-An extra d10 rolled alongside an oracle roll in a Sundered Isles campaign, when the campaign has it turned on. On a 10, the roll uses the table's cursed table.
+Planned: an extra d10 rolled alongside an oracle roll in a Sundered Isles campaign, when the campaign has it turned on. On a 10, the roll uses the table's cursed table.
 _Avoid_: Curse roll
 
 **Cursed table**:
-The cursed version of an oracle table. Depending on its data, it either replaces the normal result (reusing the same roll) or adds a second roll on the cursed table.
+Planned: the cursed version of an oracle table. Depending on its data, it either replaces the normal result (reusing the same roll) or adds a second roll on the cursed table.
 _Avoid_: Curse oracle
 
 ### GM tools
@@ -149,7 +149,7 @@ A GM-only note holding the planned story of a campaign, which the GM can revise 
 _Avoid_: Plot, script, story bible
 
 **Note document**:
-The one place in the browser that reads and writes a note's text — character, campaign and world item notes, and the world description — through the note server, so a change applied while the note is open elsewhere is never lost. Reads fall back to the last saved copy when the note server cannot be reached; writes fail instead of touching the saved copy. The editor keeps its own live connection.
+The one place in the browser that reads and writes a note's text — character, campaign and world item notes, and the world description — through the note server, so a change applied while the note is open elsewhere is never lost; the world description is loaded with the world row and decoded through this module. Reads fall back to the last saved copy when the note server cannot be reached; writes fail instead of touching the saved copy. The editor keeps its own live connection.
 _Avoid_: Note session, collaborative document
 
 **Assistant context**:

@@ -5,6 +5,8 @@
  * names the backend table; stores, pages and components stay backend-free.
  */
 
+import { isRecord } from "functions/isRecord";
+
 export const RULESETS_TABLE = "rulesets";
 
 /**
@@ -34,10 +36,6 @@ export interface RulesetTableRow {
    * rows carry none.
    */
   updated_at?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 const ROW_SOURCES: RulesetRowSource[] = ["builtin", "mounted", "user"];

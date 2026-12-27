@@ -82,8 +82,7 @@ describe("chat storage privileges migration (#125 burn, #118 uploads)", () => {
     // regressed file this repair supersedes: migrations are never edited,
     // so the bad definition stays in history and filename order (this
     // repair sorts later) decides the live outcome. Any future file that
-    // restates the lock without DEFINER fails here. Follows the
-    // landedLater allowlist convention.
+    // restates the lock without DEFINER fails here.
     const exemptBeforeDefiner = new Set([
       "20261113170000_chat_rolls.sql",
       "20261115000000_chat_roll_cleanup.sql",

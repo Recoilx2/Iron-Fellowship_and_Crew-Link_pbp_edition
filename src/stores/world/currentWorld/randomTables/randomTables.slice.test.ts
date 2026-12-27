@@ -138,7 +138,7 @@ describe("current-world random tables (#369)", () => {
   it("fills its tables from the listener, rolls them as oracles under the world's name, and clears them when the world changes", () => {
     const state = createTestState();
     state.rules.baseRuleset = baseRuleset as never;
-    state.rules.activeRulesetId = "classic";
+    state.rules.loadedRulesetId = "classic";
     state.rules.expansionIds = [];
     state.rules.rebuildRules();
     state.worlds.worldMap = seededWorldMap();
@@ -204,7 +204,7 @@ describe("current-world random tables (#369)", () => {
   it("adds the world's group when the world document arrives after the tables, renames it live, and drops it when the world goes away", () => {
     const state = createTestState();
     state.rules.baseRuleset = baseRuleset as never;
-    state.rules.activeRulesetId = "classic";
+    state.rules.loadedRulesetId = "classic";
     state.rules.expansionIds = [];
     state.rules.rebuildRules();
 

@@ -14,6 +14,7 @@
 // are read as Datasworn has them (`_core`, `sundered_isles`,
 // `starforged`, ...); `core` is accepted as an alias of `_core`, the
 // spelling other playset formats use.
+import { isRecord } from "functions/isRecord";
 
 export interface ContentFilterTagCondition {
   namespace: string;
@@ -492,10 +493,6 @@ const CONTENT_KEYS = [
   "contents",
 ] as const;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function normalizeNamespace(namespace: string): string {
   return namespace === "core" ? "_core" : namespace;
 }
@@ -503,13 +500,14 @@ function normalizeNamespace(namespace: string): string {
 /**
  * Collects the `ns.tag` pairs some content carries as true, anywhere
  * in the object, so a package's collections or a store's maps both
- * count. The package's own `rules.tags` declarations are not content
- * and never count.
+ * count. A package's own `rules.tags` declarations are not content and
+ * never count, at any depth: an expansion package merged under a
+ * synthetic key sits nested, and its declarations must not count either.
  */
-function collectMarkedTags(node: unknown, found: Set<string>, depth = 0): void {
+function collectMarkedTags(node: unknown, found: Set<string>): void {
   if (Array.isArray(node)) {
     for (const entry of node) {
-      collectMarkedTags(entry, found, depth + 1);
+      collectMarkedTags(entry, found);
     }
     return;
   }
@@ -517,7 +515,7 @@ function collectMarkedTags(node: unknown, found: Set<string>, depth = 0): void {
     return;
   }
   for (const [key, value] of Object.entries(node)) {
-    if (key === "rules" && depth === 0) {
+    if (key === "rules") {
       continue;
     }
     if (key === "tags" && isRecord(value)) {
@@ -535,7 +533,7 @@ function collectMarkedTags(node: unknown, found: Set<string>, depth = 0): void {
         }
       }
     } else {
-      collectMarkedTags(value, found, depth + 1);
+      collectMarkedTags(value, found);
     }
   }
 }
@@ -578,10 +576,7 @@ export function presetsFor(
   const found = new Set<string>();
   collectMarkedTags(ruleset, found);
   const offered: string[] = [];
-  if (
-    found.has("sundered_isles.recommended") ||
-    found.has("starforged.recommended")
-  ) {
+  if (found.has("sundered_isles.recommended")) {
     offered.push("recommended-for-sundered-isles");
   }
   if (

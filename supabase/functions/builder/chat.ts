@@ -682,8 +682,10 @@ export async function handleChat(
       (saved) => {
         if (!saved) {
           // No conversation id here: the log line carries only the
-          // reference, code and fixed text.
-          logServerError("REPLY_SAVE_FAILED", "builder reply save failed");
+          // reference, code, route and fixed text.
+          logServerError("REPLY_SAVE_FAILED", "builder reply save failed", {
+            route: `${req.method} ${BUILDER_CHAT_PATH}`,
+          });
         }
       },
       () => undefined,
@@ -757,6 +759,7 @@ export async function handleChat(
         try {
           controller.enqueue(encoder.encode(text));
         } catch {
+          // eslint-disable-next-line no-restricted-syntax -- a failed enqueue is a hang-up: the response stream is already cancelled or closed
           clientGone = true;
         }
       };
@@ -950,10 +953,12 @@ export async function handleChat(
             }
             if (!messageId) {
               // The event still goes out (with no message to apply
-              // from); the log line carries only the fixed text.
+              // from); the log line carries only the code, route and
+              // fixed text.
               logServerError(
                 "REPLY_SAVE_FAILED",
                 "builder proposal save failed",
+                { route: `${req.method} ${BUILDER_CHAT_PATH}` },
               );
             }
             const event: BuilderStreamEvent =
@@ -1016,6 +1021,7 @@ export async function handleChat(
           if (!clientGone) enqueue("data: [DONE]\n\n");
           controller.close();
         } catch {
+          // eslint-disable-next-line no-restricted-syntax -- a close that throws means the caller already hung up and the stream is gone
           clientGone = true;
         }
         await finish(reply, clientGone || req.signal.aborted || loopFailed);

@@ -136,7 +136,11 @@ describe("usePlaysetProposalActions map image cleanup (#673)", () => {
     expect(copyBuilderImageToPlaysetImage).toHaveBeenCalledTimes(1);
     expect(applyPlaysetProposal).toHaveBeenCalledTimes(1);
     expect(removePlaysetImageFile).not.toHaveBeenCalled();
-    expect(actions.proposalProblems["message-1"]).toBe("Failed to fetch");
+    // A network failure is not a database refusal: the card shows the
+    // builder's fixed failure wording with its reference (#592).
+    expect(actions.proposalProblems["message-1"]).toMatch(
+      /^The builder request failed\. \(ref: .+\)$/
+    );
   });
 
   it("removes the copied map image when the apply returns a refusal", async () => {

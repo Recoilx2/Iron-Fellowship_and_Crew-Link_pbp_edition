@@ -1,6 +1,6 @@
 import { Box, ButtonBase, Grid } from "@mui/material";
 import { rulesetSourceFromRules } from "config/rulesetSettings";
-import { getActiveMomentumTrack } from "data/defaultTracks";
+import { getMomentumTrackFromSettings } from "data/defaultTracks";
 import { Track } from "components/features/Track";
 import ResetIcon from "@mui/icons-material/Replay";
 import { useStore } from "stores/store";
@@ -38,12 +38,12 @@ export function TracksSection() {
 
   const rules = useStore((store) => store.rules);
 
-  const activeMomentumTrack = getActiveMomentumTrack(
+  const momentumTrack = getMomentumTrackFromSettings(
     rulesetSourceFromRules(rules),
   );
-  const maxMomentum = activeMomentumTrack.max - numberOfActiveDebilities;
+  const maxMomentum = momentumTrack.max - numberOfActiveDebilities;
 
-  let momentumResetValue = activeMomentumTrack.startingValue;
+  let momentumResetValue = momentumTrack.startingValue;
 
   if (numberOfActiveDebilities >= 2) {
     momentumResetValue = 0;
@@ -124,9 +124,9 @@ export function TracksSection() {
             <MomentumTrackMobile
               value={momentum}
               onChange={(newValue) => updateMomentum(newValue)}
-              min={activeMomentumTrack.min}
-              max={maxMomentum ?? activeMomentumTrack.max}
-              resetValue={momentumResetValue ?? activeMomentumTrack.startingValue}
+              min={momentumTrack.min}
+              max={maxMomentum ?? momentumTrack.max}
+              resetValue={momentumResetValue ?? momentumTrack.startingValue}
             />
           </Box>
         </Grid>
@@ -156,13 +156,13 @@ export function TracksSection() {
             label={"Momentum"}
             value={momentum}
             onChange={(newValue) => updateMomentum(newValue)}
-            min={activeMomentumTrack.min}
-            max={maxMomentum ?? activeMomentumTrack.max}
+            min={momentumTrack.min}
+            max={maxMomentum ?? momentumTrack.max}
             sx={{ flexGrow: 1 }}
           />
           <ButtonBase
             aria-label={`Reset Momentum to ${
-              momentumResetValue ?? activeMomentumTrack.startingValue
+              momentumResetValue ?? momentumTrack.startingValue
             }`}
             sx={(theme) => ({
               backgroundColor: theme.palette.darkGrey.main,
@@ -175,7 +175,7 @@ export function TracksSection() {
               },
             })}
             onClick={() =>
-              updateMomentum(momentumResetValue ?? activeMomentumTrack.startingValue)
+              updateMomentum(momentumResetValue ?? momentumTrack.startingValue)
             }
           >
             <ResetIcon />

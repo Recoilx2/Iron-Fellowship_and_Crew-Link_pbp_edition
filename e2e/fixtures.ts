@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test";
+import { basename, dirname, isAbsolute, resolve } from "node:path";
+import { expect, type Page } from "@playwright/test";
 import { TiptapTransformer } from "@hocuspocus/transformer";
 import * as Y from "yjs";
 import {
@@ -6,6 +7,7 @@ import {
   type Session,
   type SupabaseClient,
 } from "@supabase/supabase-js";
+import { decodeNoteText } from "../src/api-calls/notes/noteText";
 
 /**
  * Browser-test setup for the campaign screen (spec #9).
@@ -47,6 +49,20 @@ export function stackConfig(): StackConfig {
  */
 export function storageKeyFor(supabaseUrl: string): string {
   return `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`;
+}
+
+/**
+ * Where the stack copy's env file is. Playwright runs from the repo
+ * root while `ENV_FILE` is written for `supabase/` (which `e2e.sh`
+ * enforces and absolutizes before exporting): anchor a relative value
+ * at the `supabase/` dir beside the `e2e/` dir instead of the test
+ * runner's working directory, so the lookup works from anywhere.
+ */
+export function resolveEnvFile(value: string): string {
+  if (isAbsolute(value)) {
+    return value;
+  }
+  return resolve(dirname(__dirname), "supabase", basename(value));
 }
 
 export function adminClient(config: StackConfig): SupabaseClient {
@@ -128,8 +144,8 @@ export async function deletePerson(
 export async function createCampaignAs(
   person: E2EPerson,
   name: string,
-  // Guided by default (the founder plays); co-op makes the founder a GM,
-  // which the GM-only roll tests need for the eye toggle.
+  // Guided by default; guided and co-op founders are both GMs, and a solo
+  // founder is a player.
   ctype = "guided",
   // The campaign's ruleset catalogue id; omitted keeps the function's
   // default.
@@ -202,6 +218,72 @@ export async function signInAs(
     [storageKeyFor(config.url), JSON.stringify(person.session)]
   );
   await page.goto(target);
+}
+
+/**
+ * A named saved copy: its note kind and id (the world id for a world
+ * description). Mirrors the Note document module's `NoteRef` kinds
+ * without importing that module into the browser-test program.
+ */
+export interface SavedNoteRef {
+  kind: "character" | "campaign" | "world" | "worldDescription";
+  id: string;
+}
+
+/**
+ * Waits until a note's saved copy reads as `expectedText`, for any note
+ * kind: character, campaign and world notes from their contents rows,
+ * a world description from the world row. The note server persists its
+ * copy up to 10 seconds after an edit, so a reload or a second page
+ * opened right after typing can re-seed the old text; browser specs
+ * poll the saved copy here first (incident: PR #467 review).
+ */
+export async function waitForSavedNoteText(
+  client: SupabaseClient,
+  ref: SavedNoteRef,
+  expectedText: string
+): Promise<void> {
+  const savedText = async (): Promise<string> => {
+    let content: unknown;
+    if (ref.kind === "worldDescription") {
+      const { data, error } = await client
+        .from("worlds")
+        .select("description")
+        .eq("id", ref.id);
+      expect(error).toBeNull();
+      content = (data?.[0] as { description?: unknown } | undefined)
+        ?.description;
+    } else {
+      let table: string;
+      switch (ref.kind) {
+        case "character":
+          table = "character_note_contents";
+          break;
+        case "campaign":
+          table = "campaign_note_contents";
+          break;
+        case "world":
+          table = "world_note_contents";
+          break;
+        default:
+          throw new Error(`e2e: unknown note kind ${(ref as SavedNoteRef).kind}`);
+      }
+      const { data, error } = await client
+        .from(table)
+        .select("content")
+        .eq("note_id", ref.id);
+      expect(error).toBeNull();
+      content = (data?.[0] as { content?: unknown } | undefined)?.content;
+    }
+    if (typeof content !== "string") {
+      return "";
+    }
+    return decodeNoteText(content)
+      .split("\n")
+      .filter((line) => line.trim().length > 0)
+      .join("\n");
+  };
+  await expect.poll(savedText, { timeout: 30000 }).toBe(expectedText);
 }
 
 /** Base64 Yjs bytes for one paragraph (one italic word when named), as a note content row stores them. */

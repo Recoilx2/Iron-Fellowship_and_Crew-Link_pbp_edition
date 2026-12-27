@@ -3,7 +3,9 @@ import { HomebrewNonLinearMeterDocument } from "api-calls/homebrew/rules/nonLine
 
 export interface RulesSliceData {
   expansionIds: string[];
-  activeRulesetId: string;
+  /** The resolved expansion packages, for content scans that need them (#681). */
+  expansionPackages: Datasworn.Expansion[];
+  loadedRulesetId: string;
   baseRuleset?: Datasworn.Ruleset;
   /** Raw setting values the loaded ruleset carries, as the catalogue returned them. */
   rulesetSettings: Record<string, unknown>;

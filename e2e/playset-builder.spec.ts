@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./test";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   adminClient,

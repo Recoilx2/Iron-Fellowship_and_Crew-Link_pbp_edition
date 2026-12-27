@@ -1,3 +1,18 @@
+// A quoted JSON path key (e.g. content->>'_id') is read by PostgREST as
+// part of the key name, so the filter matches no row (incident: PR #514).
+const quotedJsonPathKeyMessage =
+  "Do not quote JSON path keys in database filters (e.g. \"content->>'_id'\"): PostgREST reads the quotes as part of the key name and matches no row; use the unquoted form (e.g. content->>_id) (incident: PR #514).";
+const quotedJsonPathKeySyntax = [
+  {
+    selector: "Literal[value=/->>?'/]",
+    message: quotedJsonPathKeyMessage,
+  },
+  {
+    selector: "TemplateElement[value.cooked=/->>?'/]",
+    message: quotedJsonPathKeyMessage,
+  },
+];
+
 module.exports = {
   root: true,
   env: { browser: true, es2020: true },
@@ -81,6 +96,7 @@ module.exports = {
             message:
               "Do not pass console.error/console.warn/console.log/console.debug/console.info as a callback; use logError/logWarning from functions/errorReference.",
           },
+          ...quotedJsonPathKeySyntax,
         ],
       },
     },
@@ -126,7 +142,34 @@ module.exports = {
             message:
               "Do not pass console.error/console.warn/console.log/console.debug/console.info as a callback; use logServerError from _shared/ai/log.",
           },
+          {
+            // A catch whose only statement sets a flag to true (#604):
+            // the error is swallowed with no log, rethrow or
+            // signal.aborted test, so a failure reads as a hang-up
+            // (the shape behind #591 and #599). A genuine hang-up
+            // disables this line with its reason.
+            selector:
+              "CatchClause > BlockStatement > ExpressionStatement:first-child:last-child > AssignmentExpression[operator='='][right.value=true]",
+            message:
+              "A catch that only sets a flag to true swallows the error with no log, rethrow or signal.aborted test (#604): log it with a reference, rethrow, or test the abort signal — or disable this line with the reason this failure is a hang-up.",
+          },
+          ...quotedJsonPathKeySyntax,
         ],
+      },
+    },
+    {
+      // The quoted-JSON-key ban above applies to the files the console bans
+      // exempt too (tests and the log helpers): a mocked test asserting
+      // the quoted form would pass while the query matches no row (PR #514).
+      files: [
+        "src/**/*.test.{ts,tsx}",
+        "src/**/__tests__/**/*.{ts,tsx}",
+        "src/functions/errorReference.ts",
+        "supabase/functions/**/*.test.ts",
+        "supabase/functions/gm-assistant/log.ts",
+      ],
+      rules: {
+        "no-restricted-syntax": ["error", ...quotedJsonPathKeySyntax],
       },
     },
     {
@@ -144,6 +187,54 @@ module.exports = {
         "no-restricted-imports": [
           "error",
           {
+            patterns: [
+              {
+                group: ["firebase", "firebase/*"],
+                message:
+                  "Firebase was removed. Use the Supabase-backed data layer (src/api-calls) instead.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      // A one-shot boundingBox() read can land mid re-render and return
+      // null (the moved-token race behind #600). The polling helper in
+      // the shared token-map module (#603) is the only place a bare
+      // boundingBox() may live; anywhere else, poll, or disable this
+      // line with why a single read is safe (e.g. the element is static).
+      files: ["e2e/**/*.{ts,tsx}"],
+      excludedFiles: ["e2e/token-map.ts"],
+      rules: {
+        "no-restricted-syntax": [
+          "error",
+          {
+            selector: "CallExpression[callee.property.name='boundingBox']",
+            message:
+              "Do not use a one-shot boundingBox() read outside the polling helper: it can race a re-render and return null (#600). Use expectTokenInHex/expectTokenInHexSoon from e2e/token-map.ts, the only place a bare boundingBox() may live, or mark this line eslint-disable-line with why a single read is safe (e.g. the element is static).",
+          },
+        ],
+      },
+    },
+    {
+      // Browser specs import `test` only from the shared fixture
+      // (e2e/test.ts), which fails a test on any page console error
+      // (ticket #532). Type-only imports from @playwright/test stay
+      // allowed; the Firebase ban above still applies to specs.
+      files: ["e2e/*.spec.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              {
+                name: "@playwright/test",
+                importNames: ["test"],
+                message:
+                  "Import test (and expect) from ./test, the shared fixture that fails a test on any page console error (ticket #532), not from @playwright/test directly.",
+              },
+            ],
             patterns: [
               {
                 group: ["firebase", "firebase/*"],

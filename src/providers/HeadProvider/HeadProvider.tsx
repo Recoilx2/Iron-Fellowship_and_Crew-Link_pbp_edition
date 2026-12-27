@@ -18,9 +18,9 @@ export function HeadProvider(props: PropsWithChildren) {
   return (
     <HelmetProvider>
       <Helmet>
-        <title>{details.title}</title>
-        <meta property="og:site_name" content={details.title} />
-        <meta property="og:title" content={details.title} />
+        <title>{details.appName}</title>
+        <meta property="og:site_name" content={details.appName} />
+        <meta property="og:title" content={details.appName} />
         <link rel="icon" type="image/svg+xml" href={icon} />
         <meta property="og:description" content={details.description} />
         <meta property="og:url" content={url} />

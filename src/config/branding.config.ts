@@ -4,7 +4,6 @@ import { Themes } from "providers/ThemeProvider/themes/theme.types";
 
 export interface AppBranding {
   appName: string;
-  title: string;
   description: string;
   /** Theme-derived default icon. */
   faviconPath: string;
@@ -38,7 +37,6 @@ export function getAppBranding(): AppBranding {
 
   return {
     appName: site.name,
-    title: site.name,
     description: appDetails.description,
     faviconPath: shippedFavicons[theme],
     openGraphPath,

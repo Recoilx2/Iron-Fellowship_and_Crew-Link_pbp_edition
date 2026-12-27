@@ -1,3 +1,5 @@
+Historical, written 2026-11-11 before the migration; the code has moved on.
+
 # How Supabase replaces Firestore listeners and rules
 
 Research for issue #3, part of map #1. Checked 2026-11-11 against Supabase docs, the `supabase/realtime` source (main), the `supabase/supabase` docker files (master), the `supabase-js` source and the PostgreSQL docs.

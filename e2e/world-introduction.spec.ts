@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { test, expect } from "./test";
 import {
   campaignUrl,
   createCampaignAs,
@@ -166,5 +167,31 @@ test.describe("world introduction", () => {
     } finally {
       await playerContext.close().catch(() => undefined);
     }
+  });
+
+  test("an introduction of only whitespace saves empty (#685)", async ({
+    page,
+  }) => {
+    await signInAs(page, config, gm, `/worlds/${worldId}`);
+    const introduction = await openWorldIntroduction(page);
+
+    // Guard against a vacuous pass: the stored introduction starts
+    // non-empty, so the blank save below is a real transition.
+    await introduction.fill(introductionText);
+    await expect
+      .poll(() => savedIntroduction(), { timeout: 30000 })
+      .toBe(introductionText);
+
+    // Typing only spaces and leaving the field saves an empty
+    // introduction, not the spaces (#685).
+    await introduction.fill("   ");
+    await expect
+      .poll(() => savedIntroduction(), { timeout: 30000 })
+      .toBe("");
+
+    // The field reloads empty rather than as the spaces that were typed.
+    await page.reload();
+    const reloaded = await openWorldIntroduction(page);
+    await expect(reloaded).toHaveValue("");
   });
 });

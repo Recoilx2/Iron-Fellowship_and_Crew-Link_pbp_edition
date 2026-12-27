@@ -146,7 +146,7 @@ describe("undoRulesetChange", () => {
     });
   });
 
-  it("undoes a removed move at its recorded original position", async () => {
+  it("undoes a removed move, restoring it beside the entry that stayed", async () => {
     const removed: AppliedRulesetChange = {
       id: "change-1",
       change: {
@@ -178,9 +178,12 @@ describe("undoRulesetChange", () => {
       validate: alwaysValid,
     });
 
-    expect(Object.keys(contentsOf(result.content))).toEqual([
-      "strike",
+    // Stored content is jsonb, which does not keep JS key order: the
+    // restored entries are checked order aside (the live round-trip
+    // test checks the order storage keeps).
+    expect([...Object.keys(contentsOf(result.content))].sort()).toEqual([
       "guard",
+      "strike",
     ]);
     expect(state.calls[0]?.args).toMatchObject({
       p_undo_of: "change-1",

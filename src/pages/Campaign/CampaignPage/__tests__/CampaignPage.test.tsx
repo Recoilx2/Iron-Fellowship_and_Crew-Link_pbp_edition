@@ -9,13 +9,19 @@ import { ThemeProvider, createTheme } from "@mui/material";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const setRuleset = vi.hoisted(() => vi.fn(async () => {}));
+const campaignTypeInView = vi.hoisted(() => ({ value: "co-op" }));
 
 vi.mock("../hooks/useSyncStore", () => ({ useSyncStore: () => {} }));
 vi.mock("components/shared/Layout", () => ({
   PageContent: (props: { children?: React.ReactNode }) => (
     <div>{props.children}</div>
   ),
-  PageHeader: (props: { label?: string }) => <h1>{props.label}</h1>,
+  PageHeader: (props: { label?: string; actions?: React.ReactNode }) => (
+    <div>
+      <h1>{props.label}</h1>
+      {props.actions}
+    </div>
+  ),
 }));
 vi.mock("components/shared/EmptyState", () => ({ EmptyState: () => null }));
 vi.mock("components/shared/LinkComponent", () => ({
@@ -31,7 +37,7 @@ vi.mock("pages/Character/CharacterSheetPage/components/Sidebar", () => ({
 vi.mock("hooks/useCampaignType", () => ({
   useCampaignType: () => ({
     showGuidedPlayerView: false,
-    campaignType: "co-op",
+    campaignType: campaignTypeInView.value,
   }),
 }));
 vi.mock("../components/CampaignContent", () => ({
@@ -151,5 +157,55 @@ describe("CampaignPage ruleset load failure (#298)", () => {
 
     expect(view.textContent).toContain("campaign-content-marker");
     expect(view.textContent).not.toContain("file is missing on the server");
+  });
+});
+
+// A member who is not a GM can never make themselves one: the roster
+// accepts changes from GMs only (#699). So no campaign view may offer a
+// "make me the Guide" control, however the campaign got to have no GM.
+describe("CampaignPage with no GM on a guided campaign (#699)", () => {
+  let root: Root | undefined;
+  let container: HTMLDivElement | undefined;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+    campaignTypeInView.value = "co-op";
+    state.campaigns.currentCampaign.currentCampaign = {
+      name: "Frontier Campaign",
+      gmIds: ["gm-1"],
+      rulesetId: "frontier",
+    };
+    state.rules.rulesetLoadError =
+      "Ruleset frontier (Frontier Ruleset) cannot be loaded: this ruleset's file is missing on the server";
+    vi.clearAllMocks();
+  });
+
+  it("offers no control that makes the signed-in member the Guide", () => {
+    campaignTypeInView.value = "guided";
+    state.rules.rulesetLoadError = undefined;
+    state.campaigns.currentCampaign.currentCampaign = {
+      name: "Guided Campaign",
+      gmIds: [],
+      rulesetId: "classic",
+    };
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={createTheme()}>
+          <CampaignPage />
+        </ThemeProvider>
+      );
+    });
+
+    expect(container.textContent).toContain("campaign-content-marker");
+    const labels = Array.from(container.querySelectorAll("button")).map(
+      (button) => button.textContent ?? ""
+    );
+    expect(labels.filter((label) => /guide|gm/i.test(label))).toEqual([]);
   });
 });

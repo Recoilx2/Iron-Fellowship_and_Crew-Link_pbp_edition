@@ -12,6 +12,7 @@ import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { ScreenReaderOnly } from "components/shared/ScreenReaderOnly";
 import { getRollDescription, getRollTitle } from "functions/rollText";
 import { rulesetSourceFromRules } from "config/rulesetSettings";
+import { cappedActionTotal } from "functions/cappedActionTotal";
 
 export interface RollDisplayProps {
   roll: Roll;
@@ -99,10 +100,7 @@ export function RollDisplay(props: RollDisplayProps) {
                   action: roll.action,
                   modifier: roll.modifier,
                   adds: roll.adds,
-                  rollTotal:
-                    (roll.matchedNegativeMomentum ? 0 : roll.action) +
-                    (roll.modifier ?? 0) +
-                    (roll.adds ?? 0),
+                  rollTotal: cappedActionTotal(roll, ruleset).rawTotal,
                 }}
                 crossOutD6={!!roll.momentumBurned}
                 crossOutD6Value={roll.matchedNegativeMomentum}

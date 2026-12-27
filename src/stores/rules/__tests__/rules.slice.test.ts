@@ -116,7 +116,7 @@ describe("createRulesSlice lazy loading", () => {
     await state.rules.setRuleset("classic");
 
     expect(catalogueMock.load).toHaveBeenCalledWith("classic");
-    expect(state.rules.activeRulesetId).toBe("classic");
+    expect(state.rules.loadedRulesetId).toBe("classic");
     expect(state.rules.baseRuleset?._id).toBe("classic");
     expect(state.rules.stats).toHaveProperty("edge");
   });
@@ -138,7 +138,7 @@ describe("createRulesSlice lazy loading", () => {
 
     await state.rules.setRuleset("frontier");
 
-    expect(state.rules.activeRulesetId).toBe("frontier");
+    expect(state.rules.loadedRulesetId).toBe("frontier");
     expect(state.rules.baseRuleset?._id).toBe("frontier");
     expect(state.rules.rulesetSettings).toEqual({
       progressTracks: ["Oath", "Trail", "Peril"],
@@ -163,14 +163,14 @@ describe("createRulesSlice lazy loading", () => {
     expect(state.rules.rulesetLoadError).toContain(
       "file is missing on the server",
     );
-    expect(state.rules.activeRulesetId).toBe("");
+    expect(state.rules.loadedRulesetId).toBe("");
     expect(state.rules.baseRuleset).toBeUndefined();
     expect(state.rules.stats).toEqual({});
 
     await state.rules.setRuleset("classic");
 
     expect(state.rules.rulesetLoadError).toBeUndefined();
-    expect(state.rules.activeRulesetId).toBe("classic");
+    expect(state.rules.loadedRulesetId).toBe("classic");
   });
 
   it("triggers included expansion loading when expansion IDs change", async () => {
