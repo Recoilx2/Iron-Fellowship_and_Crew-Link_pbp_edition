@@ -89,6 +89,8 @@ interface ContextFakeOptions {
   npcWorldId?: string;
   /** The world the fake's location row really belongs to. */
   locationWorldId?: string;
+  /** A saved location reference, and the GM details row the fake reads for it. */
+  locationGmDetails?: Record<string, unknown>;
 }
 
 function makeContextFake(options: ContextFakeOptions = {}): {
@@ -103,6 +105,9 @@ function makeContextFake(options: ContextFakeOptions = {}): {
   const loreWorldId = options.loreWorldId ?? WORLD_ID;
   const npcWorldId = options.npcWorldId ?? WORLD_ID;
   const locationWorldId = options.locationWorldId ?? WORLD_ID;
+  const locationRefs = options.locationGmDetails
+    ? [{ id: LOCATION_ID, includeGmParts: true }]
+    : [];
   const fetchImpl: UpstreamFetch = async (input, init = {}) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     let body: unknown;
@@ -146,7 +151,7 @@ function makeContextFake(options: ContextFakeOptions = {}): {
               includeOutline: true,
               lore: [{ id: loreId, includeGmParts }],
               npcs: [],
-              locations: [],
+              locations: locationRefs,
               notes: [NOTE_ID],
               channels: [{ id: CHANNEL_ID, postCount: 5 }],
             },
@@ -182,6 +187,9 @@ function makeContextFake(options: ContextFakeOptions = {}): {
           ]);
         }
         return Response.json([]);
+      }
+      if (url.includes("world_location_gm_details?")) {
+        return Response.json(options.locationGmDetails ? [options.locationGmDetails] : []);
       }
       if (url.includes("world_notes?")) {
         if (url.includes(LORE_PUBLIC_NOTE) || url.includes("lore_id")) {
@@ -453,6 +461,71 @@ describe("gm assistant context-size preview", () => {
     const hugeBody = (await huge.json()) as { message: string; ref: string };
     expect(hugeBody.ref).toMatch(/^[A-Z0-9]{6}$/);
     expect(hugeBody.message).not.toContain("xxx");
+  });
+});
+
+describe("a location's GM details reach the assistant once", () => {
+  // A playset copies the descriptor, trouble and features into columns; the
+  // location form then saves every edit under `fields` only, so the columns
+  // go stale. The assistant reads the same way the form does: `fields` wins.
+  async function modelText(locationGmDetails: Record<string, unknown>): Promise<string> {
+    const { fetchImpl, calls } = makeContextFake({ locationGmDetails });
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(chatRequest({ conversationId: CONVERSATION_ID, message: "hi" }));
+    expect(res.status).toBe(200);
+    await res.text();
+    return calls
+      .filter((call) => call.url.endsWith("/chat/completions"))
+      .map((call) => JSON.stringify(call.body))
+      .join("\n");
+  }
+
+  it("shows only the edited value when a column and `fields` disagree", async () => {
+    const text = await modelText({
+      descriptor: "Copied descriptor",
+      trouble: "Copied trouble",
+      location_features: "Copied features",
+      fields: { trouble: "Edited trouble", locationFeatures: "Edited features" },
+    });
+    expect(text).toContain("Edited trouble");
+    expect(text).toContain("Edited features");
+    expect(text).not.toContain("Copied trouble");
+    expect(text).not.toContain("Copied features");
+    // A column with no edit under `fields` still shows.
+    expect(text).toContain("Copied descriptor");
+  });
+
+  it("does not bring back a copied value the GM cleared", async () => {
+    const text = await modelText({
+      descriptor: "Copied descriptor",
+      trouble: "Copied trouble",
+      location_features: null,
+      fields: { trouble: "" },
+    });
+    expect(text).not.toContain("Copied trouble");
+    expect(text).toContain("Copied descriptor");
+  });
+
+  it("still shows a location that only has the columns", async () => {
+    const text = await modelText({
+      descriptor: "Copied descriptor",
+      trouble: "Copied trouble",
+      location_features: "Copied features",
+      fields: null,
+    });
+    expect(text).toContain("Descriptor: Copied descriptor");
+    expect(text).toContain("Trouble: Copied trouble");
+    expect(text).toContain("Features: Copied features");
+  });
+
+  it("shows a hand-made location's `fields` as they are", async () => {
+    const text = await modelText({
+      descriptor: null,
+      trouble: null,
+      location_features: null,
+      fields: { derelictLocation: "Deep Space" },
+    });
+    expect(text).toContain("Deep Space");
   });
 });
 
