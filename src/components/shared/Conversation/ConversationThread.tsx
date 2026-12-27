@@ -93,6 +93,13 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     proposalCards?: ConversationThreadProposalCards;
     /** Extra controls in the composer row, beside send and stop. */
     composerExtra?: ReactNode;
+    /**
+     * A notice rendered at the start of every assistant reply, saved and
+     * streaming (#410): the words a surface shows when its model takes no
+     * tools, so the GM reads why a reply looked nothing up and proposed
+     * no changes. Absent means no notice.
+     */
+    assistantReplyNotice?: string;
   }
 ) {
   const {
@@ -118,6 +125,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     renderMessageExtra,
     proposalCards,
     composerExtra,
+    assistantReplyNotice,
   } = props;
   const [historyAnchor, setHistoryAnchor] = useState<HTMLElement | null>(
     null
@@ -234,6 +242,16 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                   fontSize: 14,
                 }}
               >
+                {message.role === "assistant" && assistantReplyNotice && (
+                  <Typography
+                    variant={"caption"}
+                    display={"block"}
+                    color={"text.secondary"}
+                    sx={{ mb: 0.5 }}
+                  >
+                    {assistantReplyNotice}
+                  </Typography>
+                )}
                 {message.content}
                 {message.stoppedPartway && (
                   <Typography
@@ -293,6 +311,16 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                   fontSize: 14,
                 }}
               >
+                {assistantReplyNotice && (
+                  <Typography
+                    variant={"caption"}
+                    display={"block"}
+                    color={"text.secondary"}
+                    sx={{ mb: 0.5 }}
+                  >
+                    {assistantReplyNotice}
+                  </Typography>
+                )}
                 {streamingText}
                 <Box component={"span"} sx={{ opacity: 0.6 }}>
                   {" "}

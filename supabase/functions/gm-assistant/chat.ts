@@ -280,6 +280,8 @@ export async function handleChat(
     const ref = mintReference();
     return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The assistant request failed.", ref, "no usable model");
   }
+  // `chosen` comes from `available`, so this find always hits.
+  const chosenModel = available.find((model) => model.id === chosen);
   const userSaved = await saveMessage(
     env,
     callerToken,
@@ -333,9 +335,13 @@ export async function handleChat(
   // tool (#409) go with a chat turn. An outline revision asks for the
   // whole replacement outline between markers with nothing else
   // outside, and the outline is already in its context, so it offers
-  // no tools (and so makes one model call).
+  // no tools (and so makes one model call). A model the server config
+  // does not mark as taking tools (#410) is offered none either: the
+  // turn falls back to v1 — the pinned context above is sent as
+  // before, and the client shows the notice that this model can't
+  // look things up or propose changes.
   const offeredTools =
-    chat.mode === "chat"
+    chat.mode === "chat" && (chosenModel?.supportsTools ?? true)
       ? [...gmReadToolDefinitions(), PROPOSE_CAMPAIGN_ITEM_TOOL, DRAFT_CHANNEL_POST_TOOL]
       : [];
   const upstreamAbort = new AbortController();

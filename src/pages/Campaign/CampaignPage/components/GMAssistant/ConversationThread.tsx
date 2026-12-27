@@ -75,8 +75,26 @@ function upsertProposal(
  * a reply to the chat composer), and the shared thread owns the message
  * list, the send and streaming state, Stop, and the failure alert.
  */
-export function ConversationThread(props: { campaignId: string; currentModel: string; endpointHost: string | null; onTokenEstimate?: (tokens: number) => void }) {
-  const { campaignId, currentModel, endpointHost, onTokenEstimate } = props;
+export function ConversationThread(props: {
+  campaignId: string;
+  currentModel: string;
+  endpointHost: string | null;
+  onTokenEstimate?: (tokens: number) => void;
+  /**
+   * Whether the current model takes tools (#410). False means the
+   * server offered this turn no tools — the v1 fallback — so every
+   * reply starts with the notice that this model can't look things up
+   * or propose changes.
+   */
+  modelTakesTools?: boolean;
+}) {
+  const {
+    campaignId,
+    currentModel,
+    endpointHost,
+    onTokenEstimate,
+    modelTakesTools = true,
+  } = props;
   const [conversations, setConversations] = useState<
     AssistantConversationWithId[]
   >([]);
@@ -433,6 +451,11 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
       emptyConversationMessage={"Ask the assistant anything about your campaign."}
       renderAssistantActions={renderAssistantActions}
       renderMessageExtra={renderMessageExtra}
+      assistantReplyNotice={
+        modelTakesTools
+          ? undefined
+          : "This model can't look things up or propose changes."
+      }
       proposalCards={{
         proposals,
         onApply: activateProposal,

@@ -449,8 +449,8 @@ describe("gm assistant models endpoint", () => {
     expect(await res.json()).toEqual({
       endpointHost: "llm.test",
       models: [
-        { id: "test-chat-model", context_tokens: 4096, supports_images: false },
-        { id: "third-model", context_tokens: 16384, supports_images: false },
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false, supports_tools: true },
+        { id: "third-model", context_tokens: 16384, supports_images: false, supports_tools: true },
       ],
     });
   });
@@ -470,9 +470,9 @@ describe("gm assistant models endpoint", () => {
     expect(await res.json()).toEqual({
       endpointHost: "llm.test",
       models: [
-        { id: "test-chat-model", context_tokens: 4096, supports_images: false },
-        { id: "other-model", context_tokens: 8192, supports_images: false },
-        { id: "third-model", context_tokens: 16384, supports_images: true },
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false, supports_tools: true },
+        { id: "other-model", context_tokens: 8192, supports_images: false, supports_tools: true },
+        { id: "third-model", context_tokens: 16384, supports_images: true, supports_tools: true },
       ],
     });
   });
@@ -519,9 +519,9 @@ describe("gm assistant models endpoint", () => {
     expect(await res.json()).toEqual({
       endpointHost: "llm.test",
       models: [
-        { id: "test-chat-model", context_tokens: 4096, supports_images: false },
-        { id: "other-model", context_tokens: 8192, supports_images: false },
-        { id: "third-model", context_tokens: 16384, supports_images: false },
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false, supports_tools: true },
+        { id: "other-model", context_tokens: 8192, supports_images: false, supports_tools: true },
+        { id: "third-model", context_tokens: 16384, supports_images: false, supports_tools: true },
       ],
     });
   });
@@ -535,12 +535,13 @@ describe("gm assistant models endpoint", () => {
       }),
     );
     const body = (await res.json()) as {
-      models: Array<{ id: string; context_tokens: number; supports_images: boolean }>;
+      models: Array<{ id: string; context_tokens: number; supports_images: boolean; supports_tools: boolean }>;
     };
     expect(body.models.find((model) => model.id === "other-model")).toEqual({
       id: "other-model",
       context_tokens: 32768,
       supports_images: false,
+      supports_tools: true,
     });
   });
 

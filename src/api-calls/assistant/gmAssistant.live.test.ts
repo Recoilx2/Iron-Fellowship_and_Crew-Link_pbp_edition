@@ -339,9 +339,11 @@ describe.skipIf(!config)("gm assistant server function", () => {
       // Host and port only: the fake upstream's address, nothing else.
       endpointHost: new URL(fake?.containerUrl ?? "").host,
       models: [
-        { id: FAKE_CHAT_MODEL, context_tokens: 4096, supports_images: false },
+        // No GM_ASSISTANT_TOOL_MODELS is set here, so every model is
+        // marked as taking tools (#410).
+        { id: FAKE_CHAT_MODEL, context_tokens: 4096, supports_images: false, supports_tools: true },
         // The server config marks this one as taking images (#382, #411).
-        { id: FAKE_OTHER_MODEL, context_tokens: 8192, supports_images: true },
+        { id: FAKE_OTHER_MODEL, context_tokens: 8192, supports_images: true, supports_tools: true },
       ],
     });
   });

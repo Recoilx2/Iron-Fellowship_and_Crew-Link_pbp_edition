@@ -36,6 +36,14 @@ export interface UpstreamConfig {
    * caller ticks travel only to a model this list marks.
    */
   imageModels?: string;
+  /**
+   * Raw comma-separated list of allowed model ids that take tools
+   * (#410); blank or absent means every allowed model takes tools, the
+   * behaviour before the mark existed. When the operator sets the list,
+   * a model outside it is offered no tools and falls back to the
+   * pinned-context-only reply.
+   */
+  toolModels?: string;
   /** Raw default context size; blank or invalid means 8192. */
   contextTokens: string;
 }
@@ -62,6 +70,11 @@ export interface UpstreamModel {
   contextTokens: number;
   /** Whether the server config marks this model as taking images (#382). */
   supportsImages: boolean;
+  /**
+   * Whether the server config marks this model as taking tools (#410);
+   * true for every model while the config lists none.
+   */
+  supportsTools: boolean;
 }
 
 export async function fetchUpstreamModels(
@@ -71,6 +84,7 @@ export async function fetchUpstreamModels(
   const fallback = defaultContextTokens(env.contextTokens);
   const allowList = parseAllowedModels(env.allowedModels);
   const imageList = parseAllowedModels(env.imageModels ?? "");
+  const toolList = parseAllowedModels(env.toolModels ?? "");
   let response: Response;
   try {
     const headers = new Headers();
@@ -112,6 +126,8 @@ export async function fetchUpstreamModels(
       id: entry.id,
       contextTokens: reported,
       supportsImages: imageList?.includes(entry.id) ?? false,
+      // Blank tool config marks every model: the pre-#410 behaviour.
+      supportsTools: toolList === null ? true : toolList.includes(entry.id),
     });
   }
   return { ok: true, models };

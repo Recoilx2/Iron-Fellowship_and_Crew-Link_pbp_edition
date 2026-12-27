@@ -890,6 +890,30 @@ describe("GMAssistant chat thread", () => {
 
     expect(writeText).toHaveBeenCalledWith("The bell rings twice.");
   });
+
+  it("starts replies with the no-tools notice when the model is not marked for tools (#410)", async () => {
+    vi.mocked(fetchAssistantModels).mockResolvedValue({
+      endpointHost: "llm.example:8443",
+      models: [{ id: "m1", contextTokens: 4096, supportsTools: false }],
+    });
+    const view = await renderAndOpen();
+
+    expect(view.textContent).toContain("The bell rings twice.");
+    expect(view.textContent).toContain(
+      "This model can't look things up or propose changes."
+    );
+  });
+
+  it("shows no no-tools notice when the model is marked for tools (#410)", async () => {
+    vi.mocked(fetchAssistantModels).mockResolvedValue({
+      endpointHost: "llm.example:8443",
+      models: [{ id: "m1", contextTokens: 4096, supportsTools: true }],
+    });
+    const view = await renderAndOpen();
+
+    expect(view.textContent).toContain("The bell rings twice.");
+    expect(view.textContent).not.toContain("can't look things up");
+  });
 });
 
 // Seam under test: sending a message. Replies stream in with a Stop
