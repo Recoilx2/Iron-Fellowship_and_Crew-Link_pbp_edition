@@ -123,6 +123,28 @@ test.describe("the shared layout check", () => {
     );
   });
 
+  test("lets a fixed bar sit over page text but still fails text overlapping a control in the page", async ({
+    page,
+  }) => {
+    const go = await mainAction(
+      page,
+      `${clean}<h2 id="under" style="position:absolute;top:790px;margin:0">Under the bar</h2>
+       <nav style="position:fixed;bottom:0;left:0;right:0;height:60px">
+         <a href="#home" style="display:inline-block;min-height:44px;min-width:44px">Home</a>
+       </nav>`
+    );
+    await layoutCheck(page, go);
+
+    const overlapped = await mainAction(
+      page,
+      `${clean}<h2 id="under" style="position:absolute;top:600px;margin:0">Under the button</h2>
+       <button id="over" style="position:absolute;top:600px;min-height:44px;min-width:44px">Over</button>`
+    );
+    await expect(layoutCheck(page, overlapped)).rejects.toThrow(
+      /text <h2#under> "Under the button" overlaps <button#over>/
+    );
+  });
+
   test("fails a main action that is not in view on load", async ({ page }) => {
     await page.setContent(
       `${clean.replace('<button id="go"', '<button id="far-away"')}

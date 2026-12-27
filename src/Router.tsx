@@ -135,6 +135,10 @@ const router = createBrowserRouter(
               lazy={() => import("pages/Rulesets/RulesetsPage")}
             />
             <Route
+              path={rulesetPaths[RULESET_ROUTES.PAGE]}
+              lazy={() => import("pages/Rulesets/RulesetPage")}
+            />
+            <Route
               path={rulesetPaths[RULESET_ROUTES.BUILDER]}
               lazy={() => import("pages/Rulesets/RulesetBuilderPage")}
             />
