@@ -314,7 +314,9 @@ test.describe("rulesets page", () => {
 
     // The shared layout check: no sideways scroll, and every visible
     // control (menu items and dialog buttons included) at least 44 px.
-    const more = page.getByRole("button", { name: "More actions" });
+    // Found by its label, not its role: an open menu or dialog hides the
+    // page behind it from the accessibility tree.
+    const more = page.locator('button[aria-label="More actions"]');
     await layoutCheck(page, more);
     await more.click();
     await expect(
@@ -343,7 +345,7 @@ test.describe("rulesets page", () => {
       ).toBeVisible();
       await layoutCheck(
         page,
-        page.getByRole("button", { name: "More actions" })
+        page.locator('button[aria-label="More actions"]')
       );
     } finally {
       await gm.client.from("rulesets").delete().eq("id", phoneRulesetId);
