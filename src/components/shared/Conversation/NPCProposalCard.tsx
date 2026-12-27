@@ -7,6 +7,19 @@ import type { AssistantProposalDocument } from "api-calls/assistant/assistantPro
 import { checkAssistantProposal } from "../../../../supabase/functions/shared/assistantProposals";
 
 /**
+ * A lenient read of the payload's name, for the states whose payload
+ * did not pass the check (invalid, failed): the GM still sees which
+ * proposal was refused, beside the problem.
+ */
+function proposedName(payload: unknown): string | null {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    return null;
+  }
+  const name = (payload as Record<string, unknown>).name;
+  return typeof name === "string" && name.trim() ? name : null;
+}
+
+/**
  * The preview card for one proposed new NPC (ticket #407, spec #251),
  * reusing the outline revision pattern: a preview of what the assistant
  * proposed, with Apply and Dismiss while it is pending, and its saved
@@ -29,6 +42,7 @@ export function NPCProposalCard(props: {
   const { proposal, onApply, onDismiss, applying = false, applyProblem } = props;
   const checked = checkAssistantProposal(proposal.proposal);
   const item = "ok" in checked ? checked.proposal : null;
+  const refusedName = proposedName(proposal.proposal);
 
   return (
     <Box
@@ -61,11 +75,18 @@ export function NPCProposalCard(props: {
         {proposal.state === "sent" && <Chip size={"small"} label={"Sent"} />}
       </Stack>
       {proposal.state === "invalid" || proposal.state === "failed" ? (
-        <Alert severity={"error"} sx={{ mt: 1 }}>
-          {proposal.problem?.trim()
-            ? proposal.problem
-            : "The assistant's check refused this proposal."}
-        </Alert>
+        <>
+          {refusedName && (
+            <Typography variant={"subtitle2"} sx={{ mt: 0.5 }}>
+              {refusedName}
+            </Typography>
+          )}
+          <Alert severity={"error"} sx={{ mt: 1 }}>
+            {proposal.problem?.trim()
+              ? proposal.problem
+              : "The assistant's check refused this proposal."}
+          </Alert>
+        </>
       ) : item && item.kind === "npc" ? (
         <Box sx={{ mt: 0.5 }}>
           <Typography variant={"subtitle2"}>{item.name}</Typography>

@@ -102,6 +102,9 @@ describe("ProposalCardSwitch", () => {
       { onApply: vi.fn(), onDismiss: vi.fn() }
     );
     expect(view.textContent).toContain("an NPC proposal must have a voice");
+    // The refused proposal's name still shows, so the GM sees which
+    // proposal the check refused.
+    expect(view.textContent).toContain("Mara Fenwick");
     expect(buttonByLabel(view, "Apply proposal")).toBeUndefined();
   });
 
