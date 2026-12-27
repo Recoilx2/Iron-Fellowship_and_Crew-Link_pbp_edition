@@ -6,6 +6,13 @@ import {
   extractOutlineProposal,
   streamAssistantChat,
 } from "api-calls/assistant/gmAssistantClient";
+import {
+  applyAssistantProposal,
+  listenToProposals,
+  proposalEventToDocument,
+  saveAssistantProposalState,
+  type AssistantProposalDocument,
+} from "api-calls/assistant/assistantProposals";
 import { listenToConversations } from "api-calls/assistant/listenToConversations";
 import { listenToMessages } from "api-calls/assistant/listenToMessages";
 import { createConversation } from "api-calls/assistant/createConversation";
@@ -21,6 +28,35 @@ import type {
 } from "api-calls/assistant/_assistant.type";
 import { ConversationThread as SharedConversationThread } from "components/shared/Conversation/ConversationThread";
 import { useConversationStream } from "components/shared/Conversation/useConversationStream";
+
+/** Groups proposals by the reply that carries them. */
+function groupByMessage(
+  proposals: readonly AssistantProposalDocument[]
+): ReadonlyMap<string, readonly AssistantProposalDocument[]> {
+  const grouped = new Map<string, AssistantProposalDocument[]>();
+  for (const proposal of proposals) {
+    const list = grouped.get(proposal.messageId) ?? [];
+    grouped.set(proposal.messageId, [...list, proposal]);
+  }
+  return grouped;
+}
+
+/** Inserts or replaces one proposal in a grouped map, by its id. */
+function upsertProposal(
+  grouped: ReadonlyMap<string, readonly AssistantProposalDocument[]>,
+  proposal: AssistantProposalDocument
+): ReadonlyMap<string, readonly AssistantProposalDocument[]> {
+  const next = new Map(grouped);
+    const list = next.get(proposal.messageId) ?? [];
+    const replaced = list.some((entry) => entry.id === proposal.id);
+    next.set(
+      proposal.messageId,
+      replaced
+        ? list.map((entry) => (entry.id === proposal.id ? proposal : entry))
+        : [...list, proposal]
+    );
+  return next;
+}
 
 /**
  * The Chat tab's conversation thread (spec #10, tickets #130-#133): the
@@ -52,6 +88,18 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
   const [dismissedRevisions, setDismissedRevisions] = useState<
     Record<string, boolean>
   >({});
+  // The reply's proposals (ticket #407), grouped by the reply that
+  // carries them: streamed proposal events land here at once, and the
+  // listener keeps the saved rows (and their states) in step.
+  const [proposals, setProposals] = useState<
+    ReadonlyMap<string, readonly AssistantProposalDocument[]>
+  >(new Map());
+  const [applyingProposalId, setApplyingProposalId] = useState<string | null>(
+    null
+  );
+  const [proposalProblems, setProposalProblems] = useState<
+    ReadonlyMap<string, string>
+  >(new Map());
   const { outlineId, text: outlineText } = useOutlineDocument(campaignId);
 
   const openChannelId = useStore((store) => store.chat.openChannelId);
@@ -80,12 +128,27 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
   useEffect(() => {
     if (!selectedId) {
       setMessages([]);
+      setProposals(new Map());
       return;
     }
     return listenToMessages(
       selectedId,
       {
         onMessages: setMessages,
+        onLoaded: () => {},
+      },
+      () => {}
+    );
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (!selectedId) {
+      return;
+    }
+    return listenToProposals(
+      selectedId,
+      {
+        onProposals: (list) => setProposals(groupByMessage(list)),
         onLoaded: () => {},
       },
       () => {}
@@ -102,6 +165,14 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
         ...(revisionMode ? { mode: "outline-revision" as const } : {}),
         signal,
         onChunk,
+        onEvent: (event) => {
+          // A streamed proposal event lands on its reply at once; the
+          // listener confirms the saved row (and its state) beside it.
+          const document = proposalEventToDocument(event);
+          if (document) {
+            setProposals((current) => upsertProposal(current, document));
+          }
+        },
       }),
     ensureConversation: async () => {
       const created = await createConversation({ campaignId });
@@ -143,6 +214,53 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
   const sendToComposer = (text: string): void => {
     if (openChannelId) {
       setDraft(openChannelId, text);
+    }
+  };
+
+  // Apply creates the proposed item through the GM's own world calls
+  // and marks the proposal applied; a refusal shows on the card while
+  // the proposal stays pending (#407).
+  const applyProposal = async (
+    proposal: AssistantProposalDocument
+  ): Promise<void> => {
+    setApplyingProposalId(proposal.id);
+    setProposalProblems((current) => {
+      const next = new Map(current);
+      next.delete(proposal.id);
+      return next;
+    });
+    try {
+      await applyAssistantProposal({ campaignId, proposal });
+      setProposals((current) =>
+        upsertProposal(current, { ...proposal, state: "applied" })
+      );
+    } catch (error) {
+      setProposalProblems(
+        (current) =>
+          new Map(current).set(
+            proposal.id,
+            error instanceof Error ? error.message : "The apply failed."
+          )
+      );
+    } finally {
+      setApplyingProposalId(null);
+    }
+  };
+
+  const dismissProposal = async (
+    proposal: AssistantProposalDocument
+  ): Promise<void> => {
+    try {
+      await saveAssistantProposalState({
+        proposalId: proposal.id,
+        state: "dismissed",
+      });
+      setProposals((current) =>
+        upsertProposal(current, { ...proposal, state: "dismissed" })
+      );
+    } catch {
+      // The listener keeps the saved state; a failed save leaves the
+      // card pending, as the outline revision's dismissal does.
     }
   };
 
@@ -249,6 +367,13 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
       emptyConversationMessage={"Ask the assistant anything about your campaign."}
       renderAssistantActions={renderAssistantActions}
       renderMessageExtra={renderMessageExtra}
+      proposalCards={{
+        proposals,
+        onApply: (proposal) => void applyProposal(proposal),
+        onDismiss: (proposal) => void dismissProposal(proposal),
+        applyingId: applyingProposalId,
+        problems: proposalProblems,
+      }}
       composerExtra={
         <Tooltip
           title={

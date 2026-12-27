@@ -308,13 +308,17 @@ async function runChat(
 }
 
 describe("gm assistant read tools", () => {
-  it("lists the search and get tools in the request to the model", async () => {
+  it("lists the search, get and propose tools in the request to the model", async () => {
     const fake = makeFake({ replies: [{ chunks: ["Hello"] }] });
     await runChat(fake, "Who is Mira?");
 
     const [request] = fake.modelCalls();
     const names = (request.tools ?? []).map((tool) => tool.function.name);
-    expect(names).toEqual(["search_campaign", "get_campaign_item"]);
+    expect(names).toEqual([
+      "search_campaign",
+      "get_campaign_item",
+      "propose_campaign_item",
+    ]);
     for (const tool of request.tools ?? []) {
       expect(tool.function.description.length).toBeGreaterThan(20);
     }
