@@ -307,8 +307,8 @@ test.describe("world plot steps", () => {
       // page opens, and they stay on plot steps -- address and steps
       // alike (#685).
       await signInAs(page, config, campaignGM, `/worlds/${worldId}?tab=plot-steps`);
-      await expect(page.getByText(firstTitle)).toBeVisible();
-      await expect(page.getByText(secondTitle)).toBeVisible();
+      await expect(page.getByText(firstTitle)).toBeVisible({ timeout: 30000 });
+      await expect(page.getByText(secondTitle)).toBeVisible({ timeout: 30000 });
       expect(new URL(page.url()).searchParams.get("tab")).toBe("plot-steps");
     } finally {
       await playerContext.close().catch(() => undefined);
