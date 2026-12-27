@@ -556,12 +556,19 @@ export async function handleChat(
             conversation.campaignId,
             fetchImpl,
           );
-          // Each call is checked in tool-call order; an NPC edit's check
-          // reads the NPC in the campaign's world, so the checking is
-          // asynchronous (#418).
+          // Each call is checked in tool-call order; an edit's check
+          // reads the item in this campaign (its world, or its notes),
+          // so the checking is asynchronous (#418, #419).
           const checked = await Promise.all(
             pendingProposalCalls.map((call) =>
-              checkProposalCall(env, callerToken, fetchImpl, call.arguments, worldId),
+              checkProposalCall(
+                env,
+                callerToken,
+                fetchImpl,
+                call.arguments,
+                worldId,
+                conversation.campaignId,
+              ),
             ),
           );
           const proposalContent = reply.trim()

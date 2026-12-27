@@ -18,6 +18,7 @@ import { createLore } from "api-calls/world/lore/createLore";
 import { updateLore } from "api-calls/world/lore/updateLore";
 import { addNote } from "api-calls/notes/addNote";
 import { updateNote } from "api-calls/notes/updateNote";
+import { updateNoteShared } from "api-calls/notes/updateNoteShared";
 import { CAMPAIGN_NOTES_TABLE } from "api-calls/notes/_getRef";
 import { ensureWorldItemNotes } from "api-calls/world/worldNotes";
 import {
@@ -34,8 +35,11 @@ import {
 // drift. The check is dependency-free on purpose.
 import {
   checkAssistantProposal,
+  type AssistantLocationEditProposal,
   type AssistantLocationProposal,
+  type AssistantLoreEditProposal,
   type AssistantLoreProposal,
+  type AssistantNoteEditProposal,
   type AssistantNoteProposal,
   type AssistantNPCEditProposal,
   type AssistantProposal,
@@ -271,11 +275,15 @@ export const saveAssistantProposalState = createApiFunction<
  * proposed text into the new item's note documents; a note proposal
  * (#408) adds a campaign note with addNote (GM-only unless the proposal
  * shares it), titles it with updateNote and writes its body through the
- * Note document module. The campaign read and the writes both carry the
- * GM's own session, so a world the GM may not write refuses here,
- * exactly as it would from the world page. Throws when the proposal
- * cannot be read or applied; the card shows the problem and the
- * proposal stays pending.
+ * Note document module; a location, lore or note edit (#419) updates
+ * only the changed fields — the row fields through updateLocation,
+ * updateLore, updateNote and updateNoteShared, the long text through the
+ * Note document module's session, never a direct write to the note
+ * bytes, so a GM with the item open keeps the edit. The campaign read
+ * and the writes both carry the GM's own session, so a world the GM may
+ * not write refuses here, exactly as it would from the world page.
+ * Throws when the proposal cannot be read or applied; the card shows
+ * the problem and the proposal stays pending.
  */
 export async function applyAssistantProposal(params: {
   campaignId: string;
@@ -293,6 +301,9 @@ export async function applyAssistantProposal(params: {
   if (kind === "note") {
     // A campaign note belongs to the campaign, not its world (#408).
     await applyCampaignNote(campaignId, item as AssistantNoteProposal);
+  } else if (kind === "note-edit") {
+    // A note edit reads and writes the campaign's own notes (#419).
+    await applyNoteEdit(campaignId, item as AssistantNoteEditProposal);
   } else {
     const campaign = await getCampaign(campaignId);
     if (!campaign.worldId) {
@@ -309,6 +320,10 @@ export async function applyAssistantProposal(params: {
       await applyLocation(campaign.worldId, item);
     } else if (item.kind === "lore") {
       await applyLore(campaign.worldId, item);
+    } else if (item.kind === "location-edit") {
+      await applyLocationEdit(campaign.worldId, item);
+    } else if (item.kind === "lore-edit") {
+      await applyLoreEdit(campaign.worldId, item);
     } else {
       throw new Error(`A ${kind} proposal cannot be applied here.`);
     }
@@ -466,5 +481,117 @@ async function applyNPCEdit(
         edit.changes.gmNotes
       );
     }
+  }
+}
+
+/**
+ * Applies one location edit (#419): only the changed fields — a changed
+ * name through updateLocation (the same call the world page uses), the
+ * changed long texts through the Note document module's session (the
+ * description into the note shared with players, the GM details into
+ * the GM-only note), never a direct write to the note bytes, so a GM
+ * with the location open keeps the edit live.
+ */
+async function applyLocationEdit(
+  worldId: string,
+  edit: AssistantLocationEditProposal
+): Promise<void> {
+  const locationId = edit.locationId;
+  if (!locationId) {
+    throw new Error("This edit proposal names no location to update.");
+  }
+  if (edit.changes.name !== undefined) {
+    await updateLocation({
+      worldId,
+      locationId,
+      location: { name: edit.changes.name },
+    });
+  }
+  if (
+    edit.changes.description !== undefined ||
+    edit.changes.gmDetails !== undefined
+  ) {
+    const ids = await ensureWorldItemNotes(worldId, "location", locationId);
+    if (edit.changes.description !== undefined) {
+      await noteDocumentStore.replaceText(
+        worldNoteRef(ids.publicNoteId),
+        edit.changes.description
+      );
+    }
+    if (edit.changes.gmDetails !== undefined) {
+      await noteDocumentStore.replaceText(
+        worldNoteRef(ids.gmNoteId),
+        edit.changes.gmDetails
+      );
+    }
+  }
+}
+
+/**
+ * Applies one lore edit (#419): only the changed fields — a changed
+ * name through updateLore, a changed text through the Note document
+ * module's session into the entry's public note.
+ */
+async function applyLoreEdit(
+  worldId: string,
+  edit: AssistantLoreEditProposal
+): Promise<void> {
+  const loreId = edit.loreId;
+  if (!loreId) {
+    throw new Error("This edit proposal names no lore entry to update.");
+  }
+  if (edit.changes.name !== undefined) {
+    await updateLore({
+      worldId,
+      loreId,
+      lore: { name: edit.changes.name },
+    });
+  }
+  if (edit.changes.text !== undefined) {
+    const ids = await ensureWorldItemNotes(worldId, "lore", loreId);
+    await noteDocumentStore.replaceText(
+      worldNoteRef(ids.publicNoteId),
+      edit.changes.text
+    );
+  }
+}
+
+/**
+ * Applies one campaign note edit (#419): only the changed fields — a
+ * changed title through updateNote, a changed shared flag through
+ * updateNoteShared (the same calls the notes screen uses), a changed
+ * body through the Note document module's session, never a direct
+ * write to the note bytes, so a GM with the note open keeps the edit
+ * live. A campaign note needs no linked world.
+ */
+async function applyNoteEdit(
+  campaignId: string,
+  edit: AssistantNoteEditProposal
+): Promise<void> {
+  const noteId = edit.noteId;
+  if (!noteId) {
+    throw new Error("This edit proposal names no note to update.");
+  }
+  if (edit.changes.name !== undefined) {
+    await updateNote({
+      campaignId,
+      characterId: undefined,
+      noteId,
+      title: edit.changes.name,
+    });
+  }
+  if (edit.changes.shared !== undefined) {
+    await updateNoteShared({
+      campaignId,
+      characterId: undefined,
+      noteId,
+      shared: edit.changes.shared,
+    });
+  }
+  if (edit.changes.body !== undefined) {
+    await noteDocumentStore.replaceText(
+      campaignNoteRef(noteId),
+      edit.changes.body
+    );
   }
 }

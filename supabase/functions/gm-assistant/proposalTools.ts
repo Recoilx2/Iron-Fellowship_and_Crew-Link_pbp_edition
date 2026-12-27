@@ -1,20 +1,24 @@
 /**
  * The GM assistant's proposal tool (ticket #407, spec #251): the
  * `propose_campaign_item` tool the model proposes a new campaign item
- * or an edit to an existing NPC with (#418), and checking each call
- * before it is shown anywhere — the shared shape check (an NPC's name
- * and voice, an edit's name and changed fields, or a text item's name
- * and optional long text — #408's locations, lore and notes) beside the
- * campaign's linked world, which the world kinds need to be created in
- * and an edit needs to find its NPC in.
+ * or an edit to an existing item with (#418's NPC edits, #419's
+ * location, lore and note edits), and checking each call before it is
+ * shown anywhere — the shared shape check (an NPC's name and voice, an
+ * edit's name and changed fields, or a text item's name and optional
+ * long text — #408's locations, lore and notes) beside the campaign's
+ * linked world, which the world kinds need to be created in and an edit
+ * needs to find its item in (a note edit reads the campaign's own
+ * notes, which need no world).
  *
  * The shape check itself lives in the shared module
  * (`../shared/assistantProposals.ts`) the browser also imports, so the
  * server's verdict and the card's reading cannot drift. What stays
  * here is what needs the server: reading the campaign's world and the
- * edited NPC with the caller's JWT (row-level security stays the gate),
- * saving the checked proposal on the reply through PostgREST, and the
- * tool's definition and loop entry.
+ * edited item with the caller's JWT (row-level security stays the
+ * gate), saving the checked proposal on the reply through PostgREST,
+ * and the tool's definition and loop entry. An edit's item is read
+ * filtered by this campaign — its world for an NPC, location or lore
+ * entry, the campaign itself for a note.
  *
  * Nothing here throws on a model's arguments: a call whose arguments
  * are empty, not JSON, not an object, refused by the shape check, or
@@ -29,6 +33,9 @@ import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
 import {
   checkAssistantProposal,
   NPC_EDIT_FIELDS,
+  type AssistantLocationEditProposal,
+  type AssistantLoreEditProposal,
+  type AssistantNoteEditProposal,
   type AssistantNPCEditProposal,
   type AssistantProposal,
 } from "../shared/assistantProposals.ts";
@@ -73,13 +80,24 @@ export function noWorldProblem(kind: string): string {
       return "no world is linked to this campaign, so a new location has nowhere to be created";
     case "lore":
       return "no world is linked to this campaign, so a new lore entry has nowhere to be created";
+    case "location-edit":
+      return "no world is linked to this campaign, so its locations cannot be read";
+    case "lore-edit":
+      return "no world is linked to this campaign, so its lore entries cannot be read";
     default:
       return "no world is linked to this campaign";
   }
 }
 
 /** The kinds created in (or read from) the campaign's linked world. */
-const WORLD_KINDS: readonly string[] = ["npc", "npc-edit", "location", "lore"];
+const WORLD_KINDS: readonly string[] = [
+  "npc",
+  "npc-edit",
+  "location",
+  "lore",
+  "location-edit",
+  "lore-edit",
+];
 
 /**
  * Checks one `propose_campaign_item` call's arguments: the shared
@@ -146,23 +164,24 @@ export function checkProposalArguments(
 }
 
 /**
- * The text of an NPC's two notes as their saved copies hold them: the
- * shared notes, then the GM-only ones. The saved copy can lag the note
- * server by up to its save delay (the Note document module writes it
- * down), so a current notes value read here may be that old — the same
- * read the read tools make.
+ * The text of a world item's two notes as their saved copies hold
+ * them: the shared notes, then the GM-only ones. The saved copy can
+ * lag the note server by up to its save delay (the Note document module
+ * writes it down), so a current notes value read here may be that old —
+ * the same read the read tools make.
  */
-async function readNpcNotesText(
+async function readWorldItemNotesText(
   env: GmAssistantEnv,
   callerToken: string,
   fetchImpl: UpstreamFetch,
   worldId: string,
-  npcId: string,
+  column: "npc_id" | "location_id" | "lore_id",
+  itemId: string,
 ): Promise<{ publicText: string; gmText: string }> {
   const { status, rows } = await postgrest(
     env,
     callerToken,
-    `world_notes?npc_id=eq.${encodeURIComponent(npcId)}&world_id=eq.${encodeURIComponent(worldId)}&select=id,gm_only`,
+    `world_notes?${column}=eq.${encodeURIComponent(itemId)}&world_id=eq.${encodeURIComponent(worldId)}&select=id,gm_only`,
     fetchImpl,
   );
   let publicText = "";
@@ -188,6 +207,17 @@ async function readNpcNotesText(
     }
   }
   return { publicText, gmText };
+}
+
+/** The text of an NPC's two notes (the NPC edit's current values, #418). */
+async function readNpcNotesText(
+  env: GmAssistantEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  worldId: string,
+  npcId: string,
+): Promise<{ publicText: string; gmText: string }> {
+  return readWorldItemNotesText(env, callerToken, fetchImpl, worldId, "npc_id", npcId);
 }
 
 /**
@@ -259,10 +289,186 @@ async function resolveNPCEditProposal(
 }
 
 /**
- * Checks one proposal call end to end (#418): the synchronous shape and
- * linked-world check, then — for an NPC edit — the asynchronous read
- * that resolves the NPC in the campaign's world. The caller awaits this
- * per call, in tool-call order.
+ * One world-item edit kind's resolution spec (#419): the table and
+ * note column the item lives in, the id field the enrichment carries,
+ * and which changed fields read their current value from which note.
+ */
+interface WorldItemEditSpec {
+  table: "world_locations" | "world_lore";
+  noteColumn: "location_id" | "lore_id";
+  idField: "locationId" | "loreId";
+  /** The item as its problem messages name it ("a location", "a lore entry"). */
+  itemName: string;
+  itemNamePlural: string;
+  noteFields: ReadonlyArray<{ field: string; note: "public" | "gm" }>;
+}
+
+const LOCATION_EDIT_SPEC: WorldItemEditSpec = {
+  table: "world_locations",
+  noteColumn: "location_id",
+  idField: "locationId",
+  itemName: "location",
+  itemNamePlural: "locations",
+  noteFields: [
+    { field: "description", note: "public" },
+    { field: "gmDetails", note: "gm" },
+  ],
+};
+
+const LORE_EDIT_SPEC: WorldItemEditSpec = {
+  table: "world_lore",
+  noteColumn: "lore_id",
+  idField: "loreId",
+  itemName: "lore entry",
+  itemNamePlural: "lore entries",
+  noteFields: [{ field: "text", note: "public" }],
+};
+
+/**
+ * Resolves one shape-valid location or lore edit against the
+ * campaign's world (#419): the item is read filtered by that world and
+ * the exact name, with the caller's JWT, so an item outside this
+ * campaign's world — including one in another campaign the same GM
+ * runs — reads as not found and the proposal is saved invalid with the
+ * problem. A found item's proposal comes back pending, enriched with
+ * the item's id and the changed fields' current values (the row's name
+ * and the notes' saved text), so the card can preview old beside new
+ * and Apply can update the right item. A read that fails or names
+ * several items fails closed as invalid.
+ */
+async function resolveWorldItemEditProposal(
+  env: GmAssistantEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  worldId: string,
+  checked: { kind: string; proposal: AssistantProposal },
+  spec: WorldItemEditSpec,
+): Promise<CheckedCampaignItemProposal> {
+  const edit = checked.proposal as AssistantLocationEditProposal | AssistantLoreEditProposal;
+  const changes = edit.changes as Record<string, unknown>;
+  const invalid = (problem: string): CheckedCampaignItemProposal => ({
+    state: "invalid",
+    kind: checked.kind,
+    proposal: edit,
+    problem,
+  });
+  const { status, rows } = await postgrest(
+    env,
+    callerToken,
+    `${spec.table}?world_id=eq.${encodeURIComponent(worldId)}&name=eq.${encodeURIComponent(edit.name)}&select=id,name`,
+    fetchImpl,
+  );
+  if (status !== 200) {
+    return invalid(`the ${spec.itemName} lookup in this campaign's world failed`);
+  }
+  if (rows.length === 0) {
+    return invalid(
+      `a ${spec.itemName} named "${edit.name}" was not found in this campaign's world`,
+    );
+  }
+  if (rows.length > 1) {
+    return invalid(
+      `several ${spec.itemNamePlural} named "${edit.name}" are in this campaign's world, so the edit is ambiguous`,
+    );
+  }
+  const row = rows[0] as Record<string, unknown>;
+  const itemId = typeof row.id === "string" ? row.id : "";
+  const current: Record<string, string> = {};
+  if ("name" in changes) {
+    current.name = typeof row.name === "string" ? row.name : "";
+  }
+  const noteFields = spec.noteFields.filter(({ field }) => field in changes);
+  if (noteFields.length > 0) {
+    const notes = await readWorldItemNotesText(
+      env,
+      callerToken,
+      fetchImpl,
+      worldId,
+      spec.noteColumn,
+      itemId,
+    );
+    for (const { field, note } of noteFields) {
+      current[field] = note === "gm" ? notes.gmText : notes.publicText;
+    }
+  }
+  const enriched = { ...edit, [spec.idField]: itemId, current };
+  return { state: "pending", kind: checked.kind, proposal: enriched };
+}
+
+/**
+ * Resolves one shape-valid note edit against the campaign itself
+ * (#419): the note is read filtered by this campaign and the exact
+ * title, with the caller's JWT, so a note outside this campaign —
+ * including one in another campaign the same GM runs — reads as not
+ * found and the proposal is saved invalid with the problem. A found
+ * note's proposal comes back pending, enriched with the note's id and
+ * the changed fields' current values (the row's title and shared flag,
+ * the body's saved text). A campaign note needs no linked world. A
+ * read that fails or names several notes fails closed as invalid.
+ */
+async function resolveNoteEditProposal(
+  env: GmAssistantEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  campaignId: string,
+  checked: { kind: string; proposal: AssistantProposal },
+): Promise<CheckedCampaignItemProposal> {
+  const edit = checked.proposal as AssistantNoteEditProposal;
+  const invalid = (problem: string): CheckedCampaignItemProposal => ({
+    state: "invalid",
+    kind: checked.kind,
+    proposal: edit,
+    problem,
+  });
+  const { status, rows } = await postgrest(
+    env,
+    callerToken,
+    `campaign_notes?campaign_id=eq.${encodeURIComponent(campaignId)}&title=eq.${encodeURIComponent(edit.name)}&select=id,title,shared`,
+    fetchImpl,
+  );
+  if (status !== 200) {
+    return invalid("the note lookup in this campaign failed");
+  }
+  if (rows.length === 0) {
+    return invalid(`a note titled "${edit.name}" was not found in this campaign`);
+  }
+  if (rows.length > 1) {
+    return invalid(
+      `several notes titled "${edit.name}" are in this campaign, so the edit is ambiguous`,
+    );
+  }
+  const row = rows[0] as Record<string, unknown>;
+  const noteId = typeof row.id === "string" ? row.id : "";
+  const current: { name?: string; body?: string; shared?: boolean } = {};
+  if ("name" in edit.changes) {
+    current.name = typeof row.title === "string" ? row.title : "";
+  }
+  if ("shared" in edit.changes) {
+    current.shared = row.shared === true;
+  }
+  if ("body" in edit.changes) {
+    const contents = await postgrest(
+      env,
+      callerToken,
+      `campaign_note_contents?note_id=eq.${encodeURIComponent(noteId)}&select=content`,
+      fetchImpl,
+    );
+    const content = contents.rows[0]?.content;
+    current.body =
+      contents.status === 200
+        ? yjsBase64ToPlainText(typeof content === "string" ? content : null)
+        : "";
+  }
+  const enriched: AssistantNoteEditProposal = { ...edit, noteId, current };
+  return { state: "pending", kind: checked.kind, proposal: enriched };
+}
+
+/**
+ * Checks one proposal call end to end (#418, #419): the synchronous
+ * shape and linked-world check, then — for an edit — the asynchronous
+ * read that resolves the item in this campaign (its world for an NPC,
+ * location or lore entry, the campaign itself for a note). The caller
+ * awaits this per call, in tool-call order.
  */
 export async function checkProposalCall(
   env: GmAssistantEnv,
@@ -270,11 +476,38 @@ export async function checkProposalCall(
   fetchImpl: UpstreamFetch,
   rawArguments: string,
   worldId: string | null,
+  campaignId: string,
 ): Promise<CheckedCampaignItemProposal> {
   const checked = checkProposalArguments(rawArguments, worldId);
   if (checked.state !== "pending") return checked;
-  if (checked.proposal.kind !== "npc-edit" || !worldId) return checked;
-  return resolveNPCEditProposal(env, callerToken, fetchImpl, worldId, checked);
+  const kind = checked.proposal.kind;
+  if (kind === "npc-edit" && worldId) {
+    return resolveNPCEditProposal(env, callerToken, fetchImpl, worldId, checked);
+  }
+  if (kind === "location-edit" && worldId) {
+    return resolveWorldItemEditProposal(
+      env,
+      callerToken,
+      fetchImpl,
+      worldId,
+      checked,
+      LOCATION_EDIT_SPEC,
+    );
+  }
+  if (kind === "lore-edit" && worldId) {
+    return resolveWorldItemEditProposal(
+      env,
+      callerToken,
+      fetchImpl,
+      worldId,
+      checked,
+      LORE_EDIT_SPEC,
+    );
+  }
+  if (kind === "note-edit" && campaignId) {
+    return resolveNoteEditProposal(env, callerToken, fetchImpl, campaignId, checked);
+  }
+  return checked;
 }
 
 /**
@@ -315,31 +548,45 @@ export const PROPOSE_CAMPAIGN_ITEM_TOOL: UpstreamToolDefinition = {
   name: PROPOSE_CAMPAIGN_ITEM_TOOL_NAME,
   description:
     "Propose one new item for the campaign, or one edit to an existing " +
-    "NPC. The GM sees the proposal as a card and decides whether to " +
+    "item. The GM sees the proposal as a card and decides whether to " +
     "apply it; proposing changes nothing itself. Call once per item or " +
     "edit. New items: an npc (name and voice), a location (name, plus " +
     "an optional description shared with players and optional GM-only " +
     "details), a lore entry (name, plus optional text) or a campaign " +
     "note (name as its title, plus an optional body; GM-only unless " +
-    "shared is true).",
+    "shared is true). Edits: an npc-edit, location-edit, lore-edit or " +
+    "note-edit naming the existing item's exact current name (a note's " +
+    "title) and the changed fields under changes.",
   parameters: {
     type: "object",
     properties: {
       kind: {
         type: "string",
-        enum: ["npc", "npc-edit", "location", "lore", "note"],
+        enum: [
+          "npc",
+          "npc-edit",
+          "location",
+          "lore",
+          "note",
+          "location-edit",
+          "lore-edit",
+          "note-edit",
+        ],
         description:
           "What the proposal is: a new npc, an npc-edit changing an " +
           "existing NPC of this campaign's world, a new location, a new " +
-          "lore entry, or a new campaign note.",
+          "lore entry, a new campaign note, or a location-edit, " +
+          "lore-edit or note-edit changing an existing location, lore " +
+          "entry or campaign note of this campaign.",
       },
       name: {
         type: "string",
         description:
-          "The item's name. Every proposal must have one. For an " +
-          "npc-edit, the existing NPC's exact current name, used to find " +
-          "them; to rename the NPC, put the new name in changes.name. " +
-          "For a note, the note's title.",
+          "The item's name. Every proposal must have one. For an edit " +
+          "(npc-edit, location-edit, lore-edit, note-edit), the existing " +
+          "item's exact current name — a note's current title — used to " +
+          "find it; to rename the item, put the new name in changes.name. " +
+          "For a new note, the note's title.",
       },
       voice: {
         type: "string",
@@ -376,14 +623,21 @@ export const PROPOSE_CAMPAIGN_ITEM_TOOL: UpstreamToolDefinition = {
       changes: {
         type: "object",
         description:
-          "Only for an npc-edit, and required there: the fields to " +
-          "change, each with its new value. Any of name (rename), " +
-          "pronouns, species, voice, rank, callsign, notes (the NPC's " +
-          "notes shared with players, replaced whole) and gmNotes (the " +
-          "NPC's GM-only notes, replaced whole). Leave a field out to " +
-          "keep it unchanged.",
+          "Only for an edit (npc-edit, location-edit, lore-edit, " +
+          "note-edit), and required there: the fields to change, each " +
+          "with its new value. Leave a field out to keep it unchanged. " +
+          "An npc-edit changes any of name (rename), pronouns, species, " +
+          "voice, rank, callsign, notes (the NPC's notes shared with " +
+          "players, replaced whole) and gmNotes (the NPC's GM-only " +
+          "notes, replaced whole). A location-edit changes any of name, " +
+          "description (shared with players, replaced whole) and " +
+          "gmDetails (GM-only, replaced whole). A lore-edit changes any " +
+          "of name and text (replaced whole). A note-edit changes any of " +
+          "name (the note's title), body (replaced whole) and shared " +
+          "(true to share the note with players, false to make it " +
+          "GM-only).",
         properties: {
-          name: { type: "string", description: "The NPC's new name." },
+          name: { type: "string", description: "The item's new name (a note's new title)." },
           pronouns: { type: "string", description: "The NPC's new pronouns." },
           species: { type: "string", description: "The NPC's new species." },
           voice: {
@@ -400,6 +654,29 @@ export const PROPOSE_CAMPAIGN_ITEM_TOOL: UpstreamToolDefinition = {
           gmNotes: {
             type: "string",
             description: "The NPC's GM-only notes, replaced whole.",
+          },
+          description: {
+            type: "string",
+            description:
+              "The location's description, shared with players, replaced whole.",
+          },
+          gmDetails: {
+            type: "string",
+            description:
+              "The location's GM-only details, replaced whole.",
+          },
+          text: {
+            type: "string",
+            description: "The lore entry's text, replaced whole.",
+          },
+          body: {
+            type: "string",
+            description: "The note's body, replaced whole.",
+          },
+          shared: {
+            type: "boolean",
+            description:
+              "The note's shared flag: true to share it with players, false to make it GM-only.",
           },
         },
       },

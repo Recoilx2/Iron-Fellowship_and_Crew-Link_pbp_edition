@@ -11,7 +11,8 @@ import { NoteProposalCard } from "./NoteProposalCard";
  * #419) render through this switch, so a new kind adds its card here
  * and nowhere else — no migration of its own. The NPC card serves both
  * the new-NPC kind and the NPC-edit kind (#418), which previews the
- * changed fields; the text-item kinds (#408) each have their own card.
+ * changed fields; the text-item kinds (#408) each have their own card,
+ * which likewise serves its edit kind (#419).
  *
  * A kind with no card yet renders nothing rather than a broken card.
  */
@@ -37,6 +38,7 @@ export function ProposalCardSwitch(props: {
         />
       );
     case "location":
+    case "location-edit":
       return (
         <LocationProposalCard
           proposal={proposal}
@@ -47,6 +49,7 @@ export function ProposalCardSwitch(props: {
         />
       );
     case "lore":
+    case "lore-edit":
       return (
         <LoreProposalCard
           proposal={proposal}
@@ -57,6 +60,7 @@ export function ProposalCardSwitch(props: {
         />
       );
     case "note":
+    case "note-edit":
       return (
         <NoteProposalCard
           proposal={proposal}
