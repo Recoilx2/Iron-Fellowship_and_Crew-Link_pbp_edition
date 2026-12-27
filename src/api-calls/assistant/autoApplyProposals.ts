@@ -10,15 +10,17 @@ import { ASSISTANT_PROPOSAL_AUTO_MARK } from "../../../supabase/functions/shared
 
 /**
  * The GM assistant's auto-apply (#412, spec #251): with the GM's approval
- * mode on auto-apply, the server marks each world proposal it saves and
- * streams auto, and this module applies those proposals without a click.
+ * mode on auto-apply, the server marks the world proposals it saves and
+ * streams auto — a new NPC today, and the other world kinds once the next
+ * auto-apply ticket (#422) extends them — and this module applies those
+ * proposals without a click.
  *
  * It reuses Apply's own calls — `applyAssistantProposal`, the function the
- * Apply button runs — so an auto-applied NPC, location, lore entry, note
- * or edit is written exactly as a clicked one: through the GM's own
- * session, under their own access rules. The server writes no world
- * content, and a world the GM may not write refuses here as it would
- * there.
+ * Apply button runs — so an auto-applied item is written exactly as a
+ * clicked one: through the GM's own session, under their own access rules.
+ * The server writes no world content, and a world the GM may not write
+ * refuses here as it would there. The module reads the mark on whatever
+ * kind carries it, so #422 needs no change here.
  *
  * A draft is never auto: post drafts always reach a channel's composer
  * through the GM's own click, so the assistant never posts by itself. A

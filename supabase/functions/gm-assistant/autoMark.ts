@@ -1,18 +1,17 @@
 /**
  * The auto mark (ticket #412, spec #251): with the GM's approval mode on
- * auto-apply, each world proposal the server saves and streams is marked
- * auto, so the GM's browser applies it straight away through the same
- * calls the Apply button uses — the GM's own session stays the gate, and
- * the server writes no world content itself.
+ * auto-apply, the world proposal the server saves and streams — a new NPC
+ * here, and the other world kinds once #422 extends it — is marked auto,
+ * so the GM's browser applies it straight away through the same calls the
+ * Apply button uses: the GM's own session stays the gate, and the server
+ * writes no world content itself.
  *
  * The mark lives in the proposal's own payload (the field the shared
  * shape check ignores and keeps), so the saved row carries it too and a
  * reload still reads the proposal as one to apply without a click. That
  * is why no migration is needed: the row's columns are unchanged.
  *
- * Only world content is ever marked — the campaign-item kinds a proposal
- * card applies (a new or edited NPC, location, lore entry or note). A
- * post draft is never marked, whatever the mode: a draft reaches a
+ * A post draft is never marked, whatever the mode: a draft reaches a
  * channel's composer through the GM's own click, and the assistant never
  * posts by itself. A refused proposal is never marked either: there is
  * nothing for the browser to apply.
@@ -23,7 +22,6 @@ import {
   ASSISTANT_PROPOSAL_AUTO_MARK,
   type AssistantPostDraftProposal,
   type AssistantProposal,
-  type AutoMarkedProposal,
 } from "../shared/assistantProposals.ts";
 import type { CheckedProposal } from "./proposalTools.ts";
 
@@ -34,17 +32,20 @@ import type { CheckedProposal } from "./proposalTools.ts";
  */
 export const AUTO_MARK_FIELD = ASSISTANT_PROPOSAL_AUTO_MARK;
 
-/** The world kinds auto-apply saves straight away (a post draft is not one). */
-const AUTO_KINDS: readonly string[] = [
-  "npc",
-  "npc-edit",
-  "location",
-  "lore",
-  "note",
-  "location-edit",
-  "lore-edit",
-  "note-edit",
-];
+/** A payload as the auto mark leaves it: the proposal, plus the mark. */
+type AutoMarkedProposal = (
+  | AssistantProposal
+  | AssistantPostDraftProposal
+) & { auto?: boolean };
+
+/**
+ * The kinds auto-apply saves straight away in this ticket: a new NPC.
+ * The next auto-apply ticket (#422) extends this list to locations, lore,
+ * notes and their edits — which is why the browser's auto-apply module
+ * reads the mark on whatever kind carries it, rather than naming kinds of
+ * its own.
+ */
+const AUTO_KINDS: readonly string[] = ["npc"];
 
 /**
  * True when this checked proposal is one auto-apply saves straight away:
@@ -105,8 +106,6 @@ export function markAutoProposal(
     return checked;
   }
   const marked = payload as AssistantProposal | AssistantPostDraftProposal;
-  const proposal: AutoMarkedProposal<
-    AssistantProposal | AssistantPostDraftProposal
-  > = { ...marked, [AUTO_MARK_FIELD]: true };
+  const proposal: AutoMarkedProposal = { ...marked, [AUTO_MARK_FIELD]: true };
   return { ...checked, proposal };
 }

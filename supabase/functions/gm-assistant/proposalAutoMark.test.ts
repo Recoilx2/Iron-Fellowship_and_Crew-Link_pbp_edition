@@ -226,6 +226,42 @@ describe("gm assistant auto mark (#412)", () => {
     ).toBeUndefined();
   });
 
+  it("leaves the kinds this ticket does not cover unmarked: #422 extends them", async () => {
+    // The next auto-apply ticket (#422) covers locations, lore, notes and
+    // edits. Until it lands they stay card-only, even on auto-apply, so a
+    // location is not written behind the GM's back.
+    const fake = makeFake({
+      tables: tablesWithApprovalMode("auto-apply"),
+      replies: [
+        {
+          chunks: [],
+          toolCalls: [
+            {
+              id: "call-1",
+              name: "propose_campaign_item",
+              arguments: JSON.stringify({
+                kind: "location",
+                name: "The Sunken Kee",
+                description: "A drowned keep in the mere.",
+              }),
+            },
+          ],
+        },
+      ],
+    });
+    const payloads = await runChat(fake);
+
+    const saves = proposalSaves(fake.calls);
+    expect(saves).toHaveLength(1);
+    expect(saves[0]).toMatchObject({ kind: "location", state: "pending" });
+    expect(
+      (saves[0].proposal as Record<string, unknown>).auto,
+    ).toBeUndefined();
+    expect(
+      (proposalEvents(payloads)[0]?.proposal as Record<string, unknown>).auto,
+    ).toBeUndefined();
+  });
+
   it("never marks a post draft auto, even on auto-apply, and writes no chat post", async () => {
     const fake = makeFake({
       tables: tablesWithApprovalMode("auto-apply"),
