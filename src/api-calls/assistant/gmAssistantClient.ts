@@ -7,6 +7,7 @@ import {
   GM_ASSISTANT_CONTEXT_SIZE_PATH,
   GM_ASSISTANT_MODELS_PATH,
   type AssistantRequestMode,
+  type GmAssistantProposalEvent,
 } from "../../../supabase/functions/gm-assistant/protocol";
 import {
   ConversationRequestError,
@@ -211,8 +212,10 @@ export async function streamAssistantChat(args: {
   mode?: AssistantRequestMode;
   signal: AbortSignal;
   onChunk: (content: string) => void;
+  /** Proposal events the server streams after the reply is saved (#407). */
+  onEvent?: (event: GmAssistantProposalEvent) => void;
 }) {
-  const { conversationId, message, mode, signal, onChunk } = args;
+  const { conversationId, message, mode, signal, onChunk, onEvent } = args;
   return streamChatCompletion({
     path: CHAT_PATH,
     body: {
@@ -222,6 +225,9 @@ export async function streamAssistantChat(args: {
     },
     signal,
     onChunk,
+    onEvent: onEvent
+      ? (event) => onEvent(event as GmAssistantProposalEvent)
+      : undefined,
     fallbackMessage: ASSISTANT_FALLBACK_MESSAGE,
   });
 }

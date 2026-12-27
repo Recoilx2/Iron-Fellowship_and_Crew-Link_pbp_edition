@@ -17,6 +17,8 @@ import CopyIcon from "@mui/icons-material/ContentCopy";
 import SendIcon from "@mui/icons-material/Send";
 import StopIcon from "@mui/icons-material/Stop";
 import type { ConversationFailure } from "./conversationFailure";
+import type { AssistantProposalDocument } from "api-calls/assistant/assistantProposals";
+import { ProposalCardSwitch } from "./ProposalCardSwitch";
 
 /** One message in a conversation thread. Callers may add their own
  * fields (a campaign outline proposal, say) and read them in the
@@ -27,6 +29,22 @@ export interface ConversationThreadMessage {
   content: string;
   /** A reply stopped partway still keeps the text written so far. */
   stoppedPartway?: boolean;
+}
+
+/**
+ * The proposal cards a thread renders under its replies (ticket #407):
+ * the proposals grouped by the reply that carries them, and the
+ * host's Apply and Dismiss. Rendered through the proposal card switch,
+ * so every proposal kind a caller saves shows its own card.
+ */
+export interface ConversationThreadProposalCards {
+  proposals: ReadonlyMap<string, readonly AssistantProposalDocument[]>;
+  onApply: (proposal: AssistantProposalDocument) => void;
+  onDismiss: (proposal: AssistantProposalDocument) => void;
+  /** The proposal whose Apply is running, if any. */
+  applyingId?: string | null;
+  /** Apply refusals by proposal id, shown while the proposal stays pending. */
+  problems?: ReadonlyMap<string, string>;
 }
 
 /** One entry in the history menu: a conversation the caller can open. */
@@ -71,6 +89,8 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     renderAssistantActions?: (message: Message) => ReactNode;
     /** Extra content under a message (a preview, say). */
     renderMessageExtra?: (message: Message) => ReactNode;
+    /** Proposal cards under the replies that carry them (#407). */
+    proposalCards?: ConversationThreadProposalCards;
     /** Extra controls in the composer row, beside send and stop. */
     composerExtra?: ReactNode;
   }
@@ -96,6 +116,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     emptyConversationMessage = "Ask a question to get started.",
     renderAssistantActions,
     renderMessageExtra,
+    proposalCards,
     composerExtra,
   } = props;
   const [historyAnchor, setHistoryAnchor] = useState<HTMLElement | null>(
@@ -243,6 +264,21 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                 </Stack>
               )}
               {renderMessageExtra?.(message)}
+              {proposalCards &&
+                (proposalCards.proposals.get(message.id) ?? []).map(
+                  (proposal) => (
+                    <ProposalCardSwitch
+                      key={proposal.id}
+                      proposal={proposal}
+                      onApply={proposalCards.onApply}
+                      onDismiss={proposalCards.onDismiss}
+                      applying={proposalCards.applyingId === proposal.id}
+                      applyProblem={
+                        proposalCards.problems?.get(proposal.id) ?? null
+                      }
+                    />
+                  )
+                )}
             </Box>
           ))}
           {streamingText !== null && (

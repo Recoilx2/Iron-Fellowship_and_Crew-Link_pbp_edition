@@ -16,7 +16,9 @@ import {
   GM_ASSISTANT_STOPPED_AFTER_STEPS_MESSAGE,
   OUTLINE_PROPOSAL_BEGIN,
   OUTLINE_PROPOSAL_END,
+  PROPOSE_CAMPAIGN_ITEM_TOOL_NAME,
   type AssistantRequestMode,
+  type GmAssistantProposalEvent,
 } from "./protocol.ts";
 import type { GmAssistantEnv, UpstreamFetch } from "./env.ts";
 import { systemPrompt } from "./env.ts";
@@ -36,7 +38,16 @@ import {
 } from "../_shared/ai/upstream.ts";
 import { sseChunk, sseEvent } from "../_shared/ai/streaming.ts";
 import { runToolLoop } from "../_shared/ai/toolLoop.ts";
+import type { AssembledToolCall } from "../_shared/ai/toolLoop.ts";
 import { gmReadLoopTools, gmReadToolDefinitions } from "./readTools.ts";
+import {
+  PROPOSE_CAMPAIGN_ITEM_TOOL,
+  checkProposalArguments,
+  insertProposal,
+  proposeCampaignItemLoopTool,
+  proposedChangesLine,
+  readCampaignWorldId,
+} from "./proposalTools.ts";
 import {
   buildAssistantContext,
   readSavedContext,
@@ -128,8 +139,8 @@ async function saveMessage(
   content: string,
   stoppedPartway: boolean,
   fetchImpl: UpstreamFetch,
-): Promise<boolean> {
-  const { status } = await postgrest(
+): Promise<string | null> {
+  const { status, rows } = await postgrest(
     env,
     callerToken,
     "assistant_messages?select=id",
@@ -145,7 +156,9 @@ async function saveMessage(
       },
     },
   );
-  return status === 200 || status === 201;
+  if (status !== 200 && status !== 201) return null;
+  const id = rows[0]?.id;
+  return typeof id === "string" ? id : null;
 }
 
 export function outlineRevisionInstruction(): string {
@@ -272,8 +285,7 @@ export async function handleChat(
     false,
     fetchImpl,
   );
-  if (!userSaved) {
-    const ref = mintReference();
+  if (!userSaved) {    const ref = mintReference();
     return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The assistant request failed.", ref, "user message save failed");
   }
 
@@ -313,11 +325,15 @@ export async function handleChat(
     { role: "user", content: chat.message },
   ];
 
-  // The read tools (#402) go with a chat turn. An outline revision asks
-  // for the whole replacement outline between markers with nothing else
-  // outside, and the outline is already in its context, so it offers no
-  // tools (and so makes one model call).
-  const offeredTools = chat.mode === "chat" ? gmReadToolDefinitions() : [];
+  // The read tools (#402) and the proposal tool (#407) go with a chat
+  // turn. An outline revision asks for the whole replacement outline
+  // between markers with nothing else outside, and the outline is
+  // already in its context, so it offers no tools (and so makes one
+  // model call).
+  const offeredTools =
+    chat.mode === "chat"
+      ? [...gmReadToolDefinitions(), PROPOSE_CAMPAIGN_ITEM_TOOL]
+      : [];
   const upstreamAbort = new AbortController();
   const onClientAbort = (): void => upstreamAbort.abort();
   if (req.signal.aborted) {
@@ -363,10 +379,15 @@ export async function handleChat(
   headers.set("Connection", "keep-alive");
 
   let settled = false;
+  // Set when the stream's proposals were saved on the reply it saved
+  // as it ended (#407); the text-only finish below must not then save
+  // the same reply again.
+  let proposalsHandled = false;
   const finish = (reply: string, stopped: boolean): Promise<void> => {
     if (settled) return Promise.resolve();
     settled = true;
     req.signal.removeEventListener("abort", onClientAbort);
+    if (proposalsHandled) return Promise.resolve();
     // An empty reply carries nothing to keep (and the table requires
     // non-blank content), so only non-empty replies are stored.
     if (!reply) return Promise.resolve();
@@ -426,6 +447,9 @@ export async function handleChat(
       // Why the read loop failed, for the log line the error
       // event's reference points at (#609).
       let loopFailureDetail = "";
+      // Proposal calls gathered step by step along the way, checked
+      // and saved on the reply once the loop ends (#407).
+      const pendingProposalCalls: AssembledToolCall[] = [];
       // The runtime only learns that the browser hung up when the function
       // next writes, so a stalled upstream would leave this stream parked in
       // `reader.read()` forever. Heartbeat comments force a write every few
@@ -461,7 +485,9 @@ export async function handleChat(
       try {
         // The shared tool loop reads each model call's stream, streaming
         // its text to the GM, and runs the read tools the model calls,
-        // sending their results back for the next call (#402).
+        // sending their results back for the next call (#402). The
+        // proposal tool (#407) never continues the loop: its calls are
+        // collected through onToolCalls and checked after it.
         const loopResult = await runToolLoop({
           initialUpstream: upstream,
           messages: outgoing,
@@ -474,12 +500,15 @@ export async function handleChat(
             }),
           tools:
             offeredTools.length > 0
-              ? gmReadLoopTools({
-                  env,
-                  callerToken,
-                  fetchImpl,
-                  campaignId: conversation.campaignId,
-                })
+              ? [
+                  ...gmReadLoopTools({
+                    env,
+                    callerToken,
+                    fetchImpl,
+                    campaignId: conversation.campaignId,
+                  }),
+                  proposeCampaignItemLoopTool(),
+                ]
               : [],
           maxCalls: GM_ASSISTANT_MAX_MODEL_CALLS,
           stoppedMessage: GM_ASSISTANT_STOPPED_AFTER_STEPS_MESSAGE,
@@ -488,7 +517,13 @@ export async function handleChat(
           onContent: (content) => {
             if (!clientGone) enqueue(sseChunk(content));
           },
-          onToolCalls: () => undefined,
+          onToolCalls: (calls) => {
+            for (const call of calls) {
+              if (call.name === PROPOSE_CAMPAIGN_ITEM_TOOL_NAME) {
+                pendingProposalCalls.push(call);
+              }
+            }
+          },
           onReader: (current) => {
             reader = current;
           },
@@ -497,6 +532,90 @@ export async function handleChat(
         if (loopResult.failureDetail) {
           loopFailed = true;
           loopFailureDetail = loopResult.failureDetail;
+        }
+        // The loop finished naturally (a reply with no calls left, or
+        // the step-limit note): check each proposal call gathered along
+        // the way — the shared shape check beside the campaign's linked
+        // world — save the reply once (its text, or a short generated
+        // line when it holds proposals but no text), save each proposal
+        // on that reply and stream its event, in tool-call order after
+        // the streamed text (#407). A stopped or dropped reply never
+        // reaches here with a client still attached, so its
+        // half-gathered calls are dropped and only the partial text is
+        // kept (below).
+        if (
+          loopResult.finishedNaturally &&
+          !clientGone &&
+          !req.signal.aborted &&
+          pendingProposalCalls.length > 0
+        ) {
+          proposalsHandled = true;
+          const worldId = await readCampaignWorldId(
+            env,
+            callerToken,
+            conversation.campaignId,
+            fetchImpl,
+          );
+          const checked = pendingProposalCalls.map((call) =>
+            checkProposalArguments(call.arguments, worldId),
+          );
+          const proposalContent = reply.trim()
+            ? reply
+            : proposedChangesLine(checked.length);
+          let messageId: string | null = null;
+          try {
+            messageId = await saveMessage(
+              env,
+              callerToken,
+              conversation.id,
+              "assistant",
+              proposalContent,
+              false,
+              fetchImpl,
+            );
+          } catch {
+            messageId = null;
+          }
+          if (!messageId) {
+            // The events still go out (with no reply to belong to); the
+            // log line carries only the code and fixed text.
+            logServerError("REPLY_SAVE_FAILED", "assistant reply save failed");
+          }
+          for (const proposal of checked) {
+            let proposalId: string | null = null;
+            if (messageId) {
+              try {
+                proposalId = await insertProposal(env, callerToken, fetchImpl, {
+                  messageId,
+                  kind: proposal.kind,
+                  proposal: proposal.proposal,
+                  state: proposal.state,
+                  problem:
+                    proposal.state === "invalid" ? proposal.problem : null,
+                });
+              } catch {
+                proposalId = null;
+              }
+            }
+            if (messageId && !proposalId) {
+              logServerError(
+                "REPLY_SAVE_FAILED",
+                "assistant proposal save failed",
+              );
+            }
+            const event: GmAssistantProposalEvent = {
+              type: "proposal",
+              proposalId,
+              messageId,
+              kind: proposal.kind,
+              state: proposal.state,
+              proposal: proposal.proposal,
+              ...(proposal.state === "invalid"
+                ? { problem: proposal.problem }
+                : {}),
+            };
+            enqueue(sseEvent(event));
+          }
         }
       } catch (error) {
         // Only the caller's hang-up may count as clientGone: their

@@ -73,6 +73,36 @@ export const GM_ASSISTANT_MAX_MODEL_CALLS = 8;
 export const GM_ASSISTANT_STOPPED_AFTER_STEPS_MESSAGE =
   "stopped after 8 steps; ask me to continue";
 
+// -- Proposal tools -----------------------------------------------------------
+
+/**
+ * The tool the model proposes a new campaign item with (ticket #407,
+ * spec #251): one call proposes one item, its arguments the item
+ * itself. The GM sees the proposal as a card and decides whether to
+ * apply it; proposing changes nothing itself. Later kinds (#408's
+ * locations, lore and notes) extend the same tool's kind list.
+ */
+export const PROPOSE_CAMPAIGN_ITEM_TOOL_NAME = "propose_campaign_item";
+
+/**
+ * One proposal event streamed back to the browser after the reply is
+ * saved (ticket #407): the proposal as saved on the reply — pending,
+ * or invalid with the problem the check named. `proposalId` and
+ * `messageId` are null when the save failed; the event still goes out
+ * so the GM sees what the model proposed.
+ */
+export interface GmAssistantProposalEvent {
+  type: "proposal";
+  proposalId: string | null;
+  messageId: string | null;
+  kind: string;
+  state: "pending" | "invalid";
+  /** The checked payload, or what the refused call carried. */
+  proposal: unknown;
+  /** The problem, present exactly when the state is invalid. */
+  problem?: string;
+}
+
 // -- Sizes -----------------------------------------------------------------
 
 /**
