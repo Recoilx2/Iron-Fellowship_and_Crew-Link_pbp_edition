@@ -336,6 +336,24 @@ describe("DropTarget", () => {
     expect(clickSpy).toHaveBeenCalled();
   });
 
+  it("opens the picker when the wrapped control is clicked or pressed", () => {
+    const { props, clickSpy } = makeProps();
+    renderTarget(props, <button type="button">Upload Image</button>);
+    const button = getZone().querySelector("button");
+    if (!button) throw new Error("button not found");
+
+    act(() => {
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    act(() => {
+      button.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+    });
+
+    expect(clickSpy).toHaveBeenCalledTimes(2);
+  });
+
   it("activates through onActivate instead of the picker when given", () => {
     const onActivate = vi.fn();
     const { props, clickSpy } = makeProps({ onActivate });
