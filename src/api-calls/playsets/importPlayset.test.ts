@@ -360,6 +360,17 @@ describe("importPlaysetZip", () => {
     expect(mocks.createPlayset).not.toHaveBeenCalled();
   });
 
+  it("rejects a Blob over the 200 MB limit by its size before creating anything", async () => {
+    // The browser passes a File (a Blob) from the file picker, so the
+    // Blob.size branch is the one real uploads take (#682).
+    const huge = new Blob([new Uint8Array(0)]);
+    Object.defineProperty(huge, "size", { value: 201 * 1024 * 1024 });
+    await expect(importPlaysetZip({ zip: huge })).rejects.toThrow(
+      "200 MB"
+    );
+    expect(mocks.createPlayset).not.toHaveBeenCalled();
+  });
+
   it("rejects an image entry over the 10 MB limit before creating anything", async () => {
     const doc = exportDocument();
     const locations = doc.locations as Array<Record<string, unknown>>;

@@ -135,8 +135,9 @@ export async function getPlaysetImageUrl(
  * with the creator's own rights throughout, as the playset-start
  * copies do (#373). Unlike the import's byte-for-byte copies, the
  * builder's upload was never shrunk, so the copy shrinks it first as
- * a map background (#682) and refuses it when it is still over the
- * size limit after shrinking. A missing upload fails the download, so
+ * a map background (#682) through the same upload path every other
+ * playset image takes, and refuses it when it is still over the size
+ * limit after shrinking. A missing upload fails the download, so
  * a proposal naming a vanished image cannot be applied.
  */
 export async function copyBuilderImageToPlaysetImage(params: {
@@ -145,9 +146,8 @@ export async function copyBuilderImageToPlaysetImage(params: {
   itemId: string;
   filename: string;
 }): Promise<void> {
-  const client = getSupabaseClient();
-  const { data, error } = await client.storage
-    .from(BUILDER_DOCUMENTS_BUCKET)
+  const { data, error } = await getSupabaseClient()
+    .storage.from(BUILDER_DOCUMENTS_BUCKET)
     .download(
       playsetBuilderDocumentPath(params.uid, params.playsetId, params.filename)
     );
@@ -157,21 +157,12 @@ export async function copyBuilderImageToPlaysetImage(params: {
   const file = new File([data], params.filename, {
     type: data.type || "application/octet-stream",
   });
-  const shrunk = await shrinkImageFile(file, MAX_MAP_BACKGROUND_DIMENSION);
-  const tooLarge = imageSizeError(shrunk.size);
-  if (tooLarge) {
-    throw new Error(tooLarge);
-  }
-  const { error: uploadError } = await client.storage
-    .from(PLAYSET_IMAGES_BUCKET)
-    .upload(
-      playsetImageFilePath(params.playsetId, params.itemId, shrunk.name),
-      shrunk,
-      { upsert: true, contentType: shrunk.type || undefined }
-    );
-  if (uploadError) {
-    throw uploadError;
-  }
+  await uploadPlaysetImageFile(
+    params.playsetId,
+    params.itemId,
+    file,
+    MAX_MAP_BACKGROUND_DIMENSION
+  );
 }
 
 const STORAGE_LIST_PAGE_SIZE = 100;
