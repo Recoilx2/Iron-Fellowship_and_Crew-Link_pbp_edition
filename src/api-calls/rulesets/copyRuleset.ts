@@ -14,6 +14,8 @@ import { createApiFunction } from "api-calls/createApiFunction";
  * row-level security requires the creator to be the caller, so copying
  * another user's ruleset still makes the copier its creator. Any
  * failure throws and takes the usual generic message plus a reference.
+ * The copy's name is the optional `name` the caller asked for (#726),
+ * else "Copy of <source>".
  */
 export const copyRuleset = createApiFunction<
   {
@@ -22,6 +24,8 @@ export const copyRuleset = createApiFunction<
     package: Datasworn.Ruleset;
     settings: Record<string, unknown>;
     copiedFrom: string | null;
+    /** The copy's name; left out, it is "Copy of <source name>". */
+    name?: string;
   },
   string
 >(async (params) => {
@@ -31,11 +35,12 @@ export const copyRuleset = createApiFunction<
     package: rulesetPackage,
     settings,
     copiedFrom,
+    name,
   } = params;
   const { data, error } = await getSupabaseClient()
     .from(RULESETS_TABLE)
     .insert({
-      name: `Copy of ${sourceName}`,
+      name: name ?? `Copy of ${sourceName}`,
       creator,
       source: "user",
       content: rulesetPackage,
