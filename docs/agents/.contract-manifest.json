@@ -1,14 +1,14 @@
 {
-  "contract_version": "8.96",
+  "contract_version": "8.96.1",
   "master": "/config/.cache/baton",
-  "master_commit": "469f7b7",
+  "master_commit": "09b52b0",
   "master_repo": "Recoilx2/baton",
   "installed": "2026-12-07T18:35:20+00:00",
   "files": {
     ".claude/settings.json": "c73951811371450d06718ea43623a2a342865ba03fcfb27dbe9f81e886dc358d",
     "AGENTS.md": "fc845b7c7252fd4624a2dd07e06f05a12fd7f7db9d5b2ab3fac851b548c0c60e",
     "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
-    "docs/agents/contract.md": "ae51e366f6d3e70fb2cc9d8952230543739a97b50044cf2a282c90297000b3da",
+    "docs/agents/contract.md": "cc5ed72ec9335b60820eb437ddeeae43051bf3f93d48cbb13b72f1d5482ab93d",
     "docs/agents/labels.json": "62a05c61058313ef0d43b551580460184c92788d7bdfd82415fd893a8e331680",
     "docs/agents/skills.json": "8a7720ed29d5200f104e18e502071ba90d5e4020d9ba791e19c2ffc658c2abd5",
     "docs/agents/templates/bug.md": "a2eb2a79d2276cbc638783097eeb4fbb24df7778957fe49e5bba0930f89f9ed1",
@@ -140,7 +140,7 @@
     "tools/agents/ticketlib/decisions.py": "469fa22102ebf9dcd19daaa2a3f259d69ebfa09cc6cacc6d29946044f11a5fe2",
     "tools/agents/ticketlib/github.py": "0ad44405b20ac0ebd021ff6e7f3b07d3b9083d6fe4625f21e23ce0c86bb3c6ff",
     "tools/agents/ticketlib/housekeep.py": "e4822a2f5b99a6690665ab6df509076d48c365484a96469290c0018926f1cb6c",
-    "tools/agents/ticketlib/merge.py": "b65ed1d70b4f10b02edb067235dc2964c02d06f701940d7f7e3fd4baa7365146",
+    "tools/agents/ticketlib/merge.py": "0569564ceee19bbd13ec6220f924a88c065062f8bbd0bae234887e45ece8e410",
     "tools/agents/ticketlib/model.py": "45f3add0018c2dbb34d750d44cbd54e40b71ad230c7e1d79544946f043b6e998",
     "tools/agents/ticketlib/nextjob.py": "7e85fa6bad202a1afc21116da2b2d32c50d1656e2fde4b1c2be3507c657354f6",
     "tools/agents/ticketlib/planning.py": "8dbeae787cc265364e98428bf7b258ca30f26435c4d66cc0be42ddaf2834fd86",
@@ -163,5 +163,5 @@
     "gitignore_created": false,
     "work_created": true
   },
-  "synced": "2026-12-25T20:49:35+00:00"
+  "synced": "2026-12-26T22:35:54+00:00"
 }
