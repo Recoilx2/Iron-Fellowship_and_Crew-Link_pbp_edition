@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Tooltip, Typography } from "@mui/material";
 import ComposerIcon from "@mui/icons-material/Reply";
 import {
@@ -13,6 +13,10 @@ import {
   saveAssistantProposalState,
   type AssistantProposalDocument,
 } from "api-calls/assistant/assistantProposals";
+import {
+  applyAutoProposals,
+  pendingAutoProposals,
+} from "api-calls/assistant/autoApplyProposals";
 import { listenToConversations } from "api-calls/assistant/listenToConversations";
 import { listenToMessages } from "api-calls/assistant/listenToMessages";
 import { createConversation } from "api-calls/assistant/createConversation";
@@ -177,6 +181,32 @@ export function ConversationThread(props: {
       () => {}
     );
   }, [selectedId]);
+
+  // Auto-apply (#412): the server marks each world proposal auto when the
+  // GM's approval mode is on auto-apply, and the browser applies it here —
+  // on the event that streams it, and on opening the panel with one still
+  // pending (saved while the panel was closed) — through Apply's own
+  // calls, so the GM's own access rules stay the gate. A draft is never
+  // marked, so it still only reaches a composer. The ids already applied
+  // are kept, so a repeated row refresh never applies one twice.
+  const autoApplied = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const waiting = pendingAutoProposals(
+      [...proposals.values()].flat()
+    ).filter((proposal) => !autoApplied.current.has(proposal.id));
+    if (waiting.length === 0) {
+      return;
+    }
+    for (const proposal of waiting) {
+      autoApplied.current.add(proposal.id);
+    }
+    void applyAutoProposals({
+      campaignId,
+      proposals: waiting,
+      onResult: (applied) =>
+        setProposals((current) => upsertProposal(current, applied)),
+    });
+  }, [campaignId, proposals]);
 
   const stream = useConversationStream({
     conversationId: selectedId,
