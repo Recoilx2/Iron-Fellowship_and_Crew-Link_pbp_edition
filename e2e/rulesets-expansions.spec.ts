@@ -91,7 +91,10 @@ test.describe("expansions on the rulesets page", () => {
     await expect(categoryDialog).toBeVisible();
     await categoryDialog.getByLabel("Category Label").fill(categoryName);
     await categoryDialog.getByRole("button", { name: "Save" }).click();
-    await page.getByRole("button", { name: new RegExp(categoryName) }).click();
+    // The editor's preview sidebar also lists the new category as a
+    // button once its listener lands, so click the category card by its
+    // own class rather than by name.
+    await page.locator(".MuiCardActionArea-root", { hasText: categoryName }).click();
     await page.getByRole("button", { name: "Create Move" }).first().click();
     const moveDialog = page.getByRole("dialog");
     await expect(moveDialog).toBeVisible();
