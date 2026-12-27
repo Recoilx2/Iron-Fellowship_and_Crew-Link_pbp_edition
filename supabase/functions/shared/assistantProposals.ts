@@ -1,7 +1,7 @@
 /**
  * GM assistant proposals as pure shape checks (ticket #407, spec #251):
- * the one item the assistant proposes with its `propose_campaign_item`
- * tool, checked before the proposal is shown anywhere.
+ * the items the assistant proposes with its `propose_campaign_item`
+ * tool, checked before a proposal is shown anywhere.
  *
  * One shared source for the browser and the functions server, which is
  * why this file pulls in nothing outside the shared folder: the server
@@ -16,15 +16,24 @@
  * - `npc`: `name` and `voice` (how they talk), both non-blank text. A
  *   new NPC comes with a voice so NPCs stay consistent (spec #251,
  *   user story 4); a proposal without one is invalid.
+ * - `npc-edit` (#418): `name` (the existing NPC's exact current name,
+ *   used to find them) and `changes` (the changed fields, each with its
+ *   new value). The row fields must be non-blank text; the two notes
+ *   fields may be blank, because replacing a note's text with nothing
+ *   clears it. The server resolves the NPC and enriches the saved
+ *   payload with `npcId` and the changed fields' `current` values,
+ *   which the card previews beside the new ones and Apply uses to
+ *   update the right NPC; both are optional here because the model's
+ *   own arguments carry neither.
  *
  * Fields a kind does not name are ignored, not refused: later tickets
  * (#408's locations, lore and notes, #412's auto mark) extend the
  * payload, and a saved proposal is never re-refused by a check that
  * has moved on.
  *
- * Whether the campaign has a linked world an NPC can be created in is
- * not this check's call: it needs the campaign row, so the server's
- * proposal tools module checks it beside this shape check.
+ * Whether the campaign has a linked world an NPC can be created or
+ * edited in is not this check's call: it needs the campaign row, so the
+ * server's proposal tools module checks it beside this shape check.
  *
  * Nothing here throws: a non-object, an unknown kind, a missing or
  * blank name or voice, and a field of the wrong shape are refusals
@@ -32,7 +41,7 @@
  * tool-call arguments, which are never trusted.
  */
 
-export type AssistantProposalKind = "npc";
+export type AssistantProposalKind = "npc" | "npc-edit";
 
 /** A proposed new NPC (#407): a name and how they talk. */
 export interface AssistantNPCProposal {
@@ -41,8 +50,65 @@ export interface AssistantNPCProposal {
   voice: string;
 }
 
+/**
+ * The fields an NPC edit may change (#418): the row's text columns the
+ * read tools expose (name, pronouns, species, voice, rank, callsign),
+ * and the NPC's two notes — `notes` (shared with players) and `gmNotes`
+ * (GM-only), each replaced whole.
+ */
+export const NPC_EDIT_FIELDS = [
+  "name",
+  "pronouns",
+  "species",
+  "voice",
+  "rank",
+  "callsign",
+  "notes",
+  "gmNotes",
+] as const;
+
+/** One field an NPC edit may change. */
+export type AssistantNPCEditField = (typeof NPC_EDIT_FIELDS)[number];
+
+/**
+ * The row fields among them: a blank value would be refused by the app
+ * itself, so the check refuses it too. The notes fields may be blank
+ * (clearing a note).
+ */
+const NPC_EDIT_ROW_FIELDS: readonly AssistantNPCEditField[] = [
+  "name",
+  "pronouns",
+  "species",
+  "voice",
+  "rank",
+  "callsign",
+];
+
+/** The changed fields of an NPC edit, each with its new value. */
+export type AssistantNPCEditChanges = Partial<
+  Record<AssistantNPCEditField, string>
+>;
+
+/**
+ * A proposed edit to an existing NPC (#418). `npcId` and `current` are
+ * the server's enrichment, saved with the proposal once the NPC is
+ * resolved in the campaign's world: the id Apply updates, and the
+ * changed fields' current values the card previews beside the new ones.
+ */
+export interface AssistantNPCEditProposal {
+  kind: "npc-edit";
+  /** The NPC's exact current name, as the model named them. */
+  name: string;
+  /** The changed fields, new values. */
+  changes: AssistantNPCEditChanges;
+  /** The NPC's id, resolved by the server's world-filtered read. */
+  npcId?: string;
+  /** The changed fields' current values, read when the proposal was checked. */
+  current?: Partial<Record<AssistantNPCEditField, string>>;
+}
+
 /** One checked GM assistant proposal: the item the model proposed. */
-export type AssistantProposal = AssistantNPCProposal;
+export type AssistantProposal = AssistantNPCProposal | AssistantNPCEditProposal;
 
 /** The shape check's verdict: sound, or the first problem named. */
 export type AssistantProposalCheck =
@@ -71,6 +137,58 @@ function requiredTextProblem(
 }
 
 /**
+ * The npc-edit branch of the shape check (#418): the name that finds
+ * the NPC, the changed fields (at least one known field, each text,
+ * row fields non-blank), and the server-enriched fields when present.
+ */
+function checkNPCEditProposal(
+  value: Record<string, unknown>,
+): AssistantProposalCheck {
+  const kind: AssistantProposalKind = "npc-edit";
+  const name = requiredTextProblem(kind, "name", value.name);
+  if (name) return { problem: name };
+  const changes = value.changes;
+  if (!isRecord(changes)) {
+    return { problem: `an ${kind} proposal must have changes` };
+  }
+  let known = 0;
+  for (const field of NPC_EDIT_FIELDS) {
+    if (!(field in changes)) continue;
+    const fieldValue = changes[field];
+    if (!isText(fieldValue)) {
+      return { problem: `an ${kind} proposal's ${field} change must be text` };
+    }
+    if (NPC_EDIT_ROW_FIELDS.includes(field) && !fieldValue.trim()) {
+      return {
+        problem: `an ${kind} proposal's ${field} change must not be blank`,
+      };
+    }
+    known += 1;
+  }
+  if (known === 0) {
+    return { problem: `an ${kind} proposal must change at least one field` };
+  }
+  // The server-enriched fields, when present, must hold their shape: a
+  // saved proposal the card and Apply read field for field.
+  if ("npcId" in value && (!isText(value.npcId) || !value.npcId.trim())) {
+    return { problem: `an ${kind} proposal's npcId must be text` };
+  }
+  if ("current" in value) {
+    if (!isRecord(value.current)) {
+      return { problem: `an ${kind} proposal's current values must be an object` };
+    }
+    for (const [field, currentValue] of Object.entries(value.current)) {
+      if (!isText(currentValue)) {
+        return {
+          problem: `an ${kind} proposal's current ${field} must be text`,
+        };
+      }
+    }
+  }
+  return { ok: true, proposal: value as unknown as AssistantProposal };
+}
+
+/**
  * Checks one proposed item's shape. Returns the proposal as checked,
  * or the first problem found — a non-object, an unknown kind, a
  * missing or blank name or voice, or a field of the wrong shape. The
@@ -83,8 +201,11 @@ export function checkAssistantProposal(
     return { problem: "a proposal must be an object" };
   }
   const kind = value.kind;
-  if (kind !== "npc") {
+  if (kind !== "npc" && kind !== "npc-edit") {
     return { problem: `unknown proposal kind ${String(kind)}` };
+  }
+  if (kind === "npc-edit") {
+    return checkNPCEditProposal(value);
   }
   const name = requiredTextProblem(kind, "name", value.name);
   if (name) return { problem: name };

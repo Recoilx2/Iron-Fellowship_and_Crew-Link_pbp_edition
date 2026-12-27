@@ -1,17 +1,19 @@
 /**
  * The GM assistant's proposal tool (ticket #407, spec #251): the
  * `propose_campaign_item` tool the model proposes a new campaign item
- * with, and checking each call before it is shown anywhere — the
- * shared shape check (an NPC's name and voice) beside the campaign's
- * linked world, which a new NPC needs to be created in.
+ * or an edit to an existing NPC with (#418), and checking each call
+ * before it is shown anywhere — the shared shape check (an NPC's name
+ * and voice, or an edit's name and changed fields) beside the
+ * campaign's linked world, which a new NPC needs to be created in and
+ * an edit needs to find its NPC in.
  *
  * The shape check itself lives in the shared module
  * (`../shared/assistantProposals.ts`) the browser also imports, so the
  * server's verdict and the card's reading cannot drift. What stays
- * here is what needs the server: reading the campaign's world with the
- * caller's JWT (row-level security stays the gate), saving the checked
- * proposal on the reply through PostgREST, and the tool's definition
- * and loop entry.
+ * here is what needs the server: reading the campaign's world and the
+ * edited NPC with the caller's JWT (row-level security stays the gate),
+ * saving the checked proposal on the reply through PostgREST, and the
+ * tool's definition and loop entry.
  *
  * Nothing here throws on a model's arguments: a call whose arguments
  * are empty, not JSON, not an object, refused by the shape check, or
@@ -25,8 +27,11 @@ import type { ToolLoopTool } from "../_shared/ai/toolLoop.ts";
 import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
 import {
   checkAssistantProposal,
+  NPC_EDIT_FIELDS,
+  type AssistantNPCEditProposal,
   type AssistantProposal,
 } from "../shared/assistantProposals.ts";
+import { yjsBase64ToPlainText } from "./yjsText.ts";
 import { PROPOSE_CAMPAIGN_ITEM_TOOL_NAME } from "./protocol.ts";
 
 /** A checked `propose_campaign_item` call: pending when valid, else invalid. */
@@ -47,13 +52,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export const NO_WORLD_PROBLEM =
   "no world is linked to this campaign, so a new NPC has nowhere to be created";
 
+/** The problem a campaign with no linked world gives an NPC edit (#418). */
+export const NO_WORLD_EDIT_PROBLEM =
+  "no world is linked to this campaign, so its NPCs cannot be read";
+
 /**
  * Checks one `propose_campaign_item` call's arguments: the shared
  * shape check first, then the linked-world check for the kinds that
- * need a world (an NPC is created in the campaign's world). What the
- * call carried rides along either way — the parsed arguments, or the
- * raw text when they were empty or not JSON — so an invalid proposal
- * keeps what was refused beside the problem its check named.
+ * need a world (an NPC is created in the campaign's world, an edit
+ * finds its NPC there). What the call carried rides along either way —
+ * the parsed arguments, or the raw text when they were empty or not
+ * JSON — so an invalid proposal keeps what was refused beside the
+ * problem its check named.
  *
  * `worldId` is the campaign's linked world id, or null when it has
  * none; the caller reads it once per turn.
@@ -107,7 +117,147 @@ export function checkProposalArguments(
       problem: NO_WORLD_PROBLEM,
     };
   }
+  if (checked.proposal.kind === "npc-edit" && !worldId) {
+    return {
+      state: "invalid",
+      kind,
+      proposal: parsed,
+      problem: NO_WORLD_EDIT_PROBLEM,
+    };
+  }
   return { state: "pending", kind, proposal: checked.proposal };
+}
+
+/**
+ * The text of an NPC's two notes as their saved copies hold them: the
+ * shared notes, then the GM-only ones. The saved copy can lag the note
+ * server by up to its save delay (the Note document module writes it
+ * down), so a current notes value read here may be that old — the same
+ * read the read tools make.
+ */
+async function readNpcNotesText(
+  env: GmAssistantEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  worldId: string,
+  npcId: string,
+): Promise<{ publicText: string; gmText: string }> {
+  const { status, rows } = await postgrest(
+    env,
+    callerToken,
+    `world_notes?npc_id=eq.${encodeURIComponent(npcId)}&world_id=eq.${encodeURIComponent(worldId)}&select=id,gm_only`,
+    fetchImpl,
+  );
+  let publicText = "";
+  let gmText = "";
+  if (status !== 200) return { publicText, gmText };
+  for (const note of rows) {
+    if (typeof note.id !== "string") continue;
+    const contents = await postgrest(
+      env,
+      callerToken,
+      `world_note_contents?note_id=eq.${encodeURIComponent(note.id)}&select=content`,
+      fetchImpl,
+    );
+    const content = contents.rows[0]?.content;
+    const text =
+      contents.status === 200
+        ? yjsBase64ToPlainText(typeof content === "string" ? content : null)
+        : "";
+    if (note.gm_only === true) {
+      gmText = gmText ? `${gmText}\n${text}` : text;
+    } else {
+      publicText = publicText ? `${publicText}\n${text}` : text;
+    }
+  }
+  return { publicText, gmText };
+}
+
+/**
+ * Resolves one shape-valid NPC edit against the campaign's world
+ * (#418): the NPC is read filtered by that world and the exact name,
+ * with the caller's JWT, so an NPC outside this campaign's world —
+ * including one in another campaign the same GM runs — reads as not
+ * found and the proposal is saved invalid with the problem. A found
+ * NPC's proposal comes back pending, enriched with the NPC's id and
+ * the changed fields' current values, so the card can preview old
+ * beside new and Apply can update the right NPC. A read that fails or
+ * names several NPCs fails closed as invalid: a proposal is never
+ * saved pending on an NPC the server could not read.
+ */
+async function resolveNPCEditProposal(
+  env: GmAssistantEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  worldId: string,
+  checked: { kind: string; proposal: AssistantProposal },
+): Promise<CheckedCampaignItemProposal> {
+  const edit = checked.proposal as AssistantNPCEditProposal;
+  const { status, rows } = await postgrest(
+    env,
+    callerToken,
+    `world_npcs?world_id=eq.${encodeURIComponent(worldId)}&name=eq.${encodeURIComponent(edit.name)}&select=id,name,pronouns,species,voice,rank,callsign`,
+    fetchImpl,
+  );
+  if (status !== 200) {
+    return {
+      state: "invalid",
+      kind: checked.kind,
+      proposal: edit,
+      problem: "the NPC lookup in this campaign's world failed",
+    };
+  }
+  if (rows.length === 0) {
+    return {
+      state: "invalid",
+      kind: checked.kind,
+      proposal: edit,
+      problem: `an NPC named "${edit.name}" was not found in this campaign's world`,
+    };
+  }
+  if (rows.length > 1) {
+    return {
+      state: "invalid",
+      kind: checked.kind,
+      proposal: edit,
+      problem: `several NPCs named "${edit.name}" are in this campaign's world, so the edit is ambiguous`,
+    };
+  }
+  const row = rows[0] as Record<string, unknown>;
+  const npcId = typeof row.id === "string" ? row.id : "";
+  const current: Record<string, string> = {};
+  for (const field of NPC_EDIT_FIELDS) {
+    if (!(field in edit.changes)) continue;
+    if (field === "notes" || field === "gmNotes") continue;
+    const value = row[field];
+    current[field] = typeof value === "string" ? value : "";
+  }
+  if ("notes" in edit.changes || "gmNotes" in edit.changes) {
+    const notes = await readNpcNotesText(env, callerToken, fetchImpl, worldId, npcId);
+    if ("notes" in edit.changes) current.notes = notes.publicText;
+    if ("gmNotes" in edit.changes) current.gmNotes = notes.gmText;
+  }
+  const enriched: AssistantNPCEditProposal = { ...edit, npcId, current };
+  return { state: "pending", kind: checked.kind, proposal: enriched };
+}
+
+/**
+ * Checks one proposal call end to end (#418): the synchronous shape and
+ * linked-world check, then — for an NPC edit — the asynchronous read
+ * that resolves the NPC in the campaign's world. The caller awaits this
+ * per call, in tool-call order.
+ */
+export async function checkProposalCall(
+  env: GmAssistantEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  rawArguments: string,
+  worldId: string | null,
+): Promise<CheckedCampaignItemProposal> {
+  const checked = checkProposalArguments(rawArguments, worldId);
+  if (checked.state !== "pending") return checked;
+  if (checked.proposal.kind !== "npc-edit" || !worldId) return checked;
+  return resolveNPCEditProposal(env, callerToken, fetchImpl, worldId, checked);
 }
 
 /**
@@ -137,34 +287,71 @@ export async function readCampaignWorldId(
 
 /**
  * The `propose_campaign_item` tool offered to the model: one call
- * proposes one item, its arguments the item itself. The description
- * carries the shared shape's naming (kind, name, voice) because the
- * model sees nothing else of it; the server re-checks every argument
- * regardless. Later kinds extend the kind enum and the fields here.
+ * proposes one item or one edit, its arguments the item or the edit
+ * itself. The description carries the shared shape's naming (kind,
+ * name, voice, changes) because the model sees nothing else of it; the
+ * server re-checks every argument regardless. Later kinds extend the
+ * kind enum and the fields here.
  */
 export const PROPOSE_CAMPAIGN_ITEM_TOOL: UpstreamToolDefinition = {
   name: PROPOSE_CAMPAIGN_ITEM_TOOL_NAME,
   description:
-    "Propose one new item for the campaign. The GM sees the proposal " +
-    "as a card and decides whether to apply it; proposing an item " +
-    "changes nothing itself. Call once per item.",
+    "Propose one new item for the campaign, or one edit to an existing " +
+    "NPC. The GM sees the proposal as a card and decides whether to " +
+    "apply it; proposing changes nothing itself. Call once per item or " +
+    "edit.",
   parameters: {
     type: "object",
     properties: {
       kind: {
         type: "string",
-        enum: ["npc"],
-        description: "What the item is: an npc.",
+        enum: ["npc", "npc-edit"],
+        description:
+          "What the proposal is: a new npc, or an npc-edit changing an " +
+          "existing NPC of this campaign's world.",
       },
       name: {
         type: "string",
-        description: "The item's name. Every item must have one.",
+        description:
+          "The item's name. Every proposal must have one. For an " +
+          "npc-edit, the existing NPC's exact current name, used to find " +
+          "them; to rename the NPC, put the new name in changes.name.",
       },
       voice: {
         type: "string",
         description:
-          "Only for an npc, and required there: how they talk — their " +
+          "Only for a new npc, and required there: how they talk — their " +
           "voice, in a phrase or a few sentences.",
+      },
+      changes: {
+        type: "object",
+        description:
+          "Only for an npc-edit, and required there: the fields to " +
+          "change, each with its new value. Any of name (rename), " +
+          "pronouns, species, voice, rank, callsign, notes (the NPC's " +
+          "notes shared with players, replaced whole) and gmNotes (the " +
+          "NPC's GM-only notes, replaced whole). Leave a field out to " +
+          "keep it unchanged.",
+        properties: {
+          name: { type: "string", description: "The NPC's new name." },
+          pronouns: { type: "string", description: "The NPC's new pronouns." },
+          species: { type: "string", description: "The NPC's new species." },
+          voice: {
+            type: "string",
+            description: "How the NPC now talks.",
+          },
+          rank: { type: "string", description: "The NPC's new rank." },
+          callsign: { type: "string", description: "The NPC's new callsign." },
+          notes: {
+            type: "string",
+            description:
+              "The NPC's notes shared with players, replaced whole.",
+          },
+          gmNotes: {
+            type: "string",
+            description: "The NPC's GM-only notes, replaced whole.",
+          },
+        },
       },
     },
     required: ["kind", "name"],

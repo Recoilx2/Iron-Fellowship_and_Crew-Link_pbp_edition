@@ -11,6 +11,13 @@ import {
 } from "api-calls/realtime/sharedTopics";
 import { getCampaign } from "api-calls/campaign/getCampaign";
 import { createNPC } from "api-calls/world/npcs/createNPC";
+import { updateNPC } from "api-calls/world/npcs/updateNPC";
+import { ensureWorldItemNotes } from "api-calls/world/worldNotes";
+import {
+  noteDocumentStore,
+  worldNoteRef,
+} from "api-calls/notes/noteDocument";
+import type { NPC } from "types/NPCs.type";
 import {
   ASSISTANT_MESSAGES_TABLE,
 } from "./_getRef";
@@ -19,6 +26,7 @@ import {
 // drift. The check is dependency-free on purpose.
 import {
   checkAssistantProposal,
+  type AssistantNPCEditProposal,
   type AssistantProposal,
 } from "../../../supabase/functions/shared/assistantProposals";
 import type { GmAssistantProposalEvent } from "../../../supabase/functions/gm-assistant/protocol";
@@ -244,12 +252,13 @@ export const saveAssistantProposalState = createApiFunction<
 /**
  * Applies one pending proposal through the GM's own calls and marks it
  * applied: an NPC proposal creates the NPC in the campaign's linked
- * world with createNPC (the same call the world page uses), then saves
- * the applied state. The campaign read and the create both carry the
- * GM's own session, so a world the GM may not write refuses here,
- * exactly as it would from the world page. Throws when the proposal
- * cannot be read or applied; the card shows the problem and the
- * proposal stays pending.
+ * world with createNPC (the same call the world page uses); an NPC edit
+ * (#418) updates only the changed fields with updateNPC and writes the
+ * changed notes through the Note document module's session. The campaign
+ * read and the writes both carry the GM's own session, so a world the GM
+ * may not write refuses here, exactly as it would from the world page.
+ * Throws when the proposal cannot be read or applied; the card shows the
+ * problem and the proposal stays pending.
  */
 export async function applyAssistantProposal(params: {
   campaignId: string;
@@ -261,19 +270,76 @@ export async function applyAssistantProposal(params: {
     throw new Error(checked.problem);
   }
   const item: AssistantProposal = checked.proposal;
-  if (item.kind !== "npc") {
-    throw new Error(`A ${item.kind} proposal cannot be applied here.`);
+  // Widened to string so a future kind the apply does not know still
+  // refuses here instead of narrowing to never.
+  const kind: string = item.kind;
+  if (kind !== "npc" && kind !== "npc-edit") {
+    throw new Error(`A ${kind} proposal cannot be applied here.`);
   }
   const campaign = await getCampaign(campaignId);
   if (!campaign.worldId) {
     throw new Error("This campaign has no linked world.");
   }
-  await createNPC({
-    worldId: campaign.worldId,
-    npc: { name: item.name, voice: item.voice },
-  });
+  if (item.kind === "npc") {
+    await createNPC({
+      worldId: campaign.worldId,
+      npc: { name: item.name, voice: item.voice },
+    });
+  } else {
+    await applyNPCEdit(campaign.worldId, item);
+  }
   await saveAssistantProposalState({
     proposalId: proposal.id,
     state: "applied",
   });
+}
+
+/**
+ * Applies one NPC edit (#418): only the changed row fields go through
+ * updateNPC (the same call the NPC page uses), and the changed notes go
+ * through the Note document module — a short note-server session as one
+ * more collaborator, never a direct write to the note bytes, so a GM
+ * with the NPC open keeps the edit live.
+ */
+async function applyNPCEdit(
+  worldId: string,
+  edit: AssistantNPCEditProposal
+): Promise<void> {
+  const npcId = edit.npcId;
+  if (!npcId) {
+    throw new Error("This edit proposal names no NPC to update.");
+  }
+  const rowUpdate: Partial<NPC> = {};
+  if (edit.changes.name !== undefined) rowUpdate.name = edit.changes.name;
+  if (edit.changes.pronouns !== undefined) {
+    rowUpdate.pronouns = edit.changes.pronouns;
+  }
+  if (edit.changes.species !== undefined) {
+    rowUpdate.species = edit.changes.species;
+  }
+  if (edit.changes.voice !== undefined) rowUpdate.voice = edit.changes.voice;
+  if (edit.changes.rank !== undefined) {
+    rowUpdate.rank = edit.changes.rank as NPC["rank"];
+  }
+  if (edit.changes.callsign !== undefined) {
+    rowUpdate.callsign = edit.changes.callsign;
+  }
+  if (Object.keys(rowUpdate).length > 0) {
+    await updateNPC({ worldId, npcId, npc: rowUpdate });
+  }
+  if (edit.changes.notes !== undefined || edit.changes.gmNotes !== undefined) {
+    const ids = await ensureWorldItemNotes(worldId, "npc", npcId);
+    if (edit.changes.notes !== undefined) {
+      await noteDocumentStore.replaceText(
+        worldNoteRef(ids.publicNoteId),
+        edit.changes.notes
+      );
+    }
+    if (edit.changes.gmNotes !== undefined) {
+      await noteDocumentStore.replaceText(
+        worldNoteRef(ids.gmNoteId),
+        edit.changes.gmNotes
+      );
+    }
+  }
 }
