@@ -9,11 +9,13 @@ import { getSupabaseClient } from "config/supabase.config";
 vi.mock("config/supabase.config");
 
 // Seam under test: the playset plot steps API functions' public
-// outcomes (#367). The supabase client is the boundary: a step with
-// no title is refused before the client is even asked for, so no
-// database call is made; a sound step is inserted as given; a
-// reorder naming fewer ids than the playset holds fails before any
-// write, so no step moves.
+// outcomes (#367, #684). The supabase client is the boundary: a step
+// with no title is refused before the client is even asked for, so no
+// database call is made; a sound step is inserted as given; a reorder
+// sends every ordered id to the one database call (#684), and a
+// database error rejects. The all-or-nothing guarantee and the
+// every-step validation live in the database function
+// (reorder_playset_plot_steps, #684), proven by the live tests.
 const createdRow = {
   id: "step-1",
   playset_id: "playset-1",
@@ -29,8 +31,8 @@ const createdRow = {
 const state = {
   insertedInto: [] as string[],
   payloads: [] as Record<string, unknown>[],
-  updatedPayloads: [] as Record<string, unknown>[],
-  foundIds: [] as string[],
+  rpcCalls: [] as { fn: string; args: Record<string, unknown> }[],
+  rpcError: null as { message: string } | null,
 };
 
 const mockedGetSupabaseClient = vi.mocked(getSupabaseClient);
@@ -38,8 +40,8 @@ const mockedGetSupabaseClient = vi.mocked(getSupabaseClient);
 beforeEach(() => {
   state.insertedInto = [];
   state.payloads = [];
-  state.updatedPayloads = [];
-  state.foundIds = [];
+  state.rpcCalls = [];
+  state.rpcError = null;
   vi.clearAllMocks();
   mockedGetSupabaseClient.mockReturnValue({
     from: (table: string) => ({
@@ -52,36 +54,11 @@ beforeEach(() => {
           },
         }),
       }),
-      select: () => ({
-        // The read chain is thenable, as the real builder is: a
-        // reorder reads every step id the playset holds straight
-        // after the eq.
-        eq: () => ({
-          in: async () => ({
-            data: state.foundIds.map((id) => ({ id })),
-            error: null,
-          }),
-          then: (
-            onFulfilled: (value: unknown) => unknown,
-            onRejected?: (reason: unknown) => unknown
-          ) =>
-            Promise.resolve({
-              data: state.foundIds.map((id) => ({ id })),
-              error: null,
-            }).then(onFulfilled, onRejected),
-        }),
-      }),
-      update: (payload: Record<string, unknown>) => ({
-        eq: () => ({
-          eq: () => ({
-            select: async () => {
-              state.updatedPayloads.push(payload);
-              return { data: [{ id: "step-x" }], error: null };
-            },
-          }),
-        }),
-      }),
     }),
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      state.rpcCalls.push({ fn, args });
+      return { data: null, error: state.rpcError };
+    },
   } as unknown as ReturnType<typeof getSupabaseClient>);
 });
 
@@ -118,11 +95,25 @@ describe("playset plot steps API", () => {
     ]);
   });
 
-  it("refuses a reorder that does not name every step, writing nothing", async () => {
-    // The playset holds three steps; a subset reorder would leave
-    // the unnamed step standing where it was while its neighbours
-    // renumber around it, so it is refused before anything moves.
-    state.foundIds = ["step-1", "step-2", "step-3"];
+  it("sends every ordered id to the one reorder call", async () => {
+    await reorderPlaysetPlotSteps({
+      playsetId: "playset-1",
+      orderedPlotStepIds: ["step-3", "step-1", "step-2"],
+    });
+
+    expect(state.rpcCalls).toEqual([
+      {
+        fn: "reorder_playset_plot_steps",
+        args: {
+          p_playset_id: "playset-1",
+          p_ordered_ids: ["step-3", "step-1", "step-2"],
+        },
+      },
+    ]);
+  });
+
+  it("rejects when the database refuses the reorder", async () => {
+    state.rpcError = { message: "a reorder must name every plot step exactly once" };
 
     await expect(
       reorderPlaysetPlotSteps({
@@ -130,40 +121,5 @@ describe("playset plot steps API", () => {
         orderedPlotStepIds: ["step-3", "step-1"],
       })
     ).rejects.toThrow(/reorder/i);
-    await expect(
-      reorderPlaysetPlotSteps({
-        playsetId: "playset-1",
-        orderedPlotStepIds: [],
-      })
-    ).rejects.toThrow(/reorder/i);
-    await expect(
-      reorderPlaysetPlotSteps({
-        playsetId: "playset-1",
-        orderedPlotStepIds: ["step-3", "step-1", "step-x"],
-      })
-    ).rejects.toThrow(/reorder/i);
-    await expect(
-      reorderPlaysetPlotSteps({
-        playsetId: "playset-1",
-        orderedPlotStepIds: ["step-1", "step-1", "step-2"],
-      })
-    ).rejects.toThrow(/reorder/i);
-
-    expect(state.updatedPayloads).toEqual([]);
-  });
-
-  it("sets each step's sort order from its place in the given order", async () => {
-    state.foundIds = ["step-1", "step-2", "step-3"];
-
-    await reorderPlaysetPlotSteps({
-      playsetId: "playset-1",
-      orderedPlotStepIds: ["step-3", "step-1", "step-2"],
-    });
-
-    expect(state.updatedPayloads).toEqual([
-      { sort_order: 0 },
-      { sort_order: 1 },
-      { sort_order: 2 },
-    ]);
   });
 });

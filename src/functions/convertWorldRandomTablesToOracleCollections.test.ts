@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { Datasworn } from "@datasworn-community/core";
 import type { WorldRandomTableRow } from "api-calls/world/worldRandomTables";
+import { resolveOracleRoll } from "stores/appState/rollers/resolveOracleRoll";
 import { convertWorldRandomTablesToOracleCollections } from "./convertWorldRandomTablesToOracleCollections";
 
 function table(
@@ -119,5 +121,79 @@ describe("convertWorldRandomTablesToOracleCollections (#369)", () => {
     expect(
       convertWorldRandomTablesToOracleCollections("world-1", "Ember Coast", []),
     ).toEqual({});
+  });
+
+  it("rolls the stored die against the stored ranges when they leave a gap (#685)", () => {
+    const collections = convertWorldRandomTablesToOracleCollections(
+      "world-1",
+      "Ember Coast",
+      [
+        table({
+          die_size: 10,
+          rows: [
+            { low: 1, high: 4, result: "Calm" },
+            { low: 7, high: 10, result: "Storm" },
+          ],
+        }),
+      ],
+    );
+
+    const oracle = Object.values(
+      Object.values(collections)[0].contents ?? {},
+    )[0] as unknown as {
+      dice: string;
+      rows: { roll: { min: number; max: number }; text: string }[];
+    };
+    // Not a d8 rebuilt from the chances: the stored d10, and the stored
+    // ranges with their gap, so faces 5-6 match no row.
+    expect(oracle.dice).toBe("1d10");
+    expect(
+      oracle.rows.map((row) => [row.roll.min, row.roll.max, row.text]),
+    ).toEqual([
+      [1, 4, "Calm"],
+      [7, 10, "Storm"],
+    ]);
+  });
+
+  it("a roll that lands in a gap gives no row rather than another row's result (#685)", async () => {
+    const collections = convertWorldRandomTablesToOracleCollections(
+      "world-1",
+      "Ember Coast",
+      [
+        table({
+          die_size: 10,
+          rows: [
+            { low: 1, high: 4, result: "Calm" },
+            { low: 7, high: 10, result: "Storm" },
+          ],
+        }),
+      ],
+    );
+    const oracle = Object.values(
+      Object.values(collections)[0].contents ?? {},
+    )[0] as unknown as Datasworn.OracleRollable;
+
+    const asked: string[] = [];
+    const gapRoll = await resolveOracleRoll(
+      oracle,
+      {
+        rollExpression: (expression: string) => {
+          asked.push(expression);
+          return Promise.resolve(5);
+        },
+      },
+      { characterId: null, uid: "u1", gmsOnly: false },
+    );
+    // The roll uses the stored die, and a 5 lands in the gap: no row.
+    expect(asked).toEqual(["1d10"]);
+    expect(gapRoll).toBeUndefined();
+
+    const hitRoll = await resolveOracleRoll(
+      oracle,
+      { rollExpression: () => Promise.resolve(3) },
+      { characterId: null, uid: "u1", gmsOnly: false },
+    );
+    expect(hitRoll?.roll).toBe(3);
+    expect(hitRoll?.result).toBe("Calm");
   });
 });
