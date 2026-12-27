@@ -81,6 +81,7 @@ line per harness, what the setup session checked from inside the harness's shell
 <!-- Rules that apply only to this project, each naming the incident that
 caused it. General rules go to the master copy instead. -->
 
+- Probe paid runs preflight first (#674, #676): file a paid-run decision for the builder probe only after `node supabase/functions/builder/probe.ts --preflight` has passed on the same environment file the paid run will use, and put the command in a script file under `.work/`, not a pasted line. #674's pasted command broke across two lines and lost the endpoint settings, so the run never reached the model; #676 reached the provider only to be answered 429 (rate limited). The preflight's one minimal call proves both before an approval is spent.
 - Every spec that adds or changes screens ends with a journey ticket
   (retro of #250, bug #699): a last ticket, before the ship PR, that
   extends the journey spec in `e2e/` (`e2e/gm-journey.spec.ts`) through
