@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./test";
 import {
   adminClient,
   createPerson,
@@ -111,6 +111,7 @@ test.describe("playset plot steps", () => {
     await expect(page.getByText("Only Miri knows the vault key.")).toBeVisible();
 
     const yOf = async (title: string) => {
+      // eslint-disable-next-line no-restricted-syntax -- headings are asserted visible above and the list is static while read
       const box = await page
         .getByRole("heading", { name: title, exact: true })
         .boundingBox();

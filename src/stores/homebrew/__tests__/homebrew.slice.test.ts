@@ -83,7 +83,7 @@ describe("homebrew listener teardown", () => {
   it("keeps a mounted expansion and its rules after listener cleanup", async () => {
     const state = createTestState();
     state.rules.baseRuleset = baseRuleset as never;
-    state.rules.activeRulesetId = "classic";
+    state.rules.loadedRulesetId = "classic";
     state.rules.rebuildRules();
 
     const unsubscribe = state.homebrew.subscribeToHomebrewContent([

@@ -68,58 +68,58 @@ export function PartyPanel() {
       ) : (
         <Box sx={{ overflowY: "auto", minHeight: 0, flexGrow: 1 }}>
           <Table size={"small"} aria-label={"Party stats"}>
-          <TableHead>
-            <TableRow>
-              <TableCell sx={{ py: 0.75, px: 1 }}>Character</TableCell>
-              {columns.map((column) => (
-                <TableCell
-                  key={column.key}
-                  align={"center"}
-                  sx={{ py: 0.75, px: 0.75 }}
-                >
-                  {column.label}
-                </TableCell>
-              ))}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {party.map((character) => (
-              <TableRow key={character.id}>
-                <TableCell
-                  component={"th"}
-                  scope={"row"}
-                  sx={{ py: 0.75, px: 1, fontWeight: 600 }}
-                >
-                  {character.name}
-                </TableCell>
-                {columns.map((column) => {
-                  const value = character.stats[column.key] ?? 0;
-                  const isHighest =
-                    holders.get(column.key)?.has(character.id) ?? false;
-                  return (
-                    <TableCell
-                      key={column.key}
-                      align={"center"}
-                      data-testid={`party-cell-${character.id}-${column.key}`}
-                      data-highest={isHighest ? "true" : undefined}
-                      sx={[
-                        { py: 0.75, px: 0.75 },
-                        isHighest
-                          ? (theme) => ({
-                              backgroundColor: theme.palette.primary.main,
-                              color: theme.palette.primary.contrastText,
-                              fontWeight: 700,
-                            })
-                          : {},
-                      ]}
-                    >
-                      {value}
-                    </TableCell>
-                  );
-                })}
+            <TableHead>
+              <TableRow>
+                <TableCell sx={{ py: 0.75, px: 1 }}>Character</TableCell>
+                {columns.map((column) => (
+                  <TableCell
+                    key={column.key}
+                    align={"center"}
+                    sx={{ py: 0.75, px: 0.75 }}
+                  >
+                    {column.label}
+                  </TableCell>
+                ))}
               </TableRow>
-            ))}
-          </TableBody>
+            </TableHead>
+            <TableBody>
+              {party.map((character) => (
+                <TableRow key={character.id}>
+                  <TableCell
+                    component={"th"}
+                    scope={"row"}
+                    sx={{ py: 0.75, px: 1, fontWeight: 600 }}
+                  >
+                    {character.name}
+                  </TableCell>
+                  {columns.map((column) => {
+                    const value = character.stats[column.key] ?? 0;
+                    const isHighest =
+                      holders.get(column.key)?.has(character.id) ?? false;
+                    return (
+                      <TableCell
+                        key={column.key}
+                        align={"center"}
+                        data-testid={`party-cell-${character.id}-${column.key}`}
+                        data-highest={isHighest ? "true" : undefined}
+                        sx={[
+                          { py: 0.75, px: 0.75 },
+                          isHighest
+                            ? (theme) => ({
+                                backgroundColor: theme.palette.primary.main,
+                                color: theme.palette.primary.contrastText,
+                                fontWeight: 700,
+                              })
+                            : {},
+                        ]}
+                      >
+                        {value}
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
+              ))}
+            </TableBody>
           </Table>
         </Box>
       )}

@@ -36,7 +36,7 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
   const allAssetGroups = useStore(
     (store) => store.rules.assetMaps.assetCollectionMap
   );
-  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
   const baseRuleset = useStore((store) => store.rules.baseRuleset);
   const currentCampaign = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign
@@ -66,7 +66,7 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
         contentFilter,
         contentFilterPresetSource(
           pickerCampaign?.rulesetId,
-          activeRulesetId,
+          loadedRulesetId,
           baseRuleset
         )
       ),
@@ -74,7 +74,7 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
       allAssetGroups,
       contentFilter,
       pickerCampaign?.rulesetId,
-      activeRulesetId,
+      loadedRulesetId,
       baseRuleset,
     ]
   );

@@ -202,7 +202,7 @@ export function resolveRules({
     tree,
     progressTracks: settingFor(
       rulesetSourceFromRules({
-        activeRulesetId: ruleset._id,
+        loadedRulesetId: ruleset._id,
         baseRuleset: ruleset,
         rulesetSettings: settings,
       }),

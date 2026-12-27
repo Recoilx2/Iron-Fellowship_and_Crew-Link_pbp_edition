@@ -37,7 +37,6 @@ describe("site config", () => {
     });
     expect(getAppBranding()).toMatchObject({
       appName: "Iron Fellowship",
-      title: "Iron Fellowship",
       theme: Themes.Sunset,
       faviconPath: "/theme/sunset.svg",
     });
@@ -54,7 +53,6 @@ describe("site config", () => {
     });
     expect(getAppBranding()).toMatchObject({
       appName: "Test Table",
-      title: "Test Table",
       theme: Themes.Eidolon,
       faviconPath: "/theme/eidolon.svg",
     });

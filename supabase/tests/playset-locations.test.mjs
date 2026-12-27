@@ -25,6 +25,23 @@ const locationsFile = () => {
 
 const text = () => readFileSync(join(dir, locationsFile()), "utf8");
 
+// The playset-change guard (#684, spec #264) lives in its own later
+// migration, mirroring the NPC (#364) and lore (#365) guards.
+const immutableFile = () => {
+  const files = readdirSync(dir).filter((f) =>
+    f.endsWith("_playset_location_playset_immutable.sql")
+  );
+  assert.equal(
+    files.length,
+    1,
+    "expected one *_playset_location_playset_immutable.sql migration (#684)"
+  );
+  return files[0];
+};
+
+const immutableText = () =>
+  readFileSync(join(dir, immutableFile()), "utf8");
+
 describe("playset locations migration (#363)", () => {
   it("follows the <UTC timestamp>_<short-name>.sql convention", () => {
     assert.match(locationsFile(), /^\d{14}_playset_locations\.sql$/);
@@ -122,5 +139,43 @@ describe("playset locations migration (#363)", () => {
       "policies do not gate on the playset's creator"
     );
     assert.ok(!/\bTO\s+anon\b/i.test(sql), "signed-out callers are granted access");
+  });
+});
+
+describe("playset location playset-change guard (#684)", () => {
+  it("follows the <UTC timestamp>_<short-name>.sql convention and sorts after the locations table", () => {
+    assert.match(
+      immutableFile(),
+      /^\d{14}_playset_location_playset_immutable\.sql$/
+    );
+    const stamp = immutableFile().slice(0, 14);
+    assert.ok(
+      stamp > locationsFile().slice(0, 14),
+      `${immutableFile()} would run before the locations table it guards`
+    );
+  });
+
+  it("refuses moving a location to another playset, as the NPC and lore guards do", () => {
+    const sql = immutableText();
+    assert.match(
+      sql,
+      /CREATE OR REPLACE FUNCTION private\.reject_playset_location_playset_change\(\)/i,
+      "no guard function refuses a location playset change"
+    );
+    assert.match(
+      sql,
+      /OLD\.playset_id IS DISTINCT FROM NEW\.playset_id/i,
+      "the guard does not compare the old and new playset ids"
+    );
+    assert.match(
+      sql,
+      /CREATE TRIGGER\s+playset_locations_playset_immutable/i,
+      "no trigger refuses moving a location to another playset"
+    );
+    assert.match(
+      sql,
+      /BEFORE UPDATE OF playset_id ON public\.playset_locations/i,
+      "the trigger does not fire on playset_id updates"
+    );
   });
 });

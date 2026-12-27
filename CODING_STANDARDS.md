@@ -20,7 +20,13 @@ missed; new rules go in the section below.
 - No bare `console.*` in `supabase/functions/**`; use `logServerError` from `supabase/functions/_shared/ai/log.ts`, which sanitizes and mints a reference (ESLint `no-restricted-syntax`; incident: ticket #183).
 - TypeScript `strict` mode, for app code (`tsconfig.json`) and browser tests (`tsconfig.e2e.json`).
 - ESLint `eslint:recommended`, `@typescript-eslint/recommended`, `react/recommended` and `react-hooks/recommended`, with zero warnings allowed (`--max-warnings 0`).
+- No runtime import cycle including a file under `src/api-calls/**` or `src/stores/**` (node test `supabase/tests/import-cycles.test.mjs` parses non-test `src` with the `typescript` package, skips type-only imports and fails on strongly connected groups touching the data layer or stores; incident: PR #471, ticket #469, 2026-12-09, shipped a world-mapping/Note-document cycle to prod, removed by #474).
 
 ## Project rules
 
 <!-- - <rule> (incident: <ticket or PR>, <date>) -->
+- A browser spec that reloads or opens a second page after editing a note first waits for the saved copy with `waitForSavedNoteText` in `e2e/fixtures.ts` (incident: PR #467 review, 2026-12-12).
+- Copying an existing helper or block verbatim (or nearly) is Important, not advisory: cite the original and reuse it (incident: spec #247, #525).
+- A new or changed database query filter is proven by a live test against the stack (a `*.live.test.ts` case), not only by a mocked client (incident: PR #514 round 2, 2026-12-13).
+- A change that removes a start-up or site-wide source of state names every reader in its PR, with the loader that now feeds each reader and the test that drives it through its route (incident: #296 removed the start-up ruleset load and the home and character card pages of #522 went quietly wrong, 2026-12-16).
+- A ticket that copies, imports or applies data into rows a screen reads is proved by a Playwright test that opens that screen as the role that sees it and asserts the visible value; reading the row back through the API does not count (incident: #700, #678, 2026-12-26).

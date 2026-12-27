@@ -36,11 +36,6 @@ export function listenToNoteContent(
   onError: (error: any) => void,
   isGM = false
 ): PlainUnsubscribe {
-  if (!isCharacterNote && !campaignId) {
-    onError("A campaign ID or a character note is required.");
-    return () => {};
-  }
-  const client = getSupabaseClient();
   const onRows = (rows: Array<{ content: string | null }>) => {
     const row = rows[0];
     if (row?.content) {
@@ -54,6 +49,7 @@ export function listenToNoteContent(
     }
   };
   if (isCharacterNote) {
+    const client = getSupabaseClient();
     return listenToRows<CharacterNoteContentRow>({
       client,
       channelName: constructCharacterNoteContentChannelName(noteId),
@@ -85,6 +81,7 @@ export function listenToNoteContent(
     onError("A campaign ID or a character note is required.");
     return () => {};
   }
+  const client = getSupabaseClient();
   return listenToRows<CampaignNoteContentRow>({
     client,
     channelName: constructCampaignNoteContentChannelName(noteId),

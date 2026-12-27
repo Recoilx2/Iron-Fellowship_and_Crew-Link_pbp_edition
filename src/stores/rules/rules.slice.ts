@@ -63,7 +63,7 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
         return;
       }
       set((store) => {
-        store.rules.activeRulesetId = id;
+        store.rules.loadedRulesetId = id;
         store.rules.baseRuleset = loaded.package;
         store.rules.rulesetSettings = { ...loaded.settings };
         store.rules.rulesetLoadError = undefined;
@@ -176,6 +176,7 @@ export const createRulesSlice: CreateSliceType<RulesSlice> = (
       IdParser.tree = resolved.tree;
 
       set((store) => {
+        store.rules.expansionPackages = expansions.map((e) => e.package);
         store.rules.progressTracks = resolved.progressTracks;
         store.rules.oracleMaps = resolved.oracleMaps;
         store.rules.rootOracleCollectionIds = resolved.rootOracleCollectionIds;

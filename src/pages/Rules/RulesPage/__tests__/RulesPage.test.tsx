@@ -52,7 +52,7 @@ function buildState(
     undefined as never
   );
   state.rules.baseRuleset = ruleset;
-  state.rules.activeRulesetId = ruleset._id;
+  state.rules.loadedRulesetId = ruleset._id;
   state.rules.expansionIds = [];
   state.rules.rebuildRules();
 

@@ -4,9 +4,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * One realtime channel per canonical broadcast topic per client (spec #205).
  *
  * Database triggers publish to the exact canonical topic —
- * `campaign-shared:<id>:<family>`, `campaign-gm:<id>:<family>` and
- * `channel-shared:<id>` — with no canonical-to-suffixed fan-out, so a
- * listener must join that exact name. supabase-js `channel()` creates-or-
+ * `campaign-shared:<id>:<family>`, `campaign-gm:<id>:<family>`,
+ * `ruleset:<id>` and `channel-shared:<id>` — with no
+ * canonical-to-suffixed fan-out, so a listener must join that exact
+ * name. supabase-js `channel()` creates-or-
  * reuses by topic, and callers cannot add `.on()` handlers after subscribe,
  * so separate listeners for the same topic share ONE channel here. A single
  * wildcard broadcast handler fans messages out to every subscriber, and
@@ -197,13 +198,6 @@ function trackRemoval(
 }
 
 /**
- * Opens a fresh channel for a record whose previous channel's removal has
- * settled and which gained subscribers again in the meantime. If
- * client.channel() still returns the removed object (its removal timed out
- * without teardown), removal is retried a bounded number of times before
- * the failure is announced, mirroring retry()'s contract.
- */
-/**
  * Deletes the record from the registry once its removal has settled and
  * nobody is listening, removing a replacement channel a retry may have
  * opened in the meantime.
@@ -225,6 +219,13 @@ function disposeRecord(
   }
 }
 
+/**
+ * Opens a fresh channel for a record whose previous channel's removal has
+ * settled and which gained subscribers again in the meantime. If
+ * client.channel() still returns the removed object (its removal timed out
+ * without teardown), removal is retried a bounded number of times before
+ * the failure is announced, mirroring retry()'s contract.
+ */
 function reopenAfterRemoval(
   client: SupabaseClient,
   record: SharedBroadcastChannel,

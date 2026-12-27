@@ -1,4 +1,5 @@
 import { logError } from "functions/errorReference";
+import { isRecord } from "functions/isRecord";
 import { Themes } from "providers/ThemeProvider/themes/theme.types";
 
 /**
@@ -23,10 +24,6 @@ let currentSiteConfig: SiteConfig = { ...DEFAULT_SITE_CONFIG };
 
 export function getSiteConfig(): SiteConfig {
   return currentSiteConfig;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 const THEME_VALUES: string[] = Object.values(Themes);

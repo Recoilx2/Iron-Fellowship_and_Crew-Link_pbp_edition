@@ -11,12 +11,6 @@ import { shrinkImageFile } from "api-calls/storage/shrinkImage";
 
 export const PORTRAITS_BUCKET = "portraits";
 
-// Selection cap for the portrait pickers. Large images are shrunk in the
-// browser before upload (see shrinkImage.ts); this only stops files no
-// browser should be asked to decode.
-export const MAX_PORTRAIT_SELECTION_BYTES = 10 * 1024 * 1024;
-export const MAX_PORTRAIT_SELECTION_LABEL = "10 MB";
-
 export function portraitFilePath(
   uid: string,
   characterId: string,

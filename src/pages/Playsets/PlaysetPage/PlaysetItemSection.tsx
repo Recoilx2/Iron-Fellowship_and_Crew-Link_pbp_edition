@@ -156,7 +156,9 @@ export function PlaysetItemSection<View>(props: {
   /** e.g. "location" / "NPC" — names the item in the delete prompt and button. */
   noun: string;
   logTag: string;
-  /** The delete prompt's words, when the kind has no GM details, notes or images to lose. */
+  /** The delete prompt's words, when the shared default would name
+   * what the kind does not have (lore has notes and images but no GM
+   * details). */
   deleteDescription?: string;
   listItems: (params: { playsetId: string }) => Promise<View[]>;
   deleteItem: (view: View) => Promise<void>;

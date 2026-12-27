@@ -107,7 +107,20 @@ export function selectFilteredOracleMaps(
       const shownRows = rollable.rows.filter((row) =>
         shown(row as ContentFilterItem),
       );
+      // A row is rollable only with a valid roll range; a table whose
+      // shown rows all lack one can never give a result, so it is
+      // hidden like a table whose rows are all hidden (#681). A table
+      // that never had a rollable row (table_shared_text and kin) is
+      // left alone: it was never rollable through this path.
+      const hadRollableRows = rollable.rows.some(
+        (row) => row.roll && row.roll.max >= row.roll.min,
+      );
+      const shownRollableRows = shownRows.filter(
+        (row) => row.roll && row.roll.max >= row.roll.min,
+      );
       if (shownRows.length === 0) {
+        result = undefined;
+      } else if (hadRollableRows && shownRollableRows.length === 0) {
         result = undefined;
       } else if (shownRows.length === rollable.rows.length) {
         result = rollable;

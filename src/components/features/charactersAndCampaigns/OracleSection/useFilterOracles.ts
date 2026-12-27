@@ -120,7 +120,7 @@ export function useFilterOracles() {
   const campaignRulesetId = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
   );
-  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
+  const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
   const baseRuleset = useStore((store) => store.rules.baseRuleset);
   const isReferenceMode = useReferenceMode();
 
@@ -146,7 +146,7 @@ export function useFilterOracles() {
             contentFilter,
             contentFilterPresetSource(
               campaignRulesetId,
-              activeRulesetId,
+              loadedRulesetId,
               baseRuleset,
             ),
           ),
@@ -156,7 +156,7 @@ export function useFilterOracles() {
       allOracles,
       contentFilter,
       campaignRulesetId,
-      activeRulesetId,
+      loadedRulesetId,
       baseRuleset,
     ],
   );

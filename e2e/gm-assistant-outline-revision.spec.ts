@@ -1,7 +1,4 @@
-import { test, expect } from "@playwright/test";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
-import * as Y from "yjs";
-import { TiptapTransformer } from "@hocuspocus/transformer";
+import { test, expect } from "./test";
 import {
   campaignUrl,
   createCampaignAs,
@@ -9,8 +6,10 @@ import {
   deleteCampaignAsAdmin,
   deletePerson,
   joinCampaignAs,
+  resolveEnvFile,
   signInAs,
   stackConfig,
+  waitForSavedNoteText,
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
@@ -45,48 +44,6 @@ const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4012);
 const TEST_API_KEY = "sk-e2e-gm-assistant-revision-key-001";
 const ORIGINAL = `E2E original plan ${Date.now()} the bell rings twice`;
 const PROPOSED = "E2E revised plan: the bell cracks in act one.";
-
-function resolveEnvFile(value: string): string {
-  if (isAbsolute(value)) {
-    return value;
-  }
-  return resolve(dirname(__dirname), "supabase", basename(value));
-}
-
-function inlineText(node: unknown): string {
-  if (Array.isArray(node)) {
-    return node.map(inlineText).join("");
-  }
-  if (node && typeof node === "object") {
-    const record = node as { text?: unknown; content?: unknown };
-    if (typeof record.text === "string") {
-      return record.text;
-    }
-    if (Array.isArray(record.content)) {
-      return inlineText(record.content);
-    }
-  }
-  return "";
-}
-
-// The editor binds its content to the TipTap `default` fragment (the
-// collaboration extension's default field); fixtures that seed bytes by
-// hand use the plain `body` text instead. Read the fragment first, then
-// the body, mirroring src/api-calls/assistant/outlineText.ts (kept local
-// because the browser runner does not resolve the repo's src aliases).
-function outlineBytesToText(content: string): string {
-  const doc = new Y.Doc();
-  Y.applyUpdate(doc, new Uint8Array(Buffer.from(content, "base64")));
-  const json = TiptapTransformer.fromYdoc(doc, "default") as {
-    content?: unknown;
-  };
-  const blocks = Array.isArray(json.content) ? json.content : [];
-  const tipTap = blocks.map(inlineText).join("\n");
-  if (tipTap.trim().length > 0) {
-    return tipTap;
-  }
-  return doc.getText("body").toString();
-}
 
 test.describe("outline revisions", () => {
   let config: StackConfig;
@@ -167,26 +124,6 @@ test.describe("outline revisions", () => {
     return id as string;
   }
 
-  async function outlineContents(): Promise<string | null> {
-    const id = await outlineId();
-    const { data, error } = await gm.client
-      .from("campaign_note_contents")
-      .select("content")
-      .eq("note_id", id);
-    expect(error).toBeNull();
-    const content = (data?.[0] as { content?: unknown } | undefined)?.content;
-    if (typeof content !== "string") {
-      return null;
-    }
-    // The editor normalizes the document on bind (empty blocks around
-    // the text), so compare the non-blank lines: a duplicated merge of
-    // old and new text still fails the match, but editor padding does not.
-    return outlineBytesToText(content)
-      .split("\n")
-      .filter((line) => line.trim().length > 0)
-      .join("\n");
-  }
-
   async function openOutlineTab(page: Parameters<typeof signInAs>[0]) {
     await expect(
       page.getByRole("button", { name: "Assistant", exact: true })
@@ -223,9 +160,8 @@ test.describe("outline revisions", () => {
 
       // Wait until the typed text reaches the contents row before
       // revising, so the preview's "current" side is exact.
-      await expect
-        .poll(() => outlineContents(), { timeout: 30000 })
-        .toBe(ORIGINAL);
+      const outlineRef = { kind: "campaign" as const, id: await outlineId() };
+      await waitForSavedNoteText(gm.client, outlineRef, ORIGINAL);
 
       // An explicit revision action sends the instruction in
       // outline-revision mode; the reply previews both versions.
@@ -253,14 +189,14 @@ test.describe("outline revisions", () => {
       await expect(
         gmPage.getByText("Replace the outline?")
       ).toBeVisible();
-      expect(await outlineContents()).toBe(ORIGINAL);
+      // Applying has not happened yet: the saved copy is still the
+      // original until "Confirm replace" is pressed.
+      await waitForSavedNoteText(gm.client, outlineRef, ORIGINAL);
       await gmPage.getByRole("button", { name: "Confirm replace" }).click();
       await expect(gmPage.getByText("Applied.")).toBeVisible();
       // The Apply goes through the note server, so the open editor shows
       // it live and the row follows once the server persists it.
-      await expect
-        .poll(() => outlineContents(), { timeout: 30000 })
-        .toBe(PROPOSED);
+      await waitForSavedNoteText(gm.client, outlineRef, PROPOSED);
       await expect(
         gmPage.getByRole("textbox", { name: "Note text" })
       ).toContainText(PROPOSED);
@@ -288,9 +224,7 @@ test.describe("outline revisions", () => {
         gmPage.getByRole("textbox", { name: "Note text" })
       ).toContainText(ORIGINAL);
       // Same as after Apply: the row follows once the server persists.
-      await expect
-        .poll(() => outlineContents(), { timeout: 30000 })
-        .toBe(ORIGINAL);
+      await waitForSavedNoteText(gm.client, outlineRef, ORIGINAL);
       const { data: kept, error: keptError } = await gm.client
         .from("assistant_outline_versions")
         .select("id")

@@ -22,7 +22,7 @@ import {
   CHARACTER_NOTE_CONTENTS_TABLE,
 } from "./_getRef";
 import { listenToNoteContent } from "./listenToNoteContent";
-import { decodeNoteContent, encodeNoteContent } from "./noteContent";
+import { encodeNoteContent, worldDescriptionSeedBytes } from "./noteContent";
 import {
   appendNoteTextInDoc,
   decodeNoteBytes,
@@ -36,6 +36,11 @@ import {
 } from "api-calls/world/worldNotes";
 import { listenToWorld } from "api-calls/world/listenToWorld";
 import { PLAYSET_NOTE_CONTENTS_TABLE } from "api-calls/playsets/_getRef";
+
+// The world description seed helper lives in the `noteContent` leaf
+// (ticket #474, breaking the mapping/module import cycle); re-exported
+// here so the module's existing importers keep working.
+export { worldDescriptionSeedBytes };
 
 /**
  * The Note document module (ticket #425): the one place in the browser
@@ -359,27 +364,7 @@ const CONTENTS_TABLE_BY_KIND: Partial<Record<NoteKind, string>> = {
 };
 
 function decodeSavedContent(content: string | null): Uint8Array | null {
-  if (!content) {
-    return null;
-  }
-  try {
-    return decodeNoteContent(content);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The seed bytes for a world row's saved description (ticket #469): the
- * world row carries the description's saved copy as base64, and this
- * module is the one place that decodes that column, so the world row
- * mapping hands its saved description here instead of decoding it
- * itself. A missing or undecodable saved copy seeds nothing.
- */
-export function worldDescriptionSeedBytes(
-  savedDescription: string | null
-): Uint8Array | undefined {
-  return decodeSavedContent(savedDescription) ?? undefined;
+  return worldDescriptionSeedBytes(content) ?? null;
 }
 
 /**

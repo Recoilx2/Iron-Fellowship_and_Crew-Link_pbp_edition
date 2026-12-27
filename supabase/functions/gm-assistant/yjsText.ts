@@ -3,7 +3,7 @@
  * stored as base64 Yjs updates — the note server's format, beside each
  * note row — and this module decodes those bytes to plain text. The
  * browser has its own TipTap-faithful decoder for previews and editing
- * (`src/api-calls/assistant/outlineText.ts`); the server side must stay
+ * (`src/api-calls/notes/noteText.ts`); the server side must stay
  * dependency-free (it runs in the Edge Runtime with web-standard APIs
  * only), so this scanner is the server's single decoder of that format.
  *

@@ -3,6 +3,7 @@ import {
   settingFor,
   type RulesetSettingsSource,
 } from "config/rulesetSettings";
+import { cappedActionTotal } from "functions/cappedActionTotal";
 import { ROLL_RESULT } from "types/DieRolls.type";
 
 /**
@@ -49,11 +50,14 @@ export function scoreStatRoll(
     matchedNegativeMomentum = true;
   }
 
-  const total = Math.min(
-    settingFor(ruleset, "actionTotalCap"),
-    (matchedNegativeMomentum ? 0 : action) +
-      (input.modifier ?? 0) +
-      (input.adds ?? 0),
+  const { total } = cappedActionTotal(
+    {
+      action,
+      modifier: input.modifier,
+      adds: input.adds,
+      matchedNegativeMomentum,
+    },
+    ruleset,
   );
 
   let result: ROLL_RESULT = ROLL_RESULT.WEAK_HIT;

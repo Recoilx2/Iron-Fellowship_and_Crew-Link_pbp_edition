@@ -9,11 +9,11 @@ import {
 } from "types/DieRolls.type";
 import { getRollResultLabel } from "./getRollResultLabel";
 import { formatActionTotal } from "./formatActionTotal";
+import { cappedActionTotal } from "functions/cappedActionTotal";
 import { TrackTypes } from "types/Track.type";
 import { LEGACY_TrackTypes } from "types/LegacyTrack.type";
 import {
   getCurrentRuleset,
-  settingFor,
   type RulesetSettingsSource,
 } from "config/rulesetSettings";
 
@@ -101,7 +101,8 @@ interface StatRollContents {
  * `actionTotalCap` setting -- the current ruleset's by default (10 for the
  * shipped games) -- so the copied text reads the current ruleset's cap, the
  * one `scoreStatRoll` scores with. A roll made under an earlier cap re-caps
- * at the current one when copied.
+ * at the current one when copied. An action die cancelled by matched
+ * negative momentum counts as 0, as scored.
  */
 export function extractStatRollContents(
   roll: StatRoll,
@@ -110,14 +111,17 @@ export function extractStatRollContents(
   const title = roll.moveName
     ? `${roll.moveName} (${roll.rollLabel})`
     : roll.rollLabel;
-  let actionContents = roll.action + "";
+  const { rawTotal, actionTotalCap } = cappedActionTotal(roll, ruleset);
+  // The scored action die: the raw total without modifier/adds -- 0 when
+  // matched negative momentum cancelled the rolled die.
+  const scoredAction =
+    rawTotal - (roll.modifier ?? 0) - (roll.adds ?? 0);
+  let actionContents = scoredAction + "";
   if (roll.modifier || roll.adds) {
-    const rollTotal = roll.action + (roll.modifier ?? 0) + (roll.adds ?? 0);
-    const actionTotalCap = settingFor(ruleset, "actionTotalCap");
     actionContents +=
       (roll.modifier ? ` + ${roll.modifier}` : "") +
       (roll.adds ? ` + ${roll.adds}` : "") +
-      ` = ${formatActionTotal(rollTotal, actionTotalCap)}`;
+      ` = ${formatActionTotal(rawTotal, actionTotalCap)}`;
   }
   const challengeContents = `${roll.challenge1}, ${roll.challenge2}`;
 

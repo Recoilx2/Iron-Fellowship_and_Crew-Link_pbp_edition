@@ -148,42 +148,25 @@ export const deletePlaysetPlotStep = createApiFunction<
  * Sets each step's sort order from its place in the given order:
  * the first id gets 0, the next 1, and so on (#367). Reordering
  * keeps every step and changes only positions, so the given order
- * must name every step the playset holds, each once: every id the
- * playset holds is read before the first write, and a list that
- * omits a step, names a stranger's step or repeats one fails the
- * reorder before anything moves. The writes themselves then apply
- * in order, one row at a time. Row-level security allows the
- * writes only on the caller's own playsets.
+ * must name every step the playset holds, each once. The whole
+ * reorder runs as one database call (#684): a list that omits a
+ * step, names a stranger's step or repeats one fails before
+ * anything moves, and any error rolls back every position. Row-level
+ * security allows the write only on the caller's own playsets.
  */
 export const reorderPlaysetPlotSteps = createApiFunction<
   { playsetId: string; orderedPlotStepIds: string[] },
   void
 >(async (params) => {
   const { playsetId, orderedPlotStepIds } = params;
-  const client = getSupabaseClient();
-  const { data: held, error: readError } = await client
-    .from(PLAYSET_PLOT_STEPS_TABLE)
-    .select("id")
-    .eq("playset_id", playsetId);
-  const heldIds = new Set((held ?? []).map((row) => row.id));
-  const namesEveryStep =
-    held !== null &&
-    !readError &&
-    new Set(orderedPlotStepIds).size === orderedPlotStepIds.length &&
-    orderedPlotStepIds.length === heldIds.size &&
-    orderedPlotStepIds.every((id) => heldIds.has(id));
-  if (!namesEveryStep) {
-    throw readError ?? new Error("Failed to reorder playset plot steps.");
-  }
-  for (const [index, plotStepId] of orderedPlotStepIds.entries()) {
-    const { data: updated, error } = await client
-      .from(PLAYSET_PLOT_STEPS_TABLE)
-      .update({ sort_order: index })
-      .eq("id", plotStepId)
-      .eq("playset_id", playsetId)
-      .select("id");
-    if (error || !updated || updated.length === 0) {
-      throw error ?? new Error("Failed to reorder playset plot steps.");
+  const { error } = await getSupabaseClient().rpc(
+    "reorder_playset_plot_steps",
+    {
+      p_playset_id: playsetId,
+      p_ordered_ids: orderedPlotStepIds,
     }
+  );
+  if (error) {
+    throw error;
   }
 }, "Failed to reorder playset plot steps.");

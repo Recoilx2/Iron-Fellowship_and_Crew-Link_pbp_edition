@@ -9,7 +9,6 @@ import {
 import { decodeNoteBytes } from "api-calls/notes/noteText";
 import { getAllNotesWithContent } from "api-calls/notes/getAllNotesWithContent";
 import { fetchOutlineContentBytes } from "api-calls/assistant/outlineVersions";
-import { decodeOutlineBytes } from "api-calls/assistant/outlineText";
 import { NotesExporter } from "services/export/exporters/exportNotes";
 
 // Seams under test (ticket #426): the notes-with-content read behind the
@@ -174,7 +173,7 @@ describe("character and campaign note reads (#426)", () => {
     const bytes = await fetchOutlineContentBytes("outline-1", store);
 
     expect(bytes).not.toBeNull();
-    expect(decodeOutlineBytes(bytes as Uint8Array)).toBe("The outline text.");
+    expect(decodeNoteBytes(bytes as Uint8Array)).toBe("The outline text.");
     expect(fake.fromCalls).not.toContain("campaign_note_contents");
   });
 
