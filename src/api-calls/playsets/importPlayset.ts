@@ -12,7 +12,7 @@ import {
   PLAYSET_EXPORT_SCHEMA_VERSION,
   playsetExportImagePath,
   type PlaysetExportItemKind,
-} from "services/export/exporters/exportPlayset";
+} from "services/export/exporters/playsetFormat";
 import { createPlayset } from "./createPlayset";
 import { updatePlayset } from "./updatePlayset";
 import { createPlaysetLocation } from "./createPlaysetLocation";
@@ -88,145 +88,11 @@ export async function importPlaysetZip(params: {
       contentFilter: parsed.contentFilter,
     });
 
-    // Locations first, with no parent and no map: a parent or a hex
-    // map cell may name a location that does not have its copy yet.
-    // Once every copy exists, the parents and maps are set to name
-    // the copies.
-    const locationIds = new Map<string, string>();
-    for (const location of parsed.locations) {
-      const row = location.row;
-      const copy = await createPlaysetLocation({
-        playsetId: created.id,
-        name: row.name,
-        parentLocationId: null,
-        imageFilenames: row.image_filenames,
-        icon: row.icon,
-        sharedWithPlayers: row.shared_with_players,
-        characterBonds: row.character_bonds,
-        type: row.type,
-        fields: row.fields,
-        map: null,
-        mapRows: row.map_rows,
-        mapCols: row.map_cols,
-        mapHexSize: row.map_hex_size,
-        mapBackgroundImageFilename: row.map_background_image_filename,
-        mapBackgroundImageFit: row.map_background_image_fit,
-        mapStrokeColor: row.map_stroke_color,
-        showMap: row.show_map,
-      });
-      locationIds.set(row.id, copy.id);
-    }
-    for (const location of parsed.locations) {
-      const row = location.row;
-      if (row.parent_location_id === null && row.map === null) {
-        continue;
-      }
-      await updatePlaysetLocation({
-        locationId: locationIds.get(row.id) as string,
-        parentLocationId: row.parent_location_id
-          ? (locationIds.get(row.parent_location_id) ?? null)
-          : null,
-        map: remapLocationMap(row.map, locationIds),
-      });
-    }
-    for (const location of parsed.locations) {
-      const newId = locationIds.get(location.row.id) as string;
-      if (location.gmDetails) {
-        await setPlaysetLocationGMDetails({
-          locationId: newId,
-          fields: location.gmDetails.fields,
-          descriptor: location.gmDetails.descriptor,
-          trouble: location.gmDetails.trouble,
-          locationFeatures: location.gmDetails.location_features,
-        });
-      }
-      await writeItemNotes({
-        extras: location.extras,
-        ensure: () =>
-          ensurePlaysetLocationNotes({
-            playsetId: created.id,
-            locationId: newId,
-          }),
-      });
-      await writeItemImages(created.id, newId, location.extras);
-    }
-
-    for (const npc of parsed.npcs) {
-      const row = npc.row;
-      const copy = await createPlaysetNPC({
-        playsetId: created.id,
-        name: row.name,
-        imageFilenames: row.image_filenames,
-        icon: row.icon,
-        sharedWithPlayers: row.shared_with_players,
-        pronouns: row.pronouns,
-        species: row.species,
-        lastLocationId: row.last_location_id
-          ? (locationIds.get(row.last_location_id) ?? null)
-          : null,
-        characterConnections: row.character_connections,
-        characterBonds: row.character_bonds,
-        characterBondProgress: row.character_bond_progress,
-        rank: row.rank,
-        callsign: row.callsign,
-        voice: row.voice,
-      });
-      if (npc.gmDetails) {
-        await setPlaysetNPCGMDetails({
-          npcId: copy.id,
-          goal: npc.gmDetails.goal,
-          role: npc.gmDetails.role,
-          descriptor: npc.gmDetails.descriptor,
-          disposition: npc.gmDetails.disposition,
-          activity: npc.gmDetails.activity,
-          firstLook: npc.gmDetails.first_look,
-          revealedAspect: npc.gmDetails.revealed_aspect,
-        });
-      }
-      await writeItemNotes({
-        extras: npc.extras,
-        ensure: () =>
-          ensurePlaysetNPCNotes({ playsetId: created.id, npcId: copy.id }),
-      });
-      await writeItemImages(created.id, copy.id, npc.extras);
-    }
-
-    for (const lore of parsed.lore) {
-      const copy = await createPlaysetLore({
-        playsetId: created.id,
-        name: lore.row.name,
-        imageFilenames: lore.row.image_filenames,
-        icon: lore.row.icon,
-        sharedWithPlayers: lore.row.shared_with_players,
-        tags: lore.row.tags,
-      });
-      await writeItemNotes({
-        extras: lore.extras,
-        ensure: () =>
-          ensurePlaysetLoreNotes({ playsetId: created.id, loreId: copy.id }),
-      });
-      await writeItemImages(created.id, copy.id, lore.extras);
-    }
-
-    for (const table of parsed.randomTables) {
-      await createPlaysetRandomTable({
-        playsetId: created.id,
-        name: table.name,
-        sharedWithPlayers: table.shared_with_players,
-        dieSize: table.die_size,
-        rows: table.rows,
-      });
-    }
-    for (const step of parsed.plotSteps) {
-      await createPlaysetPlotStep({
-        playsetId: created.id,
-        title: step.title,
-        summary: step.summary,
-        details: step.details,
-        sortOrder: step.sort_order,
-        done: step.done,
-      });
-    }
+    const locationIds = await copyLocations(created.id, parsed.locations);
+    await copyNPCs(created.id, parsed.npcs, locationIds);
+    await copyLore(created.id, parsed.lore);
+    await copyRandomTables(created.id, parsed.randomTables);
+    await copyPlotSteps(created.id, parsed.plotSteps);
 
     return updated;
   } catch (e) {
@@ -239,6 +105,175 @@ export async function importPlaysetZip(params: {
     }
     logError("importPlaysetZip", e);
     throw new Error("Failed to import this playset.");
+  }
+}
+
+/**
+ * Writes the locations in three passes: the copies first, with no
+ * parent and no map (a parent or a hex map cell may name a location
+ * that does not have its copy yet); then the parents and maps, now
+ * that every copy exists; then each copy's GM details, notes and
+ * images. Returns the old location ids mapped to the copies' ids.
+ */
+async function copyLocations(
+  playsetId: string,
+  locations: ParsedLocation[]
+): Promise<Map<string, string>> {
+  const locationIds = new Map<string, string>();
+  for (const location of locations) {
+    const row = location.row;
+    const copy = await createPlaysetLocation({
+      playsetId,
+      name: row.name,
+      parentLocationId: null,
+      imageFilenames: row.image_filenames,
+      icon: row.icon,
+      sharedWithPlayers: row.shared_with_players,
+      characterBonds: row.character_bonds,
+      type: row.type,
+      fields: row.fields,
+      map: null,
+      mapRows: row.map_rows,
+      mapCols: row.map_cols,
+      mapHexSize: row.map_hex_size,
+      mapBackgroundImageFilename: row.map_background_image_filename,
+      mapBackgroundImageFit: row.map_background_image_fit,
+      mapStrokeColor: row.map_stroke_color,
+      showMap: row.show_map,
+    });
+    locationIds.set(row.id, copy.id);
+  }
+  for (const location of locations) {
+    const row = location.row;
+    if (row.parent_location_id === null && row.map === null) {
+      continue;
+    }
+    await updatePlaysetLocation({
+      locationId: locationIds.get(row.id) as string,
+      parentLocationId: row.parent_location_id
+        ? (locationIds.get(row.parent_location_id) ?? null)
+        : null,
+      map: remapLocationMap(row.map, locationIds),
+    });
+  }
+  for (const location of locations) {
+    const newId = locationIds.get(location.row.id) as string;
+    if (location.gmDetails) {
+      await setPlaysetLocationGMDetails({
+        locationId: newId,
+        fields: location.gmDetails.fields,
+        descriptor: location.gmDetails.descriptor,
+        trouble: location.gmDetails.trouble,
+        locationFeatures: location.gmDetails.location_features,
+      });
+    }
+    await writeItemNotes({
+      extras: location.extras,
+      ensure: () =>
+        ensurePlaysetLocationNotes({
+          playsetId,
+          locationId: newId,
+        }),
+    });
+    await writeItemImages(playsetId, newId, location.extras);
+  }
+  return locationIds;
+}
+
+async function copyNPCs(
+  playsetId: string,
+  npcs: ParsedNPC[],
+  locationIds: Map<string, string>
+): Promise<void> {
+  for (const npc of npcs) {
+    const row = npc.row;
+    const copy = await createPlaysetNPC({
+      playsetId,
+      name: row.name,
+      imageFilenames: row.image_filenames,
+      icon: row.icon,
+      sharedWithPlayers: row.shared_with_players,
+      pronouns: row.pronouns,
+      species: row.species,
+      lastLocationId: row.last_location_id
+        ? (locationIds.get(row.last_location_id) ?? null)
+        : null,
+      characterConnections: row.character_connections,
+      characterBonds: row.character_bonds,
+      characterBondProgress: row.character_bond_progress,
+      rank: row.rank,
+      callsign: row.callsign,
+      voice: row.voice,
+    });
+    if (npc.gmDetails) {
+      await setPlaysetNPCGMDetails({
+        npcId: copy.id,
+        goal: npc.gmDetails.goal,
+        role: npc.gmDetails.role,
+        descriptor: npc.gmDetails.descriptor,
+        disposition: npc.gmDetails.disposition,
+        activity: npc.gmDetails.activity,
+        firstLook: npc.gmDetails.first_look,
+        revealedAspect: npc.gmDetails.revealed_aspect,
+      });
+    }
+    await writeItemNotes({
+      extras: npc.extras,
+      ensure: () => ensurePlaysetNPCNotes({ playsetId, npcId: copy.id }),
+    });
+    await writeItemImages(playsetId, copy.id, npc.extras);
+  }
+}
+
+async function copyLore(
+  playsetId: string,
+  entries: ParsedLore[]
+): Promise<void> {
+  for (const lore of entries) {
+    const copy = await createPlaysetLore({
+      playsetId,
+      name: lore.row.name,
+      imageFilenames: lore.row.image_filenames,
+      icon: lore.row.icon,
+      sharedWithPlayers: lore.row.shared_with_players,
+      tags: lore.row.tags,
+    });
+    await writeItemNotes({
+      extras: lore.extras,
+      ensure: () => ensurePlaysetLoreNotes({ playsetId, loreId: copy.id }),
+    });
+    await writeItemImages(playsetId, copy.id, lore.extras);
+  }
+}
+
+async function copyRandomTables(
+  playsetId: string,
+  tables: PlaysetRandomTableTableRow[]
+): Promise<void> {
+  for (const table of tables) {
+    await createPlaysetRandomTable({
+      playsetId,
+      name: table.name,
+      sharedWithPlayers: table.shared_with_players,
+      dieSize: table.die_size,
+      rows: table.rows,
+    });
+  }
+}
+
+async function copyPlotSteps(
+  playsetId: string,
+  steps: PlaysetPlotStepTableRow[]
+): Promise<void> {
+  for (const step of steps) {
+    await createPlaysetPlotStep({
+      playsetId,
+      title: step.title,
+      summary: step.summary,
+      details: step.details,
+      sortOrder: step.sort_order,
+      done: step.done,
+    });
   }
 }
 
@@ -371,16 +406,11 @@ function requireArray(value: unknown, label: string): unknown[] {
   return value;
 }
 
-function requireUniqueIds(
-  ids: string[],
-  label: string
-): void {
+function requireUniqueIds(ids: string[], label: string): void {
   const seen = new Set<string>();
   for (const id of ids) {
     if (seen.has(id)) {
-      throw new Error(
-        `playset.json has two ${label} with the same id: ${id}`
-      );
+      throw new Error(`playset.json has two ${label} with the same id: ${id}`);
     }
     seen.add(id);
   }
@@ -514,9 +544,16 @@ async function parsePlaysetZip(
       }`
     );
   }
+  // Only `playset.json` is read. The export's `manifest.json` (written
+  // for every export kind: when it was made, the app version, the
+  // categories and the source) holds nothing the import needs: the
+  // playset's own `schemaVersion` sits in `playset.json`, which is the
+  // version checked below, so a zip without a manifest imports the same.
   const playsetFile = zip.file("playset.json");
   if (!playsetFile || playsetFile.dir) {
-    throw new Error("This zip has no playset.json; it is not a playset export.");
+    throw new Error(
+      "This zip has no playset.json; it is not a playset export."
+    );
   }
   let parsed: unknown;
   try {
