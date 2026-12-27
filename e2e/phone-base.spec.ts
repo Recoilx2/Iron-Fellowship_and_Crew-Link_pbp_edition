@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./test";
 import {
   campaignUrl,
@@ -31,6 +31,14 @@ const DESKTOP = { width: 1440, height: 900 };
 const CARD = ".MuiContainer-root.MuiPaper-root";
 const FIRST_CONTROL =
   "button:visible, a[href]:visible, input:visible, textarea:visible, select:visible";
+
+async function heightOf(locator: Locator): Promise<number> {
+  return locator.evaluate((el) => el.getBoundingClientRect().height);
+}
+
+async function topOf(locator: Locator): Promise<number> {
+  return locator.evaluate((el) => el.getBoundingClientRect().top);
+}
 
 test.describe("the shared layout check", () => {
   test.use({ viewport: PHONE });
@@ -197,12 +205,9 @@ test.describe("the phone base on the live pages", () => {
     }
     await page.setViewportSize(DESKTOP);
     await expect(page.locator("body")).toHaveClass(/setup-screen/);
-    const desktopCopy = await page
-      .getByRole("button", { name: /^Copy / })
-      .first()
-      .boundingBox();
     // A small outlined button, 30.75 px tall at its desktop size.
-    expect(desktopCopy?.height ?? 0).toBeLessThan(40);
+    const desktopCopy = page.getByRole("button", { name: /^Copy / }).first();
+    await expect.poll(() => heightOf(desktopCopy)).toBeLessThan(40);
   });
 
   test("the campaign screen's body has no setup-screen class and its controls keep their size", async ({
@@ -237,12 +242,10 @@ test.describe("the phone base on the live pages", () => {
         const first = card.locator(FIRST_CONTROL).first();
         await expect(first).toBeVisible();
 
-        const cardBox = await card.boundingBox();
-        const firstBox = await first.boundingBox();
-        expect(cardBox).not.toBeNull();
-        expect(firstBox).not.toBeNull();
         // The frame pads the card's top by 16 px.
-        expect(firstBox!.y - cardBox!.y).toBeGreaterThanOrEqual(15.5);
+        await expect
+          .poll(async () => (await topOf(first)) - (await topOf(card)))
+          .toBeGreaterThanOrEqual(15.5);
       });
     }
   }
