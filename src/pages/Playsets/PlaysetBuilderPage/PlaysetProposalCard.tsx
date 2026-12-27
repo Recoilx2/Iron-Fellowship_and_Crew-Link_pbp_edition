@@ -1,12 +1,15 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Alert, Button, Stack, Typography } from "@mui/material";
 import {
+  ProposalCardActions,
   ProposalCardField,
+  ProposalCardProblem,
   ProposalCardShell,
   type ProposalCardState,
 } from "pages/Rulesets/RulesetBuilderPage/ProposalCardShell";
 import {
   checkPlaysetProposal,
+  formatRangeText,
   type PlaysetProposal,
 } from "../../../../supabase/functions/shared/playsetProposals";
 import { PLAYSET_PROPOSAL_KIND_LABELS } from "./playsetProposalKindLabels";
@@ -14,10 +17,7 @@ import {
   PLAYSET_LOCATION_GM_LABELS,
   PLAYSET_NPC_GM_LABELS,
 } from "./playsetProposalFieldLabels";
-import {
-  PlaysetProposalEditForm,
-  type EditablePlaysetProposal,
-} from "./PlaysetProposalEditForm";
+import { PlaysetProposalEditForm } from "./PlaysetProposalEditForm";
 import {
   getBuilderDocumentImageUrl,
   isBuilderImageFilename,
@@ -67,7 +67,7 @@ export interface PlaysetProposalCardProps {
    * on a pending proposal; a refusal rejects, so the form stays
    * open showing why.
    */
-  onEdit?: (edited: EditablePlaysetProposal) => void | Promise<void>;
+  onEdit?: (edited: PlaysetProposal) => void | Promise<void>;
   /**
    * The creator and playset whose builder folder a location
    * proposal's named map image (#383) is checked against: the
@@ -148,7 +148,7 @@ function ProposalPreview(props: {
           </ProposalCardField>
           <ProposalCardField label={"Rows"}>
             {proposal.rows
-              .map((row) => `${row.low}–${row.high}: ${row.result}`)
+              .map((row) => `${formatRangeText(row.low, row.high)}: ${row.result}`)
               .join("\n")}
           </ProposalCardField>
         </>
@@ -301,30 +301,19 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
           <Alert severity={"error"} sx={{ mt: 1 }}>
             {checked.problem}
           </Alert>
-          {state.status === "pending" && onDismiss && (
-            <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
-              <Button
-                size={"small"}
-                onClick={onDismiss}
-                aria-label={"Dismiss proposal"}
-              >
-                Dismiss
-              </Button>
-            </Stack>
-          )}
+          <ProposalCardActions state={state} onDismiss={onDismiss} />
         </>
       </ProposalCardShell>
     );
   }
 
   const pending = state.status === "pending";
-  const editableProposal: EditablePlaysetProposal = checked.proposal;
   const canEdit = pending && Boolean(onEdit);
   if (canEdit && editing) {
     return (
       <ProposalCardShell eyebrow={eyebrow} state={state}>
         <PlaysetProposalEditForm
-          proposal={editableProposal}
+          proposal={checked.proposal}
           onSave={async (edited) => {
             await onEdit?.(edited);
             setEditing(false);
@@ -394,43 +383,23 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
             {`The uploaded image ${namedImage} is no longer available, so this location cannot be applied.`}
           </Alert>
         )}
-        {pending && state.problem?.trim() && (
-          <Alert severity={"error"} sx={{ mt: 1 }}>
-            {state.problem}
-          </Alert>
-        )}
-        {pending && (onApply || onDismiss || canEdit) && (
-          <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
-            {onApply && !imageBlocksApply && (
-              <Button
-                size={"small"}
-                variant={"contained"}
-                onClick={onApply}
-                aria-label={"Apply proposal"}
-              >
-                Apply
-              </Button>
-            )}
-            {canEdit && (
-              <Button
-                size={"small"}
-                onClick={() => setEditing(true)}
-                aria-label={"Edit proposal"}
-              >
-                Edit
-              </Button>
-            )}
-            {onDismiss && (
-              <Button
-                size={"small"}
-                onClick={onDismiss}
-                aria-label={"Dismiss proposal"}
-              >
-                Dismiss
-              </Button>
-            )}
-          </Stack>
-        )}
+        <ProposalCardProblem state={state} />
+        <ProposalCardActions
+          state={state}
+          onApply={onApply}
+          onDismiss={onDismiss}
+          applyBlocked={imageBlocksApply}
+        >
+          {canEdit && (
+            <Button
+              size={"small"}
+              onClick={() => setEditing(true)}
+              aria-label={"Edit proposal"}
+            >
+              Edit
+            </Button>
+          )}
+        </ProposalCardActions>
       </>
     </ProposalCardShell>
   );

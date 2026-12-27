@@ -1,37 +1,17 @@
 import { Typography } from "@mui/material";
 import { listPlaysetNPCs } from "api-calls/playsets/listPlaysetNPCs";
 import { deletePlaysetNPC } from "api-calls/playsets/deletePlaysetNPC";
-import type {
-  PlaysetNPCGMDetailsTableRow,
-  PlaysetNPCView,
-} from "api-calls/playsets/_getRef";
+import type { PlaysetNPCView } from "api-calls/playsets/_getRef";
+import {
+  PLAYSET_NPC_GM_LABELS,
+  gmDetailLines,
+} from "../PlaysetBuilderPage/playsetProposalFieldLabels";
 import {
   PlaysetItemGMDetails,
   PlaysetItemImages,
   PlaysetItemNotes,
   PlaysetItemSection,
 } from "./PlaysetItemSection";
-
-function npcGMDetailLines(
-  gmDetails: PlaysetNPCGMDetailsTableRow | undefined
-): string[] {
-  if (!gmDetails) {
-    return [];
-  }
-  return [
-    ...(gmDetails.goal ? [`Goal: ${gmDetails.goal}`] : []),
-    ...(gmDetails.role ? [`Role: ${gmDetails.role}`] : []),
-    ...(gmDetails.descriptor ? [`Descriptor: ${gmDetails.descriptor}`] : []),
-    ...(gmDetails.disposition
-      ? [`Disposition: ${gmDetails.disposition}`]
-      : []),
-    ...(gmDetails.activity ? [`Activity: ${gmDetails.activity}`] : []),
-    ...(gmDetails.first_look ? [`First look: ${gmDetails.first_look}`] : []),
-    ...(gmDetails.revealed_aspect
-      ? [`Revealed aspect: ${gmDetails.revealed_aspect}`]
-      : []),
-  ];
-}
 
 /**
  * The playset page's NPCs section (#364): every NPC of the playset
@@ -70,7 +50,7 @@ export function PlaysetNPCs(props: { playsetId: string }) {
             filenames={view.npc.image_filenames ?? []}
             name={view.npc.name}
           />
-          <PlaysetItemGMDetails lines={npcGMDetailLines(view.gmDetails)} />
+          <PlaysetItemGMDetails lines={gmDetailLines(PLAYSET_NPC_GM_LABELS, view.gmDetails)} />
           <PlaysetItemNotes
             publicNote={view.publicNote}
             gmOnlyNote={view.gmOnlyNote}

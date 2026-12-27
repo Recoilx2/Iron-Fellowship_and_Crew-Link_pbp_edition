@@ -8,12 +8,14 @@ import {
   removePlaysetImageFile,
 } from "api-calls/playsets/playsetImages";
 import { saveBuilderProposalEdit } from "api-calls/builder/saveBuilderProposalEdit";
-import type { EditablePlaysetProposal } from "./PlaysetProposalEditForm";
 import type {
   BuilderMessageWithId,
   BuilderProposalState,
 } from "api-calls/builder/_builder.type";
-import { checkPlaysetProposal } from "../../../../supabase/functions/shared/playsetProposals";
+import {
+  checkPlaysetProposal,
+  type PlaysetProposal,
+} from "../../../../supabase/functions/shared/playsetProposals";
 import {
   savedProposalOf,
   refusalText,
@@ -162,7 +164,7 @@ export function usePlaysetProposalActions(args: {
    */
   const saveEditedProposal = async (
     message: BuilderMessageWithId,
-    edited: EditablePlaysetProposal
+    edited: PlaysetProposal
   ): Promise<void> => {
     if (proposalBusyRef.current.has(message.id)) {
       // Unlike Apply and Dismiss, a silent return here would close

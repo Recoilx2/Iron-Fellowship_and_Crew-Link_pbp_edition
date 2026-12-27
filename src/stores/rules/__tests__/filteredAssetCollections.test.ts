@@ -168,6 +168,15 @@ describe("filtered asset selector (#374)", () => {
       lines: ["!asset:** [_core.supernatural=true]"],
     });
 
+    // The selector's own map answers by exact id: the hidden asset is
+    // absent under its expected id, and the shown asset resolves to
+    // itself under its own.
+    expect(
+      filtered[pathCollection._id].contents?.[supernaturalAsset._id],
+    ).toBeUndefined();
+    expect(filtered[pathCollection._id].contents?.[plainAsset._id]).toBe(
+      plainAsset,
+    );
     expect(listedAssetIds(filtered)).not.toContain(supernaturalAsset._id);
     // Id lookups stay unfiltered (#374): a character who already holds
     // the asset keeps it on their sheet.
@@ -236,6 +245,17 @@ describe("filtered asset selector (#374)", () => {
     );
     expect(
       selectFilteredAssetCollectionMap(assetCollectionMap, { lines: [] }),
+    ).toBe(assetCollectionMap);
+  });
+
+  it("changes nothing for a filter whose lines all malform", () => {
+    // Both selectors parse through the one parseCampaignFilter: lines
+    // that parse to no rules resolve to no filter, so the input map is
+    // returned as-is, exactly as the oracle selector does.
+    expect(
+      selectFilteredAssetCollectionMap(assetCollectionMap, {
+        lines: ["not a rule"],
+      }),
     ).toBe(assetCollectionMap);
   });
 });
