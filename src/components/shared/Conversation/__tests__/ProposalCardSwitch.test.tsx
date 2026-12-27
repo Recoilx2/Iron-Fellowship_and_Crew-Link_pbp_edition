@@ -365,4 +365,115 @@ describe("ProposalCardSwitch", () => {
     expect(view.textContent).toContain("was not found in this campaign's world");
     expect(buttonByLabel(view, "Apply proposal")).toBeUndefined();
   });
+
+  // Location, lore and note edit proposals (#419): the same
+  // changed-fields preview as an NPC edit, on the text-item cards.
+  it("lists a location edit's changed fields with their old and new values", () => {
+    const view = render(
+      itemProposal("location-edit", {
+        name: "The Sunken Kee",
+        locationId: "location-1",
+        changes: {
+          description: "A keep drowned in the mere.",
+          gmDetails: "The keeper walks the walls at dawn.",
+        },
+        current: {
+          description: "A drowned keep in the mere.",
+          gmDetails: "The keeper still walks the walls at night.",
+        },
+      }),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("The Sunken Kee");
+    expect(view.textContent).toMatch(/edit/i);
+    expect(view.textContent).toContain("Description");
+    expect(view.textContent).toContain("A drowned keep in the mere.");
+    expect(view.textContent).toContain("A keep drowned in the mere.");
+    expect(view.textContent).toContain("GM details");
+    expect(view.textContent).toContain("The keeper still walks the walls at night.");
+    expect(view.textContent).toContain("The keeper walks the walls at dawn.");
+    expect(buttonByLabel(view, "Apply proposal")).toBeDefined();
+  });
+
+  it("lists a lore edit's changed fields with their old and new values", () => {
+    const view = render(
+      itemProposal("lore-edit", {
+        name: "The Drowning",
+        loreId: "lore-1",
+        changes: { text: "The keep sank in a single night, and rose again." },
+        current: { text: "The keep sank in a single night." },
+      }),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("The Drowning");
+    expect(view.textContent).toMatch(/edit/i);
+    expect(view.textContent).toContain("The keep sank in a single night.");
+    expect(view.textContent).toContain("The keep sank in a single night, and rose again.");
+    expect(buttonByLabel(view, "Apply proposal")).toBeDefined();
+  });
+
+  it("lists a note edit's changed fields with their old and new values", () => {
+    const view = render(
+      itemProposal("note-edit", {
+        name: "Session secrets",
+        noteId: "note-1",
+        changes: {
+          body: "The harbourmaster knows far more than he says.",
+          shared: true,
+        },
+        current: {
+          body: "The harbourmaster knows more than he says.",
+          shared: false,
+        },
+      }),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("Session secrets");
+    expect(view.textContent).toMatch(/edit/i);
+    expect(view.textContent).toContain("The harbourmaster knows more than he says.");
+    expect(view.textContent).toContain("The harbourmaster knows far more than he says.");
+    // The shared flag reads as GM-only beside shared with players.
+    expect(view.textContent).toMatch(/GM-only/i);
+    expect(view.textContent).toMatch(/shared with players/i);
+    expect(buttonByLabel(view, "Apply proposal")).toBeDefined();
+  });
+
+  it("shows an applied note edit's chip and no buttons", () => {
+    const view = render(
+      itemProposal(
+        "note-edit",
+        {
+          name: "Session secrets",
+          noteId: "note-1",
+          changes: { body: "A new body." },
+          current: { body: "An old body." },
+        },
+        { state: "applied" }
+      ),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("Applied");
+    expect(buttonByLabel(view, "Apply proposal")).toBeUndefined();
+    expect(buttonByLabel(view, "Dismiss proposal")).toBeUndefined();
+  });
+
+  it("shows an invalid location edit's problem and no Apply", () => {
+    const view = render(
+      itemProposal(
+        "location-edit",
+        {
+          name: "The Drowned Keep",
+          changes: { description: "A keep." },
+        },
+        {
+          state: "invalid",
+          problem: 'a location named "The Drowned Keep" was not found in this campaign\'s world',
+        }
+      ),
+      { onApply: vi.fn(), onDismiss: vi.fn() }
+    );
+    expect(view.textContent).toContain("The Drowned Keep");
+    expect(view.textContent).toContain("was not found in this campaign's world");
+    expect(buttonByLabel(view, "Apply proposal")).toBeUndefined();
+  });
 });
