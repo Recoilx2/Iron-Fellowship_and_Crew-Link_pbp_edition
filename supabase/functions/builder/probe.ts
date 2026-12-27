@@ -62,6 +62,8 @@ import {
   endpointHostOf,
   parseAllowedModels,
 } from "../_shared/ai/upstream.ts";
+import { DOCUMENT_PIECE_CHARS } from "./protocol.ts";
+import { generateBookSizedDocument } from "./probe-fixtures/playset/bookSizedDocument.ts";
 
 const CREATOR_ID = "11111111-1111-4111-8111-111111111111";
 const CONVERSATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -150,6 +152,33 @@ export interface PlaysetProbeOptions {
   documentText?: string;
   /** The ticked image's bytes; defaults to the checked-in fixture. */
   imageBytes?: Uint8Array;
+  /** Builder env overrides (the configured endpoint in a paid run). */
+  env?: Partial<BuilderEnv>;
+  /** The fetch a paid run's model calls go through (tests inject). */
+  realFetch?: UpstreamFetch;
+}
+
+/** What one book-sized probe run came back with (ticket #703). */
+export interface BookSizedProbeResult {
+  /** `stand-in` unless the paid switch selected the real endpoint. */
+  mode: "stand-in" | "real";
+  /** The model the handler chose, as sent upstream. */
+  model: string | null;
+  /** The reply text streamed beside any proposals. */
+  replyText: string;
+  /** Every usage object the endpoint reported, one per model call. */
+  usageReports: unknown[];
+  /** Token counts summed across `usageReports` where reported. */
+  usageTotals: Record<string, number>;
+  /** The number of pieces the ticked document was split into. */
+  pieceCount: number;
+  /** The generated book-sized document's length in characters. */
+  documentChars: number;
+}
+
+export interface BookSizedProbeOptions {
+  /** The ticked document's text; defaults to a generated book. */
+  documentText?: string;
   /** Builder env overrides (the configured endpoint in a paid run). */
   env?: Partial<BuilderEnv>;
   /** The fetch a paid run's model calls go through (tests inject). */
@@ -560,6 +589,72 @@ function playsetStandInChatResponse(messages: unknown[]): Response {
     ),
     ...calls.flatMap((call) => toolCallChunks(call)),
     usageChunk({ prompt_tokens: 180, completion_tokens: 90, total_tokens: 270 }),
+  ]);
+}
+
+/**
+ * The book-sized stand-in model's chat answer (ticket #703, retro of
+ * #250): reads the ticked book-sized document one piece at a time,
+ * asking for the next piece on every call until the builder's call
+ * budget (`BUILDER_MAX_MODEL_CALLS`) stops the loop. Each call streams
+ * a short status line naming the piece just read and the piece count,
+ * so the reply records what was read; the builder appends its own
+ * stopped-after-steps note when the budget runs out. The stand-in
+ * never claims the whole document was read — it can only name the
+ * pieces it has actually seen in tool results.
+ */
+function bookSizedStandInChatResponse(messages: unknown[]): Response {
+  let highestPieceRead = -1;
+  let pieceCount = 0;
+  if (Array.isArray(messages)) {
+    for (const message of messages) {
+      if (!isRecord(message) || message.role !== "tool") continue;
+      if (typeof message.content !== "string") continue;
+      try {
+        const parsed: unknown = JSON.parse(message.content);
+        if (
+          isRecord(parsed) &&
+          typeof parsed.piece === "number" &&
+          typeof parsed.pieceCount === "number" &&
+          typeof parsed.text === "string"
+        ) {
+          highestPieceRead = Math.max(highestPieceRead, parsed.piece);
+          pieceCount = parsed.pieceCount;
+        }
+      } catch {
+        // Not a JSON tool result; not a document piece read.
+      }
+    }
+  }
+  const nextPiece = highestPieceRead + 1;
+  if (pieceCount > 0 && nextPiece >= pieceCount) {
+    // Every piece read: say so plainly, with the count to prove it.
+    return sseStream([
+      textChunk(
+        `I have now read all ${pieceCount} pieces of the document.`,
+      ),
+      usageChunk({
+        prompt_tokens: 200,
+        completion_tokens: 30,
+        total_tokens: 230,
+      }),
+    ]);
+  }
+  const status =
+    highestPieceRead < 0
+      ? "I will read this document one piece at a time. "
+      : `I have read piece ${highestPieceRead} of ${pieceCount}. `;
+  return sseStream([
+    textChunk(status),
+    ...toolCallChunks({
+      id: `call-stand-in-read-${nextPiece}`,
+      name: "read_document",
+      arguments: JSON.stringify({
+        documentId: PLAYSET_DOCUMENT_PATH,
+        piece: nextPiece,
+      }),
+    }),
+    usageChunk({ prompt_tokens: 120, completion_tokens: 20, total_tokens: 140 }),
   ]);
 }
 
@@ -1134,6 +1229,69 @@ export async function runPreflight(
     );
   }
   return { host, model };
+}
+
+/**
+ * Runs the book-sized probe (ticket #703, retro of #250): one turn
+ * through the builder handler for a playset conversation holding a
+ * generated book-sized document (at least 600,000 characters of
+ * invented CC0 text, built at run time, never checked in). The
+ * stand-in model reads the document one piece at a time; the
+ * builder's loop caps the reply at `BUILDER_MAX_MODEL_CALLS` model
+ * calls, so a book-sized document cannot be read in one pass. The
+ * result carries the reply text and the per-call usage reports so the
+ * test can assert what the reply told the user and that the call
+ * budget held. Throws with the reason named when the handler refuses.
+ */
+export async function runBookSizedProbe(
+  options: BookSizedProbeOptions = {},
+): Promise<BookSizedProbeResult> {
+  const paidRun = isPaidRun();
+  const documentText = options.documentText ?? generateBookSizedDocument();
+  requirePaidEndpoint(paidRun, options.env);
+  const capture: UsageCapture = { model: null, reports: [], drains: [] };
+  const outcome = await runProbeTurn({
+    env: probeEnv(paidRun, "stand-in-model", options.env),
+    fetchImpl: makeProbeFetch({
+      paidRun,
+      realFetch: options.realFetch ?? fetch,
+      target: {
+        kind: "playset",
+        documentPath: PLAYSET_DOCUMENT_PATH,
+        documentText,
+        standInChat: bookSizedStandInChatResponse,
+        playset: {
+          id: PLAYSET_ID,
+          name: "Probe Vale",
+          imagePath: PLAYSET_IMAGE_PATH,
+          imageBytes: new Uint8Array(0),
+          imageFilename: PLAYSET_IMAGE_FILENAME,
+        },
+      },
+      capture,
+    }),
+    body: {
+      conversationId: CONVERSATION_ID,
+      message:
+        "Read the ticked document and tell me what it contains. " +
+        "Read every piece you can.",
+      targetKind: "playset",
+      documentIds: [PLAYSET_DOCUMENT_PATH],
+    },
+    capture,
+  });
+  // The piece count the document was split into, for the test to
+  // compare against what the reply claims was read.
+  const pieceCount = Math.ceil(documentText.length / DOCUMENT_PIECE_CHARS);
+  return {
+    mode: paidRun ? "real" : "stand-in",
+    model: capture.model,
+    replyText: outcome.replyText,
+    usageReports: capture.reports,
+    usageTotals: sumUsage(capture.reports),
+    pieceCount,
+    documentChars: documentText.length,
+  };
 }
 
 function formatResult(result: BuilderProbeResult): string {

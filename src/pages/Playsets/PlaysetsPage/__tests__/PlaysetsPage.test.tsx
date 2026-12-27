@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
+import { MemoryRouter, useLocation } from "react-router-dom";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -77,6 +78,14 @@ describe("PlaysetsPage", () => {
     state.users.loadUserDocuments = () => {};
   });
 
+  // The memory router's own address, so a test can prove a link moves
+  // within the app (this address changes) rather than loading a page
+  // (it would not).
+  function LocationProbe() {
+    const location = useLocation();
+    return <div data-testid="location">{location.pathname}</div>;
+  }
+
   async function renderPage() {
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -84,7 +93,10 @@ describe("PlaysetsPage", () => {
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <PlaysetsPage />
+          <MemoryRouter>
+            <PlaysetsPage />
+            <LocationProbe />
+          </MemoryRouter>
         </ThemeProvider>
       );
     });
@@ -197,5 +209,28 @@ describe("PlaysetsPage", () => {
 
     expect(view.textContent).toContain("Error loading playsets.");
     expect(view.textContent).not.toContain("No playsets found.");
+  });
+
+  it("opens a playset's page within the app from its name", async () => {
+    listPlaysets.mockResolvedValue([
+      playsetRow({ id: "playset-1", name: "My Playset" }),
+    ]);
+
+    const view = await renderPage();
+
+    const link = [...view.querySelectorAll("a")].find(
+      (a) => a.textContent?.trim() === "My Playset"
+    );
+    expect(link).not.toBeUndefined();
+    await act(async () => {
+      link!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
+      "/playsets/playset-1"
+    );
   });
 });
