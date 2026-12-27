@@ -19,6 +19,7 @@ import {
   ExportProgress,
 } from "services/export";
 import { logError } from "functions/errorReference";
+import type { ExportManifest } from "services/export/manifest";
 
 export interface ExportOption {
   /** Stable key persisted across renders; used as map key for selections. */
@@ -45,7 +46,7 @@ export interface ExportDialogProps {
   /** App version stamped into manifest.json. */
   appVersion: string;
   /** Source pointer stamped into manifest.json. */
-  source: { type: "world" | "campaign" | "character" | "playset"; id: string };
+  source: ExportManifest["source"];
   /** Available categories. */
   options: ExportOption[];
   /**
