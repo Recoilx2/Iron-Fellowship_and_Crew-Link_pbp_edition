@@ -99,6 +99,7 @@ import { listenToLocations } from "api-calls/world/locations/listenToLocations";
 import { listenToLoreDocuments } from "api-calls/world/lore/listenToLoreDocuments";
 import { listenToNPCGMProperties } from "api-calls/world/npcs/listenToNPCGMProperties";
 import { listenToNPCs } from "api-calls/world/npcs/listenToNPCs";
+import { listenToPlotSteps } from "api-calls/world/plotSteps/listenToPlotSteps";
 import { listenToUsersWorlds } from "api-calls/world/listenToUsersWorlds";
 import { listenToWorld } from "api-calls/world/listenToWorld";
 import { listenToWorldNoteContent } from "api-calls/world/worldNotes";
@@ -260,6 +261,24 @@ describe("shared-data listeners use broadcasts only", () => {
         true
       );
     }
+  });
+
+  it("plot steps bind only the GM-only world topic, as an optional join (#685)", async () => {
+    listenToPlotSteps("world-1", noop, noop, noop);
+    await settle();
+
+    expect(spies.params).toHaveLength(1);
+    const params = spies.params[0];
+    expect(params.channelName).toBe("world-plot-steps:world-1");
+    expectBroadcastOnly(params, ["campaign-gm:campaign-1:world"]);
+    // No shared-family topic: plot steps have no player-readable side.
+    expect(
+      topicsOf(params).some((topic) => topic.startsWith("campaign-shared:"))
+    ).toBe(false);
+    // Optional, so a denied join (a player probing the topic) stays silent.
+    expect(params.bindings.every((binding) => binding.optional === true)).toBe(
+      true
+    );
   });
 
   it("chat: channels, roster, posts and roll posts use channel topics", async () => {

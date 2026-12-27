@@ -272,4 +272,46 @@ test.describe("world plot steps", () => {
       await playerContext.close().catch(() => undefined);
     }
   });
+
+  test("a player's plot-steps address becomes the details address once the GM check settles, and a linked-campaign GM keeps plot steps (#685)", async ({
+    browser,
+    page,
+  }) => {
+    const playerContext = await browser.newContext();
+    try {
+      // A player who opens the plot-steps address sees World Details
+      // once the page knows they are not a GM, and the address follows
+      // the tab instead of keeping ?tab=plot-steps (#685).
+      const playerPage = await playerContext.newPage();
+      await signInAs(
+        playerPage,
+        config,
+        player,
+        `/worlds/${worldId}?tab=plot-steps`
+      );
+      await expect(
+        playerPage.getByRole("tab", { name: "World Details" })
+      ).toBeVisible();
+      await expect(
+        playerPage.getByRole("tab", { name: "Plot steps", exact: true })
+      ).toHaveCount(0);
+      await expect
+        .poll(() => new URL(playerPage.url()).searchParams.get("tab"), {
+          timeout: 30000,
+        })
+        .toBe("details");
+      await expect(playerPage.getByText(firstTitle)).toHaveCount(0);
+
+      // A GM of the linked campaign who does not own the world opens the
+      // same address directly: their fetched GM check lands after the
+      // page opens, and they stay on plot steps -- address and steps
+      // alike (#685).
+      await signInAs(page, config, campaignGM, `/worlds/${worldId}?tab=plot-steps`);
+      await expect(page.getByText(firstTitle)).toBeVisible();
+      await expect(page.getByText(secondTitle)).toBeVisible();
+      expect(new URL(page.url()).searchParams.get("tab")).toBe("plot-steps");
+    } finally {
+      await playerContext.close().catch(() => undefined);
+    }
+  });
 });
