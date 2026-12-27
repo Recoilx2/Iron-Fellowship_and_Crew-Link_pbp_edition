@@ -180,7 +180,9 @@ function requiredTextProblem(
   field: string,
   value: unknown,
 ): string | null {
-  const article = "an";
+  // "an npc", "an npc-edit" (as the existing messages read), "a
+  // location", "a lore entry", "a note".
+  const article = kind === "npc" || kind === "npc-edit" ? "an" : "a";
   if (!isText(value) || !value.trim()) {
     return `${article} ${kind} proposal must have a ${field}`;
   }
