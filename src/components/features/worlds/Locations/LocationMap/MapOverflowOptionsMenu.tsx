@@ -11,10 +11,7 @@ import {
   imageSizeError,
   imageSizeRefusalMessage,
 } from "api-calls/storage/imageLimits";
-import {
-  fileMatchesAccept,
-  fileTypeDisplayName,
-} from "components/shared/dropTargetUtils";
+import { DropTarget } from "components/shared/DropTarget";
 import { ResizeMapDialog } from "./ResizeMapDialog";
 
 export interface MapOverflowOptionsMenuProps {
@@ -23,6 +20,9 @@ export interface MapOverflowOptionsMenuProps {
   mapStrokeColor: MapStrokeColors;
   mapBackgroundImageFit: MapBackgroundImageFit;
 }
+
+/** The map background picker's own accept attribute, shared with the drop target. */
+const MAP_IMAGE_ACCEPT = "image/*";
 
 export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
   const {
@@ -34,7 +34,6 @@ export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isResizeDialogOpen, setIsResizeDialogOpen] = useState(false);
-  const [isDragOver, setIsDragOver] = useState(false);
   const menuParentRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const mapInputRef = useRef<HTMLInputElement>(null);
@@ -83,52 +82,31 @@ export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
     });
   };
 
-  const handleDrop = (event: React.DragEvent<HTMLButtonElement>) => {
-    event.preventDefault();
-    setIsDragOver(false);
-    const file = event.dataTransfer?.files?.[0];
-    if (!file) return;
-    if (!fileMatchesAccept(file, "image/*")) {
-      error(
-        `That file is a ${fileTypeDisplayName(file)}; pick a PNG, JPEG or WebP picture`
-      );
-      return;
-    }
-    if (file.size > MAX_FILE_SIZE) {
-      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
-      error(`That picture is ${sizeMb} MB; the limit is ${MAX_FILE_SIZE_LABEL}`);
-      return;
-    }
-    handleFileUpload(file);
-  };
-
   return (
     <>
-      <IconButton
-        color={"inherit"}
-        ref={menuParentRef}
-        aria-label={"Map Options"}
-        aria-haspopup={"menu"}
-        aria-expanded={isMenuOpen}
-        aria-controls={isMenuOpen ? menuId : undefined}
-        onClick={() => setIsMenuOpen(true)}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDragOver(true);
-        }}
-        onDragLeave={(e) => {
-          e.preventDefault();
-          setIsDragOver(false);
-        }}
-        onDrop={handleDrop}
-        sx={{
-          outline: isDragOver ? "2px dashed" : "none",
-          outlineColor: "primary.main",
-          outlineOffset: 2,
-        }}
+      <DropTarget
+        accept={MAP_IMAGE_ACCEPT}
+        maxSizeBytes={MAX_FILE_SIZE}
+        maxSizeLabel={MAX_FILE_SIZE_LABEL}
+        acceptDescription="a PNG, JPEG or WebP picture"
+        subjectNoun="picture"
+        onFile={handleFileUpload}
+        onActivate={() => setIsMenuOpen(true)}
+        label="Map background upload"
+        hint="Drop a picture here or choose a file"
       >
-        <OverflowMenuIcon />
-      </IconButton>
+        <IconButton
+          color={"inherit"}
+          ref={menuParentRef}
+          aria-label={"Map Options"}
+          aria-haspopup={"menu"}
+          aria-expanded={isMenuOpen}
+          aria-controls={isMenuOpen ? menuId : undefined}
+          onClick={() => setIsMenuOpen(true)}
+        >
+          <OverflowMenuIcon />
+        </IconButton>
+      </DropTarget>
       <Menu
         id={menuId}
         open={isMenuOpen}
@@ -198,7 +176,7 @@ export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
       <input
         ref={mapInputRef}
         hidden
-        accept="image/*"
+        accept={MAP_IMAGE_ACCEPT}
         multiple
         type="file"
         onChange={(evt) => {

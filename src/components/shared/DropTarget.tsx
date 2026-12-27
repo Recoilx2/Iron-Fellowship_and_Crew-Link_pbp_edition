@@ -1,4 +1,4 @@
-import { Box, Typography } from "@mui/material";
+import { Box, Typography, useTheme } from "@mui/material";
 import {
   DragEvent,
   KeyboardEvent,
@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   fileMatchesAccept,
+  fileSizeMB,
   fileTypeDisplayName,
 } from "./dropTargetUtils";
 
@@ -31,17 +32,20 @@ export interface DropTargetProps {
   subjectNoun?: string;
   /** Called with a dropped file that passes both the type and size checks. */
   onFile: (file: File) => void;
-  /** Ref to the hidden file input; click, Enter and Space open the picker through it. */
-  fileInputRef: RefObject<HTMLInputElement | null>;
+  /** Ref to the hidden file input; activation opens the picker through it. */
+  fileInputRef?: RefObject<HTMLInputElement | null>;
+  /**
+   * What click, Enter and Space do instead of opening the file picker,
+   * when the wrapped control has its own activation (the map options
+   * button opens its menu).
+   */
+  onActivate?: () => void;
+  /** Accessible name for the drop target group around the control. */
+  label: string;
   /** Hint line under the control, e.g. "Drop a picture here or choose a file". */
   hint?: string;
   /** The upload control this wraps (the picker's button or area). */
   children: ReactNode;
-  /**
-   * What click, Enter and Space do. Defaults to opening the file picker.
-   * The map background menu passes its own: opening the options menu.
-   */
-  onActivate?: () => void;
 }
 
 /**
@@ -49,8 +53,11 @@ export interface DropTargetProps {
  * control: dragging a file over it highlights the control, a dropped file
  * that passes the same type and size checks the picker uses goes to the
  * picker's own handler, and a refused file shows the reason in plain words
- * directly under the control. Click, Enter and Space open the file picker
- * as before. The chat composer keeps its own drop handling.
+ * directly under the control. The wrapped control keeps its own semantics
+ * -- it stays the focusable element with its accessible name -- and click,
+ * Enter and Space anywhere on the target activate it (opening the file
+ * picker by default), so the picker still opens exactly as before. The
+ * chat composer keeps its own drop handling.
  */
 export function DropTarget(props: DropTargetProps) {
   const {
@@ -61,29 +68,32 @@ export function DropTarget(props: DropTargetProps) {
     subjectNoun = "file",
     onFile,
     fileInputRef,
+    onActivate,
+    label,
     hint,
     children,
-    onActivate,
   } = props;
 
+  const theme = useTheme();
   const [isDragOver, setIsDragOver] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-
-  const openPicker = useCallback(() => {
-    fileInputRef.current?.click();
-  }, [fileInputRef]);
 
   const activate = useCallback(() => {
     if (onActivate) {
       onActivate();
     } else {
-      openPicker();
+      fileInputRef?.current?.click();
     }
-  }, [onActivate, openPicker]);
+  }, [onActivate, fileInputRef]);
+
+  const handleClick = useCallback(() => {
+    activate();
+  }, [activate]);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (event.key === "Enter" || event.key === " ") {
+        // Keep the wrapped control's own activation from also firing.
         event.preventDefault();
         activate();
       }
@@ -98,6 +108,12 @@ export function DropTarget(props: DropTargetProps) {
 
   const handleDragLeave = useCallback((event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
+    // Moving between the control and the target's own padding fires
+    // dragleave on the control; clear only when the drag leaves the target.
+    const next = event.relatedTarget as Node | null;
+    if (next && event.currentTarget.contains(next)) {
+      return;
+    }
     setIsDragOver(false);
   }, []);
 
@@ -114,9 +130,8 @@ export function DropTarget(props: DropTargetProps) {
         return;
       }
       if (file.size > maxSizeBytes) {
-        const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
         setRefusal(
-          `That ${subjectNoun} is ${sizeMb} MB; the limit is ${maxSizeLabel}`
+          `That ${subjectNoun} is ${fileSizeMB(file.size)} MB; the limit is ${maxSizeLabel}`
         );
         return;
       }
@@ -127,21 +142,20 @@ export function DropTarget(props: DropTargetProps) {
   );
 
   return (
-    <Box>
+    <Box role="group" aria-label={label} display={"inline-block"}>
       <Box
-        role="button"
-        tabIndex={0}
-        aria-label={hint ?? acceptDescription}
-        data-testid="drop-target-zone"
+        data-testid={"drop-target-zone"}
         data-drag-over={isDragOver}
-        onClick={activate}
+        onClick={handleClick}
         onKeyDown={handleKeyDown}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         style={{
           display: "inline-block",
-          outline: isDragOver ? "2px dashed #1976d2" : "none",
+          outline: isDragOver
+            ? `2px dashed ${theme.palette.primary.main}`
+            : "none",
           outlineOffset: 2,
           borderRadius: 4,
           cursor: "pointer",
@@ -151,21 +165,16 @@ export function DropTarget(props: DropTargetProps) {
         {children}
       </Box>
       {hint && (
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          display="block"
-          sx={{ mt: 0.5 }}
-        >
+        <Typography variant={"caption"} display={"block"} sx={{ mt: 0.5 }}>
           {hint}
         </Typography>
       )}
       {refusal && (
         <Typography
-          role="alert"
-          variant="body2"
-          color="error"
-          display="block"
+          role={"alert"}
+          variant={"body2"}
+          color={"error"}
+          display={"block"}
           sx={{ mt: 0.5 }}
         >
           {refusal}

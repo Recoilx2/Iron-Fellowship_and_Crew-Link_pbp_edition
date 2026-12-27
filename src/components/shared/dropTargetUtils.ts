@@ -41,3 +41,13 @@ export function fileTypeDisplayName(file: File): string {
   if (extension && extension !== file.name) return extension.toUpperCase();
   return "file";
 }
+
+/**
+ * A file's size in megabytes for a refusal reason, as plain words:
+ * "14" for 14 MB, "14.5" for 14.5 MB -- "That picture is 14 MB", not
+ * "14.0 MB".
+ */
+export function fileSizeMB(sizeBytes: number): string {
+  const rounded = (sizeBytes / (1024 * 1024)).toFixed(1);
+  return rounded.endsWith(".0") ? rounded.slice(0, -2) : rounded;
+}

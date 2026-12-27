@@ -5,11 +5,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { ThemeProvider } from "@mui/material";
 import { getTheme } from "providers/ThemeProvider/themes";
 import { ThemeType, Themes } from "providers/ThemeProvider/themes/theme.types";
-import {
-  DropTarget,
-} from "../DropTarget";
+import { DropTarget, type DropTargetProps } from "../DropTarget";
 import {
   fileMatchesAccept,
+  fileSizeMB,
   fileTypeDisplayName,
 } from "../dropTargetUtils";
 
@@ -24,8 +23,7 @@ function makeFile(
   type: string,
   sizeBytes: number = 1024
 ): File {
-  const file = new File([new ArrayBuffer(sizeBytes)], name, { type });
-  return file;
+  return new File([new ArrayBuffer(sizeBytes)], name, { type });
 }
 
 describe("fileMatchesAccept", () => {
@@ -84,6 +82,16 @@ describe("fileTypeDisplayName", () => {
   });
 });
 
+describe("fileSizeMB", () => {
+  it("names whole megabytes without a decimal", () => {
+    expect(fileSizeMB(14 * 1024 * 1024)).toBe("14");
+  });
+
+  it("keeps one decimal for fractional megabytes", () => {
+    expect(fileSizeMB(14.5 * 1024 * 1024)).toBe("14.5");
+  });
+});
+
 describe("DropTarget", () => {
   let root: Root | undefined;
   let container: HTMLDivElement | undefined;
@@ -104,27 +112,41 @@ describe("DropTarget", () => {
     });
   }
 
-  function makeProps(overrides: Record<string, unknown> = {}) {
-    const fileInputRef = { current: document.createElement("input") };
-    fileInputRef.current.type = "file";
+  function makeProps(
+    overrides: Partial<Omit<DropTargetProps, "children">> = {}
+  ) {
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
     const clickSpy = vi
-      .spyOn(fileInputRef.current, "click")
+      .spyOn(fileInput, "click")
       .mockImplementation(() => {});
-    return {
-      accept: "image/*",
-      maxSizeBytes: 10 * 1024 * 1024,
-      maxSizeLabel: "10 MB",
-      acceptDescription: "a PNG, JPEG or WebP picture",
-      subjectNoun: "picture",
-      onFile: vi.fn(),
-      fileInputRef,
-      hint: "Drop a picture here or choose a file",
-      clickSpy,
-      ...overrides,
-    };
+    const props = Object.assign(
+      {
+        accept: "image/*",
+        maxSizeBytes: 10 * 1024 * 1024,
+        maxSizeLabel: "10 MB",
+        acceptDescription: "a PNG, JPEG or WebP picture",
+        subjectNoun: "picture",
+        onFile: vi.fn(),
+        fileInputRef: { current: fileInput },
+        label: "Picture upload",
+        hint: "Drop a picture here or choose a file",
+      } satisfies Omit<DropTargetProps, "children">,
+      overrides
+    );
+    return { props, clickSpy };
   }
 
-  function getDropZone() {
+  function renderTarget(
+    props: Omit<DropTargetProps, "children">,
+    children?: React.ReactNode
+  ) {
+    render(
+      <DropTarget {...props}>{children ?? <span>Upload</span>}</DropTarget>
+    );
+  }
+
+  function getZone() {
     const zone = container?.querySelector('[data-testid="drop-target-zone"]');
     if (!zone) throw new Error("drop zone not found");
     return zone as HTMLElement;
@@ -132,23 +154,24 @@ describe("DropTarget", () => {
 
   function dragEvent(
     type: string,
-    files: File[] = []
+    options: { files?: File[]; relatedTarget?: EventTarget | null } = {}
   ): Event {
     const event = new Event(type, { bubbles: true, cancelable: true });
     Object.defineProperty(event, "dataTransfer", {
-      value: { files },
+      value: { files: options.files ?? [] },
     });
+    if (options.relatedTarget !== undefined) {
+      Object.defineProperty(event, "relatedTarget", {
+        value: options.relatedTarget,
+      });
+    }
     return event;
   }
 
   it("highlights on drag over and clears on drag leave", () => {
-    const props = makeProps();
-    render(
-      <DropTarget {...props}>
-        <span>Upload</span>
-      </DropTarget>
-    );
-    const zone = getDropZone();
+    const { props } = makeProps();
+    renderTarget(props);
+    const zone = getZone();
 
     act(() => {
       zone.dispatchEvent(dragEvent("dragover"));
@@ -163,21 +186,40 @@ describe("DropTarget", () => {
     expect(zone.getAttribute("data-drag-over")).toBe("false");
   });
 
+  it("keeps the highlight while the drag moves inside the target", () => {
+    const { props } = makeProps();
+    renderTarget(props, <span data-testid="child">Upload</span>);
+    const zone = getZone();
+    const child = container?.querySelector('[data-testid="child"]');
+    if (!child) throw new Error("child not found");
+
+    act(() => {
+      zone.dispatchEvent(dragEvent("dragover"));
+    });
+    act(() => {
+      zone.dispatchEvent(dragEvent("dragleave", { relatedTarget: child }));
+    });
+    expect(zone.getAttribute("data-drag-over")).toBe("true");
+
+    act(() => {
+      zone.dispatchEvent(
+        dragEvent("dragleave", { relatedTarget: document.body })
+      );
+    });
+    expect(zone.getAttribute("data-drag-over")).toBe("false");
+  });
+
   it("clears the highlight on drop", () => {
-    const props = makeProps();
-    render(
-      <DropTarget {...props}>
-        <span>Upload</span>
-      </DropTarget>
-    );
-    const zone = getDropZone();
+    const { props } = makeProps();
+    renderTarget(props);
+    const zone = getZone();
 
     act(() => {
       zone.dispatchEvent(dragEvent("dragover"));
     });
     act(() => {
       zone.dispatchEvent(
-        dragEvent("drop", [makeFile("pic.png", "image/png")])
+        dragEvent("drop", { files: [makeFile("pic.png", "image/png")] })
       );
     });
     expect(zone.style.outline).toBe("none");
@@ -185,87 +227,91 @@ describe("DropTarget", () => {
   });
 
   it("passes a dropped file that matches to the handler", () => {
-    const props = makeProps();
-    render(
-      <DropTarget {...props}>
-        <span>Upload</span>
-      </DropTarget>
-    );
-    const zone = getDropZone();
+    const { props } = makeProps();
+    renderTarget(props);
+    const zone = getZone();
     const file = makeFile("pic.png", "image/png");
 
     act(() => {
-      zone.dispatchEvent(dragEvent("drop", [file]));
+      zone.dispatchEvent(dragEvent("drop", { files: [file] }));
     });
 
     expect(props.onFile).toHaveBeenCalledWith(file);
+    expect(container?.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("refuses a wrong-type file with its reason and no handler call", () => {
-    const props = makeProps();
-    render(
-      <DropTarget {...props}>
-        <span>Upload</span>
-      </DropTarget>
-    );
-    const zone = getDropZone();
+    const { props } = makeProps();
+    renderTarget(props);
+    const zone = getZone();
 
     act(() => {
       zone.dispatchEvent(
-        dragEvent("drop", [makeFile("doc.pdf", "application/pdf")])
+        dragEvent("drop", { files: [makeFile("doc.pdf", "application/pdf")] })
       );
     });
 
     expect(props.onFile).not.toHaveBeenCalled();
     const alert = container?.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain("PDF");
-    expect(alert?.textContent).toContain("a PNG, JPEG or WebP picture");
+    expect(alert?.textContent).toBe(
+      "That file is a PDF; pick a PNG, JPEG or WebP picture"
+    );
   });
 
   it("refuses an oversize file with its reason and no handler call", () => {
-    const props = makeProps({ maxSizeBytes: 1024 });
-    render(
-      <DropTarget {...props}>
-        <span>Upload</span>
-      </DropTarget>
-    );
-    const zone = getDropZone();
+    const { props } = makeProps({
+      maxSizeBytes: 1024,
+      maxSizeLabel: "1 KB",
+    });
+    renderTarget(props);
+    const zone = getZone();
     const bigFile = makeFile("big.png", "image/png", 2 * 1024 * 1024);
 
     act(() => {
-      zone.dispatchEvent(dragEvent("drop", [bigFile]));
+      zone.dispatchEvent(dragEvent("drop", { files: [bigFile] }));
     });
 
     expect(props.onFile).not.toHaveBeenCalled();
     const alert = container?.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain("2.0 MB");
-    expect(alert?.textContent).toContain("10 MB");
+    expect(alert?.textContent).toBe("That picture is 2 MB; the limit is 1 KB");
+  });
+
+  it("clears an earlier refusal when a passing file drops", () => {
+    const { props } = makeProps();
+    renderTarget(props);
+    const zone = getZone();
+
+    act(() => {
+      zone.dispatchEvent(
+        dragEvent("drop", { files: [makeFile("doc.pdf", "application/pdf")] })
+      );
+    });
+    expect(container?.querySelector('[role="alert"]')).not.toBeNull();
+
+    const file = makeFile("pic.png", "image/png");
+    act(() => {
+      zone.dispatchEvent(dragEvent("drop", { files: [file] }));
+    });
+    expect(container?.querySelector('[role="alert"]')).toBeNull();
+    expect(props.onFile).toHaveBeenCalledWith(file);
   });
 
   it("opens the picker on click", () => {
-    const props = makeProps();
-    render(
-      <DropTarget {...props}>
-        <span>Upload</span>
-      </DropTarget>
-    );
-    const zone = getDropZone();
+    const { props, clickSpy } = makeProps();
+    renderTarget(props);
+    const zone = getZone();
 
     act(() => {
       zone.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
-    expect(props.clickSpy).toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalled();
   });
 
   it("opens the picker on Enter", () => {
-    const props = makeProps();
-    render(
-      <DropTarget {...props}>
-        <span>Upload</span>
-      </DropTarget>
-    );
-    const zone = getDropZone();
+    const { props, clickSpy } = makeProps();
+    renderTarget(props);
+    const zone = getZone();
 
     act(() => {
       zone.dispatchEvent(
@@ -273,17 +319,13 @@ describe("DropTarget", () => {
       );
     });
 
-    expect(props.clickSpy).toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalled();
   });
 
   it("opens the picker on Space", () => {
-    const props = makeProps();
-    render(
-      <DropTarget {...props}>
-        <span>Upload</span>
-      </DropTarget>
-    );
-    const zone = getDropZone();
+    const { props, clickSpy } = makeProps();
+    renderTarget(props);
+    const zone = getZone();
 
     act(() => {
       zone.dispatchEvent(
@@ -291,18 +333,32 @@ describe("DropTarget", () => {
       );
     });
 
-    expect(props.clickSpy).toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalled();
   });
 
-  it("shows the hint line", () => {
-    const props = makeProps();
-    render(
-      <DropTarget {...props}>
-        <span>Upload</span>
-      </DropTarget>
-    );
+  it("activates through onActivate instead of the picker when given", () => {
+    const onActivate = vi.fn();
+    const { props, clickSpy } = makeProps({ onActivate });
+    renderTarget(props);
+    const zone = getZone();
+
+    act(() => {
+      zone.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+
+    expect(onActivate).toHaveBeenCalled();
+    expect(clickSpy).not.toHaveBeenCalled();
+  });
+
+  it("names the group, shows the hint line and keeps the wrapped control", () => {
+    const { props } = makeProps();
+    renderTarget(props, <button type="button">Upload Image</button>);
+    const group = container?.querySelector('[role="group"]');
+    expect(group?.getAttribute("aria-label")).toBe("Picture upload");
     expect(container?.textContent).toContain(
       "Drop a picture here or choose a file"
     );
+    const button = getZone().querySelector("button");
+    expect(button?.textContent).toBe("Upload Image");
   });
 });

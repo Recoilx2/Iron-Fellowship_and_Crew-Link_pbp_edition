@@ -23,6 +23,9 @@ import { useSnackbar } from "providers/SnackbarProvider";
 import { ChangeEvent, useCallback, useRef, useState } from "react";
 import { IconColors, IconDefinition } from "types/Icon.type";
 
+/** The picture picker's own accept attribute, shared with the drop target. */
+const IMAGE_ACCEPT = "image/*";
+
 export interface ImageEditorDialogProps {
   name: string;
   imageUrl?: string;
@@ -82,18 +85,6 @@ export function ImageEditorDialog(props: ImageEditorDialogProps) {
     }
   };
 
-  const handleDroppedFile = useCallback(
-    (file: File) => {
-      const tooLarge = imageSizeError(file.size);
-      if (tooLarge) {
-        error(tooLarge);
-        return;
-      }
-      handleImageUpload(file);
-    },
-    [error, handleImageUpload]
-  );
-
   return (
     <Dialog open={open} onClose={onClose} maxWidth={"sm"} fullWidth>
       <DialogTitleWithCloseButton onClose={onClose}>
@@ -107,7 +98,7 @@ export function ImageEditorDialog(props: ImageEditorDialogProps) {
           <Box mr={{ xs: 0, sm: 2 }} mt={{ xs: 2, sm: 0 }} flexGrow={1}>
             <input
               type="file"
-              accept={"image/*"}
+              accept={IMAGE_ACCEPT}
               hidden
               ref={fileInputRef}
               onChange={onFileUpload}
@@ -124,16 +115,17 @@ export function ImageEditorDialog(props: ImageEditorDialogProps) {
             {openTab === "image" && (
               <Stack spacing={1} mt={2} alignItems={"flex-start"}>
                 <DropTarget
-                  accept="image/*"
+                  accept={IMAGE_ACCEPT}
                   maxSizeBytes={MAX_FILE_SIZE}
                   maxSizeLabel={MAX_FILE_SIZE_LABEL}
                   acceptDescription="a PNG, JPEG or WebP picture"
                   subjectNoun="picture"
-                  onFile={handleDroppedFile}
+                  onFile={handleImageUpload}
                   fileInputRef={fileInputRef}
+                  label="Picture upload"
                   hint="Drop a picture here or choose a file"
                 >
-                  <Button variant={"contained"} component="span" tabIndex={-1}>
+                  <Button variant={"contained"}>
                     {imageUrl ? "Replace Image" : "Upload Image"}
                   </Button>
                 </DropTarget>
