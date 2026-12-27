@@ -404,9 +404,25 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
       newNoteBody
     );
 
-    // After a reload every card still reads Applied automatically, with no
-    // buttons, and nothing was applied a second time.
+    // After a reload the screens the GM reads show them: the Locations,
+    // Lore and My notes tabs, opened as the GM. A change that writes rows
+    // a screen reads is proved by that screen, not by reading the row back
+    // (CODING_STANDARDS.md, project rule; incident #700).
     await page.reload();
+    const sections = page.getByRole("tablist", { name: "Campaign sections" });
+    for (const entry of [
+      { tab: "Locations", name: locationName },
+      { tab: "Lore", name: loreName },
+      { tab: "My notes", name: newNoteTitle },
+    ]) {
+      await sections
+        .getByRole("tab", { name: entry.tab, exact: true })
+        .click();
+      await expect(page.getByText(entry.name).first()).toBeVisible();
+    }
+
+    // Every card still reads Applied automatically, with no buttons, and
+    // nothing was applied a second time.
     await openPanel(page);
     for (const text of [locationName, loreName, newNoteTitle]) {
       const card = cardWith(page, text);
