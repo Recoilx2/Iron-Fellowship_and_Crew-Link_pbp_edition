@@ -47,7 +47,10 @@
  *
  * Fields a kind does not name are ignored, not refused: later tickets
  * (#412's auto mark) extend the payload, and a saved proposal is never
- * re-refused by a check that has moved on.
+ * re-refused by a check that has moved on. The one exception is a field
+ * the server owns (#422): a model's `auto` is dropped here, so only the
+ * server's own mark, added after this check, can ever set one — otherwise
+ * a reply could talk its proposal into applying without a click.
  *
  * Post drafts (#409) are not a campaign-item kind: the
  * `draft_channel_post` tool's payload is checked by
@@ -294,6 +297,35 @@ function isText(value: unknown): value is string {
   return typeof value === "string";
 }
 
+/**
+ * The payload fields the server owns, which a model's arguments never set
+ * (#412, #422): `auto` is the auto mark the server adds after this check
+ * when the GM's approval mode is auto-apply. A model that writes one in
+ * its own arguments would otherwise have its proposal applied without a
+ * click in explicit mode — the default the spec promises — so the check
+ * drops these fields from whatever it passes, and the server's own mark
+ * (added afterwards) is the only way one is ever set.
+ */
+const SERVER_OWNED_PAYLOAD_FIELDS: readonly string[] = [
+  ASSISTANT_PROPOSAL_AUTO_MARK,
+];
+
+/**
+ * The payload without the fields the server owns, so a checked proposal
+ * never carries a mark no server wrote. A payload that names none of them
+ * is returned as it came.
+ */
+function withoutServerOwnedFields<T>(value: Record<string, unknown>): T {
+  if (!SERVER_OWNED_PAYLOAD_FIELDS.some((field) => field in value)) {
+    return value as unknown as T;
+  }
+  const copy: Record<string, unknown> = { ...value };
+  for (const field of SERVER_OWNED_PAYLOAD_FIELDS) {
+    delete copy[field];
+  }
+  return copy as unknown as T;
+}
+
 /** The problem with one required text field, or null when it holds. */
 function requiredTextProblem(
   kind: AssistantProposalKind,
@@ -329,7 +361,7 @@ function checkTextItemProposal(
   if (kind === "note" && "shared" in value && typeof value.shared !== "boolean") {
     return { problem: "a note proposal's shared must be a boolean" };
   }
-  return { ok: true, proposal: value as unknown as AssistantProposal };
+  return { ok: true, proposal: withoutServerOwnedFields<AssistantProposal>(value) };
 }
 
 /**
@@ -455,7 +487,7 @@ function checkEditProposal(
       }
     }
   }
-  return { ok: true, proposal: value as unknown as AssistantProposal };
+  return { ok: true, proposal: withoutServerOwnedFields<AssistantProposal>(value) };
 }
 
 /**
@@ -500,7 +532,7 @@ export function checkAssistantProposal(
   if (name) return { problem: name };
   const voice = requiredTextProblem(kind, "voice", value.voice);
   if (voice) return { problem: voice };
-  return { ok: true, proposal: value as unknown as AssistantProposal };
+  return { ok: true, proposal: withoutServerOwnedFields<AssistantProposal>(value) };
 }
 
 // -- Post drafts (#409) ------------------------------------------------------
@@ -561,5 +593,8 @@ export function checkAssistantPostDraft(
       return { problem: "a post draft's channelId must be text" };
     }
   }
-  return { ok: true, proposal: value as unknown as AssistantPostDraftProposal };
+  return {
+    ok: true,
+    proposal: withoutServerOwnedFields<AssistantPostDraftProposal>(value),
+  };
 }
