@@ -659,3 +659,74 @@ describe("checkAssistantPostDraft", () => {
     expect(problemOf(checkAssistantProposal(draft))).toMatch(/kind/);
   });
 });
+
+// The fields the server owns (#412, #422): a model writes its arguments
+// and never a serving flag, so the check drops the auto mark. Without
+// that, a reply carrying `auto: true` would have its proposal applied
+// without a click even in explicit mode — the default the spec promises —
+// and #422's kinds would slip past the boundary auto-apply draws.
+describe("the fields the server owns", () => {
+  it("drops an auto mark a model wrote into an NPC proposal, keeping the rest", () => {
+    expect(checkAssistantProposal({ ...npcProposal, auto: true })).toEqual({
+      ok: true,
+      proposal: npcProposal,
+    });
+  });
+
+  it("drops it on a location and on a note edit too", () => {
+    expect(
+      checkAssistantProposal({
+        kind: "location",
+        name: "The Sunken Keep",
+        description: "A drowned keep in the mere.",
+        auto: true,
+      }),
+    ).toEqual({
+      ok: true,
+      proposal: {
+        kind: "location",
+        name: "The Sunken Keep",
+        description: "A drowned keep in the mere.",
+      },
+    });
+    expect(
+      checkAssistantProposal({
+        kind: "note-edit",
+        name: "Secrets",
+        changes: { body: "The harbourmaster knows far more." },
+        noteId: "77777777-7777-4777-8777-aaaaaaaaaaaa",
+        auto: true,
+      }),
+    ).toEqual({
+      ok: true,
+      proposal: {
+        kind: "note-edit",
+        name: "Secrets",
+        changes: { body: "The harbourmaster knows far more." },
+        noteId: "77777777-7777-4777-8777-aaaaaaaaaaaa",
+      },
+    });
+  });
+
+  it("drops it from a post draft, which is never applied by itself", () => {
+    const draft = {
+      kind: "post-draft",
+      channel: "Out of character",
+      text: "What do you make of the keeper's offer?",
+    };
+    expect(checkAssistantPostDraft({ ...draft, auto: true })).toEqual({
+      ok: true,
+      proposal: draft,
+    });
+  });
+
+  it("keeps the other fields a kind does not name, as before", () => {
+    // Only the server's own fields go: a later ticket's field survives
+    // the check, so a saved proposal is never re-refused by it.
+    const enriched = { ...npcProposal, laterField: "kept" };
+    expect(checkAssistantProposal(enriched)).toEqual({
+      ok: true,
+      proposal: enriched,
+    });
+  });
+});

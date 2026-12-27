@@ -1,15 +1,18 @@
 /**
  * The auto mark (ticket #412, spec #251): with the GM's approval mode on
- * auto-apply, the world proposal the server saves and streams — a new NPC
- * here, and the other world kinds once #422 extends it — is marked auto,
- * so the GM's browser applies it straight away through the same calls the
- * Apply button uses: the GM's own session stays the gate, and the server
- * writes no world content itself.
+ * auto-apply, the world proposal the server saves and streams — a new
+ * NPC, location, lore entry or note, or an edit to any of them (#422) —
+ * is marked auto, so the GM's browser applies it straight away through
+ * the same calls the Apply button uses: the GM's own session stays the
+ * gate, and the server writes no world content itself.
  *
  * The mark lives in the proposal's own payload (the field the shared
  * shape check ignores and keeps), so the saved row carries it too and a
  * reload still reads the proposal as one to apply without a click. That
- * is why no migration is needed: the row's columns are unchanged.
+ * is why no migration is needed: the row's columns are unchanged. The
+ * check drops a mark the model wrote in its own arguments (#422), so a
+ * reply cannot talk its proposal past the GM's explicit approval: only
+ * this module ever sets one.
  *
  * A post draft is never marked, whatever the mode: a draft reaches a
  * channel's composer through the GM's own click, and the assistant never
@@ -22,6 +25,7 @@ import {
   ASSISTANT_PROPOSAL_AUTO_MARK,
   type AssistantPostDraftProposal,
   type AssistantProposal,
+  type AssistantProposalKind,
 } from "../shared/assistantProposals.ts";
 import type { CheckedProposal } from "./proposalTools.ts";
 
@@ -39,13 +43,33 @@ type AutoMarkedProposal = (
 ) & { auto?: boolean };
 
 /**
- * The kinds auto-apply saves straight away in this ticket: a new NPC.
- * The next auto-apply ticket (#422) extends this list to locations, lore,
- * notes and their edits — which is why the browser's auto-apply module
- * reads the mark on whatever kind carries it, rather than naming kinds of
- * its own.
+ * The kinds auto-apply saves straight away: every kind of world content
+ * the assistant proposes — a new NPC, location, lore entry or note, and
+ * an edit to any of them (#422). A post draft is never among them, in any
+ * mode: it only ever reaches a channel's composer through the GM's own
+ * click, so nothing here writes a chat post. Typed by the shared kind
+ * union, so a kind that union gains has to be named here (or deliberately
+ * left card-only).
+ *
+ * This is not the same list as `WORLD_KINDS` in proposalTools: that names
+ * the kinds that need the campaign's linked world, while a campaign note
+ * lives beside it — and auto-apply covers it too.
  */
-const AUTO_KINDS: readonly string[] = ["npc"];
+const AUTO_KINDS: readonly AssistantProposalKind[] = [
+  "npc",
+  "location",
+  "lore",
+  "note",
+  "npc-edit",
+  "location-edit",
+  "lore-edit",
+  "note-edit",
+];
+
+/** True when this kind is a world kind auto-apply covers. */
+function isAutoKind(kind: string): boolean {
+  return (AUTO_KINDS as readonly string[]).includes(kind);
+}
 
 /**
  * True when this checked proposal is one auto-apply saves straight away:
@@ -60,7 +84,7 @@ export function savesAutomatically(
   return (
     approvalMode === "auto-apply" &&
     state === "pending" &&
-    AUTO_KINDS.includes(kind)
+    isAutoKind(kind)
   );
 }
 
