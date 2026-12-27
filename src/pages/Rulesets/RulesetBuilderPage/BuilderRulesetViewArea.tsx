@@ -11,8 +11,7 @@ import {
   listRulesetChanges,
   type AppliedRulesetChange,
 } from "api-calls/rulesets/listRulesetChanges";
-import { undoRulesetChange } from "api-calls/rulesets/undoRulesetChange";
-import { dataswornPackageProblem } from "data/mountedRulesets";
+import { undo as undoThroughModule } from "api-calls/rulesets/rulesetChangeModule";
 import { logError } from "functions/errorReference";
 import {
   RULESET_SETTINGS,
@@ -25,20 +24,16 @@ import type {
 import { asRecord } from "./asRecord";
 import { KIND_LABELS } from "./changeKindLabels";
 import { formatValue, textOf } from "./previewText";
-import {
-  refusalText,
-  type AppliedRulesetSnapshot,
-} from "./useProposalActions";
+import type { AppliedRulesetSnapshot } from "./useProposalActions";
 
 /**
  * The builder page's ruleset view area (#322): the ruleset as it
  * stands — its moves, oracle tables, assets, stats, condition meters
  * and settings, read from the snapshot the page holds — beside its
  * applied changes, newest first, each offering Undo. Undo goes
- * through the undo client call, which builds the inverse change
- * with the change module and calls the creator-only apply function
- * with `undo_of`, so restoring and marking undone happen in one
- * step; a refusal (the object has changed since, say) shows on the
+ * through the ruleset change module (#717), which builds the inverse
+ * change and calls the creator-only apply function with `undo_of`,
+ * so restoring and marking undone happen in one step; a refusal (the object has changed since, say) shows on the
  * change and saves nothing. An undone change's entry stays applied
  * with an undone note (decision #330), and an undo row itself
  * offers no Undo. The history re-reads whenever the page's snapshot
@@ -198,14 +193,31 @@ export function BuilderRulesetViewArea(props: {
     }
     undoBusyRef.current.add(recorded.id);
     try {
-      const result = await undoRulesetChange({
-        rulesetId,
-        content,
-        settings,
-        expectedUpdatedAt: updatedAt,
+      // A refusal may mean the ruleset changed under this page (the
+      // database refused this snapshot's updated_at). The module
+      // refreshes the page-owned snapshot through this callback --
+      // as a refused proposal apply does (#321) -- so a retry undoes
+      // against the ruleset as it now stands instead of resending
+      // the stale timestamp forever. The refresh is best-effort: its
+      // result only moves the page's snapshot, and the refusal still
+      // shows on the entry.
+      const outcome = await undoThroughModule(
+        { content, settings, updatedAt },
         recorded,
-        validate: (changed) => dataswornPackageProblem(changed),
-      });
+        {
+          rulesetId,
+          refresh: async () => {
+            await refreshRulesetSnapshot?.();
+          },
+        }
+      );
+      if ("refused" in outcome) {
+        setUndoProblems((previous) => ({
+          ...previous,
+          [recorded.id]: outcome.refused,
+        }));
+        return;
+      }
       setUndoProblems((previous) => {
         if (!(recorded.id in previous)) {
           return previous;
@@ -214,29 +226,7 @@ export function BuilderRulesetViewArea(props: {
         delete next[recorded.id];
         return next;
       });
-      onRulesetApplied?.({
-        content: result.content,
-        settings: result.settings,
-        updatedAt: result.updatedAt,
-      });
-    } catch (error) {
-      const text = refusalText(error);
-      // A refusal may mean the ruleset changed under this page (the
-      // database refused this snapshot's updated_at). Refresh the
-      // page-owned snapshot — as a refused proposal apply does
-      // (#321) — so a retry undoes against the ruleset as it now
-      // stands instead of resending the stale timestamp forever.
-      // The refresh is best-effort: its result only moves the page's
-      // snapshot, and this refusal still shows on the entry.
-      try {
-        await refreshRulesetSnapshot?.();
-      } catch {
-        // A failed refresh leaves this refusal showing, as above.
-      }
-      setUndoProblems((previous) => ({
-        ...previous,
-        [recorded.id]: text,
-      }));
+      onRulesetApplied?.(outcome.snapshot);
     } finally {
       undoBusyRef.current.delete(recorded.id);
     }
