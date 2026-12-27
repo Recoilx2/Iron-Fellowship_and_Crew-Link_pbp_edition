@@ -66,9 +66,7 @@ export class PlaysetExporter implements Exporter {
     this.userId = params.userId;
   }
 
-  private async load(
-    signal?: AbortSignal
-  ): Promise<LoadedPlayset | undefined> {
+  private async load(signal?: AbortSignal): Promise<LoadedPlayset | undefined> {
     if (this.cached !== null) {
       return this.cached.value;
     }

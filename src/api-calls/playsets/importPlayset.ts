@@ -219,15 +219,17 @@ async function copyNPCs(
     }
     await writeItemNotes({
       extras: npc.extras,
-      ensure: () =>
-        ensurePlaysetNPCNotes({ playsetId, npcId: copy.id }),
+      ensure: () => ensurePlaysetNPCNotes({ playsetId, npcId: copy.id }),
     });
     await writeItemImages(playsetId, copy.id, npc.extras);
   }
 }
 
-async function copyLore(playsetId: string, lore: ParsedLore[]): Promise<void> {
-  for (const lore of lore) {
+async function copyLore(
+  playsetId: string,
+  entries: ParsedLore[]
+): Promise<void> {
+  for (const lore of entries) {
     const copy = await createPlaysetLore({
       playsetId,
       name: lore.row.name,
@@ -238,8 +240,7 @@ async function copyLore(playsetId: string, lore: ParsedLore[]): Promise<void> {
     });
     await writeItemNotes({
       extras: lore.extras,
-      ensure: () =>
-        ensurePlaysetLoreNotes({ playsetId, loreId: copy.id }),
+      ensure: () => ensurePlaysetLoreNotes({ playsetId, loreId: copy.id }),
     });
     await writeItemImages(playsetId, copy.id, lore.extras);
   }
@@ -405,16 +406,11 @@ function requireArray(value: unknown, label: string): unknown[] {
   return value;
 }
 
-function requireUniqueIds(
-  ids: string[],
-  label: string
-): void {
+function requireUniqueIds(ids: string[], label: string): void {
   const seen = new Set<string>();
   for (const id of ids) {
     if (seen.has(id)) {
-      throw new Error(
-        `playset.json has two ${label} with the same id: ${id}`
-      );
+      throw new Error(`playset.json has two ${label} with the same id: ${id}`);
     }
     seen.add(id);
   }
@@ -555,7 +551,9 @@ async function parsePlaysetZip(
   // version checked below, so a zip without a manifest imports the same.
   const playsetFile = zip.file("playset.json");
   if (!playsetFile || playsetFile.dir) {
-    throw new Error("This zip has no playset.json; it is not a playset export.");
+    throw new Error(
+      "This zip has no playset.json; it is not a playset export."
+    );
   }
   let parsed: unknown;
   try {
