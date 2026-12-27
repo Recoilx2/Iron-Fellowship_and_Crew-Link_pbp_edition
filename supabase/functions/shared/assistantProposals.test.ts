@@ -94,3 +94,112 @@ describe("checkAssistantProposal", () => {
     ).toMatch(/name/);
   });
 });
+
+// NPC edit proposals (#418): the model names the existing NPC and the
+// changed fields; the server resolves the NPC and enriches the saved
+// payload with its id and the current values.
+describe("checkAssistantProposal npc-edit (#418)", () => {
+  const edit = {
+    kind: "npc-edit",
+    name: "Mira Vale",
+    changes: { voice: "Gruff and quick.", notes: "She now fears the harbourmaster." },
+  };
+
+  it("accepts an edit naming an NPC with changed fields", () => {
+    const result = checkAssistantProposal(edit);
+    expect(result).toEqual({ ok: true, proposal: edit });
+  });
+
+  it("accepts the server-enriched saved shape (npcId and current values)", () => {
+    const saved = {
+      ...edit,
+      npcId: "55555555-5555-4555-8555-aaaaaaaaaaaa",
+      current: { voice: "Speaks softly.", notes: "She ferries travellers." },
+    };
+    const result = checkAssistantProposal(saved);
+    expect(result).toEqual({ ok: true, proposal: saved });
+  });
+
+  it("accepts a blank notes change (clearing the notes)", () => {
+    const result = checkAssistantProposal({
+      kind: "npc-edit",
+      name: "Mira Vale",
+      changes: { notes: "" },
+    });
+    expect("ok" in result && result.ok).toBe(true);
+  });
+
+  it("refuses an edit without a name", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({ kind: "npc-edit", changes: { voice: "Gruff." } }),
+      ),
+    ).toMatch(/name/);
+  });
+
+  it("refuses an edit with a blank name", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "npc-edit",
+          name: "  ",
+          changes: { voice: "Gruff." },
+        }),
+      ),
+    ).toMatch(/name/);
+  });
+
+  it("refuses an edit without changes", () => {
+    expect(
+      problemOf(checkAssistantProposal({ kind: "npc-edit", name: "Mira Vale" })),
+    ).toMatch(/changes/);
+  });
+
+  it("refuses an edit whose changes are not an object", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "npc-edit",
+          name: "Mira Vale",
+          changes: "gruff",
+        }),
+      ),
+    ).toMatch(/changes/);
+  });
+
+  it("refuses an edit whose changes name no known field", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "npc-edit",
+          name: "Mira Vale",
+          changes: { hatSize: 42 },
+        }),
+      ),
+    ).toMatch(/field/);
+  });
+
+  it("refuses a changed field that is not text", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "npc-edit",
+          name: "Mira Vale",
+          changes: { voice: 42 },
+        }),
+      ),
+    ).toMatch(/voice/);
+  });
+
+  it("refuses a blank changed row field", () => {
+    expect(
+      problemOf(
+        checkAssistantProposal({
+          kind: "npc-edit",
+          name: "Mira Vale",
+          changes: { voice: "  " },
+        }),
+      ),
+    ).toMatch(/voice/);
+  });
+});

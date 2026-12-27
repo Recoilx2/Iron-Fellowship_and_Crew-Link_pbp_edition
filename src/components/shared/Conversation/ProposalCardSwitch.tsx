@@ -7,7 +7,8 @@ import { NPCProposalCard } from "./NPCProposalCard";
  * locations, lore and notes, #409's post drafts), the auto-apply flag
  * (#412) and the edit proposals (#418, #419) render through this
  * switch, so a new kind adds its card here and nowhere else — no
- * migration of its own.
+ * migration of its own. The NPC card serves both the new-NPC kind and
+ * the NPC-edit kind (#418), which previews the changed fields.
  *
  * A kind with no card yet renders nothing rather than a broken card.
  */
@@ -22,6 +23,7 @@ export function ProposalCardSwitch(props: {
   const { proposal, onApply, onDismiss, applying, applyProblem } = props;
   switch (proposal.kind) {
     case "npc":
+    case "npc-edit":
       return (
         <NPCProposalCard
           proposal={proposal}
