@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
@@ -13,8 +13,12 @@ import {
 // voice or GM details and its Markdown notes -- with Apply and Dismiss
 // while pending; an applied or dismissed card shows its state with no
 // buttons, and an invalid or unreadable proposal shows the problem
-// with no Apply. What this misses: hosting in the conversation and the
-// apply call itself (the BuilderConversationArea and live DB tests).
+// with no Apply. The map-image check (#383, #682) runs against the real
+// builder-documents listing over a mocked storage client, so a failed
+// list, a retry and an image past the first page of a hundred files are
+// exercised end to end. What this misses: hosting in the conversation
+// and the apply call itself (the BuilderConversationArea and live DB
+// tests).
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -22,20 +26,41 @@ import {
 
 URL.revokeObjectURL = vi.fn();
 
-const listPlaysetBuilderDocuments = vi.hoisted(() =>
-  vi.fn(async () => [] as Array<{ name: string; path: string; size: number }>)
-);
 const getBuilderDocumentImageUrl = vi.hoisted(() =>
   vi.fn(async (path: string): Promise<string> => `blob:${path}`)
 );
-vi.mock("api-calls/rulesets/builderDocuments", () => ({
-  listPlaysetBuilderDocuments,
-  getBuilderDocumentImageUrl,
-  playsetBuilderDocumentPath: (uid: string, playsetId: string, name: string) =>
-    `${uid}/playset-${playsetId}/${name}`,
-  isBuilderImageFilename: (name: string) =>
-    /\.(png|jpe?g|webp)$/i.test(name),
+
+// The storage listing behind the real builder-documents listing
+// (#682): the tests page it themselves, so a rejected list is the
+// image check failing, and a named image past the first hundred
+// files exercises the listing's pagination end to end.
+const storageList = vi.hoisted(() => vi.fn());
+
+vi.mock("config/supabase.config", () => ({
+  getSupabaseClient: () => ({
+    storage: {
+      from: () => ({
+        list: storageList,
+      }),
+    },
+  }),
 }));
+
+vi.mock("api-calls/rulesets/builderDocuments", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("api-calls/rulesets/builderDocuments")
+    >();
+  return {
+    ...actual,
+    getBuilderDocumentImageUrl,
+  };
+});
+
+/** One storage listing entry as the real listing reads it. */
+function storedListingEntry(name: string) {
+  return { name, metadata: { size: 3 } };
+}
 
 // The hexagon's ruleset profile only needs "no ruleset loaded yet".
 type TestState = { rules: { baseRuleset: unknown } };
@@ -56,6 +81,11 @@ describe("PlaysetProposalCard", () => {
     root = undefined;
     container = undefined;
     vi.clearAllMocks();
+  });
+
+  beforeEach(() => {
+    storageList.mockReset();
+    storageList.mockResolvedValue({ data: [], error: null });
   });
 
   function renderCard(props: PlaysetProposalCardProps) {
@@ -149,9 +179,10 @@ describe("PlaysetProposalCard", () => {
   }
 
   it("shows an error with no Apply for a location proposal naming a missing uploaded image (#383)", async () => {
-    listPlaysetBuilderDocuments.mockResolvedValue([
-      { name: "harbour-map.png", path: "u/playset-p/harbour-map.png", size: 3 },
-    ]);
+    storageList.mockResolvedValue({
+      data: [storedListingEntry("harbour-map.png")],
+      error: null,
+    });
     const view = renderCard({
       proposal: {
         kind: "location",
@@ -172,9 +203,10 @@ describe("PlaysetProposalCard", () => {
   });
 
   it("previews the named uploaded image under a hex grid and offers Apply (#383)", async () => {
-    listPlaysetBuilderDocuments.mockResolvedValue([
-      { name: "harbour-map.png", path: "u/playset-p/harbour-map.png", size: 3 },
-    ]);
+    storageList.mockResolvedValue({
+      data: [storedListingEntry("harbour-map.png")],
+      error: null,
+    });
     const view = renderCard({
       proposal: {
         kind: "location",
@@ -195,6 +227,116 @@ describe("PlaysetProposalCard", () => {
     const background = preview?.querySelector("image");
     expect(background?.getAttribute("href")).toContain("harbour-map.png");
     expect((preview?.querySelectorAll("polygon").length ?? 0) > 0).toBe(true);
+  });
+
+  it("offers Retry, not 'no longer available', when the image check fails, with no Apply (#682)", async () => {
+    storageList.mockRejectedValue(new Error("network down"));
+    const view = renderCard({
+      proposal: {
+        kind: "location",
+        name: "The Drowned Bell",
+        mapBackgroundImageFilename: "harbour-map.png",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      uid: "user-1",
+      playsetId: "playset-1",
+    });
+    await flushCard();
+
+    expect(view.textContent).not.toContain("no longer available");
+    expect(hasButton(view, "Retry")).toBe(true);
+    expect(hasButton(view, "Apply")).toBe(false);
+    expect(hasButton(view, "Dismiss")).toBe(true);
+  });
+
+  it("brings the image and Apply back when Retry succeeds after a failed check (#682)", async () => {
+    storageList.mockResolvedValue({
+      data: [storedListingEntry("harbour-map.png")],
+      error: null,
+    });
+    storageList.mockRejectedValueOnce(new Error("network down"));
+    const view = renderCard({
+      proposal: {
+        kind: "location",
+        name: "The Drowned Bell",
+        mapBackgroundImageFilename: "harbour-map.png",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      uid: "user-1",
+      playsetId: "playset-1",
+    });
+    await flushCard();
+
+    expect(hasButton(view, "Retry")).toBe(true);
+    expect(hasButton(view, "Apply")).toBe(false);
+
+    clickButton(view, "Retry image check");
+    await flushCard();
+
+    expect(hasButton(view, "Retry")).toBe(false);
+    expect(hasButton(view, "Apply")).toBe(true);
+    const preview = view.querySelector("svg[role='img']");
+    expect(preview?.getAttribute("aria-label")).toContain("The Drowned Bell");
+    expect(
+      preview?.querySelector("image")?.getAttribute("href")
+    ).toContain("harbour-map.png");
+  });
+
+  it("finds a named image past the first 100 files in the folder (#682)", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      storedListingEntry(`notes-${String(index).padStart(3, "0")}.md`)
+    );
+    storageList.mockImplementation(
+      async (_folder: string, options?: { offset?: number }) => {
+        const offset = options?.offset ?? 0;
+        return offset === 0
+          ? { data: firstPage, error: null }
+          : { data: [storedListingEntry("harbour-map.png")], error: null };
+      }
+    );
+    const view = renderCard({
+      proposal: {
+        kind: "location",
+        name: "The Drowned Bell",
+        mapBackgroundImageFilename: "harbour-map.png",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+      uid: "user-1",
+      playsetId: "playset-1",
+    });
+    await flushCard();
+
+    expect(hasButton(view, "Apply")).toBe(true);
+    const preview = view.querySelector("svg[role='img']");
+    expect(
+      preview?.querySelector("image")?.getAttribute("href")
+    ).toContain("harbour-map.png");
+  });
+
+  it("shows a named image as still being checked with no Apply when uid and playsetId are absent (#682)", async () => {
+    const view = renderCard({
+      proposal: {
+        kind: "location",
+        name: "The Drowned Bell",
+        mapBackgroundImageFilename: "harbour-map.png",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+    await flushCard();
+
+    expect(view.textContent).toContain("Still checking");
+    expect(view.textContent).toContain("harbour-map.png");
+    expect(hasButton(view, "Apply")).toBe(false);
+    expect(hasButton(view, "Dismiss")).toBe(true);
+    expect(storageList).not.toHaveBeenCalled();
   });
 
   it("previews a pending lore proposal with its notes", () => {
