@@ -81,4 +81,12 @@ line per harness, what the setup session checked from inside the harness's shell
 <!-- Rules that apply only to this project, each naming the incident that
 caused it. General rules go to the master copy instead. -->
 
+- Every spec that adds or changes screens ends with a journey ticket
+  (retro of #250, bug #699): a last ticket, before the ship PR, that
+  extends the journey spec in `e2e/` (`e2e/gm-journey.spec.ts`) through
+  the new screens as each role that uses them, and the reviewer of the
+  ship PR checks it. #250 ran 41 tickets with no hands-on test, and a
+  Playwright walkthrough of the shipped branch then found 19 problems,
+  two of them blockers the browser tests missed, because no test ever
+  followed a user's path through the slices.
 - A ticket whose design has a size or call limit (a cap, a piece size, a call budget) adds a stand-in test at the size the owner will really use, and its acceptance criteria say so (#250: the builder's only real-model probe read a 612-character document while the owner's real use is a book-sized one; ticket #703 added the book-sized stand-in test).
