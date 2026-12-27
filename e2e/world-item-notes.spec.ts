@@ -96,7 +96,7 @@ test.describe("world item notes", () => {
     people = [];
   });
 
-  async function openNPCNotes(page: Page) {
+  async function openNPCNotes(page: Page, editorCount: number) {
     const sections = page.getByRole("tablist", {
       name: "Campaign sections",
     });
@@ -108,8 +108,12 @@ test.describe("world item notes", () => {
     await page.getByText(npcName).first().click();
     // A GM sees two note editors, both labelled "Note text": the GM-only
     // notes first, the public notes last. A player sees only the public
-    // notes. The public notes are therefore always the last editor.
-    const editor = page.getByRole("textbox", { name: "Note text" }).last();
+    // notes. The GM-only editor can render before the public one, so wait
+    // for the full set before picking the last one, which is always the
+    // public notes.
+    const editors = page.getByRole("textbox", { name: "Note text" });
+    await expect(editors).toHaveCount(editorCount);
+    const editor = editors.last();
     await expect(editor).toBeVisible();
     return editor;
   }
@@ -133,7 +137,7 @@ test.describe("world item notes", () => {
     await signInAs(page, config, gm, campaignUrl(campaignId));
     await expect(page.getByRole("tab", { name: "Chat" })).toBeVisible();
 
-    const editor = await openNPCNotes(page);
+    const editor = await openNPCNotes(page, 2);
     await editor.click();
     await page.keyboard.type(notesText);
     await expect(editor).toContainText(notesText);
@@ -144,7 +148,7 @@ test.describe("world item notes", () => {
     );
 
     await page.reload();
-    const reloadedEditor = await openNPCNotes(page);
+    const reloadedEditor = await openNPCNotes(page, 2);
     await expect(reloadedEditor).toContainText(notesText);
 
     const playerContext = await browser.newContext();
@@ -153,7 +157,7 @@ test.describe("world item notes", () => {
       await signInAs(playerPage, config, player, campaignUrl(campaignId));
       await expect(playerPage.getByRole("tab", { name: "Chat" })).toBeVisible();
 
-      const playerEditor = await openNPCNotes(playerPage);
+      const playerEditor = await openNPCNotes(playerPage, 1);
       await expect(playerEditor).toContainText(notesText);
     } finally {
       await playerContext.close().catch(() => undefined);
