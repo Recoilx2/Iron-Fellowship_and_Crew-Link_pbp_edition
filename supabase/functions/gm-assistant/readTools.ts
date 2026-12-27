@@ -490,17 +490,18 @@ async function runSearchRuleset(session: GmReadToolSession, args: string): Promi
   const needle = query.toLowerCase();
   const matches = (name: string): boolean =>
     !needle || name.toLowerCase().includes(needle);
-  const moves = content.moves
-    .filter((move) => matches(move.name))
-    .slice(0, limit)
-    .map((move) => ({ id: move.id, name: move.name, kind: "move" }));
-  const oracles = content.oracles
-    .filter((table) => matches(table.name))
-    .slice(0, limit)
-    .map((table) => ({ id: table.id, name: table.name, kind: "oracle_table" }));
+  // Moves first, then oracle tables, together capped at the limit.
+  const results = [
+    ...content.moves
+      .filter((move) => matches(move.name))
+      .map((move) => ({ id: move.id, name: move.name, kind: "move" })),
+    ...content.oracles
+      .filter((table) => matches(table.name))
+      .map((table) => ({ id: table.id, name: table.name, kind: "oracle_table" })),
+  ].slice(0, limit);
   return JSON.stringify({
-    count: moves.length + oracles.length,
-    results: [...moves, ...oracles],
+    count: results.length,
+    results,
   });
 }
 

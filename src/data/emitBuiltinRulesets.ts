@@ -9,14 +9,17 @@
  * The plugin writes the raw package JSON the app already bundles; it adds
  * no dependency and no deploy step (the web image build already runs
  * Vite). The server reads only `moves` and `oracles` from these files.
+ *
+ * The emission happens in `generateBundle`, not `writeBundle`: Rollup
+ * writes every output file before `writeBundle` runs, so an asset emitted
+ * there would never reach disk. `generateBundle` runs while the bundle is
+ * still in memory and `emitFile` adds the asset to it.
  */
 import type { Plugin } from "vite";
+import { includedRulesets } from "./rulesets";
 
 /** The URL path (under the site root) the built-in ruleset JSON is served at. */
 export const BUILTIN_RULESETS_PATH = "/rulesets/builtin";
-
-/** The built-in ruleset ids, matching the catalogue's BUILT_IN_RULESETS. */
-const BUILT_IN_IDS = ["classic", "starforged"] as const;
 
 /** The write seam the plugin uses; tests inject a fake. */
 export interface EmitFileWriter {
@@ -28,22 +31,12 @@ interface EmitFileContext {
   emitFile(file: { type: "asset"; fileName: string; source: string }): void;
 }
 
-async function loadBuiltinPackage(id: string): Promise<unknown> {
-  if (id === "classic") {
-    const { classic } = await import("@datasworn-community/ironsworn-classic");
-    return classic;
-  }
-  if (id === "starforged") {
-    const { starforged } = await import("@datasworn-community/starforged");
-    return starforged;
-  }
-  throw new Error(`Unknown built-in ruleset: ${id}`);
-}
-
 /**
  * Builds the Vite plugin that writes each built-in ruleset's Datasworn
  * JSON to `rulesets/builtin/<id>.json` in the bundle. The writer seam
- * keeps the test off the real filesystem and the real packages.
+ * keeps the test off the real filesystem and the real packages. The
+ * built-in ids come from the same `includedRulesets` registry the client
+ * catalogue loads them from, so a new built-in is emitted automatically.
  */
 export function emitBuiltinRulesetsPlugin(
   writer?: EmitFileWriter,
@@ -51,9 +44,9 @@ export function emitBuiltinRulesetsPlugin(
   return {
     name: "emit-builtin-rulesets",
     apply: "build",
-    async writeBundle(this: EmitFileContext) {
-      for (const id of BUILT_IN_IDS) {
-        const pkg = await loadBuiltinPackage(id);
+    async generateBundle(this: EmitFileContext) {
+      for (const id of Object.keys(includedRulesets)) {
+        const pkg = await includedRulesets[id].load();
         const content = JSON.stringify(pkg);
         const fileName = `rulesets/builtin/${id}.json`;
         if (writer) {

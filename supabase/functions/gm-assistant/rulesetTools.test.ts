@@ -137,6 +137,68 @@ const USER_RULESET_CONTENT = {
 };
 
 const USER_RULESET_ID = "99999999-9999-4999-8999-aaaaaaaaaaaa";
+const MOUNTED_RULESET_ID = "frontier";
+
+/** A config-file (mounted) ruleset package, served from the web container. */
+const MOUNTED_RULESET_JSON = {
+  _id: "frontier",
+  type: "ruleset",
+  datasworn_version: "0.3.0",
+  title: "Frontier",
+  moves: {
+    "move_category:frontier/core": {
+      _id: "move_category:frontier/core",
+      name: "Frontier Moves",
+      type: "move_category",
+      contents: {
+        "move:frontier/core/survey": {
+          _id: "move:frontier/core/survey",
+          name: "Survey the Expanse",
+          text: "When you chart unknown space, roll +wits.",
+          type: "move",
+          roll_type: "action_roll",
+        },
+      },
+      collections: {},
+    },
+  },
+  oracles: {
+    "oracle_collection:frontier/core": {
+      _id: "oracle_collection:frontier/core",
+      name: "Frontier Oracles",
+      type: "oracle_collection",
+      oracle_type: "tables",
+      contents: {
+        "oracle_rollable:frontier/core/discovery": {
+          _id: "oracle_rollable:frontier/core/discovery",
+          name: "Discovery",
+          type: "oracle_rollable",
+          oracle_type: "table_text",
+          dice: "1d100",
+          rows: [
+            { roll: { min: 1, max: 50 }, text: "Empty void" },
+            { roll: { min: 51, max: 100 }, text: "Rich world" },
+          ],
+          column_labels: { roll: "Roll", text: "Result" },
+        },
+      },
+      collections: {},
+    },
+  },
+  assets: {},
+};
+
+/** The manifest the web container serves for config-file rulesets. */
+const MOUNTED_MANIFEST_JSON = {
+  version: 1,
+  ruleset: {
+    id: MOUNTED_RULESET_ID,
+    path: "/config/rulesets/frontier.json",
+    name: "Frontier",
+    type: "ruleset",
+  },
+  expansions: [],
+};
 
 function defaultTables(): Record<string, Row[]> {
   return {
@@ -153,6 +215,12 @@ function defaultTables(): Record<string, Row[]> {
         name: "My Homebrew",
         source: "user",
         content: USER_RULESET_CONTENT,
+      },
+      {
+        id: MOUNTED_RULESET_ID,
+        name: "Frontier",
+        source: "mounted",
+        content: null,
       },
     ],
     world_npcs: [],
@@ -208,6 +276,12 @@ function makeFake(options: {
       }
       if (url === `${webBase}/rulesets/builtin/starforged.json`) {
         return Response.json(builtinJson);
+      }
+      if (url === `${webBase}/config/rulesets/manifest.json`) {
+        return Response.json(MOUNTED_MANIFEST_JSON);
+      }
+      if (url === `${webBase}/config/rulesets/frontier.json`) {
+        return Response.json(MOUNTED_RULESET_JSON);
       }
       return new Response("not found", { status: 404 });
     }
@@ -372,6 +446,58 @@ describe("gm assistant ruleset tools (#405)", () => {
         call.url.includes("/rest/v1/rulesets") && call.method === "GET",
     );
     expect(rulesetReads.length).toBeGreaterThan(0);
+  });
+
+  it("reads a config-file (mounted) ruleset from the web container via its manifest", async () => {
+    const tables = defaultTables();
+    tables.campaigns = [
+      { id: CAMPAIGN_A, world_id: WORLD_A, ruleset_id: MOUNTED_RULESET_ID },
+    ];
+    const fake = makeFake({
+      tables,
+      replies: [
+        {
+          toolCalls: [
+            {
+              id: "c1",
+              name: "search_ruleset",
+              arguments: JSON.stringify({ query: "survey" }),
+            },
+          ],
+        },
+        {
+          toolCalls: [
+            {
+              id: "c2",
+              name: "get_ruleset_move",
+              arguments: JSON.stringify({ id: "move:frontier/core/survey" }),
+            },
+          ],
+        },
+        { chunks: ["Survey the Expanse is a Frontier move."] },
+      ],
+    });
+    const { text } = await runChatWithWeb(fake, "Tell me about Survey");
+
+    expect(text).toBe("Survey the Expanse is a Frontier move.");
+    const modelCalls = fake.modelCalls();
+
+    // The search found the mounted ruleset's move.
+    const searchResult = toolResultsOf(modelCalls[1]).join("\n");
+    expect(searchResult).toContain("Survey the Expanse");
+
+    // The get returned the mounted ruleset's move text.
+    const getResult = toolResultsOf(modelCalls[2]).join("\n");
+    expect(getResult).toContain("roll +wits");
+
+    // The manifest and the package were fetched from the web container.
+    const webFetches = fake.calls.filter((call) =>
+      call.url.includes("/config/rulesets/"),
+    );
+    expect(webFetches.length).toBeGreaterThanOrEqual(2);
+    const urls = webFetches.map((call) => call.url);
+    expect(urls.some((url) => url.includes("manifest.json"))).toBe(true);
+    expect(urls.some((url) => url.includes("frontier.json"))).toBe(true);
   });
 
   it("gets an oracle table's rows and rolls it, posting nothing to chat", async () => {
