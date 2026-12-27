@@ -705,8 +705,8 @@ describe("PlaysetPage", () => {
     expect(view.textContent).toContain("Random tables");
     expect(view.textContent).toContain("Weather");
     expect(view.textContent).toContain("Not shared with players");
-    expect(view.textContent).toContain("1-3: Calm");
-    expect(view.textContent).toContain("4-6: Storm");
+    expect(view.textContent).toContain("1 - 3: Calm");
+    expect(view.textContent).toContain("4 - 6: Storm");
 
     const deleteButton = [...view.querySelectorAll("button")].find(
       (b) => b.getAttribute("aria-label") === "Delete random table Weather"
@@ -724,6 +724,32 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).not.toContain("Weather");
     expect(view.textContent).toContain("No random tables yet.");
+  });
+
+  it("prints a single-face random-table range as one number, as the oracle dialog does (#683)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetRandomTables.mockResolvedValue([
+      {
+        id: "table-1",
+        playset_id: "playset-1",
+        name: "Weather",
+        shared_with_players: false,
+        die_size: 6,
+        rows: [
+          { low: 1, high: 5, result: "Calm" },
+          { low: 6, high: 6, result: "Storm" },
+        ],
+        created_at: "2026-12-20T00:00:00.000Z",
+        updated_at: "2026-12-20T00:00:00.000Z",
+      },
+    ]);
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("1 - 5: Calm");
+    expect(view.textContent).toContain("6: Storm");
+    expect(view.textContent).not.toContain("6 - 6");
+    expect(view.textContent).not.toContain("6-6");
   });
 
   it("shows the creator the Plot steps section in order, moves the third step to first, and deletes a step from it", async () => {

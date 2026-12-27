@@ -25,8 +25,8 @@ import SearchIcon from "@mui/icons-material/Search";
 import OpenIcon from "@mui/icons-material/ChevronRight";
 import type { Datasworn } from "@datasworn-community/core";
 import { useStore } from "stores/store";
-import { contentFilterPresetSource } from "stores/rules/helpers/filteredAssetCollections";
 import { selectFilteredOracleMaps } from "stores/rules/helpers/filteredOracles";
+import { useCampaignContentFilter } from "stores/appState/useCampaignContentFilter";
 import { useSystemOracles } from "hooks/useSystemOracle";
 import { AskTheOracle } from "config/system.config";
 import { MoveContent } from "components/features/datasworn/MoveContent";
@@ -711,16 +711,11 @@ function ChatOraclePicker(
   const rollableMap = useStore(
     (store) => store.rules.oracleMaps.oracleRollableMap
   );
-  const contentFilter = useStore(
-    (store) => store.campaigns.currentCampaign.currentCampaign?.contentFilter
-  );
-  const campaignRulesetId = useStore(
-    (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
-  );
+  const { contentFilter, presetSource } = useCampaignContentFilter({
+    includeExpansionPackages: true,
+  });
   const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
   const rulesetLoadError = useStore((store) => store.rules.rulesetLoadError);
-  const baseRuleset = useStore((store) => store.rules.baseRuleset);
-  const expansionPackages = useStore((store) => store.rules.expansionPackages);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
@@ -734,12 +729,7 @@ function ChatOraclePicker(
         oracleRollableMap: rollableMap,
       },
       contentFilter,
-      contentFilterPresetSource(
-        campaignRulesetId,
-        loadedRulesetId,
-        baseRuleset,
-        expansionPackages,
-      ),
+      presetSource,
     ).oracleCollectionMap;
     const out: { id: string; name: string; tables: FlatOracleTable[] }[] = [];
     for (const rootId of rootIds) {
@@ -761,10 +751,7 @@ function ChatOraclePicker(
     collectionMap,
     rollableMap,
     contentFilter,
-    campaignRulesetId,
-    loadedRulesetId,
-    baseRuleset,
-    expansionPackages,
+    presetSource,
   ]);
 
   const q = search.trim().toLowerCase();
