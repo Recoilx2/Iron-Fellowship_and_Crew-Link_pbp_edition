@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@mui/material";
 
 (
@@ -46,17 +47,43 @@ vi.mock("components/shared/Layout/PageContent", () => ({
   ),
 }));
 
+type TestHomebrewCollection = {
+  base?: {
+    id: string;
+    type: "expansion";
+    title: string;
+    editors: string[];
+    viewers?: string[];
+    creator: string;
+    rulesetId: string;
+  };
+};
+
 type TestState = {
   auth: { uid: string };
   users: {
     userMap: Record<string, { doc?: { displayName: string } }>;
     loadUserDocuments: (ids: string[]) => void;
   };
+  homebrew: {
+    loading: boolean;
+    error?: string;
+    sortedHomebrewCollectionIds: string[];
+    collections: Record<string, TestHomebrewCollection>;
+    createExpansion: (expansion: Record<string, unknown>) => Promise<string>;
+  };
 };
 
 const state: TestState = {
   auth: { uid: "me" },
   users: { userMap: {}, loadUserDocuments: () => {} },
+  homebrew: {
+    loading: false,
+    error: undefined,
+    sortedHomebrewCollectionIds: [],
+    collections: {},
+    createExpansion: vi.fn(async () => "new-collection"),
+  },
 };
 vi.mock("stores/store", () => ({
   useStore: (selector: (store: TestState) => unknown) => selector(state),
@@ -76,6 +103,10 @@ describe("RulesetsPage", () => {
     root = undefined;
     container = undefined;
     vi.clearAllMocks();
+    state.homebrew.loading = false;
+    state.homebrew.error = undefined;
+    state.homebrew.sortedHomebrewCollectionIds = [];
+    state.homebrew.collections = {};
   });
 
   async function renderPage() {
@@ -85,7 +116,9 @@ describe("RulesetsPage", () => {
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <RulesetsPage />
+          <MemoryRouter>
+            <RulesetsPage />
+          </MemoryRouter>
         </ThemeProvider>
       );
     });
@@ -558,5 +591,159 @@ describe("RulesetsPage", () => {
       settings: {},
       copiedFrom: "other-1",
     });
+  });
+
+  // The four panels (#729): the one place for rules. Your rulesets, the
+  // built-in and config-file rulesets, other GMs' rulesets, then the
+  // expansions the homebrew list page used to list.
+  it("shows the four panels in order, each holding its own rows, and each ruleset's name linking to its page", async () => {
+    // A config-file ruleset joins from the mounted manifest, so the
+    // built-in panel proves it holds config-file rulesets too.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown) => {
+        const path = String(url);
+        if (path.endsWith("/config/rulesets/manifest.json")) {
+          return {
+            status: 200,
+            ok: true,
+            json: async () => ({
+              version: 1,
+              ruleset: {
+                id: "frontier",
+                path: "/config/rulesets/frontier.json",
+                name: "Frontier Ruleset",
+                type: "ruleset",
+              },
+              expansions: [],
+            }),
+          };
+        }
+        return { status: 404, ok: false, json: async () => ({}) };
+      })
+    );
+    state.users.loadUserDocuments = () => {};
+    state.users.userMap = {};
+    listRulesetRows.mockResolvedValue([
+      ownRow(),
+      otherRow(),
+      ownRow({ id: "orphan-1", name: "Orphan Ruleset", creator: null }),
+      {
+        id: "classic",
+        name: "Ironsworn",
+        creator: null,
+        source: "builtin",
+        content: null,
+        settings: {},
+        copied_from: null,
+      },
+    ]);
+    getRulesetRow.mockImplementation(async ({ rulesetId }: { rulesetId: string }) =>
+      rulesetId === "other-1" ? otherRow() : ownRow()
+    );
+    const view = await renderPage();
+    vi.unstubAllGlobals();
+
+    const panels = Array.from(view.querySelectorAll("section"));
+    expect(
+      panels.map((panel) => panel.querySelector("h2")?.textContent)
+    ).toEqual([
+      "Your rulesets",
+      "Built-in rulesets",
+      "Other GMs' rulesets",
+      "Expansions",
+    ]);
+
+    // Each panel holds its own rows: yours, the built-in and config-file
+    // ones, then the other GMs' (an orphaned ruleset among them).
+    expect(panels[0].textContent).toContain("Own Ruleset");
+    expect(panels[0].textContent).not.toContain("Other Ruleset");
+    expect(panels[1].textContent).toContain("Ironsworn");
+    expect(panels[1].textContent).toContain("Frontier Ruleset");
+    expect(panels[1].textContent).not.toContain("Own Ruleset");
+    expect(panels[2].textContent).toContain("Other Ruleset");
+    expect(panels[2].textContent).toContain("Orphan Ruleset");
+    expect(panels[2].textContent).not.toContain("Own Ruleset");
+
+    // Each ruleset's name opens its page.
+    const nameLink = (name: string) =>
+      Array.from(view.querySelectorAll("a")).find(
+        (candidate) => candidate.textContent === name
+      );
+    expect(nameLink("Own Ruleset")?.getAttribute("href")).toBe(
+      "/rulesets/own-1"
+    );
+    expect(nameLink("Ironsworn")?.getAttribute("href")).toBe(
+      "/rulesets/classic"
+    );
+    expect(nameLink("Frontier Ruleset")?.getAttribute("href")).toBe(
+      "/rulesets/frontier"
+    );
+    expect(nameLink("Other Ruleset")?.getAttribute("href")).toBe(
+      "/rulesets/other-1"
+    );
+    expect(nameLink("Orphan Ruleset")?.getAttribute("href")).toBe(
+      "/rulesets/orphan-1"
+    );
+  });
+
+  it("lists the expansions you edit and can view under Expansions, each opening its editor, with New expansion in the panel's title row", async () => {
+    state.homebrew.sortedHomebrewCollectionIds = ["exp-1", "exp-2"];
+    state.homebrew.collections = {
+      "exp-1": {
+        base: {
+          id: "exp-1",
+          type: "expansion",
+          title: "My Expansion",
+          editors: ["me"],
+          viewers: [],
+          creator: "me",
+          rulesetId: "classic",
+        },
+      },
+      "exp-2": {
+        base: {
+          id: "exp-2",
+          type: "expansion",
+          title: "Shared Expansion",
+          editors: ["someone-else"],
+          viewers: ["me"],
+          creator: "someone-else",
+          rulesetId: "classic",
+        },
+      },
+    };
+
+    const view = await setupPage([ownRow()]);
+
+    const panels = Array.from(view.querySelectorAll("section"));
+    // The find's `!` satisfies the type checker; the expect below is the
+    // runtime guard that fails the test when the panel is missing.
+    const expansionsPanel = panels.find(
+      (panel) => panel.querySelector("h2")?.textContent === "Expansions"
+    )!;
+    expect(expansionsPanel).toBeDefined();
+    // New expansion sits in the panel's title row.
+    const newExpansion = Array.from(
+      expansionsPanel.querySelectorAll("button")
+    ).find((candidate) => candidate.textContent === "New expansion");
+    expect(newExpansion).toBeDefined();
+
+    // Each expansion opens its editor, and the summary says whether you
+    // edit it or only view it.
+    const editorLink = (name: string) =>
+      Array.from(expansionsPanel.querySelectorAll("a")).find(
+        (candidate) => candidate.textContent === name
+      );
+    expect(editorLink("My Expansion")?.getAttribute("href")).toBe(
+      "/homebrew/exp-1"
+    );
+    expect(editorLink("Shared Expansion")?.getAttribute("href")).toBe(
+      "/homebrew/exp-2"
+    );
+    expect(expansionsPanel.textContent).toContain("You edit this expansion");
+    expect(expansionsPanel.textContent).toContain(
+      "You can view this expansion"
+    );
   });
 });

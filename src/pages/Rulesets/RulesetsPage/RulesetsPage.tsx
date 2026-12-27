@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Typography } from "@mui/material";
 import { useRef, useState } from "react";
 import { saveAs } from "file-saver";
 import { Head } from "providers/HeadProvider/Head";
@@ -14,10 +14,18 @@ import {
   writeRulesetFile,
 } from "data/rulesetFile";
 import { deleteRuleset } from "api-calls/rulesets/deleteRuleset";
+import type { HomebrewCollectionDocument } from "api-calls/homebrew/_homebrewCollection.type";
 import { copyRuleset } from "api-calls/rulesets/copyRuleset";
 import { importRuleset } from "api-calls/rulesets/importRuleset";
 import { updateRuleset } from "api-calls/rulesets/updateRuleset";
-import { constructRulesetBuilderPath } from "pages/Rulesets/routes";
+import {
+  constructRulesetBuilderPath,
+  constructRulesetPath,
+} from "pages/Rulesets/routes";
+import { constructHomebrewEditorPath } from "pages/Homebrew/routes";
+import { CreateExpansionDialog } from "pages/Homebrew/CreateExpansionDialog/CreateExpansionDialog";
+import { RulesetPanel } from "pages/Rulesets/RulesetPage/RulesetPanel";
+import { PanelRow, type PanelRowAction } from "./PanelRow";
 import { PageLoadingBar } from "components/shared/PageLoadingBar";
 import { useLoadCreatorDocuments, useLoadList } from "hooks/useLoadList";
 import { useStore } from "stores/store";
@@ -30,10 +38,17 @@ const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
 };
 
 /**
- * Every ruleset this server offers (#288): its name and where it came from.
- * A user ruleset names the user who made it, or marks an orphaned one
- * "creator removed" when their account is gone (#305). Only the user who
- * made a ruleset sees its delete action; deleting one a campaign or
+ * The one place for rules (#729): your rulesets, the built-in and
+ * config-file rulesets, other GMs' rulesets, and the expansions (the
+ * homebrew collections the homebrew list page used to list -- its
+ * address now forwards here). Each ruleset's name opens its page; the
+ * row actions are unchanged. New expansion opens the existing create
+ * expansion dialog, which then opens the new expansion's editor.
+ *
+ * Every ruleset this server offers (#288): its name and where it came
+ * from. A user ruleset names the user who made it, or marks an orphaned
+ * one "creator removed" when their account is gone (#305). Only the user
+ * who made a ruleset sees its delete action; deleting one a campaign or
  * character still uses is refused and the page says so, while any other
  * failure takes the usual generic message.
  *
@@ -52,6 +67,12 @@ const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
 export function RulesetsPage() {
   const uid = useStore((store) => store.auth.uid);
   const userMap = useStore((store) => store.users.userMap);
+  const sortedHomebrewIds = useStore(
+    (store) => store.homebrew.sortedHomebrewCollectionIds
+  );
+  const homebrewCollections = useStore((store) => store.homebrew.collections);
+  const homebrewLoading = useStore((store) => store.homebrew.loading);
+  const homebrewError = useStore((store) => store.homebrew.error);
 
   const {
     items: entries,
@@ -66,6 +87,7 @@ export function RulesetsPage() {
   const [copyingId, setCopyingId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [createExpansionOpen, setCreateExpansionOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The entry an import-over targets, set by its button before the file
   // picker opens; null means import as a new ruleset.
@@ -230,6 +252,90 @@ export function RulesetsPage() {
     return <PageLoadingBar />;
   }
 
+  const yourEntries = entries.filter(
+    (entry) => entry.source === "user" && entry.creator === uid
+  );
+  const builtInEntries = entries.filter((entry) => entry.source !== "user");
+  const otherEntries = entries.filter(
+    (entry) => entry.source === "user" && entry.creator !== uid
+  );
+  // The expansions the signed-in user edits or can view, as the
+  // homebrew list page listed them, each opening its editor.
+  const expansions = sortedHomebrewIds
+    .map((id) => homebrewCollections[id]?.base)
+    .filter(
+      (base): base is HomebrewCollectionDocument => Boolean(base)
+    );
+  const collectionIds = Object.values(homebrewCollections)
+    .map((collection) => collection.base?.id)
+    .filter((id): id is string => Boolean(id));
+
+  const rowActions = (entry: RulesetCatalogueEntry): PanelRowAction[] => {
+    const isCreator = entry.creator !== null && entry.creator === uid;
+    const actions: PanelRowAction[] = [
+      {
+        key: "copy",
+        label: "Copy",
+        ariaLabel: `Copy ${entry.name}`,
+        disabled: copyingId === entry.id,
+        onClick: () => void handleCopy(entry),
+      },
+      {
+        key: "export",
+        label: "Export",
+        ariaLabel: `Export ${entry.name}`,
+        disabled: exportingId === entry.id,
+        onClick: () => void handleExport(entry),
+      },
+    ];
+    if (isCreator) {
+      actions.push(
+        {
+          key: "builder",
+          label: "Open builder",
+          ariaLabel: `Open builder for ${entry.name}`,
+          href: constructRulesetBuilderPath(entry.id),
+        },
+        {
+          key: "import-over",
+          label: "Import over",
+          ariaLabel: `Import over ${entry.name}`,
+          disabled: importing,
+          onClick: () => openImportPicker(entry),
+        },
+        {
+          key: "delete",
+          label: "Delete",
+          ariaLabel: `Delete ${entry.name}`,
+          disabled: deletingId === entry.id,
+          color: "error",
+          onClick: () => handleDelete(entry),
+        }
+      );
+    }
+    return actions;
+  };
+
+  const rulesetRows = (rows: RulesetCatalogueEntry[]) => (
+    <Box component={"ul"} sx={{ listStyle: "none", m: 0, p: 0 }}>
+      {rows.map((entry) => (
+        <PanelRow
+          key={entry.id}
+          name={entry.name}
+          summary={sourceLabel(entry)}
+          to={constructRulesetPath(entry.id)}
+          actions={rowActions(entry)}
+        />
+      ))}
+    </Box>
+  );
+
+  const emptyNote = (message: string) => (
+    <Typography color={"text.secondary"} sx={{ px: 2, py: 1.5 }}>
+      {message}
+    </Typography>
+  );
+
   return (
     <>
       <Head title={"Rulesets"} />
@@ -270,93 +376,72 @@ export function RulesetsPage() {
             }
           }}
         />
-        {entries.length === 0 && !loadFailed ? (
-          <Typography color={"text.secondary"} sx={{ pt: 2, px: { xs: 2, sm: 0 } }}>
-            No rulesets found.
-          </Typography>
-        ) : entries.length === 0 ? null : (
-          <Box component={"ul"} sx={{ listStyle: "none", m: 0, p: 0 }}>
-            {entries.map((entry) => (
-              <Box
-                component={"li"}
-                key={entry.id}
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  flexWrap: "wrap",
-                  gap: 2,
-                  py: 1.5,
-                  px: { xs: 2, sm: 0 },
-                }}
-              >
-                <Stack>
-                  <Typography variant={"subtitle1"} component={"h2"}>
-                    {entry.name}
-                  </Typography>
-                  <Typography variant={"body2"} color={"text.secondary"}>
-                    {sourceLabel(entry)}
-                  </Typography>
-                </Stack>
-                <Stack
-                  direction={"row"}
-                  spacing={1}
-                  sx={{ flexWrap: "wrap", justifyContent: "flex-end" }}
-                >
-                  <Button
-                    variant={"outlined"}
-                    size={"small"}
-                    aria-label={`Copy ${entry.name}`}
-                    disabled={copyingId === entry.id}
-                    onClick={() => void handleCopy(entry)}
-                  >
-                    Copy
-                  </Button>
-                  <Button
-                    variant={"outlined"}
-                    size={"small"}
-                    aria-label={`Export ${entry.name}`}
-                    disabled={exportingId === entry.id}
-                    onClick={() => void handleExport(entry)}
-                  >
-                    Export
-                  </Button>
-                  {entry.creator !== null && entry.creator === uid && (
-                    <>
-                      <Button
-                        variant={"outlined"}
-                        size={"small"}
-                        aria-label={`Open builder for ${entry.name}`}
-                        href={constructRulesetBuilderPath(entry.id)}
-                      >
-                        Open builder
-                      </Button>
-                      <Button
-                        variant={"outlined"}
-                        size={"small"}
-                        aria-label={`Import over ${entry.name}`}
-                        disabled={importing}
-                        onClick={() => openImportPicker(entry)}
-                      >
-                        Import over
-                      </Button>
-                      <Button
-                        variant={"outlined"}
-                        color={"error"}
-                        size={"small"}
-                        aria-label={`Delete ${entry.name}`}
-                        disabled={deletingId === entry.id}
-                        onClick={() => handleDelete(entry)}
-                      >
-                        Delete
-                      </Button>
-                    </>
-                  )}
-                </Stack>
-              </Box>
-            ))}
-          </Box>
-        )}
+        <RulesetPanel heading={"Your rulesets"} headingId={"your-rulesets"}>
+          {yourEntries.length === 0
+            ? emptyNote("No rulesets of your own yet.")
+            : rulesetRows(yourEntries)}
+        </RulesetPanel>
+        <RulesetPanel
+          heading={"Built-in rulesets"}
+          headingId={"built-in-rulesets"}
+        >
+          {builtInEntries.length === 0
+            ? emptyNote("No built-in or config-file rulesets found.")
+            : rulesetRows(builtInEntries)}
+        </RulesetPanel>
+        <RulesetPanel
+          heading={"Other GMs' rulesets"}
+          headingId={"other-gms-rulesets"}
+        >
+          {otherEntries.length === 0
+            ? emptyNote("No other GMs' rulesets.")
+            : rulesetRows(otherEntries)}
+        </RulesetPanel>
+        <RulesetPanel
+          heading={"Expansions"}
+          headingId={"expansions"}
+          action={
+            <Button
+              variant={"outlined"}
+              size={"small"}
+              onClick={() => setCreateExpansionOpen(true)}
+            >
+              New expansion
+            </Button>
+          }
+        >
+          {homebrewError && (
+            <Alert severity={"error"} sx={{ m: 2 }}>
+              {homebrewError}
+            </Alert>
+          )}
+          {homebrewLoading ? (
+            emptyNote("Loading expansions…")
+          ) : expansions.length === 0 ? (
+            emptyNote("No expansions yet.")
+          ) : (
+            <Box component={"ul"} sx={{ listStyle: "none", m: 0, p: 0 }}>
+              {expansions.map((collection) => (
+                <PanelRow
+                  key={collection.id}
+                  name={collection.title || "Unnamed Collection"}
+                  summary={
+                    uid && collection.editors.includes(uid)
+                      ? "You edit this expansion"
+                      : "You can view this expansion"
+                  }
+                  to={constructHomebrewEditorPath(collection.id)}
+                  actions={[]}
+                />
+              ))}
+            </Box>
+          )}
+        </RulesetPanel>
+        <CreateExpansionDialog
+          open={createExpansionOpen}
+          onClose={() => setCreateExpansionOpen(false)}
+          ids={collectionIds}
+        />
       </PageContent>
     </>
   );
