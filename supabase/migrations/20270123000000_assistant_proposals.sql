@@ -26,7 +26,11 @@
 -- Rows broadcast on the campaign-gm:<campaignId>:assistant topic like
 -- the other assistant tables, so the conversation thread's proposal
 -- listener stays in step; the broadcast helper is re-defined here with
--- the new table's branch (applied migrations are never edited).
+-- the new table's branch (applied migrations are never edited). The
+-- re-definition copies the current body from
+-- 20261229000000_world_plot_steps_broadcast.sql — every branch it
+-- carries, world_plot_steps included — with the assistant_proposals
+-- branch added, so no existing table's broadcasts change.
 --
 -- Conventions: see supabase/migrations/README.md. This file runs once
 -- in filename order; its CREATE / DROP guards keep it safe to re-run by
@@ -162,6 +166,11 @@ BEGIN
     WHERE id = (row_data ->> 'npc_id')::uuid;
     key_name := 'npc_id';
     key_value := row_data -> 'npc_id';
+    family := 'world';
+  ELSIF TG_TABLE_NAME = 'world_plot_steps' THEN
+    wid := (row_data ->> 'world_id')::uuid;
+    key_name := 'id';
+    key_value := row_data -> 'id';
     family := 'world';
   ELSE
     cid := NULL;

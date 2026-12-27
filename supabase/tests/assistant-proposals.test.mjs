@@ -126,4 +126,29 @@ describe("assistant proposals migration (#407)", () => {
       "no broadcast trigger on the proposals table"
     );
   });
+
+  it("keeps every broadcast branch the previous definition carried", () => {
+    // The helper is re-defined whole (CREATE OR REPLACE replaces the
+    // entire body), so a branch dropped here silently stops another
+    // table's live updates — the plot-steps live test caught exactly
+    // that. Every table branch the previous re-definition carried must
+    // still be here.
+    const previous = readFileSync(
+      join(dir, "20261229000000_world_plot_steps_broadcast.sql"),
+      "utf8"
+    );
+    const sql = text();
+    const branches = (body) =>
+      [...body.matchAll(/TG_TABLE_NAME(?:\s+IN\s*\(([^)]*)\)|\s*=\s*'([^']+)')/g)]
+        .map((match) => match[1] ?? match[2])
+        .flatMap((list) =>
+          list.split(",").map((entry) => entry.trim().replace(/'/g, ""))
+        );
+    for (const table of branches(previous)) {
+      assert.ok(
+        branches(sql).includes(table),
+        `the re-defined broadcast helper dropped the ${table} branch`
+      );
+    }
+  });
 });
