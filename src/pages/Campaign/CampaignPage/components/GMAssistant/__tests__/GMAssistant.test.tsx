@@ -22,6 +22,9 @@ const state = {
         state.chat.drafts[channelId] = text;
       }
     }),
+    setOpenChannelId: vi.fn((channelId: string) => {
+      state.chat.openChannelId = channelId;
+    }),
   },
 };
 
@@ -1150,6 +1153,80 @@ describe("GMAssistant streaming", () => {
     expect(
       Array.from(view.querySelectorAll("button")).find(
         (entry) => entry.getAttribute("aria-label") === "Apply proposal"
+      )
+    ).toBeUndefined();
+  });
+
+  it("sends a streamed post draft to its channel's composer, unsent, and marks it sent", async () => {
+    const { streamAssistantChat } = await import(
+      "api-calls/assistant/gmAssistantClient"
+    );
+    const { applyAssistantProposal, saveAssistantProposalState } =
+      await import("api-calls/assistant/assistantProposals");
+    vi.mocked(streamAssistantChat).mockImplementation(
+      ({ onChunk, onEvent }) => {
+        onChunk("Here is a draft.");
+        onEvent?.({
+          type: "proposal",
+          proposalId: "p-draft",
+          messageId: "m-a",
+          kind: "post-draft",
+          state: "pending",
+          proposal: {
+            kind: "post-draft",
+            channel: "Out of character",
+            text: "What do you make of the keeper's offer?",
+            channelId: "ooc",
+          },
+        });
+        return Promise.resolve({ text: "Here is a draft.", aborted: false });
+      }
+    );
+    vi.mocked(saveAssistantProposalState).mockResolvedValue(undefined);
+    const view = await renderAndOpen();
+    typeMessage(view, "Draft a post");
+    act(() => {
+      buttonByLabel(view, "Send to assistant").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    // The streamed event renders the draft card under its reply,
+    // naming the channel, with Send to composer and no Apply.
+    expect(view.textContent).toContain("Out of character");
+    expect(view.textContent).toContain("What do you make of the keeper's offer?");
+    expect(
+      Array.from(view.querySelectorAll("button")).find(
+        (entry) => entry.getAttribute("aria-label") === "Apply proposal"
+      )
+    ).toBeUndefined();
+
+    act(() => {
+      buttonByLabel(view, "Send draft to composer").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    // Send to composer fills that channel's composer, unsent: the
+    // channel opens and its draft holds the text. Nothing is applied
+    // through the world calls, and the draft is marked sent.
+    expect(state.chat.setOpenChannelId).toHaveBeenCalledWith("ooc");
+    expect(state.chat.setDraft).toHaveBeenCalledWith(
+      "ooc",
+      "What do you make of the keeper's offer?"
+    );
+    expect(state.chat.drafts["ooc"]).toBe("What do you make of the keeper's offer?");
+    expect(applyAssistantProposal).not.toHaveBeenCalled();
+    expect(saveAssistantProposalState).toHaveBeenCalledWith({
+      proposalId: "p-draft",
+      state: "sent",
+    });
+    expect(view.textContent).toContain("Sent");
+    expect(
+      Array.from(view.querySelectorAll("button")).find(
+        (entry) => entry.getAttribute("aria-label") === "Send draft to composer"
       )
     ).toBeUndefined();
   });

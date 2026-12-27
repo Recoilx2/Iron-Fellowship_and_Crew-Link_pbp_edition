@@ -224,7 +224,7 @@ function restPosts(calls: RecordedCall[], table: string): RecordedCall[] {
 }
 
 describe("gm assistant proposal tool (#407)", () => {
-  it("offers the propose tool beside the read tools on a chat turn", async () => {
+  it("offers the propose and draft tools beside the read tools on a chat turn", async () => {
     const { fetchImpl, calls } = makeFake({
       chatReplies: [{ chunks: ["Hello"] }],
     });
@@ -250,6 +250,7 @@ describe("gm assistant proposal tool (#407)", () => {
       "roll_ruleset_oracle",
       "get_recent_posts",
       "propose_campaign_item",
+      "draft_channel_post",
     ]);
   });
 

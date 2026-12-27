@@ -3,6 +3,7 @@ import { NPCProposalCard } from "./NPCProposalCard";
 import { LocationProposalCard } from "./LocationProposalCard";
 import { LoreProposalCard } from "./LoreProposalCard";
 import { NoteProposalCard } from "./NoteProposalCard";
+import { PostDraftCard } from "./PostDraftCard";
 
 /**
  * The proposal card switch (ticket #407, spec #251): one proposal in,
@@ -63,6 +64,16 @@ export function ProposalCardSwitch(props: {
     case "note-edit":
       return (
         <NoteProposalCard
+          proposal={proposal}
+          onApply={onApply ? () => onApply(proposal) : undefined}
+          onDismiss={onDismiss ? () => onDismiss(proposal) : undefined}
+          applying={applying}
+          applyProblem={applyProblem}
+        />
+      );
+    case "post-draft":
+      return (
+        <PostDraftCard
           proposal={proposal}
           onApply={onApply ? () => onApply(proposal) : undefined}
           onDismiss={onDismiss ? () => onDismiss(proposal) : undefined}

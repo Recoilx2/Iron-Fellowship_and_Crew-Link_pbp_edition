@@ -24,6 +24,17 @@
  * are empty, not JSON, not an object, refused by the shape check, or
  * proposed into a campaign with no linked world is an invalid proposal
  * naming its problem, because the model's arguments are never trusted.
+ *
+ * The same module also holds the post-draft tool (#409):
+ * `draft_channel_post` drafts a post for one of this campaign's
+ * channels. Its call is checked with the shared post-draft shape check
+ * beside a read of the channel filtered by this campaign and the exact
+ * name — a channel outside this campaign, including one in another
+ * campaign the same GM runs, reads as not found and the draft is saved
+ * invalid with the problem — and saved on the reply through the same
+ * proposal table as kind "post-draft", enriched with the channel's id.
+ * Nothing in the draft path writes a chat post: the draft only reaches
+ * a channel's composer through the GM's own click.
  */
 import type { GmAssistantEnv, UpstreamFetch } from "./env.ts";
 import { UUID_PATTERN } from "../_shared/ai/caller.ts";
@@ -31,19 +42,47 @@ import { postgrest } from "../_shared/ai/postgrest.ts";
 import type { ToolLoopTool } from "../_shared/ai/toolLoop.ts";
 import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
 import {
+  checkAssistantPostDraft,
   checkAssistantProposal,
   NPC_EDIT_FIELDS,
   type AssistantLocationEditProposal,
   type AssistantLoreEditProposal,
   type AssistantNoteEditProposal,
   type AssistantNPCEditProposal,
+  type AssistantPostDraftProposal,
   type AssistantProposal,
 } from "../shared/assistantProposals.ts";
 import { yjsBase64ToPlainText } from "./yjsText.ts";
-import { PROPOSE_CAMPAIGN_ITEM_TOOL_NAME } from "./protocol.ts";
+import {
+  DRAFT_CHANNEL_POST_TOOL_NAME,
+  PROPOSE_CAMPAIGN_ITEM_TOOL_NAME,
+} from "./protocol.ts";
 
-/** A checked `propose_campaign_item` call: pending when valid, else invalid. */
-export type CheckedCampaignItemProposal =
+/**
+ * A checked proposal or draft call: pending when valid, else invalid
+ * naming its problem. A pending payload is a campaign-item proposal or
+ * a post draft (#409); an invalid one keeps whatever the refused call
+ * carried beside the problem.
+ */
+export type CheckedProposal =
+  | {
+      state: "pending";
+      kind: string;
+      proposal: AssistantProposal | AssistantPostDraftProposal;
+    }
+  | {
+      state: "invalid";
+      kind: string;
+      proposal: unknown;
+      problem: string;
+    };
+
+/**
+ * A checked `propose_campaign_item` call specifically: the campaign-item
+ * path never produces a post draft, so its pending payload stays the
+ * narrower campaign-item union the edit resolvers read.
+ */
+type CheckedCampaignItemProposal =
   | { state: "pending"; kind: string; proposal: AssistantProposal }
   | {
       state: "invalid";
@@ -238,7 +277,7 @@ async function resolveNPCEditProposal(
   fetchImpl: UpstreamFetch,
   worldId: string,
   checked: { kind: string; proposal: AssistantProposal },
-): Promise<CheckedCampaignItemProposal> {
+): Promise<CheckedProposal> {
   const edit = checked.proposal as AssistantNPCEditProposal;
   const { status, rows } = await postgrest(
     env,
@@ -343,10 +382,10 @@ async function resolveWorldItemEditProposal(
   worldId: string,
   checked: { kind: string; proposal: AssistantProposal },
   spec: WorldItemEditSpec,
-): Promise<CheckedCampaignItemProposal> {
+): Promise<CheckedProposal> {
   const edit = checked.proposal as AssistantLocationEditProposal | AssistantLoreEditProposal;
   const changes = edit.changes as Record<string, unknown>;
-  const invalid = (problem: string): CheckedCampaignItemProposal => ({
+  const invalid = (problem: string): CheckedProposal => ({
     state: "invalid",
     kind: checked.kind,
     proposal: edit,
@@ -412,9 +451,9 @@ async function resolveNoteEditProposal(
   fetchImpl: UpstreamFetch,
   campaignId: string,
   checked: { kind: string; proposal: AssistantProposal },
-): Promise<CheckedCampaignItemProposal> {
+): Promise<CheckedProposal> {
   const edit = checked.proposal as AssistantNoteEditProposal;
-  const invalid = (problem: string): CheckedCampaignItemProposal => ({
+  const invalid = (problem: string): CheckedProposal => ({
     state: "invalid",
     kind: checked.kind,
     proposal: edit,
@@ -477,7 +516,7 @@ export async function checkProposalCall(
   rawArguments: string,
   worldId: string | null,
   campaignId: string,
-): Promise<CheckedCampaignItemProposal> {
+): Promise<CheckedProposal> {
   const checked = checkProposalArguments(rawArguments, worldId);
   if (checked.state !== "pending") return checked;
   const kind = checked.proposal.kind;
@@ -508,6 +547,81 @@ export async function checkProposalCall(
     return resolveNoteEditProposal(env, callerToken, fetchImpl, campaignId, checked);
   }
   return checked;
+}
+
+/**
+ * Checks one `draft_channel_post` call end to end (#409): the shared
+ * post-draft shape check, then the read that resolves the named
+ * channel in this campaign — filtered by this campaign and the exact
+ * name, with the caller's JWT, so a channel outside this campaign —
+ * including one in another campaign the same GM runs — reads as not
+ * found and the draft is saved invalid with the problem. A found
+ * channel's draft comes back pending, enriched with the channel's id,
+ * so the card can name the channel and Send to composer can fill that
+ * channel's composer. A read that fails or names several channels
+ * fails closed as invalid: a draft is never saved pending on a channel
+ * the server could not read. Nothing here writes a chat post.
+ */
+export async function checkPostDraftCall(
+  env: GmAssistantEnv,
+  callerToken: string,
+  fetchImpl: UpstreamFetch,
+  rawArguments: string,
+  campaignId: string,
+): Promise<CheckedProposal> {
+  const kind = "post-draft";
+  const invalid = (proposal: unknown, problem: string): CheckedProposal => ({
+    state: "invalid",
+    kind,
+    proposal,
+    problem,
+  });
+  if (!rawArguments.trim()) {
+    return invalid(rawArguments, "the draft_channel_post tool call had no arguments");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawArguments);
+  } catch {
+    return invalid(rawArguments, "the draft_channel_post tool call arguments were not valid JSON");
+  }
+  if (!isRecord(parsed)) {
+    return invalid(parsed, "the draft_channel_post tool call arguments must be an object");
+  }
+  // The tool's name carries the kind; the payload saved and read back
+  // carries it too, so the card reads a saved draft field for field
+  // through the same shared check.
+  const payload = { ...parsed, kind };
+  const checked = checkAssistantPostDraft(payload);
+  if ("problem" in checked) {
+    return invalid(parsed, checked.problem);
+  }
+  const draft = checked.proposal;
+  const { status, rows } = await postgrest(
+    env,
+    callerToken,
+    `chat_channels?campaign_id=eq.${encodeURIComponent(campaignId)}&name=eq.${encodeURIComponent(draft.channel)}&select=id,name`,
+    fetchImpl,
+  );
+  if (status !== 200) {
+    return invalid(parsed, "the channel lookup in this campaign failed");
+  }
+  if (rows.length === 0) {
+    return invalid(
+      parsed,
+      `a channel named "${draft.channel}" was not found in this campaign`,
+    );
+  }
+  if (rows.length > 1) {
+    return invalid(
+      parsed,
+      `several channels named "${draft.channel}" are in this campaign, so the draft is ambiguous`,
+    );
+  }
+  const row = rows[0] as Record<string, unknown>;
+  const channelId = typeof row.id === "string" ? row.id : "";
+  const enriched: AssistantPostDraftProposal = { ...draft, channelId };
+  return { state: "pending", kind, proposal: enriched };
 }
 
 /**
@@ -699,6 +813,57 @@ export function proposeCampaignItemLoopTool(): ToolLoopTool {
     run: async () =>
       JSON.stringify({
         proposal: "Recorded for the GM to apply or dismiss.",
+      }),
+  };
+}
+
+/**
+ * The `draft_channel_post` tool offered to the model (#409): one call
+ * drafts one post for one of this campaign's channels, naming the
+ * channel exactly as the read tools list it and carrying the post
+ * text. The description says what the tool does not do — post — because
+ * the model sees nothing else of the GM's card: the GM sends the draft
+ * to the channel's composer themselves, and drafting changes nothing
+ * in the chat.
+ */
+export const DRAFT_CHANNEL_POST_TOOL: UpstreamToolDefinition = {
+  name: DRAFT_CHANNEL_POST_TOOL_NAME,
+  description:
+    "Draft a post for one of this campaign's channels. The GM sees the " +
+    "draft as a card and sends it to that channel's composer " +
+    "themselves; drafting never posts to the chat and changes nothing " +
+    "else. Name the channel exactly as get_recent_posts lists it, and " +
+    "put the post's text in text. Call once per drafted post.",
+  parameters: {
+    type: "object",
+    properties: {
+      channel: {
+        type: "string",
+        description:
+          "The channel's exact name in this campaign, as get_recent_posts lists it.",
+      },
+      text: {
+        type: "string",
+        description: "The drafted post's text.",
+      },
+    },
+    required: ["channel", "text"],
+  },
+};
+
+/**
+ * The draft tool's entry for the shared tool loop, the same shape as
+ * the proposal tool's: it never continues the loop, because a draft is
+ * saved and streamed when the reply finishes, not answered to the
+ * model mid-turn.
+ */
+export function draftChannelPostLoopTool(): ToolLoopTool {
+  return {
+    name: DRAFT_CHANNEL_POST_TOOL_NAME,
+    continuesLoop: false,
+    run: async () =>
+      JSON.stringify({
+        draft: "Recorded for the GM to send to the composer or dismiss.",
       }),
   };
 }

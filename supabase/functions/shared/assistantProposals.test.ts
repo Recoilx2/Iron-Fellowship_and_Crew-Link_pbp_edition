@@ -13,12 +13,20 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  checkAssistantPostDraft,
   checkAssistantProposal,
+  type AssistantPostDraftCheck,
   type AssistantProposalCheck,
 } from "./assistantProposals";
 
 /** The problem a refused check names, failing the test when it passed. */
 function problemOf(result: AssistantProposalCheck): string {
+  expect("problem" in result).toBe(true);
+  return "problem" in result ? result.problem : "";
+}
+
+/** The problem a refused post-draft check names, failing when it passed. */
+function draftProblemOf(result: AssistantPostDraftCheck): string {
   expect("problem" in result).toBe(true);
   return "problem" in result ? result.problem : "";
 }
@@ -547,5 +555,107 @@ describe("checkAssistantProposal location, lore and note edits (#419)", () => {
         }),
       ),
     ).toMatch(/shared/);
+  });
+});
+
+// Post drafts (#409): the draft tool's payload, checked with the same
+// contract the campaign-item kinds set — the server checks every call
+// before saving it, and the card reads a saved payload field for field
+// through the same check.
+describe("checkAssistantPostDraft", () => {
+  const draft = {
+    kind: "post-draft",
+    channel: "Out of character",
+    text: "What do you make of the keeper's offer?",
+  };
+
+  it("accepts a post draft naming a channel with its text", () => {
+    expect(checkAssistantPostDraft(draft)).toEqual({
+      ok: true,
+      proposal: draft,
+    });
+  });
+
+  it("accepts a post draft enriched with the channel's id", () => {
+    const enriched = {
+      ...draft,
+      channelId: "55555555-5555-4555-8555-aaaaaaaaaaaa",
+    };
+    expect(checkAssistantPostDraft(enriched)).toEqual({
+      ok: true,
+      proposal: enriched,
+    });
+  });
+
+  it("refuses a non-object", () => {
+    for (const value of [null, undefined, 42, "draft", ["draft"]]) {
+      expect(draftProblemOf(checkAssistantPostDraft(value))).toMatch(/object/);
+    }
+  });
+
+  it("refuses a payload that is not a post draft", () => {
+    expect(
+      draftProblemOf(checkAssistantPostDraft({ kind: "npc", name: "Mara" })),
+    ).toMatch(/kind/);
+    expect(
+      draftProblemOf(
+        checkAssistantPostDraft({ channel: "Out of character", text: "Hi" }),
+      ),
+    ).toMatch(/kind/);
+  });
+
+  it("refuses a post draft without a channel", () => {
+    expect(
+      draftProblemOf(
+        checkAssistantPostDraft({ kind: "post-draft", text: "Hi" }),
+      ),
+    ).toMatch(/channel/);
+  });
+
+  it("refuses a post draft with a blank channel", () => {
+    expect(
+      draftProblemOf(
+        checkAssistantPostDraft({
+          kind: "post-draft",
+          channel: "  ",
+          text: "Hi",
+        }),
+      ),
+    ).toMatch(/channel/);
+  });
+
+  it("refuses a post draft without text", () => {
+    expect(
+      draftProblemOf(
+        checkAssistantPostDraft({
+          kind: "post-draft",
+          channel: "Out of character",
+        }),
+      ),
+    ).toMatch(/text/);
+  });
+
+  it("refuses a post draft with blank text", () => {
+    expect(
+      draftProblemOf(
+        checkAssistantPostDraft({
+          kind: "post-draft",
+          channel: "Out of character",
+          text: " ",
+        }),
+      ),
+    ).toMatch(/text/);
+  });
+
+  it("refuses a post draft whose channelId is not text", () => {
+    expect(
+      draftProblemOf(checkAssistantPostDraft({ ...draft, channelId: 42 })),
+    ).toMatch(/channelId/);
+  });
+
+  it("keeps refusing a post draft as a campaign-item kind", () => {
+    // The propose_campaign_item tool must not smuggle a draft through:
+    // its own check still names the kind unknown.
+    expect(problemOf(checkAssistantProposal(draft))).toMatch(/kind/);
   });
 });

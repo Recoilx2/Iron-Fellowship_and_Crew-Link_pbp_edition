@@ -85,6 +85,16 @@ export const GM_ASSISTANT_STOPPED_AFTER_STEPS_MESSAGE =
 export const PROPOSE_CAMPAIGN_ITEM_TOOL_NAME = "propose_campaign_item";
 
 /**
+ * The tool the model drafts a post for one of the campaign's channels
+ * with (ticket #409, spec #251): one call drafts one post, naming the
+ * channel and carrying the text. The GM sees the draft as a card and
+ * sends it to that channel's composer themselves; drafting never
+ * posts. The draft is saved on the reply through the same proposal
+ * table the campaign-item proposals use, as kind "post-draft".
+ */
+export const DRAFT_CHANNEL_POST_TOOL_NAME = "draft_channel_post";
+
+/**
  * One proposal event streamed back to the browser after the reply is
  * saved (ticket #407): the proposal as saved on the reply — pending,
  * or invalid with the problem the check named. `proposalId` and

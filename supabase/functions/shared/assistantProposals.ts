@@ -49,6 +49,12 @@
  * (#412's auto mark) extend the payload, and a saved proposal is never
  * re-refused by a check that has moved on.
  *
+ * Post drafts (#409) are not a campaign-item kind: the
+ * `draft_channel_post` tool's payload is checked by
+ * `checkAssistantPostDraft` below, and this check still refuses a
+ * post-draft payload as an unknown kind, so the propose_campaign_item
+ * tool cannot smuggle one through.
+ *
  * Whether the campaign has a linked world an NPC can be created or
  * edited in is not this check's call: it needs the campaign row, so the
  * server's proposal tools module checks it beside this shape check.
@@ -486,4 +492,65 @@ export function checkAssistantProposal(
   const voice = requiredTextProblem(kind, "voice", value.voice);
   if (voice) return { problem: voice };
   return { ok: true, proposal: value as unknown as AssistantProposal };
+}
+
+// -- Post drafts (#409) ------------------------------------------------------
+
+/**
+ * A drafted post for one of the campaign's channels (#409): the
+ * `draft_channel_post` tool's payload. `channel` is the channel's exact
+ * name in this campaign, as the model named it; `text` is the drafted
+ * post. `channelId` is the server's enrichment, saved with the draft
+ * once the channel is resolved in this campaign — the id Send to
+ * composer fills. The assistant never posts: the draft only ever
+ * reaches a channel's composer through the GM's own click.
+ */
+export interface AssistantPostDraftProposal {
+  kind: "post-draft";
+  /** The channel's exact name in this campaign, as the model named it. */
+  channel: string;
+  /** The drafted post text. */
+  text: string;
+  /** The channel's id, resolved by the server's campaign-filtered read. */
+  channelId?: string;
+}
+
+/** The post-draft shape check's verdict: sound, or the first problem named. */
+export type AssistantPostDraftCheck =
+  | { ok: true; proposal: AssistantPostDraftProposal }
+  | { problem: string };
+
+/**
+ * Checks one drafted post's shape (#409): an object of kind
+ * "post-draft" naming a channel (non-blank text) with its text
+ * (non-blank text), plus the server-enriched channel id when present.
+ * A draft is not a campaign-item kind, so `checkAssistantProposal`
+ * still refuses it — the propose_campaign_item tool cannot smuggle one
+ * through. Nothing here throws: a non-object, a wrong kind, a missing
+ * or blank channel or text, and a channel id of the wrong shape are
+ * refusals naming the problem, because the server side checks a
+ * model's tool-call arguments, which are never trusted.
+ */
+export function checkAssistantPostDraft(
+  value: unknown,
+): AssistantPostDraftCheck {
+  if (!isRecord(value)) {
+    return { problem: "a post draft must be an object" };
+  }
+  if (value.kind !== "post-draft") {
+    return { problem: `unknown post draft kind ${String(value.kind)}` };
+  }
+  if (!isText(value.channel) || !value.channel.trim()) {
+    return { problem: "a post draft must name a channel" };
+  }
+  if (!isText(value.text) || !value.text.trim()) {
+    return { problem: "a post draft must have text" };
+  }
+  if ("channelId" in value) {
+    const channelId = value.channelId;
+    if (!isText(channelId) || !channelId.trim()) {
+      return { problem: "a post draft's channelId must be text" };
+    }
+  }
+  return { ok: true, proposal: value as unknown as AssistantPostDraftProposal };
 }
