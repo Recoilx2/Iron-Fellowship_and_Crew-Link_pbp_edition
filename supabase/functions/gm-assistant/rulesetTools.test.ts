@@ -271,10 +271,10 @@ function makeFake(options: {
         apikey: null,
         body: undefined,
       });
-      if (url === `${webBase}/rulesets/builtin/classic.json`) {
+      if (url === `${webBase}/builtin-rulesets/classic.json`) {
         return Response.json(builtinJson);
       }
-      if (url === `${webBase}/rulesets/builtin/starforged.json`) {
+      if (url === `${webBase}/builtin-rulesets/starforged.json`) {
         return Response.json(builtinJson);
       }
       if (url === `${webBase}/config/rulesets/manifest.json`) {
@@ -386,10 +386,10 @@ describe("gm assistant ruleset tools (#405)", () => {
 
     // The built-in ruleset was fetched from the web container.
     const webFetches = fake.calls.filter((call) =>
-      call.url.includes("/rulesets/builtin/"),
+      call.url.includes("/builtin-rulesets/"),
     );
     expect(webFetches.length).toBeGreaterThan(0);
-    expect(webFetches[0].url).toContain("/rulesets/builtin/classic.json");
+    expect(webFetches[0].url).toContain("/builtin-rulesets/classic.json");
   });
 
   it("reads a user ruleset's content from the catalogue table", async () => {
@@ -436,7 +436,7 @@ describe("gm assistant ruleset tools (#405)", () => {
 
     // No web container fetch was needed: the content came from the table.
     const webFetches = fake.calls.filter((call) =>
-      call.url.includes("/rulesets/builtin/"),
+      call.url.includes("/builtin-rulesets/"),
     );
     expect(webFetches).toHaveLength(0);
 

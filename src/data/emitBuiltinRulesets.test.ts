@@ -15,7 +15,7 @@ import { emitBuiltinRulesetsPlugin, BUILTIN_RULESETS_PATH } from "./emitBuiltinR
 
 describe("emitBuiltinRulesetsPlugin", () => {
   it("names the static path the server fetches built-in rulesets from", () => {
-    expect(BUILTIN_RULESETS_PATH).toBe("/rulesets/builtin");
+    expect(BUILTIN_RULESETS_PATH).toBe("/builtin-rulesets");
   });
 
   it("emits in generateBundle, the hook that runs before files hit disk", () => {
@@ -38,8 +38,8 @@ describe("emitBuiltinRulesetsPlugin", () => {
     // Both built-in rulesets are emitted.
     const paths = [...written.keys()].sort();
     expect(paths).toEqual([
-      "rulesets/builtin/classic.json",
-      "rulesets/builtin/starforged.json",
+      "builtin-rulesets/classic.json",
+      "builtin-rulesets/starforged.json",
     ]);
 
     // Each file carries a Datasworn ruleset package.
@@ -50,7 +50,7 @@ describe("emitBuiltinRulesetsPlugin", () => {
       expect(parsed.moves).toBeDefined();
       expect(parsed.oracles).toBeDefined();
       // The path matches the ruleset id.
-      const id = path.replace("rulesets/builtin/", "").replace(".json", "");
+      const id = path.replace("builtin-rulesets/", "").replace(".json", "");
       expect(["classic", "starforged"]).toContain(id);
     }
   });

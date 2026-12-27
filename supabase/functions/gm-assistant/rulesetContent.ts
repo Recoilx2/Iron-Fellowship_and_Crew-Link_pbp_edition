@@ -204,7 +204,11 @@ export function parseRulesetContent(packageJson: unknown): RulesetContent {
 
 /**
  * Fetches a built-in ruleset's JSON from the web container (the Vite
- * build emits it at /rulesets/builtin/<id>.json; decision #416).
+ * build emits it at /builtin-rulesets/<id>.json; decision #416). The
+ * path is `builtin-rulesets/`, not `rulesets/`: a physical `rulesets/`
+ * directory in the site root would make nginx's `try_files $uri/`
+ * serve it instead of the SPA's index.html, breaking the `/rulesets`
+ * page route.
  */
 async function fetchBuiltinRuleset(
   env: GmAssistantEnv,
@@ -213,7 +217,7 @@ async function fetchBuiltinRuleset(
 ): Promise<unknown> {
   const base = (env.webContainerUrl ?? "").replace(/\/+$/, "");
   if (!base) throw new RulesetLoadFailed();
-  return fetchJson(fetchImpl, `${base}/rulesets/builtin/${encodeURIComponent(rulesetId)}.json`);
+  return fetchJson(fetchImpl, `${base}/builtin-rulesets/${encodeURIComponent(rulesetId)}.json`);
 }
 
 /**
