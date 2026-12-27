@@ -63,6 +63,9 @@ export function Component() {
         {!characters || Object.keys(characters).length === 0 ? (
           <EmptyState
             showImage
+            // The frame pads the card's top by 16 px; 48 + 16 keeps the
+            // image 64 px below the header as before.
+            sx={{ mt: 6 }}
             title={"No Characters Found"}
             message={"Get started on your journey by creating a new character."}
             callToAction={
