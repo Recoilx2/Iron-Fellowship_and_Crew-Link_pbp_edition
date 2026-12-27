@@ -132,6 +132,10 @@ describe("gm assistant read tools", () => {
       "list_plot_steps",
       "get_random_table",
       "roll_random_table",
+      "search_ruleset",
+      "get_ruleset_move",
+      "get_ruleset_oracle",
+      "roll_ruleset_oracle",
       "propose_campaign_item",
     ]);
     for (const tool of request.tools ?? []) {
