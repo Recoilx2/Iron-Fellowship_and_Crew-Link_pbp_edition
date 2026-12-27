@@ -75,6 +75,15 @@ export type AssistantProposalKind =
   | "lore-edit"
   | "note-edit";
 
+/**
+ * The payload field the server's auto mark sets (#412, spec #251): with
+ * the GM's approval mode on auto-apply, the server marks each world
+ * proposal it saves and streams with `auto: true`, so the GM's browser
+ * applies it without a click. One name for both sides of the wire, like
+ * the shape check itself.
+ */
+export const ASSISTANT_PROPOSAL_AUTO_MARK = "auto";
+
 /** A proposed new NPC (#407): a name and how they talk. */
 export interface AssistantNPCProposal {
   kind: "npc";

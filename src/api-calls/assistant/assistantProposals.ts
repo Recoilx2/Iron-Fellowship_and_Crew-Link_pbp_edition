@@ -247,16 +247,28 @@ export const saveAssistantProposalState = createApiFunction<
     proposalId: string;
     state: AssistantProposalState;
     problem?: string | null;
+    /**
+     * Set when the GM's browser applied it without a click (#412's
+     * auto-apply); absent leaves the row's own flag alone, which reads as
+     * applied from the card.
+     */
+    appliedAutomatically?: boolean;
   },
   void
 >(async (params) => {
-  const { proposalId, state, problem = null } = params;
+  const { proposalId, state, problem = null, appliedAutomatically } = params;
   if (!proposalId || proposalId.trim().length === 0) {
     throw new Error("A proposal is required to save its state.");
   }
   const { data, error } = await getSupabaseClient()
     .from(ASSISTANT_PROPOSALS_TABLE)
-    .update({ state, problem })
+    .update({
+      state,
+      problem,
+      ...(appliedAutomatically === undefined
+        ? {}
+        : { applied_automatically: appliedAutomatically }),
+    })
     .eq("id", proposalId)
     .select("id");
   if (error || !data || data.length === 0) {
@@ -284,12 +296,18 @@ export const saveAssistantProposalState = createApiFunction<
  * not write refuses here, exactly as it would from the world page.
  * Throws when the proposal cannot be read or applied; the card shows
  * the problem and the proposal stays pending.
+ *
+ * `appliedAutomatically` (#412) is the one difference an auto apply makes:
+ * the same writes, the same access rules, and the row marked applied with
+ * the flag the card reads as "Applied automatically".
  */
 export async function applyAssistantProposal(params: {
   campaignId: string;
   proposal: AssistantProposalDocument;
+  /** True when the browser applied it without a click (auto-apply, #412). */
+  appliedAutomatically?: boolean;
 }): Promise<void> {
-  const { campaignId, proposal } = params;
+  const { campaignId, proposal, appliedAutomatically = false } = params;
   const checked = checkAssistantProposal(proposal.proposal);
   if ("problem" in checked) {
     throw new Error(checked.problem);
@@ -331,6 +349,7 @@ export async function applyAssistantProposal(params: {
   await saveAssistantProposalState({
     proposalId: proposal.id,
     state: "applied",
+    ...(appliedAutomatically ? { appliedAutomatically: true } : {}),
   });
 }
 
