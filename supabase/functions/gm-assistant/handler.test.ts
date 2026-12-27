@@ -69,6 +69,17 @@ interface FakeOptions {
   /** Status for the assistant_messages POST that saves the streamed reply. */
   replySaveStatus?: number;
   chatChunks?: string[];
+  /**
+   * One scripted upstream reply per model call, in order (#402): the
+   * tool loop's later calls answer differently from its first. A reply
+   * may name tool calls, streamed after its text with their arguments
+   * split across two deltas (as a provider fragments them). Calls past
+   * the end repeat the last scripted reply.
+   */
+  chatReplies?: Array<{
+    chunks?: string[];
+    toolCalls?: Array<{ id?: string; name: string; arguments: string }>;
+  }>;
   stallChat?: boolean;
   failChatAfterChunks?: boolean;
   /** Artificial pause between streamed chunks, to let heartbeats fire. */
@@ -86,6 +97,7 @@ function makeFake(options: FakeOptions = {}): {
 } {
   const calls: RecordedCall[] = [];
   const abortedUpstream = { current: false };
+  let chatCallCount = 0;
   const fetchImpl: UpstreamFetch = async (input, init = {}) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const headers = new Headers(init.headers);
@@ -197,7 +209,11 @@ function makeFake(options: FakeOptions = {}): {
           { status },
         );
       }
-      const chunks = options.chatChunks ?? ["Hello", " there"];
+      const scripted = options.chatReplies?.length
+        ? options.chatReplies[Math.min(chatCallCount, options.chatReplies.length - 1)]
+        : undefined;
+      chatCallCount += 1;
+      const chunks = scripted?.chunks ?? options.chatChunks ?? ["Hello", " there"];
       if (options.stallChat) {
         // Never responds: the caller must abort.
         await new Promise<void>((resolve, reject) => {
@@ -226,6 +242,29 @@ function makeFake(options: FakeOptions = {}): {
                 setTimeout(resolve, options.chatDelayBetweenChunksMs),
               );
             }
+          }
+          for (const [index, toolCall] of (scripted?.toolCalls ?? []).entries()) {
+            const splitAt = Math.ceil(toolCall.arguments.length / 2);
+            const pieces = [
+              toolCall.arguments.slice(0, splitAt),
+              toolCall.arguments.slice(splitAt),
+            ];
+            pieces.forEach((piece, pieceIndex) => {
+              const delta =
+                pieceIndex === 0
+                  ? {
+                      index,
+                      id: toolCall.id ?? `call-${index}`,
+                      type: "function",
+                      function: { name: toolCall.name, arguments: piece },
+                    }
+                  : { index, function: { arguments: piece } };
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [delta] } }] })}\n\n`,
+                ),
+              );
+            });
           }
           controller.enqueue(encoder.encode("data: [DONE]\n\n"));
           controller.close();
@@ -616,6 +655,75 @@ describe("gm assistant chat endpoint", () => {
     expect(outgoing[0].content).toContain("Ironsworn");
     expect(outgoing[0].content.toLowerCase()).toContain("draft");
     expect(outgoing.at(-1)).toMatchObject({ role: "user", content: "What next?" });
+  });
+
+  it("offers the search and get tools to the model on a chat turn", async () => {
+    const { fetchImpl, calls } = makeFake();
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "Who is Mira?" }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
+    const body = upstream?.body as {
+      tools: Array<{ type: string; function: { name: string } }>;
+    };
+    expect(body.tools.map((tool) => [tool.type, tool.function.name])).toEqual([
+      ["function", "search_campaign"],
+      ["function", "get_campaign_item"],
+    ]);
+    const prompt = (upstream?.body as { messages: Array<{ content: string }> }).messages[0].content;
+    expect(prompt).toContain("look up");
+  });
+
+  it("offers no tools for an outline revision, and still saves the marked reply", async () => {
+    const { fetchImpl, calls } = makeFake({ chatChunks: ["<<<OUTLINE-BEGIN>>>\nAct one\n<<<OUTLINE-END>>>"] });
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "Tighten it", mode: "outline-revision" }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
+    expect(upstream?.body).not.toHaveProperty("tools");
+  });
+
+  it("runs a scripted tool call, sends its result to the next model call and streams the final reply", async () => {
+    const { fetchImpl, calls } = makeFake({
+      chatReplies: [
+        {
+          chunks: [],
+          toolCalls: [
+            {
+              id: "call-1",
+              name: "search_campaign",
+              arguments: JSON.stringify({ kind: "npc", query: "mira" }),
+            },
+          ],
+        },
+        { chunks: ["No world ", "is linked."] },
+      ],
+    });
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "Who is Mira?" }),
+    );
+    expect(res.status).toBe(200);
+    expect(await readSseContents(res)).toEqual(["No world ", "is linked."]);
+
+    const modelCalls = calls.filter((call) => call.url.endsWith("/chat/completions"));
+    expect(modelCalls).toHaveLength(2);
+    const second = (modelCalls[1].body as {
+      messages: Array<{ role: string; content: string; tool_call_id?: string }>;
+    }).messages;
+    // This fake's campaign has no world, so the world kinds say so.
+    expect(second.at(-1)).toMatchObject({ role: "tool", tool_call_id: "call-1" });
+    expect(second.at(-1)?.content.toLowerCase()).toContain("no world linked");
+    const saves = calls.filter(
+      (call) => call.url.includes("assistant_messages") && call.method === "POST",
+    );
+    expect(saves.at(-1)?.body).toMatchObject({ role: "assistant", content: "No world is linked." });
   });
 
   it("names the campaign's Starforged ruleset in the system prompt", async () => {

@@ -1,0 +1,421 @@
+/**
+ * The GM assistant's read tools (ticket #402, spec #251): the model looks
+ * up the campaign's NPCs, locations, lore and notes itself, in the
+ * OpenAI-compatible tools format, through the shared tool loop.
+ *
+ * Two tools: `search_campaign` finds items of one kind by name or title,
+ * and `get_campaign_item` reads one item by kind and id. Every read goes
+ * through PostgREST with the GM's own JWT (never the service role), so
+ * row-level security stays the gate, and every read also names this
+ * campaign's id (notes) or its linked world's id (NPCs, locations, lore)
+ * in its filters: a GM who runs several campaigns gets only this one's
+ * items, and an id from another campaign reads as not found. A campaign
+ * with no world answers the world kinds with a "no world linked" result;
+ * notes still work.
+ *
+ * Later read tools extend `GM_READ_TOOLS`: each entry carries its
+ * definition (whose description holds the tool's own guidance, so the
+ * system prompt changes only with this ticket) and its handler.
+ */
+import type { GmAssistantEnv, UpstreamFetch } from "./env.ts";
+import { UUID_PATTERN } from "../_shared/ai/caller.ts";
+import { logServerError } from "../_shared/ai/log.ts";
+import { postgrest } from "../_shared/ai/postgrest.ts";
+import type { ToolLoopTool } from "../_shared/ai/toolLoop.ts";
+import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
+import { yjsBase64ToPlainText } from "./yjsText.ts";
+
+export const SEARCH_CAMPAIGN_TOOL_NAME = "search_campaign";
+export const GET_CAMPAIGN_ITEM_TOOL_NAME = "get_campaign_item";
+
+/** The kinds of item the read tools reach. */
+const KINDS = ["npc", "location", "lore", "note"] as const;
+type Kind = (typeof KINDS)[number];
+
+const SEARCH_DEFAULT_LIMIT = 10;
+const SEARCH_MAX_LIMIT = 20;
+const QUERY_MAX_CHARS = 100;
+/** The most characters of one note's text a result carries. */
+const NOTE_TEXT_MAX_CHARS = 8000;
+
+const NO_WORLD_MESSAGE =
+  "No world linked to this campaign: NPCs, locations and lore are not " +
+  "available. Notes still work.";
+const LOOKUP_FAILED_MESSAGE =
+  "The lookup failed. Try again, or answer without it.";
+
+/** What a read tool's handler needs: who is asking and where. */
+export interface GmReadToolContext {
+  env: GmAssistantEnv;
+  /** The GM's own access token; every read carries it. */
+  callerToken: string;
+  fetchImpl: UpstreamFetch;
+  /** The campaign this conversation belongs to. */
+  campaignId: string;
+}
+
+/** One read tool: its model-facing definition and its handler. */
+export interface GmReadTool {
+  definition: UpstreamToolDefinition;
+  /** Runs the call with its raw arguments text, returning the result text. */
+  run: (session: GmReadToolSession, args: string) => Promise<string>;
+}
+
+/** A turn's context plus its lazily read, remembered world id. */
+export interface GmReadToolSession extends GmReadToolContext {
+  /** The campaign's linked world id, or null when it has none. */
+  worldId: () => Promise<string | null>;
+}
+
+class ReadFailed extends Error {}
+
+async function readRows(
+  session: GmReadToolContext,
+  path: string,
+): Promise<Array<Record<string, unknown>>> {
+  const { status, rows } = await postgrest(
+    session.env,
+    session.callerToken,
+    path,
+    session.fetchImpl,
+  );
+  if (status !== 200) {
+    logServerError("READ_TOOL_FAILED", "assistant read tool query failed", {
+      status,
+    });
+    throw new ReadFailed();
+  }
+  return rows;
+}
+
+function parseArgs(args: string): Record<string, unknown> | null {
+  if (!args.trim()) return {};
+  try {
+    const parsed: unknown = JSON.parse(args);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function errorResult(message: string): string {
+  return JSON.stringify({ error: message });
+}
+
+function kindOf(value: unknown): Kind | null {
+  return typeof value === "string" && (KINDS as readonly string[]).includes(value)
+    ? (value as Kind)
+    : null;
+}
+
+const KIND_ERROR = `"kind" must be one of: ${KINDS.join(", ")}.`;
+
+/** Keeps the fields that carry something, so results stay short. */
+function present(record: Record<string, unknown> | undefined, columns: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const column of columns) {
+    const value = record?.[column];
+    if (typeof value === "string") {
+      if (value.trim()) out[column] = value.trim();
+    } else if (Array.isArray(value)) {
+      if (value.length > 0) out[column] = value;
+    } else if (value && typeof value === "object") {
+      if (Object.keys(value).length > 0) out[column] = value;
+    }
+  }
+  return out;
+}
+
+function clip(text: string): string {
+  return text.length > NOTE_TEXT_MAX_CHARS
+    ? `${text.slice(0, NOTE_TEXT_MAX_CHARS)}\n[cut: the note is longer]`
+    : text;
+}
+
+// -- search_campaign ---------------------------------------------------------
+
+const WORLD_TABLES = {
+  npc: { table: "world_npcs", extra: ["pronouns", "species"] },
+  location: { table: "world_locations", extra: ["type"] },
+  lore: { table: "world_lore", extra: ["tags"] },
+} as const;
+
+/** A name filter value: the typed text, wrapped as a "contains" match. */
+function containsPattern(query: string): string {
+  // `*` and `%` are the wildcards the caller could smuggle in, `_` and `\`
+  // are LIKE's own: strip the first and escape the second.
+  const cleaned = query
+    .replace(/[*%]/g, "")
+    .replace(/[\\_]/g, (character) => `\\${character}`)
+    .trim();
+  return `*${cleaned}*`;
+}
+
+async function runSearch(session: GmReadToolSession, args: string): Promise<string> {
+  const parsed = parseArgs(args);
+  if (!parsed) return errorResult("The arguments were not a JSON object.");
+  const kind = kindOf(parsed.kind);
+  if (!kind) return errorResult(KIND_ERROR);
+  const query = typeof parsed.query === "string" ? parsed.query.trim().slice(0, QUERY_MAX_CHARS) : "";
+  const rawLimit = typeof parsed.limit === "number" && Number.isFinite(parsed.limit) ? Math.trunc(parsed.limit) : SEARCH_DEFAULT_LIMIT;
+  const limit = Math.min(SEARCH_MAX_LIMIT, Math.max(1, rawLimit));
+  try {
+    if (kind === "note") {
+      const nameFilter = query ? `&title=ilike.${encodeURIComponent(containsPattern(query))}` : "";
+      const rows = await readRows(
+        session,
+        `campaign_notes?campaign_id=eq.${encodeURIComponent(session.campaignId)}${nameFilter}&select=id,title,shared,kind&order=title.asc&limit=${limit}`,
+      );
+      return JSON.stringify({
+        kind,
+        count: rows.length,
+        results: rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          shared: row.shared === true,
+          ...(row.kind === "outline" ? { outline: true } : {}),
+        })),
+      });
+    }
+    const worldId = await session.worldId();
+    if (!worldId) return errorResult(NO_WORLD_MESSAGE);
+    const { table, extra } = WORLD_TABLES[kind];
+    const nameFilter = query ? `&name=ilike.${encodeURIComponent(containsPattern(query))}` : "";
+    const rows = await readRows(
+      session,
+      `${table}?world_id=eq.${encodeURIComponent(worldId)}${nameFilter}&select=id,name,${extra.join(",")}&order=name.asc&limit=${limit}`,
+    );
+    return JSON.stringify({
+      kind,
+      count: rows.length,
+      results: rows.map((row) => ({ id: row.id, name: row.name, ...present(row, extra) })),
+    });
+  } catch (error) {
+    if (error instanceof ReadFailed) return errorResult(LOOKUP_FAILED_MESSAGE);
+    throw error;
+  }
+}
+
+// -- get_campaign_item -------------------------------------------------------
+
+/** The text of a note's saved copy, or empty when it has none. */
+async function readNoteText(
+  session: GmReadToolContext,
+  contentsTable: "campaign_note_contents" | "world_note_contents",
+  noteId: string,
+): Promise<string> {
+  const rows = await readRows(
+    session,
+    `${contentsTable}?note_id=eq.${encodeURIComponent(noteId)}&select=content`,
+  );
+  const content = rows[0]?.content;
+  return clip(yjsBase64ToPlainText(typeof content === "string" ? content : null));
+}
+
+/** The text of a world item's notes: shared ones, then GM-only ones. */
+async function readWorldItemNotes(
+  session: GmReadToolContext,
+  worldId: string,
+  column: "npc_id" | "location_id" | "lore_id",
+  itemId: string,
+): Promise<{ notes: string; gmOnlyNotes: string }> {
+  const noteRows = await readRows(
+    session,
+    `world_notes?${column}=eq.${encodeURIComponent(itemId)}&world_id=eq.${encodeURIComponent(worldId)}&select=id,gm_only&order=created_at.asc`,
+  );
+  const shared: string[] = [];
+  const gmOnly: string[] = [];
+  for (const note of noteRows) {
+    if (typeof note.id !== "string") continue;
+    const text = await readNoteText(session, "world_note_contents", note.id);
+    if (!text) continue;
+    (note.gm_only === true ? gmOnly : shared).push(text);
+  }
+  return { notes: shared.join("\n"), gmOnlyNotes: gmOnly.join("\n") };
+}
+
+const NOT_FOUND = JSON.stringify({ found: false, message: "Not found in this campaign." });
+
+const NPC_COLUMNS = ["pronouns", "species", "voice", "rank", "callsign"] as const;
+const NPC_GM_COLUMNS = ["role", "descriptor", "goal", "disposition", "activity", "first_look", "revealed_aspect"] as const;
+const LOCATION_COLUMNS = ["type", "fields"] as const;
+const LOCATION_GM_COLUMNS = ["descriptor", "trouble", "location_features", "fields"] as const;
+
+async function runGet(session: GmReadToolSession, args: string): Promise<string> {
+  const parsed = parseArgs(args);
+  if (!parsed) return errorResult("The arguments were not a JSON object.");
+  const kind = kindOf(parsed.kind);
+  if (!kind) return errorResult(KIND_ERROR);
+  const id = typeof parsed.id === "string" ? parsed.id.trim() : "";
+  if (!UUID_PATTERN.test(id)) {
+    return errorResult('"id" must be an item id from a search result.');
+  }
+  try {
+    if (kind === "note") {
+      const rows = await readRows(
+        session,
+        `campaign_notes?id=eq.${encodeURIComponent(id)}&campaign_id=eq.${encodeURIComponent(session.campaignId)}&select=id,campaign_id,title,shared,kind`,
+      );
+      const row = rows[0];
+      if (!row || row.id !== id || row.campaign_id !== session.campaignId) return NOT_FOUND;
+      return JSON.stringify({
+        found: true,
+        kind,
+        id,
+        title: row.title,
+        shared: row.shared === true,
+        text: await readNoteText(session, "campaign_note_contents", id),
+      });
+    }
+    const worldId = await session.worldId();
+    if (!worldId) return errorResult(NO_WORLD_MESSAGE);
+    const { table } = WORLD_TABLES[kind];
+    const itemColumns =
+      kind === "npc" ? NPC_COLUMNS : kind === "location" ? LOCATION_COLUMNS : (["tags"] as const);
+    const rows = await readRows(
+      session,
+      `${table}?id=eq.${encodeURIComponent(id)}&world_id=eq.${encodeURIComponent(worldId)}&select=id,world_id,name,${itemColumns.join(",")}`,
+    );
+    const row = rows[0];
+    if (!row || row.id !== id || row.world_id !== worldId) return NOT_FOUND;
+
+    let gmDetails: Record<string, unknown> | undefined;
+    if (kind === "npc") {
+      const detailRows = await readRows(
+        session,
+        `world_npc_gm_details?npc_id=eq.${encodeURIComponent(id)}&select=${NPC_GM_COLUMNS.join(",")}`,
+      );
+      gmDetails = present(detailRows[0], NPC_GM_COLUMNS);
+    } else if (kind === "location") {
+      const detailRows = await readRows(
+        session,
+        `world_location_gm_details?location_id=eq.${encodeURIComponent(id)}&select=${LOCATION_GM_COLUMNS.join(",")}`,
+      );
+      gmDetails = present(detailRows[0], LOCATION_GM_COLUMNS);
+    }
+    const { notes, gmOnlyNotes } = await readWorldItemNotes(
+      session,
+      worldId,
+      kind === "npc" ? "npc_id" : kind === "location" ? "location_id" : "lore_id",
+      id,
+    );
+    return JSON.stringify({
+      found: true,
+      kind,
+      id,
+      name: row.name,
+      details: present(row, itemColumns),
+      ...(gmDetails && Object.keys(gmDetails).length > 0 ? { gmOnlyDetails: gmDetails } : {}),
+      ...(notes ? { notes } : {}),
+      ...(gmOnlyNotes ? { gmOnlyNotes } : {}),
+    });
+  } catch (error) {
+    if (error instanceof ReadFailed) return errorResult(LOOKUP_FAILED_MESSAGE);
+    throw error;
+  }
+}
+
+// -- The tool list -----------------------------------------------------------
+
+const KIND_PARAMETER = {
+  type: "string",
+  enum: [...KINDS],
+  description:
+    "What to look at: an NPC, a location or a piece of lore from the " +
+    "campaign's world, or one of the campaign's own notes.",
+} as const;
+
+/**
+ * Every read tool the GM assistant offers. Later read tools add their
+ * entry here; each one's guidance for the model lives in its own
+ * description.
+ */
+export const GM_READ_TOOLS: readonly GmReadTool[] = [
+  {
+    definition: {
+      name: SEARCH_CAMPAIGN_TOOL_NAME,
+      description:
+        "Look up this campaign's own material instead of guessing. Finds " +
+        "NPCs, locations, lore (from the campaign's world) or notes by kind, " +
+        "matching the text against each item's name or title (leave the " +
+        "text out to list the first few). Returns ids and names only: call " +
+        "get_campaign_item with an id to read the details. Use it whenever " +
+        "the GM asks about a character, place, piece of lore or note.",
+      parameters: {
+        type: "object",
+        properties: {
+          kind: KIND_PARAMETER,
+          query: {
+            type: "string",
+            description: "Text to look for in names or titles. Optional.",
+          },
+          limit: {
+            type: "integer",
+            minimum: 1,
+            maximum: SEARCH_MAX_LIMIT,
+            description: `How many results at most (default ${SEARCH_DEFAULT_LIMIT}).`,
+          },
+        },
+        required: ["kind"],
+      },
+    },
+    run: runSearch,
+  },
+  {
+    definition: {
+      name: GET_CAMPAIGN_ITEM_TOOL_NAME,
+      description:
+        "Read one NPC, location, lore entry or note of this campaign by " +
+        "kind and id (ids come from search_campaign). Returns its details " +
+        "and note text, including GM-only parts, for the GM's eyes. An id " +
+        "from another campaign reads as not found.",
+      parameters: {
+        type: "object",
+        properties: {
+          kind: KIND_PARAMETER,
+          id: {
+            type: "string",
+            description: "The item's id, exactly as a search result gave it.",
+          },
+        },
+        required: ["kind", "id"],
+      },
+    },
+    run: runGet,
+  },
+];
+
+/** The tools as the model request offers them. */
+export function gmReadToolDefinitions(): UpstreamToolDefinition[] {
+  return GM_READ_TOOLS.map((tool) => tool.definition);
+}
+
+/**
+ * The tools for the shared tool loop, bound to one turn: the campaign's
+ * world id is read once, on first use, and remembered for the turn. Each
+ * call to a read tool makes the loop call the model again with the
+ * result.
+ */
+export function gmReadLoopTools(context: GmReadToolContext): ToolLoopTool[] {
+  let worldRead: Promise<string | null> | undefined;
+  const session: GmReadToolSession = {
+    ...context,
+    worldId: () => {
+      worldRead ??= readRows(
+        context,
+        `campaigns?id=eq.${encodeURIComponent(context.campaignId)}&select=world_id`,
+      ).then((rows) => {
+        const worldId = rows[0]?.world_id;
+        return typeof worldId === "string" && UUID_PATTERN.test(worldId) ? worldId : null;
+      });
+      return worldRead;
+    },
+  };
+  return GM_READ_TOOLS.map((tool) => ({
+    name: tool.definition.name,
+    continuesLoop: true,
+    run: (args: string) => tool.run(session, args),
+  }));
+}
