@@ -236,7 +236,14 @@ test.describe("rulesets page", () => {
   async function settleAnimations(page: Page): Promise<void> {
     await page.evaluate(() =>
       Promise.all(
-        document.getAnimations().map((animation) => animation.finished)
+        document
+          .getAnimations()
+          // A spinner or loading bar repeats for ever and never finishes.
+          .filter(
+            (animation) =>
+              animation.effect?.getComputedTiming().iterations !== Infinity
+          )
+          .map((animation) => animation.finished)
       )
     );
   }
