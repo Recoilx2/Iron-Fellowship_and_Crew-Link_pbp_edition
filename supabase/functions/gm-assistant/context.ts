@@ -355,7 +355,10 @@ export async function buildAssistantContext(
   }
 
   for (const ref of choice.npcs) {
-    const row = (await readWorldItem("world_npcs", ref.id, "name")) as { name?: unknown } | null;
+    // The NPC's recorded voice (#360, #403) rides along as its own line,
+    // so the model writes that NPC's lines in that voice; an NPC with no
+    // voice adds no line at all (pushSection drops empty lines).
+    const row = (await readWorldItem("world_npcs", ref.id, "name,voice")) as { name?: unknown; voice?: unknown } | null;
     if (!row) {
       unavailable.push({ key: `npc:${ref.id}`, reason: "not found" });
       continue;
@@ -365,6 +368,7 @@ export async function buildAssistantContext(
       : undefined;
     const { publicText, gmText } = await readWorldItemNotes("npc", ref.id, ref.includeGmParts);
     pushSection(sections, `npc:${ref.id}`, `NPC: ${typeof row.name === "string" ? row.name : "Untitled"}`, [
+      typeof row.voice === "string" && row.voice.trim() ? `Voice: ${row.voice.trim()}` : null,
       ...(details
         ? gmDetailLines(details, [
             { column: "role", label: "Role" },
