@@ -29,7 +29,7 @@ import { logServerError } from "../_shared/ai/log.ts";
 import { postgrest } from "../_shared/ai/postgrest.ts";
 import type { ToolLoopTool } from "../_shared/ai/toolLoop.ts";
 import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
-import { checkRanges, type RandomTableRow } from "../shared/randomTableRanges.ts";
+import { checkRanges, readRandomTableRows } from "../shared/randomTableRanges.ts";
 import { yjsBase64ToPlainText } from "./yjsText.ts";
 
 export const SEARCH_CAMPAIGN_TOOL_NAME = "search_campaign";
@@ -49,8 +49,8 @@ const QUERY_MAX_CHARS = 100;
 const NOTE_TEXT_MAX_CHARS = 8000;
 
 const NO_WORLD_MESSAGE =
-  "No world linked to this campaign: NPCs, locations and lore are not " +
-  "available. Notes still work.";
+  "No world linked to this campaign: NPCs, locations, lore, plot steps " +
+  "and random tables are not available. Notes still work.";
 const LOOKUP_FAILED_MESSAGE =
   "The lookup failed. Try again, or answer without it.";
 
@@ -396,21 +396,6 @@ async function runGetRandomTable(session: GmReadToolSession, args: string): Prom
 
 // -- roll_random_table --------------------------------------------------------
 
-/** The stored rows of a random table, or null when any row is misshapen. */
-function asTableRows(value: unknown): RandomTableRow[] | null {
-  if (!Array.isArray(value)) return null;
-  const rows: RandomTableRow[] = [];
-  for (const item of value) {
-    if (!item || typeof item !== "object") return null;
-    const { low, high, result } = item as Record<string, unknown>;
-    if (typeof low !== "number" || typeof high !== "number" || typeof result !== "string") {
-      return null;
-    }
-    rows.push({ low, high, result });
-  }
-  return rows;
-}
-
 async function runRollRandomTable(session: GmReadToolSession, args: string): Promise<string> {
   const parsed = parseArgs(args);
   if (!parsed) return errorResult("The arguments were not a JSON object.");
@@ -427,7 +412,7 @@ async function runRollRandomTable(session: GmReadToolSession, args: string): Pro
     );
     const row = rows[0];
     if (!row || row.id !== id || row.world_id !== worldId) return NOT_FOUND;
-    const tableRows = asTableRows(row.rows);
+    const tableRows = readRandomTableRows(row.rows);
     if (!tableRows) {
       return errorResult("This table's rows are not shaped like random table rows.");
     }
