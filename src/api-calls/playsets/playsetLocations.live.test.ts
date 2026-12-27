@@ -253,7 +253,7 @@ describe.skipIf(!config)("playset locations table", () => {
       playsetId: playsetAId,
       name: "Harbour Town",
     });
-    const notes = await ensurePlaysetLocationNotes({
+    await ensurePlaysetLocationNotes({
       playsetId: playsetAId,
       locationId: location.id,
     });
