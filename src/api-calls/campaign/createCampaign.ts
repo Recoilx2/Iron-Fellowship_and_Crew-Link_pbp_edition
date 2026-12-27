@@ -3,8 +3,8 @@ import { CampaignType } from "api-calls/campaign/_campaign.type";
 import { createApiFunction } from "api-calls/createApiFunction";
 
 /**
- * Creates a campaign with the caller in its roster: co-op founders start as
- * GMs, solo and guided founders as players. The invite link is the campaign
+ * Creates a campaign with the caller in its roster: guided and co-op founders
+ * start as GMs, solo founders as players. The invite link is the campaign
  * sheet URL; joining goes through joinCampaign.
  */
 export const createCampaign = createApiFunction<
