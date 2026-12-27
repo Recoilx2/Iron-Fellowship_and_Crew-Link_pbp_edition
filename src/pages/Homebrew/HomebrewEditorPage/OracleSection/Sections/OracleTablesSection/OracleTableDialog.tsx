@@ -1,22 +1,32 @@
-import { HomebrewOracleTableDocument } from "api-calls/homebrew/oracles/tables/_homebrewOracleTable.type";
 import { Dialog } from "@mui/material";
 import { OracleTableSimpleForm } from "./OracleTableSimpleForm";
+import type {
+  OracleTableFormChoices,
+  OracleTableFormDraft,
+} from "./OracleTableFormTypes";
 
 export interface OracleTableDialogProps {
-  homebrewId: string;
-  parentCollectionId: string;
   open: boolean;
   onClose: () => void;
-  tables: Record<string, HomebrewOracleTableDocument>;
-  editingOracleTableId?: string;
+  /** The table being edited, or undefined to add a new one. */
+  draft?: OracleTableFormDraft;
+  /** The choices the pickers offer. */
+  choices: OracleTableFormChoices;
+  /** Resolves when the table is stored, rejects with a refusal the form shows. */
+  onSave: (draft: OracleTableFormDraft) => Promise<void>;
 }
 
 export function OracleTableDialog(props: OracleTableDialogProps) {
-  const { open, onClose } = props;
+  const { open, onClose, draft, choices, onSave } = props;
 
   return (
     <Dialog open={open} onClose={onClose}>
-      <OracleTableSimpleForm {...props} />
+      <OracleTableSimpleForm
+        draft={draft}
+        choices={choices}
+        onSave={onSave}
+        onClose={onClose}
+      />
     </Dialog>
   );
 }

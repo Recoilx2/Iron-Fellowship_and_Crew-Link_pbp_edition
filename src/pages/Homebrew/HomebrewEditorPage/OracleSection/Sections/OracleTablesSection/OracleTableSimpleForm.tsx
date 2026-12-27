@@ -7,61 +7,36 @@ import {
   FormControlLabel,
   Stack,
   TextField,
+  Typography,
 } from "@mui/material";
 import { MarkdownEditor } from "components/shared/RichTextEditor/MarkdownEditor";
 import { useState } from "react";
 import { Controller, SubmitHandler, useForm } from "react-hook-form";
 import { OracleTableRollableAutocomplete } from "../../OracleTableRollableAutocomplete";
 import { OracleTable } from "./OracleTable";
-import { HomebrewOracleTableDocument } from "api-calls/homebrew/oracles/tables/_homebrewOracleTable.type";
-import { useStore } from "stores/store";
+import type {
+  OracleTableFormChoices,
+  OracleTableFormDraft,
+} from "./OracleTableFormTypes";
 import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithCloseButton";
 
-interface OracleTableBaseFormContents {
-  name: string;
-  description?: string;
-  replacesId?: string;
-  showDetails?: boolean;
-}
-
-export interface OracleTableSimpleFormContents
-  extends OracleTableBaseFormContents {
-  showDetails: false;
-  columnValues: { rollChance: number; result: string }[];
-}
-
-export interface OracleTableDetailsFormContents
-  extends OracleTableBaseFormContents {
-  showDetails: true;
-  columnValues: { rollChance: number; result: string; detail?: string }[];
-}
-
-export type Form =
-  | OracleTableSimpleFormContents
-  | OracleTableDetailsFormContents;
+export type Form = OracleTableFormDraft;
 
 export interface OracleTableSimpleFormProps {
-  homebrewId: string;
-  parentCollectionId: string;
+  /** The table being edited, or undefined to add a new one. */
+  draft?: OracleTableFormDraft;
+  /** The choices the pickers offer. */
+  choices: OracleTableFormChoices;
+  /** Resolves when the table is stored, rejects with a refusal the form shows. */
+  onSave: (draft: OracleTableFormDraft) => Promise<void>;
   onClose: () => void;
-  tables: Record<string, HomebrewOracleTableDocument>;
-  editingOracleTableId?: string;
 }
 
 export function OracleTableSimpleForm(props: OracleTableSimpleFormProps) {
-  const {
-    homebrewId,
-    parentCollectionId,
-    onClose,
-    tables,
-    editingOracleTableId,
-  } = props;
-
-  const existingTable = editingOracleTableId
-    ? tables[editingOracleTableId]
-    : undefined;
+  const { draft, choices, onSave, onClose } = props;
 
   const [loading, setLoading] = useState(false);
+  const [refusal, setRefusal] = useState<string>();
 
   const {
     register,
@@ -71,71 +46,26 @@ export function OracleTableSimpleForm(props: OracleTableSimpleFormProps) {
     watch,
   } = useForm<Form>({
     disabled: loading,
-    values: getDefaultValues(existingTable),
+    values: draft,
   });
 
-  const createTable = useStore((store) => store.homebrew.createOracleTable);
-  const updateTable = useStore((store) => store.homebrew.updateOracleTable);
-
-  const onSubmit: SubmitHandler<Form> = (values) => {
+  const onSubmit: SubmitHandler<Form> = async (values) => {
     setLoading(true);
-
-    const oracleTable: HomebrewOracleTableDocument = {
-      collectionId: homebrewId,
-      oracleCollectionId: parentCollectionId,
-      label: values.name,
-      columnLabels: {
-        roll: "Roll",
-        result: "Result",
-      },
-      rows: values.columnValues.map((row) => {
-        const newRow: { result: string; chance: number; detail?: string } = {
-          result: row.result,
-          chance: row.rollChance,
-        };
-        if (
-          values.showDetails &&
-          (row as { rollChance: number; result: string; detail?: string })
-            .detail
-        ) {
-          newRow.detail = (
-            row as { rollChance: number; result: string; detail?: string }
-          ).detail;
-        }
-        return newRow;
-      }),
-    };
-    if (values.description) {
-      oracleTable.description = values.description;
-    }
-
-    if (values.showDetails) {
-      oracleTable.columnLabels.detail = "Details";
-    }
-
-    oracleTable.replaces = values.replacesId ?? null;
-
-    if (editingOracleTableId) {
-      updateTable(editingOracleTableId, oracleTable)
-        .catch(() => {})
-        .finally(() => {
-          onClose();
-          setLoading(false);
-        });
-    } else {
-      createTable(oracleTable)
-        .catch(() => {})
-        .finally(() => {
-          onClose();
-          setLoading(false);
-        });
+    setRefusal(undefined);
+    try {
+      await onSave(values);
+      onClose();
+    } catch (e) {
+      setRefusal(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
     <>
       <DialogTitleWithCloseButton onClose={onClose}>
-        {existingTable ? `Edit ${existingTable.label}` : "Create Table"}
+        {draft ? `Edit ${draft.name}` : "Create Table"}
       </DialogTitleWithCloseButton>
       <form onSubmit={handleSubmit(onSubmit)}>
         <DialogContent>
@@ -180,6 +110,7 @@ export function OracleTableSimpleForm(props: OracleTableSimpleFormProps) {
                   onBlur={field.onBlur}
                   helperText={"Replaces an existing oracle table with this one"}
                   showOriginalNames
+                  options={choices.tables}
                 />
               )}
             />
@@ -212,13 +143,18 @@ export function OracleTableSimpleForm(props: OracleTableSimpleFormProps) {
               register={register}
               watch={watch}
             />
+            {refusal && (
+              <Typography role="alert" color="error" variant="body2">
+                {refusal}
+              </Typography>
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button color={"inherit"} type={"reset"} onClick={onClose}>
             Cancel
           </Button>
-          <Button variant={"contained"} type={"submit"}>
+          <Button variant={"contained"} type={"submit"} disabled={loading}>
             Save
           </Button>
         </DialogActions>
@@ -226,55 +162,3 @@ export function OracleTableSimpleForm(props: OracleTableSimpleFormProps) {
     </>
   );
 }
-
-function getDefaultValues(
-  existingOracle?: HomebrewOracleTableDocument
-): Form | undefined {
-  if (!existingOracle) {
-    return undefined;
-  }
-  if (!existingOracle.columnLabels.detail) {
-    const columnValues: {
-      rollChance: number;
-      result: string;
-    }[] = existingOracle.rows.map((row) => ({
-      result: row.result,
-      rollChance: row.chance,
-    }));
-
-    return {
-      name: existingOracle.label,
-      description: existingOracle.description,
-      replacesId: existingOracle.replaces ?? undefined,
-
-      showDetails: false,
-      columnValues,
-    };
-  } else {
-    const columnValues: {
-      rollChance: number;
-      result: string;
-      detail?: string;
-    }[] = existingOracle.rows.map((row) => ({
-      result: row.result,
-      rollChance: row.chance,
-      detail: row.detail,
-    }));
-
-    return {
-      name: existingOracle.label,
-      description: existingOracle.description,
-      replacesId: existingOracle.replaces ?? undefined,
-      showDetails: true,
-      columnValues,
-    };
-  }
-}
-
-// function parseFieldsIntoTable(form: Form): OracleTableSimple | OracleTableDetails | undefined {
-//   if (form.showDetails) {
-//     const tableDetails: OracleTableDetails = {
-//       id:
-//     };
-//   }
-// }

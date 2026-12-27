@@ -1,4 +1,5 @@
 import { Autocomplete, Box, ListItemText, TextField } from "@mui/material";
+import { Datasworn } from "@datasworn-community/core";
 import { useStore } from "stores/store";
 
 export interface OracleTableRollableAutocompleteProps {
@@ -9,6 +10,8 @@ export interface OracleTableRollableAutocompleteProps {
   onBlur: () => void;
   helperText?: string;
   showOriginalNames?: boolean;
+  /** When given, these are the options; otherwise the store's loaded rules are used. */
+  options?: Record<string, Datasworn.OracleRollableTable>;
 }
 
 export function OracleTableRollableAutocomplete(
@@ -22,13 +25,15 @@ export function OracleTableRollableAutocomplete(
     onBlur,
     helperText,
     showOriginalNames,
+    options,
   } = props;
 
-  const oracleTableRollableMap = useStore((store) =>
+  const storeOracleTableRollableMap = useStore((store) =>
     showOriginalNames
       ? store.rules.oracleMaps.nonReplacedOracleTableRollableMap
       : store.rules.oracleMaps.oracleTableRollableMap
   );
+  const oracleTableRollableMap = options ?? storeOracleTableRollableMap;
 
   return (
     <Autocomplete
