@@ -63,7 +63,7 @@ export function PostDraftCard(props: {
     >
       {draft && (
         <>
-          <Typography variant={"subtitle2"}>#{draft.channel}</Typography>
+          <Typography variant={"subtitle2"}># {draft.channel}</Typography>
           <ProposalTextField label={"Drafted post"} text={draft.text} />
         </>
       )}
