@@ -217,7 +217,11 @@ test.describe("the phone base on the live pages", () => {
     await expect(
       page.getByRole("button", { name: "Import as new ruleset" })
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Copy / }).first()).toBeVisible();
+    // Row actions collapse into one more menu per row on a phone (#729),
+    // so the row's own buttons are not on the screen; its more button is.
+    await expect(page.getByRole("button", { name: /^Copy / })).toHaveCount(0);
+    const more = page.getByRole("button", { name: /^More actions for / }).first();
+    await expect(more).toBeVisible();
     await expect(page.locator("body")).toHaveClass(/setup-screen/);
 
     const phoneHeights = await visibleButtonHeights(page);
@@ -225,6 +229,13 @@ test.describe("the phone base on the live pages", () => {
     for (const height of phoneHeights) {
       expect(height).toBeGreaterThanOrEqual(44);
     }
+    // The collapsed actions keep the phone size inside the menu.
+    await more.click();
+    const menuCopy = page.getByRole("menuitem", { name: /^Copy / }).first();
+    await expect(menuCopy).toBeVisible();
+    await expect.poll(() => heightOf(menuCopy)).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press("Escape");
+
     await page.setViewportSize(DESKTOP);
     await expect(page.locator("body")).toHaveClass(/setup-screen/);
     // A small outlined button, 30.75 px tall at its desktop size.
