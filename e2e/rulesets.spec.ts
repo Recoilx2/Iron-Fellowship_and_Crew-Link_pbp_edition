@@ -1,5 +1,5 @@
 import { test, expect } from "./test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   adminClient,
   createPerson,
@@ -13,12 +13,14 @@ import {
 
 /**
  * The rulesets page (spec #247, ticket #288): every signed-in user sees the
- * catalogue, a ruleset's creator sees its delete action and nobody else
- * does, deleting an unused own ruleset removes it, and deleting one a
- * campaign uses shows the in-use message and keeps it. The page is linked
- * from the main settings menu (decision #299). A user ruleset names its
- * creator; an orphaned one (its creator deleted) is marked "creator
- * removed" and offers no delete (#305, #455).
+ * catalogue. Delete and Import over are not on its rows (spec #707, ticket
+ * #761): they sit in the "More actions" menu on a ruleset's own page,
+ * offered to its creator and nobody else. Deleting an unused own ruleset
+ * confirms, removes it and returns to Rulesets; deleting one a campaign
+ * uses is refused in a dialog naming the campaign, and keeps it. The page
+ * is linked from the main settings menu (decision #299). A user ruleset
+ * names its creator; an orphaned one (its creator deleted) is marked
+ * "creator removed" (#305, #455).
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
@@ -95,7 +97,10 @@ test.describe("rulesets page", () => {
       }
     }
     if (otherPerson && otherRulesetId) {
-      await otherPerson.client.from("rulesets").delete().eq("id", otherRulesetId);
+      await otherPerson.client
+        .from("rulesets")
+        .delete()
+        .eq("id", otherRulesetId);
     }
     if (orphanRulesetId) {
       // No creator remains who could delete it, so the service key does.
@@ -134,7 +139,9 @@ test.describe("rulesets page", () => {
     await expect(
       page.getByRole("heading", { name: "Starforged", exact: true })
     ).toBeVisible();
-    await expect(page.getByText("Built-in", { exact: true }).first()).toBeVisible();
+    await expect(
+      page.getByText("Built-in", { exact: true }).first()
+    ).toBeVisible();
 
     // User rulesets name their creator; the orphaned one is marked.
     await expect(
@@ -151,40 +158,154 @@ test.describe("rulesets page", () => {
     ).toBeVisible();
     await expect(page.getByText(`User ruleset by ${otherTag}`)).toBeVisible();
     await expect(page.getByText(/creator removed/)).toBeVisible();
-
-    // Delete appears only on the signed-in creator's own rulesets: not on
-    // built-ins, not on another user's ruleset, not on an orphaned one.
+    // A row offers no Delete or Import over, whoever made the ruleset.
     await expect(
-      page.getByRole("button", { name: `Delete ${ownName}` })
+      page.getByRole("button", { name: /^(Delete|Import over)/ })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: `Copy ${ownName}` })
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Delete Ironsworn" })
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Delete Starforged" })
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: `Delete ${otherName}` })
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: `Delete ${orphanName}` })
-    ).toHaveCount(0);
-
-    // Deleting the ruleset the campaign uses is refused, plainly, and the
-    // row stays.
-    await page.getByRole("button", { name: `Delete ${inUseName}` }).click();
-    await expect(
-      page.getByText("This ruleset is in use by a campaign or character")
+      page.getByRole("button", { name: `Export ${ownName}` })
     ).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: inUseName, exact: true })
+      page.getByRole("link", { name: `Open builder for ${ownName}` })
+    ).toBeVisible();
+  });
+
+  async function openDelete(page: Page): Promise<void> {
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  }
+
+  test("Delete on a ruleset a campaign plays by names the campaign and deletes nothing", async ({
+    page,
+  }) => {
+    await signInAs(page, config, gm, "/rulesets");
+    await page
+      .getByRole("heading", { name: inUseName, exact: true })
+      .getByRole("link")
+      .click();
+    await expect(
+      page.getByRole("heading", { name: inUseName, level: 1, exact: true })
     ).toBeVisible();
 
-    // Deleting the unused own ruleset removes it.
-    await page.getByRole("button", { name: `Delete ${ownName}` }).click();
+    await openDelete(page);
+
+    const refusal = page.getByRole("dialog");
+    await expect(refusal).toContainText(`${campaignName} uses this ruleset`);
+    await expect(refusal.getByRole("button")).toHaveCount(1);
+    await refusal.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(refusal).toHaveCount(0);
+
+    // Nothing was deleted: the row is still there, on the list.
+    const { data } = await gm.client
+      .from("rulesets")
+      .select("id")
+      .eq("id", inUseRulesetId);
+    expect(data ?? []).toHaveLength(1);
+  });
+
+  test("Delete on an unused ruleset confirms, deletes it and returns to Rulesets", async ({
+    page,
+  }) => {
+    await signInAs(page, config, gm, `/rulesets/${ownRulesetId}`);
+    await expect(
+      page.getByRole("heading", { name: ownName, level: 1, exact: true })
+    ).toBeVisible();
+
+    await openDelete(page);
+    const confirm = page.getByRole("dialog");
+    await expect(confirm.getByRole("button", { name: "Cancel" })).toBeVisible();
+    await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+
+    await expect(page).toHaveURL(/\/rulesets$/);
     await expect(
       page.getByRole("heading", { name: ownName, exact: true })
     ).toHaveCount(0);
+  });
+
+  test("only the creator is offered More actions on a ruleset's page", async ({
+    page,
+  }) => {
+    await signInAs(page, config, gm, `/rulesets/${otherRulesetId}`);
+    await expect(
+      page.getByRole("heading", { name: otherName, level: 1, exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "More actions" })
+    ).toHaveCount(0);
+
+    await signInAs(page, config, gm, "/rulesets/classic");
+    await expect(
+      page.getByRole("heading", { name: "Ironsworn", level: 1, exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "More actions" })
+    ).toHaveCount(0);
+  });
+
+  test("on a phone the menu's items and the dialogs' buttons are at least 44 px and nothing is wider than the screen", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signInAs(page, config, gm, `/rulesets/${inUseRulesetId}`);
+    await expect(
+      page.getByRole("heading", { name: inUseName, level: 1, exact: true })
+    ).toBeVisible();
+
+    async function expectTouchSized(locator: Locator) {
+      const box = await locator.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.width).toBeGreaterThanOrEqual(44);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    }
+    async function expectNoSidewaysScroll() {
+      const wider = await page.evaluate(
+        () =>
+          Math.max(
+            document.documentElement.scrollWidth,
+            document.body.scrollWidth
+          ) > document.documentElement.clientWidth
+      );
+      expect(wider).toBe(false);
+    }
+
+    const more = page.getByRole("button", { name: "More actions" });
+    await expectTouchSized(more);
+    await more.click();
+    await expectTouchSized(page.getByRole("menuitem", { name: "Import over" }));
+    await expectTouchSized(
+      page.getByRole("menuitem", { name: "Delete", exact: true })
+    );
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+
+    const refusal = page.getByRole("dialog");
+    await expect(refusal).toContainText("uses this ruleset");
+    await expectTouchSized(refusal.getByRole("button", { name: "OK" }));
+    await expectNoSidewaysScroll();
+    await refusal.getByRole("button", { name: "OK" }).click();
+    await expect(refusal).toHaveCount(0);
+
+    // Its own unused ruleset, so no other test's ruleset is in play.
+    const phoneName = `E2E Phone Ruleset ${stamp}`;
+    const phoneRulesetId = await createUserRuleset(gm, phoneName);
+    try {
+      await page.goto(`/rulesets/${phoneRulesetId}`);
+      await expect(
+        page.getByRole("heading", { name: phoneName, level: 1, exact: true })
+      ).toBeVisible();
+      await openDelete(page);
+      const confirm = page.getByRole("dialog");
+      await expectTouchSized(confirm.getByRole("button", { name: "Cancel" }));
+      await expectTouchSized(
+        confirm.getByRole("button", { name: "Delete", exact: true })
+      );
+      await expectNoSidewaysScroll();
+    } finally {
+      await gm.client.from("rulesets").delete().eq("id", phoneRulesetId);
+    }
   });
 
   test("the settings menu links to the rulesets page", async ({ page }) => {

@@ -22,9 +22,6 @@ vi.mock("api-calls/rulesets/listRulesetRows", () => ({
 vi.mock("api-calls/rulesets/getRulesetRow", () => ({
   getRulesetRow,
 }));
-vi.mock("api-calls/rulesets/deleteRuleset", () => ({
-  deleteRuleset: vi.fn(async () => "deleted"),
-}));
 vi.mock("api-calls/rulesets/importRuleset", () => ({
   importRuleset,
 }));
@@ -80,7 +77,10 @@ type TestState = {
 
 const state: TestState = {
   auth: { uid: "me" },
-  appState: { screenReaderAnnouncement: undefined, screenReaderAnnouncementId: 0 },
+  appState: {
+    screenReaderAnnouncement: undefined,
+    screenReaderAnnouncementId: 0,
+  },
   users: { userMap: {}, loadUserDocuments: () => {} },
   homebrew: {
     loading: false,
@@ -141,7 +141,9 @@ describe("RulesetsPage", () => {
   }
 
   it("shows the failure state when the catalogue read through the rulesets data calls fails", async () => {
-    listRulesetRows.mockRejectedValue(new Error("rulesets request failed: boom"));
+    listRulesetRows.mockRejectedValue(
+      new Error("rulesets request failed: boom")
+    );
 
     const view = await renderPage();
 
@@ -150,7 +152,7 @@ describe("RulesetsPage", () => {
     expect(listRulesetRows).toHaveBeenCalled();
   });
 
-  it("names a user ruleset's creator, marks an orphaned one creator removed, and offers delete only to its creator", async () => {
+  it("names a user ruleset's creator, marks an orphaned one creator removed, and offers no Delete on any row (#761)", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => ({ status: 404, ok: false, json: async () => ({}) }))
@@ -202,9 +204,7 @@ describe("RulesetsPage", () => {
     const labels = Array.from(view.querySelectorAll("button")).map((button) =>
       button.getAttribute("aria-label")
     );
-    expect(labels).toContain("Delete Own Ruleset");
-    expect(labels).not.toContain("Delete Other Ruleset");
-    expect(labels).not.toContain("Delete Orphan Ruleset");
+    expect(labels.some((label) => label?.startsWith("Delete"))).toBe(false);
     vi.unstubAllGlobals();
   });
 
@@ -316,8 +316,9 @@ describe("RulesetsPage", () => {
     state.users.loadUserDocuments = () => {};
     state.users.userMap = {};
     listRulesetRows.mockResolvedValue(rows);
-    getRulesetRow.mockImplementation(async ({ rulesetId }: { rulesetId: string }) =>
-      rulesetId === "other-1" ? otherRow() : ownRow()
+    getRulesetRow.mockImplementation(
+      async ({ rulesetId }: { rulesetId: string }) =>
+        rulesetId === "other-1" ? otherRow() : ownRow()
     );
     importRuleset.mockResolvedValue("new-row-1");
     copyRuleset.mockResolvedValue("copy-row-1");
@@ -332,9 +333,7 @@ describe("RulesetsPage", () => {
     ariaLabel: string
   ): HTMLButtonElement | HTMLAnchorElement {
     const found = Array.from(
-      view.querySelectorAll<HTMLButtonElement | HTMLAnchorElement>(
-        "button, a"
-      )
+      view.querySelectorAll<HTMLButtonElement | HTMLAnchorElement>("button, a")
     ).find((candidate) => candidate.getAttribute("aria-label") === ariaLabel);
     if (!found) {
       throw new Error(`no button labelled ${ariaLabel}`);
@@ -358,7 +357,10 @@ describe("RulesetsPage", () => {
     if (!input) {
       throw new Error("no import file picker");
     }
-    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    Object.defineProperty(input, "files", {
+      value: [file],
+      configurable: true,
+    });
     act(() => {
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
@@ -412,20 +414,27 @@ describe("RulesetsPage", () => {
     });
   });
 
-  it("offers importing over a ruleset only on the caller's own rulesets", async () => {
+  it("offers no Import over or Delete on a row, and keeps Copy, Export and Open builder (#761)", async () => {
     const view = await setupPage([
       ownRow(),
       otherRow(),
       ownRow({ id: "orphan-1", name: "Orphan Ruleset", creator: null }),
     ]);
 
-    const labels = Array.from(view.querySelectorAll("button")).map((b) =>
+    const labels = Array.from(view.querySelectorAll("button, a")).map((b) =>
       b.getAttribute("aria-label")
     );
-    expect(labels).toContain("Import over Own Ruleset");
-    expect(labels).not.toContain("Import over Other Ruleset");
-    expect(labels).not.toContain("Import over Orphan Ruleset");
+    expect(labels.filter((label) => label?.startsWith("Import over"))).toEqual(
+      []
+    );
+    expect(labels.filter((label) => label?.startsWith("Delete"))).toEqual([]);
+    expect(view.textContent).not.toContain("Import over");
+    expect(labels).toContain("Copy Own Ruleset");
+    expect(labels).toContain("Export Own Ruleset");
+    expect(labels).toContain("Open builder for Own Ruleset");
+    expect(labels).toContain("Copy Other Ruleset");
     expect(labels).toContain("Export Other Ruleset");
+    expect(labels).not.toContain("Open builder for Other Ruleset");
     expect(labels).toContain("Import as new ruleset");
   });
 
@@ -440,49 +449,13 @@ describe("RulesetsPage", () => {
     expect(importRuleset).toHaveBeenCalledWith({
       creator: "me",
       name: "Replacement Ruleset",
-      package: validPackage({ _id: "own_ruleset", title: "Replacement Ruleset" }),
+      package: validPackage({
+        _id: "own_ruleset",
+        title: "Replacement Ruleset",
+      }),
       settings: { actionTotalCap: 11 },
     });
     expect(updateRuleset).not.toHaveBeenCalled();
-  });
-
-  it("imports a file over the caller's own ruleset when the Datasworn id matches", async () => {
-    const view = await setupPage([ownRow()]);
-
-    act(() => {
-      button(view, "Import over Own Ruleset").click();
-    });
-    await pickFile(view, fileWith(wrapperFile()));
-
-    expect(updateRuleset).toHaveBeenCalledWith({
-      rulesetId: "own-1",
-      name: "Replacement Ruleset",
-      package: validPackage({ _id: "own_ruleset", title: "Replacement Ruleset" }),
-      settings: { actionTotalCap: 11 },
-    });
-    expect(importRuleset).not.toHaveBeenCalled();
-  });
-
-  it("refuses to import over a ruleset when the file's Datasworn id differs", async () => {
-    const view = await setupPage([ownRow()]);
-
-    act(() => {
-      button(view, "Import over Own Ruleset").click();
-    });
-    await pickFile(
-      view,
-      fileWith(
-        wrapperFile({
-          datasworn: validPackage({ _id: "someone_elses", title: "Other Game" }),
-        })
-      )
-    );
-
-    expect(view.textContent).toContain(
-      "import it as a new ruleset instead"
-    );
-    expect(updateRuleset).not.toHaveBeenCalled();
-    expect(importRuleset).not.toHaveBeenCalled();
   });
 
   it("refuses an invalid Datasworn file with the first problem and saves nothing", async () => {
@@ -755,21 +728,12 @@ describe("RulesetsPage", () => {
     expect(importRuleset).toHaveBeenCalledExactlyOnceWith({
       creator: "me",
       name: "Replacement Ruleset",
-      package: validPackage({ _id: "own_ruleset", title: "Replacement Ruleset" }),
+      package: validPackage({
+        _id: "own_ruleset",
+        title: "Replacement Ruleset",
+      }),
       settings: { actionTotalCap: 11 },
     });
-    expect(updateRuleset).not.toHaveBeenCalled();
-  });
-
-  it("imports a dropped file as a new ruleset even after an import-over picker was opened and cancelled", async () => {
-    const view = await setupPage([ownRow()]);
-
-    act(() => {
-      button(view, "Import over Own Ruleset").click();
-    });
-    await dropOn(view, fileWith(wrapperFile()));
-
-    expect(importRuleset).toHaveBeenCalledOnce();
     expect(updateRuleset).not.toHaveBeenCalled();
   });
 
@@ -792,7 +756,9 @@ describe("RulesetsPage", () => {
 
     await dropOn(view, big);
 
-    expect(view.textContent).toContain("That file is 30 MB; the limit is 25 MB");
+    expect(view.textContent).toContain(
+      "That file is 30 MB; the limit is 25 MB"
+    );
     expect(importRuleset).not.toHaveBeenCalled();
   });
 
@@ -855,8 +821,9 @@ describe("RulesetsPage", () => {
         copied_from: null,
       },
     ]);
-    getRulesetRow.mockImplementation(async ({ rulesetId }: { rulesetId: string }) =>
-      rulesetId === "other-1" ? otherRow() : ownRow()
+    getRulesetRow.mockImplementation(
+      async ({ rulesetId }: { rulesetId: string }) =>
+        rulesetId === "other-1" ? otherRow() : ownRow()
     );
     const view = await renderPage();
     vi.unstubAllGlobals();

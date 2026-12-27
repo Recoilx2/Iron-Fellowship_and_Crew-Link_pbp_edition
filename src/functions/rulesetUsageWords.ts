@@ -1,3 +1,5 @@
+import { namesInWords } from "functions/usageInWords";
+
 /**
  * The sentence a ruleset's creator reads while campaigns play by it
  * (#728): "1 campaign uses this ruleset; changes apply to it" or "N
@@ -21,15 +23,5 @@ export function campaignsInWords(
   names: string[],
   others: number
 ): string | null {
-  const parts = [...names];
-  if (others > 0) {
-    parts.push(`${others} other ${others === 1 ? "campaign" : "campaigns"}`);
-  }
-  if (parts.length === 0) {
-    return null;
-  }
-  if (parts.length === 1) {
-    return parts[0];
-  }
-  return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return namesInWords(names, others, "campaign");
 }

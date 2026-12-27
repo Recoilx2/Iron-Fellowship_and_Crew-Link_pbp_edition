@@ -23,6 +23,8 @@ const copyRuleset = vi.hoisted(() => vi.fn());
 const getRulesetUsage = vi.hoisted(() => vi.fn());
 const saveAs = vi.hoisted(() => vi.fn());
 const renameRuleset = vi.hoisted(() => vi.fn());
+const updateRuleset = vi.hoisted(() => vi.fn());
+const deleteRuleset = vi.hoisted(() => vi.fn());
 const listRulesetChanges = vi.hoisted(() => vi.fn());
 const undoThroughModule = vi.hoisted(() => vi.fn());
 vi.mock("data/rulesetCatalogue", () => catalogue);
@@ -35,6 +37,8 @@ vi.mock("api-calls/rulesets/getRulesetUsage", async (importOriginal) => ({
   getRulesetUsage,
 }));
 vi.mock("api-calls/rulesets/renameRuleset", () => ({ renameRuleset }));
+vi.mock("api-calls/rulesets/updateRuleset", () => ({ updateRuleset }));
+vi.mock("api-calls/rulesets/deleteRuleset", () => ({ deleteRuleset }));
 vi.mock("api-calls/rulesets/listRulesetChanges", () => ({
   listRulesetChanges,
 }));
@@ -52,7 +56,9 @@ vi.mock("components/shared/MarkdownRenderer", () => ({
   MarkdownRenderer: (props: { markdown: string }) => <p>{props.markdown}</p>,
 }));
 vi.mock("components/features/assets/AssetCard", () => ({
-  AssetCard: (props: { assetId: string }) => <div>{`card ${props.assetId}`}</div>,
+  AssetCard: (props: { assetId: string }) => (
+    <div>{`card ${props.assetId}`}</div>
+  ),
 }));
 // The Rules page's displays, stubbed to show whether they sit inside
 // reference mode.
@@ -85,7 +91,14 @@ vi.mock("stores/store", () => ({
 import { RulesetPage } from "../RulesetPage";
 
 const theme = createTheme({
-  palette: { darkGrey: { light: "#666", main: "#444", dark: "#222", contrastText: "#fff" } },
+  palette: {
+    darkGrey: {
+      light: "#666",
+      main: "#444",
+      dark: "#222",
+      contrastText: "#fff",
+    },
+  },
   fontFamilyTitle: "serif",
 });
 
@@ -93,7 +106,10 @@ function freshState(): TestState {
   return {
     auth: { uid: "me" },
     // The dialog's live region reads the announcement.
-    appState: { screenReaderAnnouncement: undefined, screenReaderAnnouncementId: 0 },
+    appState: {
+      screenReaderAnnouncement: undefined,
+      screenReaderAnnouncementId: 0,
+    },
     rules: {
       setRuleset,
       setExpansionIds,
@@ -106,14 +122,20 @@ function freshState(): TestState {
       conditionMeters: {
         health: { label: "health", description: "Your physical condition." },
       },
-      moveMaps: { moveMap: { "classic/moves/a/one": {}, "classic/moves/a/two": {} } },
+      moveMaps: {
+        moveMap: { "classic/moves/a/one": {}, "classic/moves/a/two": {} },
+      },
       oracleMaps: { oracleRollableMap: { "classic/oracles/x/y": {} } },
       assetMaps: {
         assetCollectionMap: {
           "classic/collections/assets/path": {
             _id: "classic/collections/assets/path",
             name: "Path",
-            contents: { "classic/assets/path/ritualist": { _id: "classic/assets/path/ritualist" } },
+            contents: {
+              "classic/assets/path/ritualist": {
+                _id: "classic/assets/path/ritualist",
+              },
+            },
           },
         },
       },
@@ -295,9 +317,9 @@ describe("RulesetPage", () => {
       setter.call(field, "Hearth rules");
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const dialogCopy = Array.from(document.body.querySelectorAll("button")).filter(
-      (candidate) => candidate.textContent === "Copy"
-    ).pop() as HTMLElement;
+    const dialogCopy = Array.from(document.body.querySelectorAll("button"))
+      .filter((candidate) => candidate.textContent === "Copy")
+      .pop() as HTMLElement;
     await act(async () => {
       dialogCopy.click();
     });
@@ -436,7 +458,7 @@ describe("RulesetPage", () => {
         name: "Hearth rules v2",
       });
       expect(view.querySelector("h1")?.textContent).toBe("Hearth rules v2");
-      expect(view.querySelector("input")).toBeNull();
+      expect(view.querySelector('input:not([type="file"])')).toBeNull();
     });
 
     it("cancels a rename without writing anything", async () => {
@@ -608,6 +630,347 @@ describe("RulesetPage", () => {
 
       expect(view.querySelector("h1")?.textContent).toBe("Hearth rules");
       expect(view.textContent).not.toContain("this ruleset; changes apply");
+    });
+  });
+  // The creator's More actions menu (#761): Import over, taking a dropped
+  // file as well as the picker's, and Delete, which names who uses the
+  // ruleset before refusing.
+  describe("the creator's More actions menu", () => {
+    const OWN_ROW = {
+      id: "own-1",
+      copied_from: null,
+      content: { _id: "hearth", moves: {} },
+      settings: {},
+      updated_at: "2026-12-27T09:00:00.000Z",
+    };
+
+    function hearthPackage() {
+      return {
+        _id: "hearth",
+        type: "ruleset",
+        datasworn_version: "0.3.0",
+        title: "Hearth rules",
+        url: "https://example.com/hearth",
+        license: "https://creativecommons.org/licenses/by/4.0",
+        date: "2026-11-27",
+        authors: [{ name: "Stack Template" }],
+        rules: {
+          stats: {},
+          condition_meters: {},
+          special_tracks: {},
+          impacts: {},
+          tags: {},
+        },
+        oracles: {},
+        moves: {},
+        assets: {},
+      };
+    }
+
+    function exportedFile(
+      datasworn: Record<string, unknown> = hearthPackage()
+    ) {
+      return new File(
+        [
+          JSON.stringify({
+            format: "iron-fellowship-ruleset",
+            version: 1,
+            name: "Hearth rules, revised",
+            settings: { actionTotalCap: 11 },
+            datasworn,
+          }),
+        ],
+        "hearth.ruleset.json",
+        { type: "application/json" }
+      );
+    }
+
+    beforeEach(() => {
+      getRulesetRow.mockResolvedValue(OWN_ROW);
+      updateRuleset.mockResolvedValue("own-1");
+      deleteRuleset.mockResolvedValue("deleted");
+      catalogue.load.mockResolvedValue({
+        id: "own-1",
+        name: "Hearth rules",
+        package: { _id: "hearth" },
+        settings: {},
+      });
+    });
+
+    const moreButton = () =>
+      document.body.querySelector(
+        'button[aria-label="More actions"]'
+      ) as HTMLElement | null;
+
+    async function openMenu() {
+      await act(async () => {
+        moreButton()?.click();
+      });
+    }
+
+    const menuItem = (name: string) =>
+      Array.from(document.body.querySelectorAll('[role="menuitem"]')).find(
+        (candidate) => candidate.textContent === name
+      ) as HTMLElement | undefined;
+
+    const dialogButton = (name: string) =>
+      Array.from(document.body.querySelectorAll('[role="dialog"] button')).find(
+        (candidate) => candidate.textContent === name
+      ) as HTMLElement | undefined;
+
+    async function dropOnMoreActions(file: File) {
+      const zone = document.body.querySelector(
+        '[data-testid="drop-target-zone"]'
+      ) as HTMLElement;
+      const event = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", {
+        value: { files: [file] },
+      });
+      act(() => {
+        zone.dispatchEvent(event);
+      });
+      await settle();
+      await settle();
+    }
+
+    async function pickFile(file: File) {
+      const input = document.body.querySelector(
+        'input[aria-label="Import over ruleset file"]'
+      ) as HTMLInputElement;
+      Object.defineProperty(input, "files", {
+        value: [file],
+        configurable: true,
+      });
+      act(() => {
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      await settle();
+      await settle();
+    }
+
+    it("offers no More actions to anyone but the creator", async () => {
+      await renderAt("/rulesets/classic");
+
+      expect(moreButton()).toBeNull();
+    });
+
+    it("holds Import over, then a divider, then Delete in red", async () => {
+      await renderAt("/rulesets/own-1");
+      await openMenu();
+
+      const items = Array.from(
+        document.body.querySelectorAll('[role="menu"] > *')
+      ).map((node) =>
+        node.tagName === "HR" ? "separator" : node.getAttribute("role")
+      );
+      expect(items).toEqual(["menuitem", "separator", "menuitem"]);
+      expect(menuItem("Import over")).toBeTruthy();
+      const remove = menuItem("Delete") as HTMLElement;
+      expect(remove).toBeTruthy();
+      expect(getComputedStyle(remove).color).not.toBe(
+        getComputedStyle(menuItem("Import over") as HTMLElement).color
+      );
+    });
+
+    it("replaces the content from a picked file and loads the ruleset into the store again", async () => {
+      const view = await renderAt("/rulesets/own-1");
+      expect(setRuleset).toHaveBeenCalledTimes(1);
+
+      await pickFile(exportedFile());
+
+      expect(updateRuleset).toHaveBeenCalledExactlyOnceWith({
+        rulesetId: "own-1",
+        name: "Hearth rules, revised",
+        package: hearthPackage(),
+        settings: { actionTotalCap: 11 },
+      });
+      expect(setRuleset).toHaveBeenCalledTimes(2);
+      expect(setRuleset).toHaveBeenLastCalledWith("own-1");
+      expect(view.querySelector("h1")?.textContent).toBe(
+        "Hearth rules, revised"
+      );
+    });
+
+    it("takes a dropped file the same way, over the ruleset", async () => {
+      await renderAt("/rulesets/own-1");
+
+      await dropOnMoreActions(exportedFile());
+
+      expect(updateRuleset).toHaveBeenCalledExactlyOnceWith({
+        rulesetId: "own-1",
+        name: "Hearth rules, revised",
+        package: hearthPackage(),
+        settings: { actionTotalCap: 11 },
+      });
+      expect(setRuleset).toHaveBeenLastCalledWith("own-1");
+    });
+
+    it("names the reason a dropped file is refused, and imports nothing", async () => {
+      const view = await renderAt("/rulesets/own-1");
+
+      await dropOnMoreActions(
+        new File(["x"], "map.png", { type: "image/png" })
+      );
+      expect(view.textContent).toContain(
+        "That file is a PNG; pick a ruleset file (.json)"
+      );
+
+      const big = new File(["x"], "big.json", { type: "application/json" });
+      Object.defineProperty(big, "size", { value: 30 * 1024 * 1024 });
+      await dropOnMoreActions(big);
+      expect(view.textContent).toContain(
+        "That file is 30 MB; the limit is 25 MB"
+      );
+      expect(updateRuleset).not.toHaveBeenCalled();
+    });
+
+    it("refuses a file for a different ruleset and saves nothing", async () => {
+      const view = await renderAt("/rulesets/own-1");
+
+      await pickFile(
+        exportedFile({ ...hearthPackage(), _id: "someone_elses" })
+      );
+
+      expect(view.textContent).toContain("import it as a new ruleset instead");
+      expect(updateRuleset).not.toHaveBeenCalled();
+      expect(setRuleset).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses a file that is not JSON with the first problem", async () => {
+      const view = await renderAt("/rulesets/own-1");
+
+      await pickFile(new File(["{not json"], "x.json"));
+
+      expect(view.textContent).toContain("not valid JSON");
+      expect(updateRuleset).not.toHaveBeenCalled();
+    });
+
+    it("refuses Delete on a ruleset in use, naming who uses it, and deletes nothing", async () => {
+      getRulesetUsage.mockResolvedValue({
+        campaigns: {
+          named: [{ id: "c1", name: "Saltmere sessions" }],
+          others: 2,
+        },
+        characters: {
+          named: [{ id: "h1", name: "Mara", campaignId: null }],
+          others: 1,
+        },
+        asset: null,
+      });
+      await renderAt("/rulesets/own-1");
+      getRulesetUsage.mockClear();
+
+      await openMenu();
+      await act(async () => {
+        menuItem("Delete")?.click();
+      });
+      await settle();
+
+      expect(getRulesetUsage).toHaveBeenCalledExactlyOnceWith({
+        rulesetId: "own-1",
+      });
+      const dialog = document.body.querySelector('[role="dialog"]');
+      expect(dialog?.textContent).toContain(
+        "Saltmere sessions and 2 other campaigns use this ruleset."
+      );
+      expect(dialog?.textContent).toContain(
+        "Mara and 1 other character also use it."
+      );
+      expect(
+        Array.from(dialog?.querySelectorAll("button") ?? []).map(
+          (candidate) => candidate.textContent
+        )
+      ).toEqual(["OK"]);
+      expect(deleteRuleset).not.toHaveBeenCalled();
+    });
+
+    it("confirms Delete on an unused ruleset, deletes it and returns to Rulesets", async () => {
+      await renderAt("/rulesets/own-1");
+
+      await openMenu();
+      await act(async () => {
+        menuItem("Delete")?.click();
+      });
+      await settle();
+      expect(deleteRuleset).not.toHaveBeenCalled();
+      expect(dialogButton("Cancel")).toBeTruthy();
+
+      await act(async () => {
+        dialogButton("Delete")?.click();
+      });
+      await settle();
+
+      expect(deleteRuleset).toHaveBeenCalledExactlyOnceWith({
+        rulesetId: "own-1",
+      });
+      expect(
+        document.body.querySelector('[data-testid="where"]')?.textContent
+      ).toBe("/rulesets");
+    });
+
+    it("cancels the confirmation without deleting", async () => {
+      await renderAt("/rulesets/own-1");
+
+      await openMenu();
+      await act(async () => {
+        menuItem("Delete")?.click();
+      });
+      await settle();
+      await act(async () => {
+        dialogButton("Cancel")?.click();
+      });
+      await settle();
+
+      expect(deleteRuleset).not.toHaveBeenCalled();
+      expect(
+        document.body.querySelector('[data-testid="where"]')?.textContent
+      ).toBe("/rulesets/own-1");
+    });
+
+    it("keeps the database's refusal as the last word, saying plainly that the ruleset is still in use", async () => {
+      deleteRuleset.mockResolvedValue("in-use");
+      await renderAt("/rulesets/own-1");
+
+      await openMenu();
+      await act(async () => {
+        menuItem("Delete")?.click();
+      });
+      await settle();
+      await act(async () => {
+        dialogButton("Delete")?.click();
+      });
+      await settle();
+
+      // The confirmation may still be fading out; the refusal is open.
+      expect(
+        Array.from(document.body.querySelectorAll('[role="dialog"]'))
+          .map((dialog) => dialog.textContent)
+          .join(" ")
+      ).toContain("A campaign or character still uses this ruleset.");
+      expect(
+        document.body.querySelector('[data-testid="where"]')?.textContent
+      ).toBe("/rulesets/own-1");
+    });
+
+    it("confirms anyway when the usage cannot be read, and says generically, with a reference, when the delete fails", async () => {
+      getRulesetUsage.mockRejectedValue(new Error("refused"));
+      deleteRuleset.mockRejectedValue(new Error("rulesets_pkey leaked"));
+      const view = await renderAt("/rulesets/own-1");
+
+      await openMenu();
+      await act(async () => {
+        menuItem("Delete")?.click();
+      });
+      await settle();
+      await act(async () => {
+        dialogButton("Delete")?.click();
+      });
+      await settle();
+
+      expect(view.textContent).toMatch(
+        /Could not delete this ruleset\. \(ref: [A-Z0-9]{6}\)/
+      );
+      expect(view.textContent).not.toContain("rulesets_pkey");
     });
   });
 });
