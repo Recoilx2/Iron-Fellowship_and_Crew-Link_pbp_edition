@@ -1,4 +1,6 @@
 import { Box, Button, TextField } from "@mui/material";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { PageHeader } from "components/shared/Layout/PageHeader";
 import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
 import { constructPlaysetBuilderPath } from "../routes";
@@ -36,13 +38,21 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
     onExport,
   } = props;
 
+  // The name field is controlled so a blur that saves nothing (a blank
+  // or unchanged name) can put the saved name back in the field.
+  const [name, setName] = useState(playset.name);
+  useEffect(() => {
+    setName(playset.name);
+  }, [playset.name]);
+
   return (
     <PageHeader
       label={
         isCreator ? (
           <TextField
             label={"Playset name"}
-            defaultValue={playset.name}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
             size={"small"}
             variant={"standard"}
             sx={{
@@ -52,9 +62,13 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
               "& .MuiInput-underline:before": { borderBottomColor: "inherit" },
             }}
             onBlur={(e) => {
-              const name = e.currentTarget.value.trim();
-              if (name && name !== playset.name) {
-                onRename(name);
+              const trimmed = e.currentTarget.value.trim();
+              if (trimmed && trimmed !== playset.name) {
+                onRename(trimmed);
+              } else {
+                // A blank or unchanged name saves nothing; the field
+                // goes back to the saved name.
+                setName(playset.name);
               }
             }}
           />
@@ -77,10 +91,11 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
             )}
             {isCreator && (
               <Button
+                component={Link}
+                to={constructPlaysetBuilderPath(playset.id)}
                 variant={"contained"}
                 size={"small"}
                 aria-label={`Open builder for ${playset.name}`}
-                href={constructPlaysetBuilderPath(playset.id)}
               >
                 Open builder
               </Button>
