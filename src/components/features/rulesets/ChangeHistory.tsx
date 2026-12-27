@@ -26,7 +26,7 @@ function changeSubject(recorded: AppliedRulesetChange): string {
  * "Edited the oracle table Harbour Rumours". A setting reads "Changed
  * the setting ..." (or "Reset" when the change removed its stored value).
  */
-export function changeInWords(recorded: AppliedRulesetChange): string {
+function changeInWords(recorded: AppliedRulesetChange): string {
   const { change } = recorded;
   const noun = (
     KIND_LABELS[change.kind as keyof typeof KIND_LABELS] ?? "change"
