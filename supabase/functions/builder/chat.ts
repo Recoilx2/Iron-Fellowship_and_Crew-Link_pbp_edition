@@ -51,17 +51,17 @@ import {
 import {
   sseChunk,
   sseEvent,
-  upstreamChatDeltaContent,
-  upstreamChatDeltaToolCalls,
-  type UpstreamToolCallDelta,
 } from "../_shared/ai/streaming.ts";
+import {
+  runToolLoop,
+  type AssembledToolCall,
+  type ToolLoopTool,
+} from "../_shared/ai/toolLoop.ts";
 import {
   PROPOSE_CHANGE_TOOL,
   PROPOSE_PLAYSET_ITEM_TOOL,
-  assembleToolCalls,
   checkPlaysetProposalArguments,
   checkProposalArguments,
-  type AssembledToolCall,
 } from "./proposals.ts";
 import {
   READ_DOCUMENT_TOOL,
@@ -764,95 +764,19 @@ export async function handleChat(
         }
       };
       try {
-        // The tool loop (#326): stream one model call (the first was
-        // fetched before this stream opened, so its failure still
-        // answers a clean 502), run its read_document calls here,
-        // send the results back and call again — at most
-        // BUILDER_MAX_MODEL_CALLS calls per reply.
-        let currentUpstream: Response | null = upstream;
-        let finishedNaturally = false;
-        for (
-          let step = 1;
-          step <= BUILDER_MAX_MODEL_CALLS && currentUpstream;
-          step += 1
-        ) {
-          const stepReader = currentUpstream.body!.getReader();
-          reader = stepReader;
-          const decoder = new TextDecoder();
-          let buffer = "";
-          let stepText = "";
-          const toolCallPieces: UpstreamToolCallDelta[] = [];
-          for (;;) {
-            const { done, value } = await stepReader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split("\n");
-            buffer = lines.pop() ?? "";
-            for (const line of lines) {
-              const content = upstreamChatDeltaContent(line);
-              if (content) {
-                reply += content;
-                stepText += content;
-                if (!clientGone) enqueue(sseChunk(content));
-              }
-              // Tool-call pieces are gathered, not streamed: a call
-              // can only be run or checked once every piece arrived.
-              for (const piece of upstreamChatDeltaToolCalls(line)) {
-                toolCallPieces.push(piece);
-              }
-            }
-            if (clientGone) break;
-          }
-          buffer += decoder.decode();
-          if (clientGone || req.signal.aborted) break;
-
-          const calls = assembleToolCalls(toolCallPieces);
-          for (const call of calls) {
-            if (
-              (call.name === PROPOSE_CHANGE_TOOL_NAME && ruleset) ||
-              (call.name === PROPOSE_PLAYSET_ITEM_TOOL_NAME && playset)
-            ) {
-              pendingProposalCalls.push(call);
-            }
-          }
-          const readCalls = calls.filter(
-            (call) => call.name === READ_DOCUMENT_TOOL_NAME,
-          );
-          if (readCalls.length === 0) {
-            finishedNaturally = true;
-            break;
-          }
-          if (step === BUILDER_MAX_MODEL_CALLS) {
-            // A ninth call would be needed to use these reads: stop
-            // with the note, streamed and saved with the reply.
-            const notePrefix = reply.trim() ? "\n\n" : "";
-            reply += notePrefix + BUILDER_STOPPED_AFTER_STEPS_MESSAGE;
-            if (!clientGone) {
-              enqueue(sseChunk(notePrefix + BUILDER_STOPPED_AFTER_STEPS_MESSAGE));
-            }
-            finishedNaturally = true;
-            break;
-          }
-
-          // Send this step back: the assistant's calls, then one
-          // tool result per call — a piece for read_document, an
-          // acknowledgement for a proposal recorded along the way or
-          // an unknown tool, so the conversation stays well-formed.
-          const callIdOf = (call: AssembledToolCall): string =>
-            call.id ?? `call-${step}-${call.index}`;
-          outgoing.push({
-            role: "assistant",
-            content: stepText,
-            tool_calls: calls.map((call) => ({
-              id: callIdOf(call),
-              type: "function" as const,
-              function: { name: call.name, arguments: call.arguments },
-            })),
-          });
-          for (const call of calls) {
-            let resultText: string;
-            if (call.name === READ_DOCUMENT_TOOL_NAME) {
-              resultText = await readDocumentPiece(
+        // The tool loop (#326, moved to the shared AI module in #401):
+        // stream one model call (the first was fetched before this
+        // stream opened, so its failure still answers a clean 502),
+        // run its read_document calls here, send the results back and
+        // call again — at most BUILDER_MAX_MODEL_CALLS calls per reply.
+        // Proposal calls are collected through onToolCalls and checked
+        // after the loop, as before.
+        const loopTools: ToolLoopTool[] = [
+          {
+            name: READ_DOCUMENT_TOOL_NAME,
+            continuesLoop: true,
+            run: (args) =>
+              readDocumentPiece(
                 {
                   env,
                   callerToken,
@@ -863,47 +787,67 @@ export async function handleChat(
                   cache: documentCache,
                   signal: upstreamAbort.signal,
                 },
-                call.arguments,
-              );
-            } else if (
-              (call.name === PROPOSE_CHANGE_TOOL_NAME && ruleset) ||
-              (call.name === PROPOSE_PLAYSET_ITEM_TOOL_NAME && playset)
-            ) {
-              resultText = JSON.stringify({
-                proposal:
-                  "Recorded for the creator to apply or dismiss.",
-              });
-            } else {
-              resultText = JSON.stringify({ error: "Unknown tool." });
-            }
-            outgoing.push({
-              role: "tool",
-              content: resultText,
-              tool_call_id: callIdOf(call),
-            });
-            if (clientGone || req.signal.aborted) break;
-          }
-          if (clientGone || req.signal.aborted) break;
-
-          let nextUpstream: Response;
-          try {
-            nextUpstream = await fetchUpstreamChatCompletion(env, fetchImpl, {
+                args,
+              ),
+          },
+        ];
+        if (ruleset) {
+          loopTools.push({
+            name: PROPOSE_CHANGE_TOOL_NAME,
+            continuesLoop: false,
+            run: async () =>
+              JSON.stringify({
+                proposal: "Recorded for the creator to apply or dismiss.",
+              }),
+          });
+        }
+        if (playset) {
+          loopTools.push({
+            name: PROPOSE_PLAYSET_ITEM_TOOL_NAME,
+            continuesLoop: false,
+            run: async () =>
+              JSON.stringify({
+                proposal: "Recorded for the creator to apply or dismiss.",
+              }),
+          });
+        }
+        const loopResult = await runToolLoop({
+          initialUpstream: upstream,
+          messages: outgoing,
+          fetchNext: (messages) =>
+            fetchUpstreamChatCompletion(env, fetchImpl, {
               model: chosenModel.id,
-              messages: outgoing,
+              messages,
               signal: upstreamAbort.signal,
               tools: offeredTools,
-            });
-          } catch (error) {
-            loopFailed = true;
-            loopFailureDetail = `upstream chat failed (${errorName(error)})`;
-            break;
-          }
-          if (!nextUpstream.ok || !nextUpstream.body) {
-            loopFailed = true;
-            loopFailureDetail = `upstream chat status ${nextUpstream.status}`;
-            break;
-          }
-          currentUpstream = nextUpstream;
+            }),
+          tools: loopTools,
+          maxCalls: BUILDER_MAX_MODEL_CALLS,
+          stoppedMessage: BUILDER_STOPPED_AFTER_STEPS_MESSAGE,
+          signal: upstreamAbort.signal,
+          isClientGone: () => clientGone || req.signal.aborted,
+          onContent: (content) => {
+            if (!clientGone) enqueue(sseChunk(content));
+          },
+          onToolCalls: (calls) => {
+            for (const call of calls) {
+              if (
+                (call.name === PROPOSE_CHANGE_TOOL_NAME && ruleset) ||
+                (call.name === PROPOSE_PLAYSET_ITEM_TOOL_NAME && playset)
+              ) {
+                pendingProposalCalls.push(call);
+              }
+            }
+          },
+          onReader: (r) => {
+            reader = r;
+          },
+        });
+        reply = loopResult.reply;
+        const finishedNaturally = loopResult.finishedNaturally;
+        if (loopResult.failureDetail) {
+          loopFailed = true;
+          loopFailureDetail = loopResult.failureDetail;
         }
         // The loop finished naturally (a reply with no reads left,
         // or the step-limit note): check each proposal call gathered
