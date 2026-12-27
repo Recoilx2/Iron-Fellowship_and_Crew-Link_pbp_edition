@@ -11,11 +11,13 @@ import { ImageInput } from "./ImageInput";
 export interface CharacterDetailsProps {
   control: Control<Form>;
   watch: UseFormWatch<Form>;
+  /** The campaign this character is created in, when opened from one (#681). */
+  campaignId?: string;
 }
 
 export function CharacterDetails(props: CharacterDetailsProps) {
-  const { control, watch } = props;
-  const { rollOracleTable } = useRoller();
+  const { control, watch, campaignId } = props;
+  const { rollOracleTable } = useRoller(campaignId);
 
   const profile = useRulesetProfile();
   const nameOracles = profile.oracles.characterNames;

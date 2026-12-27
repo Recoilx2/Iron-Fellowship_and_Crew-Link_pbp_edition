@@ -27,12 +27,19 @@ import {
  * player would learn the id of every deleted step. A world with
  * no linked campaign has no topic; the listener's fetch and
  * periodic reconcile keep the owner's rows current.
+ *
+ * `onFetched` runs after every successful read, an empty one
+ * included (#685): the slice clears a stale load error there, and
+ * the first call lands only once the topic join has succeeded or
+ * been refused -- the signal the live player probe waits for
+ * before the owner's insert.
  */
 export function listenToPlotSteps(
   worldId: string,
   updatePlotStep: (plotStepId: string, plotStep: PlotStep) => void,
   removePlotStep: (plotStepId: string) => void,
-  onError: (error: unknown) => void
+  onError: (error: unknown) => void,
+  onFetched?: () => void
 ): Unsubscribe {
   const client = getSupabaseClient();
   let previousIds = new Set<string>();
@@ -61,6 +68,7 @@ export function listenToPlotSteps(
         if (error) {
           throw error;
         }
+        onFetched?.();
         return (data ?? []) as unknown as PlotStepRow[];
       },
       getKey: (row: PlotStepRow) => row.id,

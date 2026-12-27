@@ -234,7 +234,11 @@ export function CharacterCreatePageContent() {
             {!campaignId && loneCatalogueLoadFailed && (
               <Alert severity={"error"}>Error loading your rulesets.</Alert>
             )}
-            <CharacterDetails control={control} watch={watch} />
+            <CharacterDetails
+              control={control}
+              watch={watch}
+              campaignId={campaignId ?? undefined}
+            />
             {!campaignId && (
               <ExpansionsAndHomebrew
                 control={control}

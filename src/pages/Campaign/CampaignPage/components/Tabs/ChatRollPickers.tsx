@@ -718,7 +718,9 @@ function ChatOraclePicker(
     (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
   );
   const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
+  const rulesetLoadError = useStore((store) => store.rules.rulesetLoadError);
   const baseRuleset = useStore((store) => store.rules.baseRuleset);
+  const expansionPackages = useStore((store) => store.rules.expansionPackages);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
@@ -736,6 +738,7 @@ function ChatOraclePicker(
         campaignRulesetId,
         loadedRulesetId,
         baseRuleset,
+        expansionPackages,
       ),
     ).oracleCollectionMap;
     const out: { id: string; name: string; tables: FlatOracleTable[] }[] = [];
@@ -761,6 +764,7 @@ function ChatOraclePicker(
     campaignRulesetId,
     loadedRulesetId,
     baseRuleset,
+    expansionPackages,
   ]);
 
   const q = search.trim().toLowerCase();
@@ -785,7 +789,11 @@ function ChatOraclePicker(
       </Box>
       {groups.length === 0 && (
         <Typography sx={{ p: 2 }} color={"text.secondary"}>
-          Loading oracles…
+          {rulesetLoadError
+            ? "Could not load the ruleset's oracles."
+            : loadedRulesetId === ""
+              ? "Loading oracles…"
+              : "No oracle table is shown under this campaign's content filter."}
         </Typography>
       )}
       {groups.map((group) => {

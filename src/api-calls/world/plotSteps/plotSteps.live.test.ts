@@ -284,18 +284,27 @@ describe.skipIf(!config)("world plot steps end to end", () => {
 
     // The player's listener never sees a step the owner adds and
     // deletes live -- not the row, not even the deleted row's id.
+    // The probe waits for the listener's first successful read, which
+    // lands only once its topic join has succeeded or been refused
+    // (#685); the fixed two-second sleep it replaces could let the
+    // insert land before the player's listener had even joined, so the
+    // test could pass without proving anything.
     await signOut();
     await signInAs(player);
     const heard: string[] = [];
     const removed: string[] = [];
+    let fetched = false;
     const stopPlayerListener = listenToPlotSteps(
       worldId,
       (id) => heard.push(id),
       (id) => removed.push(id),
-      () => {}
+      () => {},
+      () => {
+        fetched = true;
+      }
     );
     unsubscribes.push(stopPlayerListener);
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await waitFor(() => (fetched ? true : null));
     const playerProbeInsert = await owner.client
       .from("world_plot_steps")
       .insert({

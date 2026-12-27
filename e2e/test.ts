@@ -20,6 +20,12 @@ import {
  * A console error that predates this fixture and is not the app logging
  * a failure under test may be allowlisted below, pattern plus reason;
  * fix none here (ticket #532). Page errors are never allowlisted.
+ *
+ * A test that provokes an error on purpose (a refusal it asserts, a
+ * failure it forces) declares it for itself with `test.use({
+ * allowedConsoleErrors: { errors: [...] } })` inside its own `test.describe`
+ * (ticket #714): the same pattern plus reason, but it covers only
+ * that block, so the guard stays strict for every other spec.
  */
 interface AllowedConsoleError {
   pattern: RegExp;
@@ -56,9 +62,15 @@ function isAllowedConsoleError(text: string): boolean {
   return ALLOWED_CONSOLE_ERRORS.some(({ pattern }) => pattern.test(text));
 }
 
-export const test = base.extend<{ failOnConsoleErrors: void }>({
+export const test = base.extend<{
+  allowedConsoleErrors: { errors: AllowedConsoleError[] };
+  failOnConsoleErrors: void;
+}>({
+  // An object, not a bare array: Playwright reads a two-element array
+  // given to `test.use` as a [value, options] fixture tuple.
+  allowedConsoleErrors: [{ errors: [] }, { option: true }],
   failOnConsoleErrors: [
-    async ({ browser, context }, use) => {
+    async ({ browser, context, allowedConsoleErrors }, use) => {
       const collected: string[] = [];
 
       const watchPage = (page: Page): void => {
@@ -69,6 +81,9 @@ export const test = base.extend<{ failOnConsoleErrors: void }>({
           if (message.type() !== "error") return;
           const text = message.text();
           if (isAllowedConsoleError(text)) return;
+          if (allowedConsoleErrors.errors.some(({ pattern }) => pattern.test(text))) {
+            return;
+          }
           collected.push(`console.error: ${text}`);
         });
       };
@@ -103,4 +118,4 @@ export const test = base.extend<{ failOnConsoleErrors: void }>({
   ],
 });
 
-export { expect };
+export { expect, type AllowedConsoleError };

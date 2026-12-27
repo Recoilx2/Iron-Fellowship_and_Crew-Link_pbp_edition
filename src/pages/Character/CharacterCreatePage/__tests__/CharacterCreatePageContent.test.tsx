@@ -18,6 +18,9 @@ const searchParams = vi.hoisted(() => ({
   current: "campaignId=campaign-1",
 }));
 const listRulesets = vi.hoisted(() => vi.fn());
+const useRollerCalls = vi.hoisted(() => ({
+  current: [] as Array<string | undefined>,
+}));
 
 vi.mock("react-router-dom", () => ({
   useNavigate: () => vi.fn(),
@@ -25,6 +28,18 @@ vi.mock("react-router-dom", () => ({
 }));
 vi.mock("data/rulesetCatalogue", () => ({
   list: listRulesets,
+}));
+vi.mock("stores/appState/useRoller", () => ({
+  useRoller: (campaignId?: string) => {
+    useRollerCalls.current.push(campaignId);
+    return {
+      rollOracleTable: vi.fn(async () => undefined),
+      rollStat: vi.fn(),
+      rollTrackProgress: vi.fn(),
+      rollClockProgression: vi.fn(),
+      rollCustomDice: vi.fn(),
+    };
+  },
 }));
 vi.mock("hooks/useAppName", () => ({ useAppName: () => "Iron Fellowship" }));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
@@ -37,9 +52,22 @@ vi.mock("components/shared/Layout", () => ({
 vi.mock("../hooks/useSyncHomebrewContent", () => ({
   useSyncHomebrewContent: () => {},
 }));
-vi.mock("../components/CharacterDetails", () => ({
-  CharacterDetails: () => <div>details-form</div>,
+const characterDetailsProps = vi.hoisted(() => ({
+  current: null as { campaignId?: string } | null,
 }));
+vi.mock("../components/CharacterDetails", async () => {
+  const { useRoller } = await import("stores/appState/useRoller");
+  return {
+    CharacterDetails: (props: { campaignId?: string }) => {
+      characterDetailsProps.current = props;
+      // Exercise the real wiring: CharacterDetails passes its campaignId
+      // to useRoller, which is what makes the name roll respect the
+      // campaign's content filter (#681).
+      useRoller(props.campaignId);
+      return <div>details-form</div>;
+    },
+  };
+});
 vi.mock("../components/ExpansionsAndHomebrew", async () => {
   // Register the expansion map the way the real section does, so a test
   // can tick an expansion into the form and see what a later ruleset
@@ -180,6 +208,8 @@ describe("CharacterCreatePageContent", () => {
     state.rules.loadedRulesetId = "classic";
     state.rules.rulesetLoadError = undefined;
     searchParams.current = "campaignId=campaign-1";
+    characterDetailsProps.current = null;
+    useRollerCalls.current = [];
     vi.clearAllMocks();
   });
 
@@ -245,6 +275,20 @@ describe("CharacterCreatePageContent", () => {
       expect(createButton?.disabled).toBe(false);
     });
 
+    it("passes the campaign id through CharacterDetails to useRoller so name rolls use its content filter (#681)", async () => {
+      state.rules.loadedRulesetId = "starforged";
+      const view = renderPage();
+      await settle();
+
+      expect(view.textContent).toContain("details-form");
+      // The create page opened from a campaign passes that campaign's id
+      // down to CharacterDetails, which passes it to useRoller. The
+      // roller's filter then comes from the campaign in the URL, not
+      // the (unset) current campaign (#681).
+      expect(characterDetailsProps.current?.campaignId).toBe("campaign-1");
+      expect(useRollerCalls.current).toContain("campaign-1");
+    });
+
     it("shows a failure and a retry when the campaign's ruleset load fails", async () => {
       setRuleset.mockRejectedValueOnce(new Error("ruleset load failed"));
 
@@ -287,6 +331,28 @@ describe("CharacterCreatePageContent", () => {
   });
 
   describe("on its own (a lone character)", () => {
+    it("passes no campaign id to CharacterDetails or useRoller for a lone character (#681)", async () => {
+      searchParams.current = "";
+      listRulesets.mockResolvedValue([
+        {
+          id: "classic",
+          name: "Ironsworn",
+          source: "built-in",
+          hasRow: true,
+          creator: null,
+        },
+      ]);
+      state.rules.loadedRulesetId = "classic";
+
+      const view = renderPage();
+      await settle();
+
+      expect(view.textContent).toContain("details-form");
+      expect(characterDetailsProps.current?.campaignId).toBeUndefined();
+      expect(useRollerCalls.current).toContain(undefined);
+      expect(useRollerCalls.current).not.toContain("campaign-1");
+    });
+
     it("offers the catalogue rulesets for a lone character and loads the pick (#302)", async () => {
       searchParams.current = "";
       listRulesets.mockResolvedValue([

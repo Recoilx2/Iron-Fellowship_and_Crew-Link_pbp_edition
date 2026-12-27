@@ -6,66 +6,50 @@ import { getSupabaseClient } from "config/supabase.config";
 vi.mock("config/supabase.config");
 
 // Seam under test: the world plot steps reorder's public outcome
-// (#636). The supabase client is the boundary: the world holds
-// three steps, and a reorder naming only a subset of them (or
-// none) must fail before any write, so no step renumbers around
-// an unnamed neighbour; a reorder naming every step once sets
-// each sort order from its place in the given order.
+// (#636, #684). The supabase client is the boundary: the reorder now
+// runs as one database call, so the test asserts the ids sent to that
+// call and that a database error rejects. The all-or-nothing guarantee
+// and the every-step validation live in the database function
+// (reorder_world_plot_steps, #684), proven by the live tests.
 const state = {
-  heldIds: [] as string[],
-  updatedPayloads: [] as Record<string, unknown>[],
+  rpcCalls: [] as { fn: string; args: Record<string, unknown> }[],
+  rpcError: null as { message: string } | null,
 };
 
 const mockedGetSupabaseClient = vi.mocked(getSupabaseClient);
 
 beforeEach(() => {
-  state.heldIds = [];
-  state.updatedPayloads = [];
+  state.rpcCalls = [];
+  state.rpcError = null;
   vi.clearAllMocks();
   mockedGetSupabaseClient.mockReturnValue({
-    from: () => ({
-      select: () => ({
-        // The read chain is thenable, as the real builder is: a
-        // reorder reads every step id the world holds straight
-        // after the eq. The in() tail answers only the held rows
-        // it was asked for, as the database would.
-        eq: () => ({
-          in: async (_column: string, ids: string[]) => ({
-            data: state.heldIds
-              .filter((id) => ids.includes(id))
-              .map((id) => ({ id })),
-            error: null,
-          }),
-          then: (
-            onFulfilled: (value: unknown) => unknown,
-            onRejected?: (reason: unknown) => unknown
-          ) =>
-            Promise.resolve({
-              data: state.heldIds.map((id) => ({ id })),
-              error: null,
-            }).then(onFulfilled, onRejected),
-        }),
-      }),
-      update: (payload: Record<string, unknown>) => ({
-        eq: () => ({
-          eq: () => ({
-            select: async () => {
-              state.updatedPayloads.push(payload);
-              return { data: [{ id: "step-x" }], error: null };
-            },
-          }),
-        }),
-      }),
-    }),
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      state.rpcCalls.push({ fn, args });
+      return { data: null, error: state.rpcError };
+    },
   } as unknown as ReturnType<typeof getSupabaseClient>);
 });
 
 describe("world plot step reorder", () => {
-  it("refuses a reorder that does not name every step, writing nothing", async () => {
-    // The world holds three steps; a subset reorder would leave
-    // the unnamed step standing where it was while its neighbours
-    // renumber around it, so it is refused before anything moves.
-    state.heldIds = ["step-1", "step-2", "step-3"];
+  it("sends every ordered id to the one reorder call", async () => {
+    await reorderPlotSteps({
+      worldId: "world-1",
+      orderedPlotStepIds: ["step-3", "step-1", "step-2"],
+    });
+
+    expect(state.rpcCalls).toEqual([
+      {
+        fn: "reorder_world_plot_steps",
+        args: {
+          p_world_id: "world-1",
+          p_ordered_ids: ["step-3", "step-1", "step-2"],
+        },
+      },
+    ]);
+  });
+
+  it("rejects when the database refuses the reorder", async () => {
+    state.rpcError = { message: "a reorder must name every plot step exactly once" };
 
     await expect(
       reorderPlotSteps({
@@ -73,40 +57,5 @@ describe("world plot step reorder", () => {
         orderedPlotStepIds: ["step-3", "step-1"],
       })
     ).rejects.toThrow(/reorder/i);
-    await expect(
-      reorderPlotSteps({
-        worldId: "world-1",
-        orderedPlotStepIds: [],
-      })
-    ).rejects.toThrow(/reorder/i);
-    await expect(
-      reorderPlotSteps({
-        worldId: "world-1",
-        orderedPlotStepIds: ["step-3", "step-1", "step-x"],
-      })
-    ).rejects.toThrow(/reorder/i);
-    await expect(
-      reorderPlotSteps({
-        worldId: "world-1",
-        orderedPlotStepIds: ["step-1", "step-1", "step-2"],
-      })
-    ).rejects.toThrow(/reorder/i);
-
-    expect(state.updatedPayloads).toEqual([]);
-  });
-
-  it("sets each step's sort order from its place in the given order", async () => {
-    state.heldIds = ["step-1", "step-2", "step-3"];
-
-    await reorderPlotSteps({
-      worldId: "world-1",
-      orderedPlotStepIds: ["step-3", "step-1", "step-2"],
-    });
-
-    expect(state.updatedPayloads).toEqual([
-      { sort_order: 0 },
-      { sort_order: 1 },
-      { sort_order: 2 },
-    ]);
   });
 });

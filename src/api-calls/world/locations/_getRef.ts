@@ -138,21 +138,33 @@ export function locationRowToDocument(row: LocationRow): Location {
   };
 }
 
+/**
+ * The location form reads and writes every GM field under `fields.<key>`,
+ * but a campaign started from a playset arrives with the descriptor,
+ * trouble and location features in their own columns. Both homes feed
+ * `fields`, the form's one reading place; a value already saved under
+ * `fields` (a hand-made location, or an edit) wins, even when cleared.
+ */
 export function locationGMDetailsRowToDocument(
   row: LocationGMDetailsRow
 ): GMLocation {
   const doc: GMLocation = {};
-  if (row.fields) {
-    doc.fields = row.fields;
-  }
+  const fromColumns: Record<string, string> = {};
   if (row.descriptor) {
     doc.descriptor = row.descriptor;
+    fromColumns.descriptor = row.descriptor;
   }
   if (row.trouble) {
     doc.trouble = row.trouble;
+    fromColumns.trouble = row.trouble;
   }
   if (row.location_features) {
     doc.locationFeatures = row.location_features;
+    fromColumns.locationFeatures = row.location_features;
+  }
+  const fields = { ...fromColumns, ...(row.fields ?? {}) };
+  if (Object.keys(fields).length > 0) {
+    doc.fields = fields;
   }
   return doc;
 }

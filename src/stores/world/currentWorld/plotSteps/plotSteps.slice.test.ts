@@ -14,6 +14,7 @@ import { sortedPlotSteps } from "./sortedPlotSteps";
 
 const updatePlotStepApi = vi.hoisted(() => vi.fn());
 const reorderPlotStepsApi = vi.hoisted(() => vi.fn());
+const listenToPlotStepsApi = vi.hoisted(() => vi.fn(() => () => undefined));
 
 vi.mock("api-calls/world/plotSteps/updatePlotStep", () => ({
   updatePlotStep: updatePlotStepApi,
@@ -25,7 +26,7 @@ vi.mock("api-calls/world/plotSteps/createPlotStep", () => ({
   createPlotStep: vi.fn(),
 }));
 vi.mock("api-calls/world/plotSteps/listenToPlotSteps", () => ({
-  listenToPlotSteps: vi.fn(() => () => undefined),
+  listenToPlotSteps: listenToPlotStepsApi,
 }));
 
 function step(
@@ -87,11 +88,30 @@ describe("current-world plot steps (#673)", () => {
   beforeEach(() => {
     updatePlotStepApi.mockReset();
     reorderPlotStepsApi.mockReset();
+    listenToPlotStepsApi.mockClear();
     consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   afterEach(() => {
     consoleError.mockRestore();
+  });
+
+  it("clears a stale load error when a later read succeeds (#685)", () => {
+    const slice = makeSlice();
+    slice.subscribe("world-1");
+    const calls = listenToPlotStepsApi.mock.calls as unknown[][];
+    const onError = calls[0][3] as (error: unknown) => void;
+    const onFetched = calls[0][4] as (() => void) | undefined;
+
+    onError(new Error("the read failed"));
+    expect(slice.error).toBe("the read failed");
+
+    // The listener hands the slice a success callback (#685); without it
+    // the error outlives the failure that caused it, and a world with no
+    // steps keeps showing the message after the connection recovers.
+    expect(typeof onFetched).toBe("function");
+    (onFetched as () => void)();
+    expect(slice.error).toBeUndefined();
   });
 
   it("reverts a tick to undone and carries an error when saving it fails", async () => {
