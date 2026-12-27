@@ -52,7 +52,12 @@ export function WorldSheet(props: WorldSheetProps) {
               oracleTableId={undefined}
               initialValue={introduction}
               updateValue={(value) =>
-                updateCurrentWorld({ introduction: value }).catch(() => {})
+                // A blank introduction saves empty (#685): players see
+                // no introduction either way, but the stored text should
+                // not be the spaces that were typed.
+                updateCurrentWorld({
+                  introduction: value.trim().length > 0 ? value : "",
+                }).catch(() => {})
               }
               multiline
               minRows={4}
