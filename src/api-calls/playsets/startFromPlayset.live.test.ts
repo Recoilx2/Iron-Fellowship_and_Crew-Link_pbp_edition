@@ -116,18 +116,28 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     uploadedImagePaths.push(path);
   };
 
+  // Whether the person can download the object. A storage policy that
+  // hides an object answers like a missing one (400 with statusCode
+  // "404", code NoSuchKey), so a refusal is told from a genuinely
+  // missing object by reading the same path as the service role: an
+  // object only the admin can read was refused, and anything else
+  // (network, server, an object that was never uploaded) throws.
   const canReadPlaysetImage = async (person: LivePerson, path: string) => {
     const { data, error } = await person.client.storage
       .from(PLAYSET_IMAGES_BUCKET)
       .download(path);
     if (!error) return data !== null;
-    // A storage refusal (RLS/policy) reads as a 400 or 403; any other
-    // error (network, server) must not pass as a refusal.
     const statusCode = Number(
       (error as { statusCode?: string }).statusCode
     );
-    if (statusCode === 400 || statusCode === 403) return false;
-    throw error;
+    if (statusCode !== 400 && statusCode !== 403 && statusCode !== 404) {
+      throw error;
+    }
+    const { data: asAdmin, error: adminError } = await adminClient(cfg)
+      .storage.from(PLAYSET_IMAGES_BUCKET)
+      .download(path);
+    if (adminError || !asAdmin) throw error;
+    return false;
   };
 
   afterEach(async () => {
