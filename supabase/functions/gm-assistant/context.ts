@@ -134,6 +134,30 @@ function gmDetailLines(details: Record<string, unknown>, fields: Array<{ column:
 }
 
 /**
+ * A location's GM details live in two homes: a playset copies the
+ * descriptor, trouble and features into columns, and the location form
+ * saves every edit under `fields` only, leaving the columns stale. Read
+ * them as the form does (`locationGMDetailsRowToDocument` in
+ * `src/api-calls/world/locations/_getRef.ts`): a key present under
+ * `fields` wins over its column, even when cleared. The three keys come
+ * out as their own entries; the rest of `fields` stays together.
+ */
+function locationGmDetailsForContext(details: Record<string, unknown>): Record<string, unknown> {
+  const columns: Record<string, unknown> = {
+    descriptor: details.descriptor,
+    trouble: details.trouble,
+    locationFeatures: details.location_features,
+  };
+  const stored =
+    details.fields && typeof details.fields === "object"
+      ? (details.fields as Record<string, unknown>)
+      : {};
+  const merged: Record<string, unknown> = { ...columns, ...stored };
+  const { descriptor, trouble, locationFeatures, ...rest } = merged;
+  return { descriptor, trouble, locationFeatures, fields: rest };
+}
+
+/**
  * Builds the assistant context text from the GM's saved references, every
  * read through PostgREST with the caller's JWT so the access rules decide.
  * A reference that reads back nothing (deleted, or a direct message the
@@ -396,10 +420,10 @@ export async function buildAssistantContext(
     const { publicText, gmText } = await readWorldItemNotes("location", ref.id, ref.includeGmParts);
     pushSection(sections, `location:${ref.id}`, `Location: ${typeof row.name === "string" ? row.name : "Untitled"}`, [
       ...(details
-        ? gmDetailLines(details, [
+        ? gmDetailLines(locationGmDetailsForContext(details), [
             { column: "descriptor", label: "Descriptor" },
             { column: "trouble", label: "Trouble" },
-            { column: "location_features", label: "Features" },
+            { column: "locationFeatures", label: "Features" },
             { column: "fields", label: "Details" },
           ])
         : []),
