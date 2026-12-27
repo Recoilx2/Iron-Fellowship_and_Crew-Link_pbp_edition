@@ -14,6 +14,25 @@ export const themes: Record<Themes, ThemeConfig> = {
   [Themes.Myriad]: myriadTheme,
 };
 
+/** The smallest touch target, in px, a setup screen offers on a phone. */
+const TOUCH_TARGET = 44;
+
+// The controls the phone touch rule sizes. e2e/layoutCheck.ts measures the
+// same kinds; keep the two lists in step.
+const TOUCH_TARGET_SELECTOR = [
+  ".MuiButton-root",
+  ".MuiIconButton-root",
+  ".MuiToggleButton-root",
+  ".MuiCheckbox-root",
+  ".MuiRadio-root",
+  ".MuiSwitch-root",
+  ".MuiTab-root",
+  ".MuiListItemButton-root",
+  ".MuiMenuItem-root",
+]
+  .map((selector) => `body.setup-screen ${selector}`)
+  .join(", ");
+
 export function getTheme(theme: Themes, type: ThemeType): Theme {
   let config = themes[theme];
   if (!config) {
@@ -44,6 +63,37 @@ export function getTheme(theme: Themes, type: ThemeType): Theme {
       borderRadius: config.borderRadius,
     },
     components: {
+      // One rule for touch size (#722): at phone widths, and only while a
+      // setup page's frame has put `setup-screen` on the body, every
+      // control is at least 44 px each way. It is a body class, not a
+      // wrapper, so dialogs, menus and drawers rendered outside the page
+      // get it too; the campaign screen never sets the class. Kept in
+      // MuiCssBaseline so a theme's own component overrides cannot replace
+      // it.
+      MuiCssBaseline: {
+        styleOverrides: (theme: Theme) => ({
+          [theme.breakpoints.down("sm")]: {
+            [TOUCH_TARGET_SELECTOR]: {
+              minWidth: TOUCH_TARGET,
+              minHeight: TOUCH_TARGET,
+            },
+            // A switch draws its track inside its padding, so growing it
+            // means growing the padding and centring the thumb.
+            "body.setup-screen .MuiSwitch-root": {
+              paddingTop: 15,
+              paddingBottom: 15,
+            },
+            "body.setup-screen .MuiSwitch-root.MuiSwitch-sizeSmall": {
+              paddingTop: 17,
+              paddingBottom: 17,
+            },
+            "body.setup-screen .MuiSwitch-switchBase": {
+              top: "50%",
+              translate: "0 -50%",
+            },
+          },
+        }),
+      },
       MuiCard: {
         styleOverrides: {
           root: {

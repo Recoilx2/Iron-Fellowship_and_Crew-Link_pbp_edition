@@ -4,7 +4,7 @@ import {
   UseFormRegister,
   useFieldArray,
 } from "react-hook-form";
-import { Form } from "./AssetDialogForm";
+import { AssetFormDraft } from "./AssetFormTypes";
 import { SectionHeading } from "components/shared/SectionHeading";
 import {
   Accordion,
@@ -22,8 +22,8 @@ import { MarkdownEditor } from "components/shared/RichTextEditor/MarkdownEditor"
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 
 export interface AssetAbilitiesProps {
-  control: Control<Form>;
-  register: UseFormRegister<Form>;
+  control: Control<AssetFormDraft>;
+  register: UseFormRegister<AssetFormDraft>;
   disabled: boolean;
 }
 

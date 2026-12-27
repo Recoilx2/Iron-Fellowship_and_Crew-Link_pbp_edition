@@ -1,0 +1,252 @@
+import type { Locator, Page } from "@playwright/test";
+import { test, expect } from "./test";
+import {
+  campaignUrl,
+  createCampaignAs,
+  createPerson,
+  deleteCampaignAsAdmin,
+  deletePerson,
+  signInAs,
+  stackConfig,
+  type E2EPerson,
+  type StackConfig,
+} from "./fixtures";
+import { layoutCheck } from "./layoutCheck";
+
+/**
+ * The phone base for setup screens (ticket #722, spec #707): one theme
+ * rule makes controls at least 44 px each way at phone widths, but only
+ * on pages whose frame carries the setup flag (the campaign screen does
+ * not); the page frame pads the card's top; and the shared layout check
+ * in e2e/layoutCheck.ts fails on a page that breaks the phone rules.
+ *
+ * The layout-check tests run on pages built here with setContent, so
+ * they need no stack. The page tests need a running stack copy and throw
+ * without one; nothing here may skip.
+ */
+
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1440, height: 900 };
+
+const CARD = ".MuiContainer-root.MuiPaper-root";
+const FIRST_CONTROL =
+  "button:visible, a[href]:visible, input:visible, textarea:visible, select:visible";
+
+async function heightOf(locator: Locator): Promise<number> {
+  return locator.evaluate((el) => el.getBoundingClientRect().height);
+}
+
+async function topOf(locator: Locator): Promise<number> {
+  return locator.evaluate((el) => el.getBoundingClientRect().top);
+}
+
+test.describe("the shared layout check", () => {
+  test.use({ viewport: PHONE });
+
+  const clean = `
+    <main>
+      <h1 id="title">Rulesets</h1>
+      <p>Read <a href="#guide">the guide</a> before you start.</p>
+      <label for="name" id="name-label">Name</label>
+      <input id="name" type="text" />
+      <label id="remember" style="display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px">
+        <input type="checkbox" /> Remember me
+      </label>
+      <ul style="list-style:none;padding:0;margin:0">
+        <li><a href="#one" style="display:inline-block;min-height:44px;min-width:44px">One</a></li>
+      </ul>
+      <button id="go" style="min-height:44px;min-width:44px">Go</button>
+    </main>`;
+
+  async function mainAction(page: Page, html: string) {
+    await page.setContent(html);
+    return page.locator("#go");
+  }
+
+  test("passes a page that breaks none of the rules", async ({ page }) => {
+    const go = await mainAction(page, clean);
+    await layoutCheck(page, go);
+  });
+
+  test("fails a page that scrolls sideways", async ({ page }) => {
+    const go = await mainAction(
+      page,
+      `${clean}<div style="width:900px;height:10px"></div>`
+    );
+    await expect(layoutCheck(page, go)).rejects.toThrow(
+      /scrolls sideways: \d+ px wide in a 390 px viewport/
+    );
+  });
+
+  test("fails a 30 px button, naming it", async ({ page }) => {
+    const go = await mainAction(
+      page,
+      `${clean}<button id="small" style="height:30px;min-width:44px">Tiny</button>`
+    );
+    await expect(layoutCheck(page, go)).rejects.toThrow(
+      /control <button#small> "Tiny" is \d+(\.\d)? x 30 px/
+    );
+  });
+
+  test("fails a standalone link under 44 px but not one in running text", async ({
+    page,
+  }) => {
+    const go = await mainAction(
+      page,
+      `${clean}<div><a id="plain" href="#plain" style="display:inline-block;height:20px">Plain</a></div>`
+    );
+    await expect(layoutCheck(page, go)).rejects.toThrow(
+      /control <a#plain> "Plain" is/
+    );
+  });
+
+  test("fails a clipped heading, naming it", async ({ page }) => {
+    const go = await mainAction(
+      page,
+      `${clean}<h2 id="cut" style="width:80px;overflow:hidden;white-space:nowrap">A long heading that is cut off</h2>`
+    );
+    await expect(layoutCheck(page, go)).rejects.toThrow(
+      /text <h2#cut> "A long heading that is cut off" is clipped/
+    );
+  });
+
+  test("fails a heading that overlaps its neighbour", async ({ page }) => {
+    const go = await mainAction(
+      page,
+      `${clean}<div style="position:relative;height:60px">
+        <h3 id="first" style="position:absolute;top:0;margin:0">First heading</h3>
+        <h3 id="second" style="position:absolute;top:4px;margin:0">Second heading</h3>
+      </div>`
+    );
+    await expect(layoutCheck(page, go)).rejects.toThrow(
+      /text <h3#first> "First heading" overlaps <h3#second>/
+    );
+  });
+
+  test("fails a main action that is not in view on load", async ({ page }) => {
+    await page.setContent(
+      `${clean.replace('<button id="go"', '<button id="far-away"')}
+       <div style="height:2000px"></div>
+       <button id="go" style="min-height:44px;min-width:44px">Go</button>`
+    );
+    await expect(layoutCheck(page, page.locator("#go"))).rejects.toThrow(
+      /main action <button#go> "Go" is not in view without scrolling/
+    );
+  });
+
+  test("the touch-size option turns only that part off", async ({ page }) => {
+    const small = `${clean}<button style="height:30px">Tiny</button>`;
+    const go = await mainAction(page, small);
+    await expect(layoutCheck(page, go)).rejects.toThrow(/under 44 px/);
+    await layoutCheck(page, go, { touchSize: false });
+
+    const wide = await mainAction(
+      page,
+      `${small}<div style="width:900px;height:10px"></div>`
+    );
+    await expect(
+      layoutCheck(page, wide, { touchSize: false })
+    ).rejects.toThrow(/scrolls sideways/);
+  });
+});
+
+test.describe("the phone base on the live pages", () => {
+  let config: StackConfig;
+  let person: E2EPerson;
+  let campaignId: string;
+
+  test.beforeAll(async () => {
+    config = stackConfig();
+    person = await createPerson(config, "e2e-phone-base");
+    campaignId = await createCampaignAs(
+      person,
+      `E2E Phone Base ${Date.now()}`
+    );
+  });
+
+  test.afterAll(async () => {
+    if (campaignId) {
+      await deleteCampaignAsAdmin(config, campaignId).catch(() => {});
+    }
+    if (person) {
+      await deletePerson(config, person.userId).catch(() => {});
+    }
+  });
+
+  async function visibleButtonHeights(page: Page): Promise<number[]> {
+    return page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll(".MuiButton-root, .MuiIconButton-root")
+      )
+        .filter(
+          (el) =>
+            (el as HTMLElement).checkVisibility({ checkVisibilityCSS: true }) &&
+            el.getBoundingClientRect().height > 0
+        )
+        .map((el) => el.getBoundingClientRect().height)
+    );
+  }
+
+  test("on the Rulesets page a phone button is at least 44 px and a desktop button keeps its size", async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await signInAs(page, config, person, "/rulesets");
+    await expect(
+      page.getByRole("button", { name: "Import as new ruleset" })
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Copy / }).first()).toBeVisible();
+    await expect(page.locator("body")).toHaveClass(/setup-screen/);
+
+    const phoneHeights = await visibleButtonHeights(page);
+    expect(phoneHeights.length).toBeGreaterThan(1);
+    for (const height of phoneHeights) {
+      expect(height).toBeGreaterThanOrEqual(44);
+    }
+    await page.setViewportSize(DESKTOP);
+    await expect(page.locator("body")).toHaveClass(/setup-screen/);
+    // A small outlined button, 30.75 px tall at its desktop size.
+    const desktopCopy = page.getByRole("button", { name: /^Copy / }).first();
+    await expect.poll(() => heightOf(desktopCopy)).toBeLessThan(40);
+  });
+
+  test("the campaign screen's body has no setup-screen class and its controls keep their size", async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await signInAs(page, config, person, campaignUrl(campaignId));
+    const firstButton = page.locator(".MuiButton-root:visible").first();
+    await expect(firstButton).toBeVisible();
+
+    await expect(page.locator("body")).not.toHaveClass(/setup-screen/);
+    const minHeight = await firstButton.evaluate(
+      (el) => getComputedStyle(el).minHeight
+    );
+    expect(minHeight).not.toBe("44px");
+  });
+
+  for (const [name, path] of [
+    ["Rulesets", "/rulesets"],
+    ["Adventures", "/playsets"],
+  ] as const) {
+    for (const [sizeName, size] of [
+      ["phone", PHONE],
+      ["desktop", DESKTOP],
+    ] as const) {
+      test(`on the ${name} page at ${sizeName} width the first control clears the card's top edge`, async ({
+        page,
+      }) => {
+        await page.setViewportSize(size);
+        await signInAs(page, config, person, path);
+        const card = page.locator(CARD).first();
+        const first = card.locator(FIRST_CONTROL).first();
+        await expect(first).toBeVisible();
+
+        // The frame pads the card's top by 16 px.
+        await expect
+          .poll(async () => (await topOf(first)) - (await topOf(card)))
+          .toBeGreaterThanOrEqual(15.5);
+      });
+    }
+  }
+});

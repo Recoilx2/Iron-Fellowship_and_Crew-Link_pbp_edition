@@ -5,7 +5,7 @@ import {
   UseFormReturn,
   useFieldArray,
 } from "react-hook-form";
-import { Form } from "./AssetDialogForm";
+import { AssetFormDraft } from "./AssetFormTypes";
 import { SectionHeading } from "components/shared/SectionHeading";
 import {
   Accordion,
@@ -24,9 +24,9 @@ import { NumberField } from "components/shared/NumberField";
 import { convertIdPart } from "functions/dataswornIdEncoder";
 
 export interface AssetControlsProps {
-  control: Control<Form>;
-  register: UseFormRegister<Form>;
-  formState: UseFormReturn<Form>["formState"];
+  control: Control<AssetFormDraft>;
+  register: UseFormRegister<AssetFormDraft>;
+  formState: UseFormReturn<AssetFormDraft>["formState"];
 }
 
 export function AssetControls(props: AssetControlsProps) {

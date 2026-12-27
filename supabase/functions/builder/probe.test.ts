@@ -15,8 +15,14 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { runBuilderProbe, runPlaysetProbe } from "./probe";
+import { runBookSizedProbe, runBuilderProbe, runPlaysetProbe } from "./probe";
 import { checkPlaysetProposalArguments } from "./proposals";
+import { generateBookSizedDocument } from "./probe-fixtures/playset/bookSizedDocument";
+import { splitDocumentIntoPieces } from "./documents";
+import {
+  BUILDER_MAX_MODEL_CALLS,
+  BUILDER_STOPPED_AFTER_STEPS_MESSAGE,
+} from "./protocol";
 
 const EXPECTED_WEATHER_ROWS = [
   "Clear skies and a light breeze",
@@ -528,5 +534,100 @@ describe("paid run #693's real-model playset proposals (#694)", () => {
     ).toEqual(
       ["Mooring Rings", "The Lamp", "Tide-Flags", "Waterline"].sort(),
     );
+  });
+});
+
+/**
+ * Book-sized document probe (ticket #703, retro of #250): the owner's
+ * real use is a book-sized document (a 100,000-word adventure), but
+ * the only real-model probe read a 612-character document. The
+ * builder reads a document in 12,000-character pieces with at most 8
+ * model calls per reply, so a book cannot be read in one pass. These
+ * tests tick a generated book-sized document (at least 600,000
+ * characters of invented CC0 text, built at run time) and record what
+ * the builder actually does at that scale.
+ */
+describe("builder probe with a book-sized document (#703, retro of #250)", () => {
+  it("generates a fixture of at least 600,000 characters of invented CC0 text", () => {
+    const document = generateBookSizedDocument();
+    expect(document.length).toBeGreaterThanOrEqual(600_000);
+    expect(document).toMatch(/licence/i);
+    expect(document).toMatch(/CC0/);
+    // Paragraph breaks let the piece splitter cut at paragraph
+    // boundaries, and chapter headings let a reader name what it saw.
+    expect(document).toContain("\n\n");
+    expect(document).toMatch(/^# Chapter 1:/m);
+  });
+
+  it("splits the book-sized document into far more pieces than the call budget allows reads", () => {
+    const document = generateBookSizedDocument();
+    const pieces = splitDocumentIntoPieces(document);
+    // 600,000 chars / 12,000 per piece = at least 50 pieces; the
+    // budget allows at most 8 model calls, so at most 7 piece reads.
+    expect(pieces.length).toBeGreaterThan(BUILDER_MAX_MODEL_CALLS);
+  });
+
+  it("stops at the call budget with a note to continue, and the reply never claims the whole book was read", async () => {
+    vi.stubEnv("PAID_RUN", "");
+    const result = await runBookSizedProbe();
+
+    // The document is book-sized: many more pieces than the budget
+    // allows the model to read in one reply.
+    expect(result.documentChars).toBeGreaterThanOrEqual(600_000);
+    expect(result.pieceCount).toBeGreaterThan(BUILDER_MAX_MODEL_CALLS);
+
+    // The call budget held: no more model calls than the cap.
+    expect(result.usageReports.length).toBeLessThanOrEqual(
+      BUILDER_MAX_MODEL_CALLS,
+    );
+    expect(result.usageReports.length).toBeGreaterThan(0);
+
+    // The reply tells the user the reading stopped and they should
+    // ask to continue — it does not claim the whole book was read.
+    expect(result.replyText).toContain(BUILDER_STOPPED_AFTER_STEPS_MESSAGE);
+
+    // The reply never claims the whole document was read. It cannot:
+    // the stand-in only names pieces it has actually seen, and the
+    // budget stopped it long before the last piece.
+    expect(result.replyText).not.toMatch(/all \d+ pieces/i);
+    expect(result.replyText).not.toMatch(/entire document/i);
+    expect(result.replyText).not.toMatch(/whole (book|document)/i);
+    expect(result.replyText).not.toMatch(/every piece/i);
+    expect(result.replyText).not.toMatch(/fully read/i);
+    expect(result.replyText).not.toMatch(/complete document/i);
+  });
+
+  it("records in the reply what was read: status lines naming the piece and count, then the stop note", async () => {
+    vi.stubEnv("PAID_RUN", "");
+    const result = await runBookSizedProbe();
+
+    // The stand-in streamed a status line with each read, naming the
+    // piece just read and the total piece count, so the reply records
+    // what was read before the budget stopped the loop.
+    expect(result.replyText).toMatch(/piece \d+ of \d+/i);
+
+    // The stop note follows the status lines.
+    const stopIndex = result.replyText.indexOf(
+      BUILDER_STOPPED_AFTER_STEPS_MESSAGE,
+    );
+    expect(stopIndex).toBeGreaterThan(0);
+  });
+
+  it("never calls the real endpoint without the paid switch", async () => {
+    vi.stubEnv("PAID_RUN", "");
+    const realFetch = vi.fn(async () => {
+      throw new Error("the real endpoint must not be called");
+    });
+
+    const result = await runBookSizedProbe({
+      realFetch,
+      env: {
+        endpoint: "https://real.example",
+        apiKey: "probe-test-key",
+      },
+    });
+
+    expect(result.mode).toBe("stand-in");
+    expect(realFetch).not.toHaveBeenCalled();
   });
 });
