@@ -1,5 +1,5 @@
 import { test, expect } from "./test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   adminClient,
   createPerson,
@@ -249,6 +249,26 @@ test.describe("rulesets page", () => {
     );
   }
 
+  // The shared layout check measures the page, not an open dialog (a
+  // dialog's title overlaps the page behind it by design), so a dialog's
+  // buttons are checked here: at least 44 px each way, from their styles,
+  // and no sideways scroll.
+  async function expectTouchSized(button: Locator): Promise<void> {
+    await expect(button).toHaveCSS("min-height", "44px");
+    await expect(button).toHaveCSS("min-width", "44px");
+  }
+
+  async function expectNoSidewaysScroll(page: Page): Promise<void> {
+    const wider = await page.evaluate(
+      () =>
+        Math.max(
+          document.documentElement.scrollWidth,
+          document.body.scrollWidth
+        ) > document.documentElement.clientWidth
+    );
+    expect(wider).toBe(false);
+  }
+
   async function openDelete(page: Page): Promise<void> {
     await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
@@ -347,7 +367,8 @@ test.describe("rulesets page", () => {
     const refusal = page.getByRole("dialog");
     await expect(refusal).toContainText("uses this ruleset");
     await settleAnimations(page);
-    await layoutCheck(page, more);
+    await expectNoSidewaysScroll(page);
+    await expectTouchSized(refusal.getByRole("button", { name: "OK" }));
     await refusal.getByRole("button", { name: "OK" }).click();
     await expect(refusal).toHaveCount(0);
 
@@ -364,9 +385,11 @@ test.describe("rulesets page", () => {
         page.getByRole("dialog").getByRole("button", { name: "Cancel" })
       ).toBeVisible();
       await settleAnimations(page);
-      await layoutCheck(
-        page,
-        page.locator('button[aria-label="More actions"]')
+      await expectNoSidewaysScroll(page);
+      const confirm = page.getByRole("dialog");
+      await expectTouchSized(confirm.getByRole("button", { name: "Cancel" }));
+      await expectTouchSized(
+        confirm.getByRole("button", { name: "Delete", exact: true })
       );
     } finally {
       await gm.client.from("rulesets").delete().eq("id", phoneRulesetId);
