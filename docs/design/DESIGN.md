@@ -2,7 +2,7 @@
 
 PROTOTYPE, throwaway. Examples in this file use only the invented adventure "The Salt Ledger" (a drowned harbour town, a harbour-master named Orrin, tide-wives, a ledger-house).
 
-**Design reference (repo-safe).** Every example in this file uses an invented adventure, "The Salt Ledger". The screenshots are in `shots/` next to this file, named `desktop-NN-...jpg` (1440x900) and `phone-NN-...jpg` (390x844), one per screen state at both sizes. The mockup was throwaway; treat it as a layout and behaviour reference, not code to copy. Layouts switch to the phone layout at 900px wide.
+**Design reference (repo-safe).** Every example in this file uses an invented adventure, "The Salt Ledger". The screenshots are in `shots/` next to this file, named `desktop-NN-...jpg` (1440x900) and `phone-NN-...jpg` (390x844), one per screen state at both sizes (the two keyboard shots are 390x508). The mockup was throwaway; treat it as a layout and behaviour reference, not code to copy. Layouts switch to the phone layout at 900px wide.
 
 The question the mockups answer: does each screen give a tired GM on a phone, and a non-techie player, exactly one obvious thing to do, without losing anything the app does today?
 
@@ -41,12 +41,14 @@ The question the mockups answer: does each screen give a tired GM on a phone, an
 2. Secondary: outlined, neutral border.
 3. Accent outline (pink border and text): only for "do what the assistant suggested" (Apply, Put in the chat box).
 4. Tertiary: text button (Dismiss, Back, Previous).
-5. Reveal is a split button: "Reveal" (turns green and reads "Revealed"), with a caret that offers "Reveal and post" (drafts the item into the chat box) and, once revealed, "Post to chat" and "Hide again".
+5. Reveal is a split button: "Reveal" (turns green and reads "Revealed"), with a caret that offers "Reveal and post" (drafts the item's card into the chat box) and, once revealed, "Post to chat" and "Hide again" (`desktop-05-gm-reveal-menu`, `-revealed-menu`). It is the same button on every hidden row, wherever the row is: scene card, World, threat card, handout viewer.
 6. Destructive: text button in red inside the edit form, never in a row.
 
 **Status chips.** "Hidden from players" (grey, eye-off) and "Players can see this" (green, eye). Rank chips are colour-coded by rank. "Check this" is amber. All other chips are neutral outlines.
 
 **Empty states.** A dashed box with an icon, one sentence that says what the thing is for, and the one button that fills it ("No handouts yet. A handout is a letter, a poster or a map you can show your players." + Add handout).
+
+**Reveal cards and handouts.** A reveal post in chat is a card: a picture, or a paper-look excerpt (cream sheet, serif, a thin darker edge) when there is none; below it the kind, the name and one line; "Open in World". Handouts are the only item with a viewer of their own, and there is exactly one (paper-look sheet, picture first, serif text; GMs also get Reveal).
 
 **Forms.** One edit form for every item, a centred dialog on desktop and full screen on a phone, with Save at the bottom and Delete at the left. Person, place and handout forms carry a picture row (thumbnail, Choose or Change from the picture library). The same note on every form: new items start hidden from players.
 
@@ -82,31 +84,52 @@ The question the mockups answer: does each screen give a tired GM on a phone, an
 - **Review:** the whole draft in one scroll: introduction, then scenes, threats, people, places, lore, tables and handouts as collapsible groups with counts. Every row has Edit, Delete and a Draft or Approved chip; items the builder is unsure of carry an amber "Check this" and a switch filters to them; "Ask the builder for changes" opens the refinement chat. **Primary: Approve all (N),** in a sticky bar that says what happens.
 
 ### 5. GM campaign on desktop (`#/gm` at 1440)
-- **Regions:** campaign header (name, rules chip, **Chat | World** tabs, people, Invite); chat (about 880px) with a channel switcher on top; the GM panel (460px) with five tabs. The old channel column, the left Moves/Oracles panel and the right-hand panel that repeated the main tabs are gone.
+- **Regions:** campaign header (name, rules chip, **Chat | World** tabs, people, Invite); chat (about 880px) with a channel switcher on top; the GM panel (460px) with a party strip and five tabs. The old channel column, the left Moves/Oracles panel and the right-hand panel that repeated the main tabs are gone.
 - **Channel switcher:** "# In character ▾" opens a menu with three sections: Channels (in-character, out-of-character, GM-made ones), Private (GM only, with a lock) and Direct messages, each with an unread dot. A "⋯" menu holds Search posts, New channel, Rename, Archive and Mark all as read (GM-only items hidden from players). A dot on the switcher means another channel has something unread. IC/OOC is a channel, not a per-post tag.
-- **Composer:** a "post as" chip (the GM or any NPC's voice), an attached-picture chip, a paperclip (upload or picks from the picture library), one Roll button, the box, Send. An assistant or reveal draft drops into the box with a pink banner and a ring.
-- **Roll sheet (GM):** two tabs, Oracles (the adventure's tables including GM-only ones, and the ruleset's) and Dice. Search, choose, then press the one Roll button; it never rolls on a single tap. A GM-only table shows its result only to the GM, with "Share with players". A GM sees no stat picker.
-- **World tab:** Map, Places, People, Lore, Characters and Notes, so everything that was reachable before still has a home. GMs see hidden items with a status chip.
-- **GM panel tabs:** Scenes, Threats, Rolls, Outline, Assistant.
-  - **Scenes:** an "Off-book scene" button pinned at the top of the tab (it stays put while the list scrolls); assistant suggestions when present; In play (several allowed); Next, with Start.
-  - **In-play scene card:** stakes, how it opens, "How did it go?" (three plain choices showing what follows each), a passage link, and "Who and where" with the Reveal split button for each person, place and handout.
-  - **Threats:** the 10-box menace track with minus and plus, Reveal. When a track is full the card says what happens and offers **What changes now?**, which opens assistant proposals (consequence, rewrite, new scene) to apply or dismiss.
-  - **Rolls, Outline, Assistant** as before; "Put in the chat box" moves a draft into the composer.
-- **Feedback:** inline, at the top of the panel ("Harbour office revealed. A draft is waiting in the chat box."). No toast.
+- **Composer (today's behaviour, new look):**
+  - A "post as" chip (the GM, or any NPC's voice; a GM who also plays a character sees that character too). Players have no such chip: the channel decides their voice, as today.
+  - A paperclip with "Upload from this device" and "Pick from the picture library" (`desktop-05-gm-attach-menu`). As today, several pictures can also be dropped or pasted into the box.
+  - A picture chip. For a library picture that is still hidden from players the chip is amber and says "Hidden from players. Posting it reveals it." (Q16: nothing reaches players until the GM posts or reveals it.)
+  - A **Roll** button with a visible label (the paperclip stays an icon).
+  - A rolled result waits in the box as a **pending roll chip**: name, working, result, a remove button, **Burn momentum** when burning would improve the result, and, for a GM, the **Only I see this** switch. Send posts the roll with whatever the user typed. A roll alone can be sent.
+  - The box, Send. An assistant or reveal draft drops into the box with a pink banner ("Draft for # In character. Edit it, then Send.") and a ring.
+- **Roll sheet:** tabs **Moves** (whenever the viewer has an active character, including a GM who plays one: `desktop-05-gm-roll-sheet-coop`), **Oracles** and **Dice**. Oracles holds **Ask the Oracle** (a yes-or-no with five odds), **Roll a stat** (only with an active character), then the adventure's tables (GM-only ones shown to the GM only) and the ruleset's. A GM always has the **Only I see this** switch above the Roll button; it is on and locked for a GM-only table. Choosing a move folds the list down to that move and shows its "Roll with" stats (only the ones the move allows, and a single-stat move is pre-selected) and the Adds stepper above the fold. The one **Roll** button never rolls on a single tap, and **the sheet closes after a successful roll**: the result is waiting in the chat box (`desktop-05-gm-roll-waiting`).
+- **Reveal cards and the handout viewer:** a reveal post is a **card**: a picture or, for a handout without one, a paper-look excerpt; the name; one line; "Open in World". It opens the item in World (the right section, the row marked). A handout opens in the **handout viewer**, which is the same dialog everywhere (a centred dialog on desktop, full screen on a phone): paper look, the picture first when there is one, serif text, Close. For a GM it also carries the Reveal split button (`desktop-05-gm-handout-viewer`).
+- **World tab:** ten chips that wrap: **Map, Places, People, Lore, Handouts, Threats, Characters, Tracks, Introduction, Notes**, so everything that was reachable before has a home.
+  - Every hidden row (place, person, lore, handout, threat) carries the same **Reveal split button** as the scene card (`desktop-05-gm-world`, `-world-handouts`). The status chip is dropped there because the button is the status.
+  - **Characters** rows open the full character card (stats, condition meters, assets, conditions, vows), as the GM gets today (`desktop-05-gm-character-card`).
+  - **Tracks** is today's Tracks tab: shared condition meters and the campaign's progress tracks (`desktop-05-gm-world-tracks`). Shared meters appear only if the ruleset has them.
+  - **Introduction** shows the text players read when they joined, rereadable by them and visible to the GM, with a link to edit it in the adventure.
+  - **Threats** for a player shows only revealed threats: name, kind, what it wants. Never the menace, which only the GM sees. The chip itself is hidden for a player until the GM has revealed one.
+  - **Map** is a placeholder picture. The real map's toolbar and labels (audit F8) are fixed in the spec for the map, not here.
+- **GM panel:** a **party strip** on top (a player's initials and one meter, health, per character; tap one for the full card), then the tabs Scenes, Threats, Rolls, Outline, Assistant. The tab strip scrolls sideways if the labels ever stop fitting.
+  - **Scenes:** an "Off-book scene" button pinned at the top of the tab with an opaque bar, a divider and one line of help ("For when the party goes somewhere the book does not cover."); then **assistant suggestions**; In play (several allowed); Next, with Start.
+  - **Assistant suggestions stack.** Each "How did it go?", and each full threat's "What changes now?", adds its own block, newest first. The next one never replaces the last. A block closes when all its items are applied or dismissed (`desktop-05-gm-proposals`).
+  - **In-play scene card:** stakes, how it opens, "How did it go?" (three plain choices showing what follows each), a passage link, and "Who and where" with the Reveal split button for each person, place and handout. **Every in-play scene has it, an off-book one included**, with **Add a person, place or handout** at the bottom: a dialog lists what the adventure holds (People, Places, Handouts), one tap adds, anything added starts hidden, and "Make a new one in the adventure" is the way out (`desktop-05-gm-offbook`, `-offbook-add`).
+  - **Threats:** the 10-box menace track with minus and plus, Reveal. When a track is full the card says what happens and offers **What changes now?**, which adds a suggestions block (consequence, rewrite, new scene) to apply or dismiss.
+  - **Rolls:** the adventure's tables with a Roll button; the result card has the **Only I see this** switch and **Put in the chat box** (it lands as a pending roll chip, like a sheet roll).
+  - **Outline:** the GM's big-picture notes, which the assistant reads (`desktop-05-gm-outline`).
+  - **Assistant:** one line, "The assistant reads: scenes in play, threats, outline, recent posts", with a link to **Context** (audit F15): a checklist of what it may read with an approximate size each, a size bar against what the model can hold, and how many recent posts to read (`desktop-05-gm-context`). Then the suggested prompts, the conversation and "Put in the chat box". A draft that has a picture brings the picture too, into the picture chip (`desktop-05-gm-draft-in-composer`).
+- **A split party** is run with the channels that exist (a GM-made channel per group if the table wants one). **Scenes do not own channels**: nothing links a scene to characters or a channel, and that is out of scope. A scene's draft lands in **the channel the GM has open**; it never switches channels for them. The stack of suggestions and the folded phone cards (below) are what make several scenes in play workable.
+- **Feedback:** inline, at the top of the panel (or of World on a phone) ("Harbour office revealed. A card is waiting in the chat box."). No toast.
 - **Primary action:** Send.
 
 ### 6. GM campaign on a phone (`#/gm` at 390)
 - **Regions:** phone bar; three tabs: Chat, GM panel (badge for waiting suggestions), World; the channel switcher heads the chat.
-- **Chat tab:** full height; the composer is pinned at the bottom (post-as chip, then paperclip, Roll, box, Send, all 44px). Nothing floats; the roll sheet is a bottom drawer that opens only when asked.
-- **GM panel tab:** the same five sub-tabs as desktop, which fit at 390 without scrolling; Off-book pinned at the top of Scenes. "Reveal and post" or "Put in the chat box" leaves a dot on the Chat tab ("a draft is waiting"); the GM is never yanked out of the panel.
-- **World tab:** the same sections as chips that wrap.
+- **Chat tab:** full height; the composer is pinned at the bottom in one row: avatar button (the GM only: who the post is as, with that voice's initial), paperclip, **Roll** (icon over a visible label), the box, Send, all 44px tall or more. Players have no post-as control at all, so their row is paperclip, Roll, box, Send. Waiting things (draft banner, card, picture chip, roll chip) appear above the row only while there is one. Nothing floats; the roll sheet is a bottom drawer that opens only when asked.
+- **Keyboard open (`phone-06-gm-phone-keyboard`, `phone-07-player-keyboard`):** the phone bar and the tab strip fold away while the box has focus and return when it loses it; what is left is the channel switcher, the messages and the composer. **Target: at least 6 lines of messages visible with the keyboard open on a 390 by 844 screen.** The shots simulate a 336px keyboard, so they are 390 by 508; the messages area measures 348px for a GM (a three-line message in the box, because the GM's row is narrower) and 371px for a player (two lines), about 14 and 15 lines of text at 24px, more than twice the target. Build note: size the page from the visual viewport (`window.visualViewport.height`), because `100dvh` does not shrink with the keyboard on iOS or recent Android. Tapping the messages, or closing the keyboard, ends focus.
+- **GM panel tab:** the **party strip** first, then the same five sub-tabs as desktop (the strip scrolls if it must), Off-book pinned at the top of Scenes. **Only one in-play scene card is open at a time**; each other one is folded to its title and two actions, "How did it go?" and "Open", so Next is never two screens away (`phone-06-gm-phone-gm-tab`). "Reveal and post" or "Put in the chat box" leaves a dot on the Chat tab ("a draft is waiting"); the GM is never yanked out of the panel.
+- **World tab:** the same ten sections as chips that wrap, with Reveal split buttons under each row's text.
 
 ### 7. The player's campaign (`#/player`)
-- **Flow (phone first):** Join (the invitation, the adventure, the GM) → Character in three steps (who you are, what you are best at, a first asset) → the introduction ("Start playing") → play. Every step's one button sits in a fixed footer of the screen body, so it is never clipped.
+- **Flow (phone first), in the owner's order:** **join → introduction → character → post → roll.** Join (the invitation), the introduction ("Next: make your character"), the character in three steps, then play: the first post, then the first roll. Every step's one button sits in a fixed footer of the screen body, so it is never clipped.
+  - **Join** shows the campaign's name, the GM and the ruleset. It never shows the adventure's name or blurb (adventures are private to their creator, and the name can spoil the plot). While the join is pending the button reads **"Joining..."** with a spinner and is disabled (`phone-07-player-join-pending`).
+  - **Introduction:** dark, serif, the opening picture, "What you know", and a line saying it can be reread under World.
+  - **Character** reuses **today's character creation, and its stat rules**, inside the footer frame: step 1 name and an optional portrait; step 2 stats (today's standard array: place 3, 2, 2, 1 and 1 across the five stats, one number each, with "Still to place" and a "Use custom stat values" link); step 3 a first asset. Do not build any other stat logic. The mockup opens step 2 with Ada's numbers already placed, so what you see there is what Me shows afterwards (2, 1, 2, 1, 3 for Edge, Heart, Iron, Shadow and Wits). There is no free-text "who were you" field because today's form has none.
 - **Play tabs:** Chat, World, Me.
-- **Chat:** the same channel switcher, minus GM-only items; direct messages show the GM and other players. The composer has the paperclip (upload or library) and one Roll button.
-- **Roll sheet (player):** Moves, Oracles, Dice. Moves are searchable; choosing one shows what it needs (stat chips plus an "adds" stepper, or a track picker for progress moves such as Fulfill Your Vow); the one Roll button rolls and posts. Oracles lists only what the GM has not hidden.
-- **World:** only what the GM revealed (map, places, people, lore), the party, and "My notes". **Me:** name, stats, health, spirit, supply, momentum, **vows and tracks**, asset and bond.
+- **Chat:** the same channel switcher, minus GM-only items; direct messages show the GM and other players. The composer has the paperclip, **Roll**, the box and Send, and the same pending roll chip with **Burn momentum** (`phone-07-player-roll-waiting`, `-roll-burned`). A reveal post is a card in the feed; tapping it opens the item in World (`phone-07-player-handout`).
+- **Roll sheet (player):** Moves, Oracles, Dice. Moves are searchable; choosing one folds the list to that move and shows its allowed stats and an Adds stepper, or a track picker for progress moves such as Fulfill Your Vow. Oracles holds Ask the Oracle and Roll a stat, then the tables the GM has not hidden. Roll closes the sheet and leaves the result in the box.
+- **World:** only what the GM revealed (map, places, people, lore, handouts, threats), plus the characters (full card on tap), tracks, **the introduction** and "My notes". **Me:** name, stats, health, spirit, supply, momentum (drawn over its real range, -6 to +10, with a mark at 0), **vows and tracks**, asset and bond.
 - **Desktop:** chat in the middle and a right column with Me.
 
 ### 8. Ruleset editor (`#/rulesets`)
@@ -127,7 +150,11 @@ The question the mockups answer: does each screen give a tired GM on a phone, an
 | Chat and GM panel side by side | Tabs: Chat, GM panel, World | The GM needs both but never at once. |
 | Chat / World tabs in the header | The same tabs, under the phone bar | One place to look for the map, people and notes. |
 | Approve bar floating at the bottom of the page | Approve bar fixed to the bottom | The list is long and the action is the point. |
-| Dialogs | Full-screen forms with Save at the bottom | Keyboard-friendly, nothing clipped. |
+| Dialogs, the handout viewer, the character card | Full-screen, with Close or Save at the bottom | Keyboard-friendly, nothing clipped. |
+| "Post as" chip row above the box (GM) | An avatar button in the input row; no control for a player | A player has one voice, and the row cost about 48px. |
+| App bar and tab strip above chat | Fold away while the box has focus | Six lines of messages must stay visible with the keyboard open. |
+| Party strip at the top of the GM panel | The same strip at the top of the GM tab | Health at a glance without leaving the panel. |
+| Every in-play scene card open | One open, the rest a title and two actions | Next stays reachable. |
 | Roll dialog | Bottom drawer | Thumb reach. |
 
 ## Open design questions, with a recommendation
@@ -137,14 +164,19 @@ The question the mockups answer: does each screen give a tired GM on a phone, an
 3. **Is "Passage" in the scene card enough to reach the book, or should the book open beside the chat?** The mockup opens the reader as its own page. Recommendation: keep it as a page; add a side drawer only if flipping back and forth proves annoying.
 4. **Apply suggestions one by one, or "Apply all"?** One by one, because each changes the story. Recommendation: add "Apply all" only after play shows suggestions are usually right.
 5. **How many models in the estimate?** Three plain names with prices. Recommendation: keep three, fast and cheap by default, with the model's real name in small type under each.
-6. **"Reveal and post" drafts into the composer rather than posting.** Recommendation: keep; it is one extra tap, never posts by surprise, and lets the GM add a line. A setting "always post when I reveal" can come later.
+6. **"Reveal and post" drafts a card into the composer rather than posting.** Recommendation: keep; it is one extra tap, never posts by surprise, and lets the GM add a line. A setting "always post when I reveal" can come later.
 7. **Dark mode.** Not mocked. Recommendation: build on theme tokens so it comes free, then check it.
 8. **A hand-made adventure with no book.** The page works the same without a source book (empty state and a drop zone). Recommendation: a "Write your own" start on New campaign step 3 can follow after first use.
 9. **Characters and Rules menu entries** are unchanged and not designed here.
+10. **Should a scene own a channel?** No (decided for this spec): scenes do not own channels, so a split party is run with the channels that exist and a draft lands in the channel the GM has open. Recommendation: revisit only if play shows GMs struggling to tell two groups apart.
+11. **Where does an assistant draft land?** In the channel the GM has open, never switching it. Recommendation: keep; a draft that suits another channel is one channel change away.
 
 ## Known gaps in the mockups
 
 - Pictures are generated placeholders, not real images.
 - Delve sites (spec 5) are not mocked.
 - Dark mode and the other three themes are not mocked.
-- Nothing persists; reloading resets all state. The player's join and character steps are a sketch of the flow, not the full character builder.
+- The map is a placeholder; its toolbar and labels (audit F8) are fixed in the spec for the map.
+- Nothing persists; reloading resets all state. The player's join and character steps are a sketch of the flow around today's character creation, not a second builder. Burn momentum, Ask the Oracle's odds and the Context sizes are sketches of today's rules and today's panel.
+- The keyboard is simulated by shrinking the screen to 390 by 508 (a 336px keyboard); it is not drawn. Real keyboards vary, so check the 6-line target on a device.
+- Dice are random. `?seed=N` on the address repeats them, which is how the shots show a weak hit that Burn momentum turns into a strong one. `?coop=1` on `#/gm` makes the GM also play a character.
