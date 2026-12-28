@@ -197,16 +197,20 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
 
   const selected = conversations.find((entry) => entry.id === selectedId);
 
-  const replyNotice = assistantReplyNotice ? (
+  const noticeElement = (notice: string): ReactNode => (
     <Typography
       variant={"caption"}
       display={"block"}
       color={"text.secondary"}
       sx={{ mb: 0.5 }}
     >
-      {assistantReplyNotice}
+      {notice}
     </Typography>
-  ) : null;
+  );
+
+  const replyNotice = assistantReplyNotice
+    ? noticeElement(assistantReplyNotice)
+    : null;
 
   // A saved reply's own notice (#977) is what it carries: present it
   // wins over the thread's notice, null included, so switching the
@@ -216,16 +220,9 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     if (message.assistantReplyNotice === undefined) {
       return replyNotice;
     }
-    return message.assistantReplyNotice ? (
-      <Typography
-        variant={"caption"}
-        display={"block"}
-        color={"text.secondary"}
-        sx={{ mb: 0.5 }}
-      >
-        {message.assistantReplyNotice}
-      </Typography>
-    ) : null;
+    return message.assistantReplyNotice
+      ? noticeElement(message.assistantReplyNotice)
+      : null;
   };
 
   const copyReply = (text: string): void => {
