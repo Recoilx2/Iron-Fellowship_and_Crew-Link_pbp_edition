@@ -1,17 +1,20 @@
 import { test, expect } from "./test";
-import type { Page } from "@playwright/test";
 import {
-  campaignUrl,
   createCampaignAs,
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
   resolveEnvFile,
-  signInAs,
   stackConfig,
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import {
+  askAssistant,
+  enableAutoApply,
+  openAssistantPanel,
+  savedProposals,
+} from "./gm-assistant-auto-apply-helpers";
 import {
   startFakeAssistantUpstream,
   type FakeAssistantUpstream,
@@ -157,95 +160,6 @@ test.describe("gm assistant auto-apply", () => {
     }
   });
 
-  /** Opens the assistant panel on a campaign. */
-  async function openAssistant(page: Page, id: string) {
-    await signInAs(page, config, gm, campaignUrl(id));
-    await expect(
-      page.getByRole("button", { name: "Assistant", exact: true })
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Assistant", exact: true }).click();
-    await expect(page.getByText("GM assistant")).toBeVisible();
-  }
-
-  /** Sets the GM's approval mode to auto-apply on the options screen. */
-  async function enableAutoApply(page: Page, id: string) {
-    await openAssistant(page, id);
-    await page.getByRole("tab", { name: "Options" }).click();
-    await page.getByRole("radio", { name: "Auto-apply" }).click();
-    // Wait until the mode lands on the GM's own settings row, so the
-    // reply that follows is marked by a server that can read it.
-    await expect
-      .poll(
-        async () => {
-          const { data, error } = await gm.client
-            .from("assistant_settings")
-            .select("approval_mode")
-            .eq("campaign_id", id);
-          if (error) throw error;
-          return ((data ?? [])[0] as { approval_mode?: string } | undefined)
-            ?.approval_mode;
-        },
-        { timeout: 15_000 }
-      )
-      .toBe("auto-apply");
-    // Back to the panel's own Chat tab (not the campaign screen's).
-    await page
-      .getByTestId("assistant-dock")
-      .getByRole("tab", { name: "Chat" })
-      .click();
-  }
-
-  /** Sends one message to the assistant. */
-  async function sendToAssistant(page: Page, message: string) {
-    await page.getByPlaceholder(/Ask the assistant/).fill(message);
-    await page.getByRole("button", { name: "Send to assistant" }).click();
-  }
-
-  /** The saved proposals on one campaign's conversations, as the GM reads them. */
-  async function savedProposals(id: string) {
-    const { data: conversations, error: conversationsError } =
-      await gm.client
-        .from("assistant_conversations")
-        .select("id")
-        .eq("campaign_id", id);
-    if (conversationsError) {
-      throw new Error(
-        `e2e: could not read conversations: ${conversationsError.message}`
-      );
-    }
-    const conversationIds = (conversations ?? []).map(
-      (row) => (row as { id: string }).id
-    );
-    if (conversationIds.length === 0) {
-      return [];
-    }
-    const { data: messages, error: messagesError } = await gm.client
-      .from("assistant_messages")
-      .select("id")
-      .in("conversation_id", conversationIds);
-    if (messagesError) {
-      throw new Error(`e2e: could not read messages: ${messagesError.message}`);
-    }
-    const messageIds = (messages ?? []).map((row) => (row as { id: string }).id);
-    if (messageIds.length === 0) {
-      return [];
-    }
-    const { data, error } = await gm.client
-      .from("assistant_proposals")
-      .select("kind,state,problem,proposal,applied_automatically")
-      .in("message_id", messageIds);
-    if (error) {
-      throw new Error(`e2e: could not read proposals: ${error.message}`);
-    }
-    return (data ?? []) as Array<{
-      kind: string;
-      state: string;
-      problem: string | null;
-      proposal: unknown;
-      applied_automatically: boolean;
-    }>;
-  }
-
   async function worldNpcCount(name: string): Promise<number> {
     const { data, error } = await gm.client
       .from("world_npcs")
@@ -300,9 +214,8 @@ test.describe("gm assistant auto-apply", () => {
       },
     ];
 
-    await enableAutoApply(page, campaignId);
-    await page.getByRole("button", { name: "New conversation" }).click();
-    await sendToAssistant(page, "propose an NPC and draft a post");
+    await enableAutoApply(page, config, gm, campaignId);
+    await askAssistant(page, "propose an NPC and draft a post");
 
     // The NPC card appears applied, and nobody clicked Apply: the card
     // says so, and there is no Apply button to click.
@@ -334,7 +247,7 @@ test.describe("gm assistant auto-apply", () => {
     await expect
       .poll(
         async () =>
-          (await savedProposals(campaignId)).filter(
+          (await savedProposals(gm, campaignId)).filter(
             (row) =>
               row.state === "applied" &&
               row.applied_automatically === true &&
@@ -354,7 +267,7 @@ test.describe("gm assistant auto-apply", () => {
       draftCard.getByRole("button", { name: "Send draft to composer" })
     ).toBeVisible();
     // Its saved row carries no auto mark: the server never marked it.
-    const draftRows = (await savedProposals(campaignId)).filter((row) =>
+    const draftRows = (await savedProposals(gm, campaignId)).filter((row) =>
       JSON.stringify(row.proposal).includes(draftText)
     );
     expect(draftRows).toHaveLength(1);
@@ -451,7 +364,7 @@ test.describe("gm assistant auto-apply", () => {
     expect(await worldNpcCount(pendingNpcName)).toBe(0);
 
     // Opening the assistant panel applies it, without a click.
-    await openAssistant(page, pendingCampaignId);
+    await openAssistantPanel(page, config, gm, pendingCampaignId);
     const card = page
       .getByRole("region", { name: "Assistant proposal" })
       .filter({ hasText: pendingNpcName });
@@ -463,7 +376,7 @@ test.describe("gm assistant auto-apply", () => {
     await expect
       .poll(
         async () =>
-          (await savedProposals(pendingCampaignId)).filter(
+          (await savedProposals(gm, pendingCampaignId)).filter(
             (row) =>
               row.state === "applied" &&
               row.applied_automatically === true &&
