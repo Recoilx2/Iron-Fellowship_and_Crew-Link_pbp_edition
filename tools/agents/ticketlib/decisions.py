@@ -146,8 +146,8 @@ def cmd_close(ctx, a):
 def close_open_pr(ctx, n: int, reason: str = "not-planned"):
     """A ticket closed as not planned or wontfix leaves no open PR behind: agents can't close a PR
     themselves, so this is the one route. A duplicate's PR may hold the work, so it stays open."""
-    prs = ctx.mirror_or_gh(lambda m: m.prs("open", limit=300),
-                           ["gh", "pr", "list", "--state", "open", "--limit", "300", "--json", "number,headRefName"])
+    prs = ctx.mirror_or_gh(lambda m: m.prs("open", limit=1000),
+                           ["gh", "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,headRefName"])
     for p in prs:
         if (p.get("headRefName") or "").startswith(f"ticket/{n}-"):
             if reason == "duplicate":
@@ -163,8 +163,8 @@ def open_tickets_under(ctx, branch: str | None, spec: int | None, fresh: bool = 
     """Numbers of open tickets under a spec: cut from its integration `branch`, `Part of` the spec,
     or among the `listed` entries of its Children section.
     `fresh` reads GitHub itself, for a check made right after this process closed tickets."""
-    args = ["gh", "issue", "list", "--state", "open", "--limit", "300", "--json", "number,body,labels,comments"]
-    issues = ctx.r.json(args) or [] if fresh else ctx.mirror_or_gh(lambda m: m.issues("open", limit=300), args)
+    args = ["gh", "issue", "list", "--state", "open", "--limit", "1000", "--json", "number,body,labels,comments"]
+    issues = ctx.r.json(args) or [] if fresh else ctx.mirror_or_gh(lambda m: m.issues("open", limit=1000), args)
     return sorted(i["number"] for i in issues if "spec" not in label_names(i["labels"])
                   and ((branch and ctx.spec_branch(i) == branch) or (spec and parent_of(i["body"]) == spec) or i["number"] in listed))
 
