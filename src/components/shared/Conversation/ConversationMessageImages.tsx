@@ -105,11 +105,12 @@ export function ConversationMessageImages(props: {
     if (reloadSeconds === undefined) {
       return;
     }
+    const reloadEverySeconds = reloadSeconds;
     let live = true;
 
     function resolve(path: string) {
       const key = keyFor(path);
-      if (freshCachedUrl(key, reloadSeconds, Date.now())) {
+      if (freshCachedUrl(key, reloadEverySeconds, Date.now())) {
         return;
       }
       loadUrl(path).then(
