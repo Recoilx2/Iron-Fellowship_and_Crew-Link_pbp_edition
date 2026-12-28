@@ -1,4 +1,4 @@
-import { Dialog } from "@mui/material";
+import type { ReactNode } from "react";
 import { OracleTableSimpleForm } from "./OracleTableSimpleForm";
 import type {
   OracleTableFormChoices,
@@ -8,6 +8,10 @@ import type {
 export interface OracleTableDialogProps {
   open: boolean;
   onClose: () => void;
+  /** The frame's title; defaults to "Edit <name>" or "Create Table". */
+  title?: string;
+  /** Shown first in the form, above every field (a ruleset's usage notice). */
+  notice?: ReactNode;
   /** The table being edited, or undefined to add a new one. */
   draft?: OracleTableFormDraft;
   /** The choices the pickers offer. */
@@ -16,17 +20,23 @@ export interface OracleTableDialogProps {
   onSave: (draft: OracleTableFormDraft) => Promise<void>;
 }
 
+/**
+ * The oracle table form in the shared form frame (#738): a centred dialog
+ * on desktop, full screen on a phone, Cancel and Save always in view. The
+ * form itself (#718) knows nothing about where the table is stored.
+ */
 export function OracleTableDialog(props: OracleTableDialogProps) {
-  const { open, onClose, draft, choices, onSave } = props;
+  const { open, onClose, title, notice, draft, choices, onSave } = props;
 
   return (
-    <Dialog open={open} onClose={onClose}>
-      <OracleTableSimpleForm
-        draft={draft}
-        choices={choices}
-        onSave={onSave}
-        onClose={onClose}
-      />
-    </Dialog>
+    <OracleTableSimpleForm
+      open={open}
+      title={title}
+      notice={notice}
+      draft={draft}
+      choices={choices}
+      onSave={onSave}
+      onClose={onClose}
+    />
   );
 }

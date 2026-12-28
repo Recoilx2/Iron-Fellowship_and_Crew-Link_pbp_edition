@@ -18,6 +18,12 @@ export interface RulesetContentTabsProps {
   onEditMove?: (move: Datasworn.Move) => void;
   /** Removes a move; given only for the creator. */
   onRemoveMove?: (move: Datasworn.Move) => void;
+  /** The creator adds an oracle table by hand (#738); the Oracle tables tab's main action. */
+  onAddOracleTable?: () => void;
+  /** Edits an oracle table by hand; given only for the creator. */
+  onEditOracleTable?: (table: Datasworn.OracleRollableTable) => void;
+  /** Removes an oracle table; given only for the creator. */
+  onRemoveOracleTable?: (table: Datasworn.OracleRollableTable) => void;
 }
 
 /**
@@ -27,10 +33,19 @@ export interface RulesetContentTabsProps {
  * page's own and read the rules store, which the page has loaded with
  * this ruleset; in reference mode nothing in them rolls or saves. For
  * the creator the Moves tab carries Add move, the page's main action
- * there, and each move row its Edit and Remove buttons (#737).
+ * there, and each move row its Edit and Remove buttons (#737); the
+ * Oracle tables tab likewise carries Add oracle table and each table
+ * row its Edit and Remove buttons (#738).
  */
 export function RulesetContentTabs(props: RulesetContentTabsProps) {
-  const { onAddMove, onEditMove, onRemoveMove } = props;
+  const {
+    onAddMove,
+    onEditMove,
+    onRemoveMove,
+    onAddOracleTable,
+    onEditOracleTable,
+    onRemoveOracleTable,
+  } = props;
   const idBase = useId();
   const [tab, setTab] = useState<TabKey>("moves");
 
@@ -118,7 +133,44 @@ export function RulesetContentTabs(props: RulesetContentTabsProps) {
             />
           </>
         )}
-        {tab === "oracles" && <OracleSection />}
+        {tab === "oracles" && (
+          <>
+            {onAddOracleTable ? (
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 2,
+                  px: 2,
+                  py: 1.5,
+                }}
+              >
+                <Box
+                  sx={(theme) => ({
+                    ...theme.typography.body2,
+                    color: "text.secondary",
+                  })}
+                >
+                  Oracle tables you can change
+                </Box>
+                <Button
+                  variant={"contained"}
+                  color={"primary"}
+                  startIcon={<AddIcon />}
+                  onClick={onAddOracleTable}
+                  sx={{ minHeight: 44, flexShrink: 0 }}
+                >
+                  Add oracle table
+                </Button>
+              </Box>
+            ) : null}
+            <OracleSection
+              onEditOracleTable={onEditOracleTable}
+              onRemoveOracleTable={onRemoveOracleTable}
+            />
+          </>
+        )}
         {tab === "assets" && <RulesetAssets />}
       </Box>
     </RulesetPanel>

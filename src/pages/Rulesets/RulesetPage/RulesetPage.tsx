@@ -70,6 +70,7 @@ import {
 } from "pages/Rulesets/routes";
 import { BASE_ROUTES, basePaths } from "routes";
 import { MoveDialog } from "pages/Homebrew/HomebrewEditorPage/MovesSection/MoveDialog/MoveDialog";
+import { OracleTableDialog } from "pages/Homebrew/HomebrewEditorPage/OracleSection/Sections/OracleTablesSection/OracleTableDialog";
 import { RemoveConfirmation } from "components/shared/RemoveConfirmation";
 import {
   buildRulesetMoveChoices,
@@ -78,6 +79,13 @@ import {
   rulesetMoveRemoveChange,
   rulesetMoveToDraft,
 } from "./rulesetMoveAdapter";
+import {
+  buildRulesetOracleTableChoices,
+  findRulesetOracleTable,
+  makeRulesetOracleTableSaveCallback,
+  rulesetOracleTableRemoveChange,
+  rulesetOracleTableToDraft,
+} from "./rulesetOracleTableAdapter";
 import { RulesetPageIdContext } from "./RulesetPageContext";
 import { RulesetContentTabs } from "./RulesetContentTabs";
 import { RulesetTermsPanel } from "./RulesetTermsPanel";
@@ -240,6 +248,24 @@ function RulesetPageBody(props: { rulesetId: string }) {
   const [moveRemoveError, setMoveRemoveError] = useState<string | undefined>();
   const moveChoices = useMemo(
     () => (snapshot ? buildRulesetMoveChoices(snapshot.content) : null),
+    [snapshot],
+  );
+  // Oracle tables by hand (#738): the form (adding, or editing one
+  // table) and the shared remove confirmation, with who uses the
+  // ruleset read fresh for the confirmation.
+  const [oracleForm, setOracleForm] = useState<
+    { kind: "add" } | { kind: "edit"; tableId: string } | null
+  >(null);
+  const [oracleRemove, setOracleRemove] = useState<{
+    table: Datasworn.OracleRollableTable;
+    usage: UsageLists | null;
+    /** Whether the fresh usage read has settled (answered or failed). */
+    usageReady: boolean;
+  } | null>(null);
+  const [oracleRemoveBusy, setOracleRemoveBusy] = useState(false);
+  const [oracleRemoveError, setOracleRemoveError] = useState<string | undefined>();
+  const oracleChoices = useMemo(
+    () => (snapshot ? buildRulesetOracleTableChoices(snapshot.content) : null),
     [snapshot],
   );
 
@@ -514,6 +540,69 @@ function RulesetPageBody(props: { rulesetId: string }) {
     }
   };
 
+  // Oracle tables by hand (#738) land through the ruleset change module
+  // and then take the same path a move or an Undo takes
+  // (`handleUndoApplied` above).
+  const startRemoveOracleTable = (table: Datasworn.OracleRollableTable) => {
+    setOracleRemoveError(undefined);
+    setOracleRemove({ table, usage: null, usageReady: false });
+    // Read where the ruleset is used now, not when the page loaded, so
+    // the confirmation names the campaigns and characters it affects.
+    // Until the read settles (answered or failed) the confirmation
+    // cannot be confirmed: nobody removes a table before they have read
+    // who it leaves.
+    getRulesetUsage({ rulesetId })
+      .then((fresh) => {
+        setOracleRemove((previous) =>
+          previous && previous.table._id === table._id
+            ? { ...previous, usage: fresh, usageReady: true }
+            : previous,
+        );
+      })
+      .catch((e) => {
+        logError("RulesetPage", e);
+        setOracleRemove((previous) =>
+          previous && previous.table._id === table._id
+            ? { ...previous, usageReady: true }
+            : previous,
+        );
+      });
+  };
+
+  const confirmRemoveOracleTable = async () => {
+    if (!snapshot || !oracleRemove || oracleRemoveBusy) {
+      return;
+    }
+    setOracleRemoveError(undefined);
+    const built = rulesetOracleTableRemoveChange(
+      snapshot.content,
+      oracleRemove.table._id,
+    );
+    if ("refused" in built) {
+      setOracleRemoveError(built.refused);
+      return;
+    }
+    setOracleRemoveBusy(true);
+    try {
+      const outcome = await applyRulesetChange(snapshot, built.change, {
+        rulesetId,
+        refresh: refreshSnapshot,
+      });
+      if ("refused" in outcome) {
+        setOracleRemoveError(outcome.refused);
+        return;
+      }
+      setOracleRemove(null);
+      handleUndoApplied(outcome.snapshot);
+    } catch (e) {
+      setOracleRemoveError(
+        `Could not remove this oracle table. (ref: ${shownReference(e)})`,
+      );
+    } finally {
+      setOracleRemoveBusy(false);
+    }
+  };
+
   // Import over (#761): the file goes down the picker's own path whether
   // picked or dropped, and replaces this ruleset's content.
   const handleImportFile = async (file: File) => {
@@ -649,7 +738,11 @@ function RulesetPageBody(props: { rulesetId: string }) {
     moveForm?.kind === "edit" && snapshot
       ? findRulesetMove(snapshot.content, moveForm.moveId)
       : null;
-  const moveUsageNotice = usage ? (
+  const editingOracleTable =
+    oracleForm?.kind === "edit" && snapshot
+      ? findRulesetOracleTable(snapshot.content, oracleForm.tableId)
+      : null;
+  const usageNotice = usage ? (
     <RulesetUsageNotice
       campaignCount={campaignCount(usage)}
       campaignNames={usage.campaigns.named.map((c) => c.name)}
@@ -660,6 +753,12 @@ function RulesetPageBody(props: { rulesetId: string }) {
     ? moveRemove.usage &&
       isUsed(moveRemove.usage)
       ? `${moveRemove.move.name} leaves their games. Past rolls keep their text.`
+      : "Past rolls keep their text."
+    : "";
+  const oracleRemoveConsequence = oracleRemove
+    ? oracleRemove.usage &&
+      isUsed(oracleRemove.usage)
+      ? `${oracleRemove.table.name} leaves their games. Past rolls keep their text.`
       : "Past rolls keep their text."
     : "";
 
@@ -859,6 +958,20 @@ function RulesetPageBody(props: { rulesetId: string }) {
                 onRemoveMove={
                   isCreator && snapshot ? startRemoveMove : undefined
                 }
+                onAddOracleTable={
+                  isCreator && snapshot
+                    ? () => setOracleForm({ kind: "add" })
+                    : undefined
+                }
+                onEditOracleTable={
+                  isCreator && snapshot
+                    ? (table) =>
+                        setOracleForm({ kind: "edit", tableId: table._id })
+                    : undefined
+                }
+                onRemoveOracleTable={
+                  isCreator && snapshot ? startRemoveOracleTable : undefined
+                }
               />
               <RulesetTermsPanel />
               <RulesetSettingsPanel />
@@ -991,7 +1104,7 @@ function RulesetPageBody(props: { rulesetId: string }) {
             <MoveDialog
               open
               title={moveForm.kind === "add" ? "Add move" : undefined}
-              notice={moveUsageNotice}
+              notice={usageNotice}
               draft={
                 moveForm.kind === "edit" && editingMove
                   ? rulesetMoveToDraft(editingMove.move)
@@ -1019,6 +1132,40 @@ function RulesetPageBody(props: { rulesetId: string }) {
               error={moveRemoveError}
               onConfirm={() => void confirmRemoveMove()}
               onCancel={() => setMoveRemove(null)}
+            />
+          )}
+          {isCreator && snapshot && oracleChoices && oracleForm && (
+            <OracleTableDialog
+              open
+              title={oracleForm.kind === "add" ? "Add oracle table" : undefined}
+              notice={usageNotice}
+              draft={
+                oracleForm.kind === "edit" && editingOracleTable
+                  ? rulesetOracleTableToDraft(editingOracleTable.table)
+                  : undefined
+              }
+              choices={oracleChoices}
+              onSave={makeRulesetOracleTableSaveCallback({
+                snapshot,
+                rulesetId,
+                refresh: refreshSnapshot,
+                existingTableId:
+                  oracleForm.kind === "edit" ? oracleForm.tableId : undefined,
+                onApplied: handleUndoApplied,
+              })}
+              onClose={() => setOracleForm(null)}
+            />
+          )}
+          {oracleRemove && (
+            <RemoveConfirmation
+              open
+              itemName={oracleRemove.table.name}
+              usage={oracleRemove.usage}
+              consequence={oracleRemoveConsequence}
+              busy={oracleRemoveBusy || !oracleRemove.usageReady}
+              error={oracleRemoveError}
+              onConfirm={() => void confirmRemoveOracleTable()}
+              onCancel={() => setOracleRemove(null)}
             />
           )}
         </PageContent>

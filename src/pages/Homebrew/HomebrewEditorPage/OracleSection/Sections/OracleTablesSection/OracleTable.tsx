@@ -37,6 +37,10 @@ export interface OracleTableProps {
 export function OracleTable(props: OracleTableProps) {
   const { control, disabled, touchedFields, errors, register, watch } = props;
 
+  const dice = watch("dice") ?? "";
+  const diceMatch = /^1d(\d+)$/.exec(dice.trim());
+  const faces = diceMatch ? Number(diceMatch[1]) : 100;
+
   const { fields, append, remove } = useFieldArray({
     control,
     name: "columnValues",
@@ -47,29 +51,33 @@ export function OracleTable(props: OracleTableProps) {
           0
         );
 
-        if (total !== 100) {
-          return "Total roll chance must sum to 100%";
+        if (total !== faces) {
+          return `Total roll chance must sum to ${faces}`;
         }
       },
     },
   });
 
   return (
-    <TableContainer component={Paper} variant={"outlined"}>
+    <TableContainer
+      component={Paper}
+      variant={"outlined"}
+      sx={{ maxWidth: "100%" }}
+    >
       {errors.columnValues?.root?.message && (
         <Alert severity="error">{errors.columnValues.root.message}</Alert>
       )}
-      <Table size={"small"}>
+      <Table size={"small"} sx={{ tableLayout: "fixed" }}>
         <TableHead>
           <TableRow>
-            <TableCell>
-              Chance (%)
+            <TableCell sx={{ width: "30%" }}>
+              Chance
               <Typography
                 component={"div"}
                 variant={"caption"}
                 color={"textSecondary"}
               >
-                Must sum to 100
+                Must sum to {faces}
               </Typography>
             </TableCell>
             <TableCell>Result</TableCell>
@@ -165,6 +173,7 @@ export function OracleTable(props: OracleTableProps) {
                 <IconButton
                   aria-label={`Delete Row ${index + 1}`}
                   onClick={() => remove(index)}
+                  sx={{ minWidth: 44, minHeight: 44 }}
                 >
                   <DeleteIcon />
                 </IconButton>
@@ -180,6 +189,7 @@ export function OracleTable(props: OracleTableProps) {
             <TableCell>
               <Button
                 color={"inherit"}
+                sx={{ minHeight: 44 }}
                 onClick={() => append({ rollChance: 0, result: "" })}
               >
                 Add Row
