@@ -71,8 +71,8 @@ def full_comment_issues(ctx, issues: list[dict], by_n: dict | None = None) -> li
 
 def load_issues(ctx) -> tuple[list[dict], dict]:
     """Every open issue, by number, with the comments that decide a job in full; and the same rows by number."""
-    issues = sorted(ctx.mirror_or_gh(lambda m: m.issues("open", limit=300),
-                                     ["gh", "issue", "list", "--state", "open", "--limit", "300", "--json",
+    issues = sorted(ctx.mirror_or_gh(lambda m: m.issues("open", limit=1000),
+                                     ["gh", "issue", "list", "--state", "open", "--limit", "1000", "--json",
                                       "number,title,body,labels,comments,state,createdAt"]),
                     key=lambda i: i["number"])
     by_n = {i["number"]: i for i in issues}
@@ -82,8 +82,8 @@ def load_issues(ctx) -> tuple[list[dict], dict]:
 
 
 def load_prs(ctx) -> list[dict]:
-    return sorted(ctx.mirror_or_gh(lambda m: m.prs("open", limit=300),
-                                   ["gh", "pr", "list", "--state", "open", "--limit", "300", "--json",
+    return sorted(ctx.mirror_or_gh(lambda m: m.prs("open", limit=1000),
+                                   ["gh", "pr", "list", "--state", "open", "--limit", "1000", "--json",
                                     "number,title,body,comments,headRefName,headRefOid,baseRefName,state,createdAt"]),
                   key=lambda p: p["number"])
 
