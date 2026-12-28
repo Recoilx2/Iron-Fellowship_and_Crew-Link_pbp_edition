@@ -15,6 +15,7 @@ import {
   type RulesetContent,
   type RulesetSettings,
 } from "../../../../supabase/functions/shared/rulesetChanges";
+import { formatRangeText } from "../../../../supabase/functions/shared/playsetProposals";
 import { asRecord } from "./asRecord";
 import { KIND_LABELS } from "./changeKindLabels";
 import { formatValue, textOf } from "./previewText";
@@ -138,7 +139,7 @@ function ObjectPreview(props: {
           const roll = asRecord(row.roll);
           const range =
             typeof roll?.min === "number" && typeof roll?.max === "number"
-              ? `${roll.min}–${roll.max}`
+              ? formatRangeText(roll.min, roll.max)
               : undefined;
           const parts = [textOf(row.text), textOf(row.text2), textOf(row.text3)]
             .filter((part): part is string => part !== undefined);
@@ -204,7 +205,7 @@ function ObjectPreview(props: {
   if (kind === "meter") {
     const range =
       typeof object.min === "number" && typeof object.max === "number"
-        ? `${object.min}–${object.max}`
+        ? formatRangeText(object.min, object.max)
         : undefined;
     return (
       <Stack spacing={0.75}>

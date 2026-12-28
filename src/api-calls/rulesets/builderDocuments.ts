@@ -60,9 +60,6 @@ export function playsetBuilderDocumentPath(
   return `${uid}/${playsetDocumentFolder(playsetId)}/${filename}`;
 }
 
-/** True when the filename names a PNG, JPEG or WebP image (#377). */
-export const isBuilderImageFilename = isImageDocumentId;
-
 /**
  * Refuses files that are not Markdown, plain text or PDF -- or, when
  * `allowImages` is set (the builder for a playset, #377), not a PNG,
@@ -80,7 +77,7 @@ export function validateBuilderDocumentFile(
   const allowImages = options?.allowImages ?? false;
   const isDocument =
     name.endsWith(".md") || name.endsWith(".txt") || name.endsWith(".pdf");
-  const isImage = isBuilderImageFilename(name);
+  const isImage = isImageDocumentId(name);
   if (!isDocument && !(allowImages && isImage)) {
     return allowImages
       ? BUILDER_PLAYSET_DOCUMENT_TYPE_MESSAGE
@@ -274,7 +271,7 @@ export async function uploadPlaysetBuilderDocument(
     throw new Error(refusal);
   }
   const folderSegment = playsetDocumentFolder(playsetId);
-  if (isBuilderImageFilename(file.name)) {
+  if (isImageDocumentId(file.name)) {
     return uploadBuilderImageToFolder(uid, folderSegment, file);
   }
   const text = await builderDocumentFileText(file);
