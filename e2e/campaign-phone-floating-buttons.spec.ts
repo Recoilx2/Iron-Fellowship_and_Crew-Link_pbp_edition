@@ -60,15 +60,14 @@ test.describe("campaign phone floating buttons", () => {
       page.getByRole("heading", { name: campaignName })
     ).toBeVisible();
 
-    // Scoped to #main-content, where PageContent renders the FABs:
-    // the sidebar's tab panel carries its own Oracles button, so an
-    // unscoped Oracles locator resolves to two elements.
+    // Scoped to #main-content, where PageContent renders the FABs.
+    // The sidebar (also inside #main-content) carries its own Oracles
+    // button, but that one has no aria-label — its accessible name
+    // comes from its text — while the FAB carries aria-label
+    // "Oracles", so locating by label picks the FAB alone.
     const main = page.locator("#main-content");
     const moves = main.getByRole("button", { name: "Moves", exact: true });
-    const oracles = main.getByRole("button", {
-      name: "Oracles",
-      exact: true,
-    });
+    const oracles = main.getByLabel("Oracles", { exact: true });
     await expect(moves).toBeVisible();
     await expect(oracles).toBeVisible();
 
