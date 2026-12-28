@@ -145,15 +145,10 @@ async function flush() {
 
 /** Drops these files on the panel's composer, as the browser would. */
 function dropFiles(view: HTMLDivElement, files: File[]): void {
-  const drop = new Event("drop", { bubbles: true }) as Event & {
-    dataTransfer?: unknown;
-  };
-  Object.defineProperty(drop, "dataTransfer", {
-    value: { files, types: ["Files"] },
-  });
-  act(() => {
-    view.querySelector("textarea")?.dispatchEvent(drop);
-  });
+  const composer = view.querySelector("textarea");
+  if (composer) {
+    dropFilesOn(composer, files);
+  }
 }
 
 /** Drops these files on one element of the conversation, as the browser would. */
@@ -315,6 +310,18 @@ describe("GM assistant panel images", () => {
     if (!messageArea) {
       throw new Error("no message area");
     }
+    // A real browser refuses the drop unless dragover is prevented, so the
+    // conversation must accept the drag before the drop lands.
+    const dragOver = new Event("dragover", { bubbles: true, cancelable: true }) as Event & {
+      dataTransfer?: unknown;
+    };
+    Object.defineProperty(dragOver, "dataTransfer", {
+      value: { files: [], types: ["Files"] },
+    });
+    act(() => {
+      messageArea.dispatchEvent(dragOver);
+    });
+    expect(dragOver.defaultPrevented).toBe(true);
     dropFilesOn(messageArea, [imageFile("dropped.png")]);
     await flush();
 

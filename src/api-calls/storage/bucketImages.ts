@@ -1,18 +1,25 @@
-import { getSupabaseClient } from "config/supabase.config";
 import {
   MAX_CHAT_IMAGE_BYTES,
   MAX_CHAT_IMAGE_LABEL,
   validateChatImageFile,
 } from "api-calls/chat/chatImageLimits";
 import { shrinkImageFile } from "api-calls/storage/shrinkImage";
+import {
+  getStoredImageUrl,
+  removeStoredImage,
+  storedImagePath,
+  uploadStoredImage,
+} from "api-calls/storage/storedImageStorage";
 
 /**
- * The one image upload, removal and load path for the private buckets that
- * hold message attachments (ticket #991): the chat's `chat-images` bucket
- * and the GM assistant's `assistant-images` bucket differ only in their
- * name, their two path folders and their access rules, so the handling
- * lives once, here. Each surface keeps a thin adapter naming its bucket
- * and folders (`chatImages.ts`, `assistantImages.ts`).
+ * The chat-limits upload, removal and load path for the private buckets
+ * that hold message attachments (ticket #991): the chat's `chat-images`
+ * bucket and the GM assistant's `assistant-images` bucket differ only in
+ * their name, their two path folders and their access rules, so the
+ * handling lives once, here. Each surface keeps a thin adapter naming its
+ * bucket and folders (`chatImages.ts`, `assistantImages.ts`). The storage
+ * shell underneath (path, upload, removal, download) is the shared one in
+ * storedImageStorage.ts, which the item and portrait images use too.
  *
  * The selection rules and the size cap are the chat image limits, so the
  * browser and every bucket refuse the same files; large images are shrunk
@@ -26,7 +33,7 @@ export function bucketImageFilePath(
   secondFolder: string,
   filename: string
 ): string {
-  return `${firstFolder}/${secondFolder}/${filename}`;
+  return storedImagePath(firstFolder, secondFolder, filename);
 }
 
 /**
@@ -51,12 +58,7 @@ export async function uploadBucketImage(
     );
   }
   const path = bucketImageFilePath(folders[0], folders[1], shrunk.name);
-  const { error } = await getSupabaseClient()
-    .storage.from(bucket)
-    .upload(path, shrunk, { upsert: true, contentType: shrunk.type });
-  if (error) {
-    throw error;
-  }
+  await uploadStoredImage(bucket, path, shrunk);
   return path;
 }
 
@@ -65,12 +67,7 @@ export async function removeBucketImage(
   bucket: string,
   path: string
 ): Promise<void> {
-  const { error } = await getSupabaseClient()
-    .storage.from(bucket)
-    .remove([path]);
-  if (error) {
-    throw error;
-  }
+  return removeStoredImage(bucket, path);
 }
 
 /**
@@ -83,11 +80,5 @@ export async function getBucketImageUrl(
   path: string,
   failureMessage: string
 ): Promise<string> {
-  const { data, error } = await getSupabaseClient()
-    .storage.from(bucket)
-    .download(path);
-  if (error || !data) {
-    throw error ?? new Error(failureMessage);
-  }
-  return URL.createObjectURL(data);
+  return getStoredImageUrl(bucket, path, failureMessage);
 }

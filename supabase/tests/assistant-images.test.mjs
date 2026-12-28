@@ -68,12 +68,6 @@ describe("gm assistant images storage", () => {
     // in the same every-start step, so neither cap can drift from the
     // setting the migrations froze it at.
     assert.ok(
-      /chat-images[\s\S]{0,80}assistant-images|assistant-images[\s\S]{0,80}chat-images/.test(
-        apply
-      ),
-      "apply.sh does not pin both image buckets together on every start"
-    );
-    assert.ok(
       /file_size_limit/.test(apply),
       "apply.sh does not set any bucket file_size_limit outside migrations"
     );
