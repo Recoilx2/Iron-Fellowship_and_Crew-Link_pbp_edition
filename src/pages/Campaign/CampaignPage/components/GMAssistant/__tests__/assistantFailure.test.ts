@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AssistantRequestError } from "api-calls/assistant/gmAssistantClient";
 import { createApiFunction } from "api-calls/createApiFunction";
 import { referenceFor, toAssistantFailure } from "../assistantFailure";
+import { GM_ASSISTANT_PICK_VISION_MODEL_MESSAGE } from "../../../../../../../supabase/functions/gm-assistant/protocol";
 
 vi.mock("config/supabase.config", () => ({ getSupabaseClient: vi.fn() }));
 
@@ -21,7 +22,20 @@ describe("toAssistantFailure", () => {
     ["CONVERSATION_NOT_FOUND", "That conversation wasn't found."],
     ["UPSTREAM_ERROR", "The assistant request failed."],
     ["PAYLOAD_TOO_LARGE", "That request was too large."],
+    // Images with no model set up to see them (#414): the shared wire text
+    // that asks the GM to pick one in the options screen.
+    [
+      "VISION_MODEL_REQUIRED",
+      GM_ASSISTANT_PICK_VISION_MODEL_MESSAGE,
+    ],
   ];
+
+  it("asks the GM to pick a vision model when images had no model to go to", () => {
+    expect(GM_ASSISTANT_PICK_VISION_MODEL_MESSAGE).toMatch(
+      /pick a vision model/i
+    );
+    expect(GM_ASSISTANT_PICK_VISION_MODEL_MESSAGE).toMatch(/options/i);
+  });
 
   it.each(fixed)("maps %s to its fixed text", (code, text) => {
     const failure = toAssistantFailure(

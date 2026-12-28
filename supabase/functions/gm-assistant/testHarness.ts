@@ -83,9 +83,48 @@ export interface Recorded {
 }
 
 export interface ModelCall {
-  messages: Array<{ role: string; content: string; tool_call_id?: string }>;
+  /** The model id the request named (#414: which model an image went to). */
+  model?: string;
+  /**
+   * One message as the model received it. `content` is the plain string a
+   * text turn sends, or the parts an image turn sends (#414): read it with
+   * `textOf` and `imageUrlsOf` rather than casting it.
+   */
+  messages: Array<{ role: string; content: unknown; tool_call_id?: string }>;
   tools?: Array<{ function: { name: string; description: string } }>;
 }
+
+/** The text of a message's content, plain or split into parts (#414). */
+export function textOf(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter(
+      (part): part is { type: string; text?: unknown } =>
+        !!part && typeof part === "object" && part.type === "text",
+    )
+    .map((part) => (typeof part.text === "string" ? part.text : ""))
+    .join("");
+}
+
+/** The image data URLs a message's content parts carry (#414), in order. */
+export function imageUrlsOf(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((part) => {
+    if (!part || typeof part !== "object" || part.type !== "image_url") {
+      return [];
+    }
+    const url = (part as { image_url?: { url?: unknown } }).image_url?.url;
+    return typeof url === "string" ? [url] : [];
+  });
+}
+
+/**
+ * The bytes the fake storage answers with for a stored assistant image
+ * (#414): four bytes standing in for a PNG, so a test can check the data
+ * URL the model would receive without carrying a real picture.
+ */
+export const FAKE_IMAGE_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
 export function makeFake(options: {
   tables?: Record<string, Row[]>;
@@ -144,6 +183,16 @@ export function makeFake(options: {
     if (url.endsWith("/models")) {
       return Response.json({
         data: options.models ?? [{ id: "test-chat-model", context_length: 4096 }],
+      });
+    }
+    // Stored assistant images (#414) are read through the storage API with
+    // the caller's own JWT; the fake answers the same bytes for any path the
+    // function asks for, so the request and its headers are what a test
+    // checks.
+    if (url.includes("/storage/v1/object/")) {
+      return new Response(FAKE_IMAGE_BYTES, {
+        status: 200,
+        headers: { "Content-Type": "image/png" },
       });
     }
     if (url.endsWith("/chat/completions")) {
@@ -220,7 +269,9 @@ export function replyText(sse: string): string {
 }
 
 export function toolResultsOf(modelCall: ModelCall): string[] {
-  return modelCall.messages.filter((message) => message.role === "tool").map((message) => message.content);
+  return modelCall.messages
+    .filter((message) => message.role === "tool")
+    .map((message) => textOf(message.content));
 }
 
 export async function runChat(
