@@ -654,6 +654,47 @@ describe("builder probe preflight (#704)", () => {
     expect(realFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("fails naming the endpoint when it is not a valid URL, without calling it (#987)", async () => {
+    const realFetch = vi.fn(async () => new Response("unreachable"));
+
+    await expect(
+      runPreflight({
+        env: { ...standInSettings, endpoint: "not a url" },
+        realFetch,
+      }),
+    ).rejects.toThrow(/GM_ASSISTANT_ENDPOINT is not a valid URL/);
+    expect(realFetch).not.toHaveBeenCalled();
+  });
+
+  it("fails naming the status when the stand-in answers a non-429 error (#987)", async () => {
+    const realFetch = vi.fn(
+      async () => new Response("boom", { status: 500 }),
+    );
+
+    await expect(
+      runPreflight({ env: standInSettings, realFetch }),
+    ).rejects.toThrow(
+      /stand-in\.test answered status 500 for model stand-in-model/,
+    );
+    expect(realFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails naming the call when the fetch throws, without leaking the key (#987)", async () => {
+    const realFetch = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+
+    let message = "";
+    try {
+      await runPreflight({ env: standInSettings, realFetch });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toMatch(/the call to stand-in\.test failed \(TypeError\)/);
+    expect(message).not.toContain("stand-in-key");
+    expect(realFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("passes when the stand-in answers, reporting the host and model name and never the key", async () => {
     // The preflight never reads the paid switch: the same call passes
     // with PAID_RUN set, still against the injected stand-in.
