@@ -21,6 +21,21 @@ import {
  */
 
 test.describe("ruleset copy and builder", () => {
+  // Opening the builder loads its model list, which the pristine stack
+  // answers 503 (no model server is configured there); the browser logs
+  // the failed resource while the builder areas under test open fine.
+  // Declared here, for this spec only (#986).
+  test.use({
+    allowedConsoleStatuses: {
+      statuses: [
+        {
+          status: 503,
+          reason:
+            "opening the builder loads its model list, which the pristine stack answers 503 (no model server is configured there); the browser logs the failed resource while the builder areas under test open fine",
+        },
+      ],
+    },
+  });
   let config: StackConfig;
   let gm: E2EPerson;
   let otherPerson: E2EPerson;

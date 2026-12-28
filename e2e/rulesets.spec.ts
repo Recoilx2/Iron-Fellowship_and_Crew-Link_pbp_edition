@@ -24,6 +24,20 @@ import {
  */
 
 test.describe("rulesets page", () => {
+  // Deleting an in-use ruleset is refused 409, which is what this spec
+  // asserts; the browser logs that refused request. Declared here, for
+  // this spec only (#986).
+  test.use({
+    allowedConsoleStatuses: {
+      statuses: [
+        {
+          status: 409,
+          reason:
+            "this spec clicks Delete on an in-use ruleset and asserts the refusal the server answers 409; the browser logs that refused request",
+        },
+      ],
+    },
+  });
   let config: StackConfig;
   let gm: E2EPerson;
   let otherPerson: E2EPerson;

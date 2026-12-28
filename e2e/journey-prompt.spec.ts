@@ -46,6 +46,21 @@ const MOVE_TEXT =
 const HERO_NAME = "E2E Journey Hero";
 
 test.describe("journey prompt on the party token", () => {
+  // A player's side of these campaign screens reads an NPC's notes with
+  // the GM-held part refused 403 while the map and channel under test
+  // read fine; the browser logs the refused request. Declared here, for
+  // this spec only (#986).
+  test.use({
+    allowedConsoleStatuses: {
+      statuses: [
+        {
+          status: 403,
+          reason:
+            "a player's side of these campaign screens reads an NPC's notes with the GM-held part refused 403 while the map and channel under test read fine; the browser logs the refused request",
+        },
+      ],
+    },
+  });
   let config: StackConfig;
   let gm: E2EPerson;
   let player: E2EPerson;
