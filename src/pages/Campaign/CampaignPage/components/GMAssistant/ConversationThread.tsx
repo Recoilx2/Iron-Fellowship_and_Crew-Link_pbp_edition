@@ -106,21 +106,29 @@ export function ConversationThread(props: {  campaignId: string;
   endpointHost: string | null;
   onTokenEstimate?: (tokens: number) => void;
   /**
-   * Whether the current model takes tools (#410). False means the
-   * server offers this turn no tools — the v1 fallback — so the reply
-   * streaming now starts with the notice that this model can't look
+   * Whether the chat model takes tools (#410). False means the server
+   * offers a text turn no tools — the v1 fallback — so a reply
+   * streaming to one starts with the notice that this model can't look
    * things up or propose changes. Saved replies carry their own mark
    * (#977) and keep their own notice; this still answers for a reply
    * saved before that record existed.
    */
-  modelTakesTools?: boolean;
+  chatModelTakesTools?: boolean;
+  /**
+   * Whether the vision model takes tools (#994): an image turn is
+   * served by it, not the chat model, so its streaming reply starts
+   * with the notice when this is false. Absent when no vision model is
+   * picked (or the list never says), keeping the chat model's answer.
+   */
+  visionModelTakesTools?: boolean;
 }) {
   const {
     campaignId,
     currentModel,
     endpointHost,
     onTokenEstimate,
-    modelTakesTools = true,
+    chatModelTakesTools = true,
+    visionModelTakesTools,
   } = props;
   const [conversations, setConversations] = useState<
     AssistantConversationWithId[]
@@ -155,6 +163,11 @@ export function ConversationThread(props: {  campaignId: string;
   const [pendingImages, setPendingImages] = useState<AssistantPendingImage[]>(
     []
   );
+  // Whether the send now streaming carried images (#994): captured at
+  // send, so the streaming reply's no-tools notice follows the vision
+  // model that serves an image turn even though the attachments are
+  // released once the send settles.
+  const [streamCarriesImages, setStreamCarriesImages] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
   const cancelledImageKeys = useRef<Set<string>>(new Set());
   const pendingImagesRef = useRef<AssistantPendingImage[]>([]);
@@ -657,9 +670,17 @@ export function ConversationThread(props: {  campaignId: string;
   // The words a reply from a model offered no tools starts with
   // (#410), unchanged (#977): a saved reply carries it, or carries
   // null, from the mark the server saved beside it — the model that
-  // wrote it, not the model chosen now.
+  // wrote it, not the model chosen now. The reply streaming now
+  // follows the model serving this send (#994): the vision model when
+  // the send carried images, the chat model otherwise. Captured at
+  // send, it holds while the reply streams and leaves the chat answer
+  // to a saved reply with no mark of its own once streaming ends.
   const NO_TOOLS_NOTICE =
     "This model can't look things up or propose changes.";
+  const streamingModelTakesTools =
+    stream.streamingText !== null && streamCarriesImages
+      ? (visionModelTakesTools ?? chatModelTakesTools)
+      : chatModelTakesTools;
   const threadMessages: Array<
     AssistantMessageWithId & { assistantReplyNotice?: string | null }
   > = messages.map((message) =>
@@ -687,7 +708,14 @@ export function ConversationThread(props: {  campaignId: string;
       streamingText={stream.streamingText}
       failure={stream.failure}
       onDismissFailure={stream.clearFailure}
-      onSend={() => void stream.send()}
+      onSend={() => {
+        // The images this send carries decide which model serves it
+        // (#994), exactly the paths the stream hook attaches below.
+        setStreamCarriesImages(
+          pendingImages.some((image) => image.path)
+        );
+        void stream.send();
+      }}
       onStop={stream.stop}
       sendLabel={"Send to assistant"}
       inputPlaceholder={
@@ -703,7 +731,7 @@ export function ConversationThread(props: {  campaignId: string;
       renderAssistantActions={renderAssistantActions}
       renderMessageExtra={renderMessageExtra}
       assistantReplyNotice={
-        modelTakesTools ? undefined : NO_TOOLS_NOTICE
+        streamingModelTakesTools ? undefined : NO_TOOLS_NOTICE
       }
       images={{
         pending: pendingImages,

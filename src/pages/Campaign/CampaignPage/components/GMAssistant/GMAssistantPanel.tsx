@@ -253,6 +253,7 @@ export function GMAssistantPanel(props: {
             models={models}
             failure={failure}
             currentModel={currentModel}
+            visionModel={settings?.visionModel ?? null}
             endpointHost={endpointHost}
             onTokenEstimate={setConversationTokens}
             onRetry={() => {

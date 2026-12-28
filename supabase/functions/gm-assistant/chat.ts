@@ -13,6 +13,7 @@
  * not mark as taking images (#414).
  */
 import {
+  ASSISTANT_IMAGES_BUCKET,
   GM_ASSISTANT_CHAT_PATH,
   GM_ASSISTANT_MAX_MODEL_CALLS,
   GM_ASSISTANT_MAX_MESSAGE_IMAGES,
@@ -68,7 +69,7 @@ import {
   type BuiltAssistantContext,
 } from "./context.ts";
 import type { GmAssistantHandlerOptions } from "./handlerOptions.ts";
-import { loadMessageImageDataUrls } from "./messageImages.ts";
+import { loadStoredImageDataUrls } from "../_shared/ai/storedFiles.ts";
 
 const DEFAULT_HEARTBEAT_MS = 3000;
 
@@ -180,10 +181,13 @@ function isOwnMessageImagePath(
 
 /**
  * The model the GM picked for images (#411's options screen, #414), read
- * with the caller's own JWT from their own settings row: null when they
- * have picked none, which reads as "ask them to pick one" rather than as a
- * failure. This only reads the row; whether the model may be used at all
- * (allowed, and marked as taking images) is the chat path's check.
+ * with the caller's own JWT from their own settings row: `model: null`
+ * when they have picked none, which reads as "ask them to pick one". A
+ * failed read (`ok: false`) is a failure of this turn instead (#994) —
+ * the GM already picked a model, so reporting "none picked" would send
+ * them to pick the one they have. This only reads the row; whether the
+ * model may be used at all (allowed, and marked as taking images) is
+ * the chat path's check.
  */
 async function readSavedVisionModel(
   env: GmAssistantEnv,
@@ -191,16 +195,20 @@ async function readSavedVisionModel(
   userId: string,
   campaignId: string,
   fetchImpl: UpstreamFetch,
-): Promise<string | null> {
+): Promise<{ ok: true; model: string | null } | { ok: false }> {
   const { status, rows } = await postgrest(
     env,
     callerToken,
     `assistant_settings?campaign_id=eq.${encodeURIComponent(campaignId)}&gm_id=eq.${encodeURIComponent(userId)}&select=vision_model`,
     fetchImpl,
   );
-  if (status !== 200 || rows.length === 0) return null;
+  if (status !== 200) return { ok: false };
+  if (rows.length === 0) return { ok: true, model: null };
   const model = (rows[0] as { vision_model?: unknown }).vision_model;
-  return typeof model === "string" && model.trim() ? model.trim() : null;
+  return {
+    ok: true,
+    model: typeof model === "string" && model.trim() ? model.trim() : null,
+  };
 }
 
 async function saveMessage(
@@ -382,7 +390,7 @@ export async function handleChat(
   // nothing is saved, so the images they dropped are still there to send
   // once they have.
   const carriesImages = chat.imagePaths.length > 0;
-  const visionModel = carriesImages
+  const visionRead = carriesImages
     ? await readSavedVisionModel(
         env,
         callerToken,
@@ -391,6 +399,13 @@ export async function handleChat(
         fetchImpl,
       )
     : null;
+  // A settings read that failed is a failed turn (#994), never "no
+  // model picked": the generic failure this path already answers with.
+  if (carriesImages && visionRead && !visionRead.ok) {
+    const ref = mintReference();
+    return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The assistant request failed.", ref, "vision model settings read failed");
+  }
+  const visionModel = visionRead?.ok ? visionRead.model : null;
   if (
     carriesImages &&
     (!visionModel ||
@@ -407,14 +422,24 @@ export async function handleChat(
     );
   }
   // The images themselves, read from private storage with the caller's own
-  // JWT before anything is saved: a set that cannot be read whole fails the
-  // turn rather than reaching the model half-seen.
-  const imageDataUrls = carriesImages
-    ? await loadMessageImageDataUrls(
-        { env, callerToken, fetchImpl, signal: req.signal },
+  // JWT before anything is saved — by the one stored-images read the
+  // builder shares (#994), sized and typed by the bytes there: a set
+  // that cannot be read whole fails the turn rather than reaching the
+  // model half-seen.
+  const storedImages = carriesImages
+    ? await loadStoredImageDataUrls(
+        {
+          supabaseUrl: env.supabaseUrl,
+          anonKey: env.anonKey,
+          callerToken,
+          fetchImpl,
+          signal: req.signal,
+          bucket: ASSISTANT_IMAGES_BUCKET,
+        },
         chat.imagePaths,
       )
-    : [];
+    : { ok: true as const, urls: [] as string[] };
+  const imageDataUrls = storedImages.ok ? storedImages.urls : null;
   if (!imageDataUrls) {
     const ref = mintReference();
     return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The assistant request failed.", ref, "image read failed");
