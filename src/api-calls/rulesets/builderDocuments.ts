@@ -1,5 +1,10 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { extractPdfText } from "api-calls/rulesets/pdfText";
+import {
+  imageMimeTypeForDocumentId,
+  isImageDocumentId,
+  playsetDocumentFolder,
+} from "../../../supabase/functions/builder/protocol";
 
 /**
  * Builder documents in the private `builder-documents` bucket, one folder
@@ -47,39 +52,16 @@ export function builderDocumentPath(
   return `${uid}/${rulesetId}/${filename}`;
 }
 
-/** The folder segment a playset's builder files sit under (decision #359). */
-export function playsetBuilderDocumentFolder(playsetId: string): string {
-  return `playset-${playsetId}`;
-}
-
 export function playsetBuilderDocumentPath(
   uid: string,
   playsetId: string,
   filename: string
 ): string {
-  return `${uid}/${playsetBuilderDocumentFolder(playsetId)}/${filename}`;
+  return `${uid}/${playsetDocumentFolder(playsetId)}/${filename}`;
 }
-
-const BUILDER_IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
 
 /** True when the filename names a PNG, JPEG or WebP image (#377). */
-export function isBuilderImageFilename(filename: string): boolean {
-  const name = filename.toLowerCase();
-  return BUILDER_IMAGE_EXTENSIONS.some((extension) =>
-    name.endsWith(extension)
-  );
-}
-
-function builderImageContentType(filename: string): string {
-  const name = filename.toLowerCase();
-  if (name.endsWith(".jpg") || name.endsWith(".jpeg")) {
-    return "image/jpeg";
-  }
-  if (name.endsWith(".webp")) {
-    return "image/webp";
-  }
-  return "image/png";
-}
+export const isBuilderImageFilename = isImageDocumentId;
 
 /**
  * Refuses files that are not Markdown, plain text or PDF -- or, when
@@ -110,30 +92,47 @@ export function validateBuilderDocumentFile(
   return null;
 }
 
+const BUILDER_DOCUMENTS_LIST_PAGE_SIZE = 100;
+
 /**
  * The target folder's documents as the uploader sees them, sorted by
  * name: the storage listing names each file and carries its size in its
- * metadata.
+ * metadata. A single list call caps at one page, so the folder is paged
+ * through until a page returns fewer than the limit -- a folder holding
+ * more than a page would otherwise be only partly seen (#682).
  */
 async function listBuilderDocumentsInFolder(
   uid: string,
   folderSegment: string
 ): Promise<BuilderDocument[]> {
   const folder = `${uid}/${folderSegment}`;
-  const { data, error } = await getSupabaseClient()
-    .storage.from(BUILDER_DOCUMENTS_BUCKET)
-    .list(folder, { limit: 100, offset: 0 });
-  if (error) {
-    throw error;
+  const documents: BuilderDocument[] = [];
+  let offset = 0;
+  for (;;) {
+    const { data, error } = await getSupabaseClient()
+      .storage.from(BUILDER_DOCUMENTS_BUCKET)
+      .list(folder, {
+        limit: BUILDER_DOCUMENTS_LIST_PAGE_SIZE,
+        offset,
+      });
+    if (error) {
+      throw error;
+    }
+    const page = data ?? [];
+    documents.push(
+      ...page
+        .filter((entry) => entry.metadata != null)
+        .map((entry) => ({
+          name: entry.name,
+          path: `${folder}/${entry.name}`,
+          size: entry.metadata?.size ?? 0,
+        }))
+    );
+    if (page.length < BUILDER_DOCUMENTS_LIST_PAGE_SIZE) {
+      return documents.sort((a, b) => a.name.localeCompare(b.name));
+    }
+    offset += page.length;
   }
-  return (data ?? [])
-    .filter((entry) => entry.metadata != null)
-    .map((entry) => ({
-      name: entry.name,
-      path: `${folder}/${entry.name}`,
-      size: entry.metadata?.size ?? 0,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
@@ -156,7 +155,7 @@ export async function listPlaysetBuilderDocuments(
 ): Promise<BuilderDocument[]> {
   return listBuilderDocumentsInFolder(
     uid,
-    playsetBuilderDocumentFolder(playsetId)
+    playsetDocumentFolder(playsetId)
   );
 }
 
@@ -218,7 +217,7 @@ async function uploadBuilderImageToFolder(
     file.type === "image/jpeg" ||
     file.type === "image/webp"
       ? file.type
-      : builderImageContentType(file.name);
+      : (imageMimeTypeForDocumentId(file.name) ?? "image/png");
   const bytes = await file.arrayBuffer();
   const blob = new Blob([bytes], { type: contentType });
   const path = `${uid}/${folderSegment}/${file.name}`;
@@ -274,7 +273,7 @@ export async function uploadPlaysetBuilderDocument(
   if (refusal) {
     throw new Error(refusal);
   }
-  const folderSegment = playsetBuilderDocumentFolder(playsetId);
+  const folderSegment = playsetDocumentFolder(playsetId);
   if (isBuilderImageFilename(file.name)) {
     return uploadBuilderImageToFolder(uid, folderSegment, file);
   }

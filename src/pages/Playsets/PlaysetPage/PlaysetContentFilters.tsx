@@ -13,48 +13,13 @@ import {
 import { useMemo, useState } from "react";
 import type { PlaysetContentFilter } from "api-calls/playsets/_getRef";
 import {
+  builtInPresetCatalogue,
   parseFilter,
-  presetsFor,
-  type ContentFilterPreset,
 } from "functions/contentFilter";
-import { includedExpansions, includedRulesets } from "data/rulesets";
 
 export interface PlaysetContentFiltersProps {
   contentFilter: PlaysetContentFilter;
   onSave: (contentFilter: PlaysetContentFilter) => void;
-}
-
-/**
- * Every built-in preset, asked of every built-in ruleset and
- * expansion through presetsFor (#361), grouped by the ruleset each
- * preset belongs to, with the name that ruleset goes by for its
- * group heading.
- */
-function builtInPresetCatalogue(): {
-  groups: Array<[string, ContentFilterPreset[]]>;
-  names: Map<string, string>;
-} {
-  const configs = [
-    ...Object.values(includedRulesets),
-    ...Object.values(includedExpansions).flatMap((group) =>
-      Object.values(group),
-    ),
-  ];
-  const names = new Map(configs.map((config) => [config.id, config.name]));
-  const groups = new Map<string, ContentFilterPreset[]>();
-  const seen = new Set<string>();
-  for (const config of configs) {
-    for (const preset of presetsFor(config.id)) {
-      if (seen.has(preset.id)) {
-        continue;
-      }
-      seen.add(preset.id);
-      const group = groups.get(preset.rulesetId) ?? [];
-      group.push(preset);
-      groups.set(preset.rulesetId, group);
-    }
-  }
-  return { groups: [...groups.entries()], names };
 }
 
 /**

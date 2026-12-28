@@ -15,6 +15,27 @@ export interface RandomTableRow {
   result: string;
 }
 
+/**
+ * True when the value is an array of random table rows, each a low
+ * and a high number and a result text: the shape `checkRanges` reads,
+ * guarded once for the builder's proposal check and the browser's
+ * stored rows.
+ */
+export function isRandomTableRows(value: unknown): value is RandomTableRow[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        item !== null &&
+        typeof item === "object" &&
+        !Array.isArray(item) &&
+        typeof (item as RandomTableRow).low === "number" &&
+        typeof (item as RandomTableRow).high === "number" &&
+        typeof (item as RandomTableRow).result === "string",
+    )
+  );
+}
+
 /** What the range check reads off a random table. */
 export interface RandomTableRangesTable {
   /** The die's size, or null/undefined for the default d100. */

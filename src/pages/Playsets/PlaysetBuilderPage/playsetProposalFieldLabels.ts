@@ -19,3 +19,28 @@ export const PLAYSET_LOCATION_GM_LABELS: Array<[string, string]> = [
   ["trouble", "Trouble"],
   ["locationFeatures", "Location features"],
 ];
+
+/**
+ * The "Label: value" lines for one stored GM details row, in the
+ * order of `labels`, skipping empty fields. The stored row names each
+ * field in snake case (`first_look`), the proposal in camel case
+ * (`firstLook`), so the playset page reads its NPC and location GM
+ * details through the same labels the proposal card and edit form do.
+ */
+export function gmDetailLines(
+  labels: Array<[string, string]>,
+  row: object | undefined
+): string[] {
+  if (!row) {
+    return [];
+  }
+  const columns = row as Record<string, unknown>;
+  const lines: string[] = [];
+  for (const [field, label] of labels) {
+    const value = columns[field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)];
+    if (typeof value === "string" && value.length > 0) {
+      lines.push(`${label}: ${value}`);
+    }
+  }
+  return lines;
+}

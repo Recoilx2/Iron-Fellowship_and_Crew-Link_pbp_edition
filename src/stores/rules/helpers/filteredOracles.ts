@@ -2,12 +2,10 @@ import { Datasworn } from "@datasworn-community/core";
 import type { CampaignContentFilter } from "api-calls/campaign/_campaign.type";
 import {
   isShown,
-  parseFilter,
   type ContentFilterItem,
   type ContentFilterRulesetSource,
-  type ParsedContentFilter,
 } from "functions/contentFilter";
-import { contentFilterLines } from "./filteredAssetCollections";
+import { parseCampaignFilter } from "./filteredAssetCollections";
 
 /**
  * The two oracle maps an oracles list reads: the collections it walks
@@ -16,18 +14,6 @@ import { contentFilterLines } from "./filteredAssetCollections";
 export interface FilteredOracleMaps {
   oracleCollectionMap: Record<string, Datasworn.OracleCollection>;
   oracleRollableMap: Record<string, Datasworn.OracleRollable>;
-}
-
-function parseCampaignFilter(
-  filter: CampaignContentFilter | undefined,
-  ruleset?: ContentFilterRulesetSource,
-): ParsedContentFilter | undefined {
-  const lines = contentFilterLines(filter, ruleset);
-  if (lines.length === 0) {
-    return undefined;
-  }
-  const parsed = parseFilter(lines);
-  return parsed.rules.length > 0 ? parsed : undefined;
 }
 
 /**

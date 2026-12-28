@@ -1,6 +1,8 @@
-import { Alert, Box, Button, Stack, Typography } from "@mui/material";
+import { Alert, Box, Stack, Typography } from "@mui/material";
 import {
+  ProposalCardActions,
   ProposalCardField,
+  ProposalCardProblem,
   ProposalCardShell,
   type ProposalCardState,
 } from "./ProposalCardShell";
@@ -322,17 +324,7 @@ export function ProposalCard(props: ProposalCardProps) {
               {state.problem}
             </Alert>
           )}
-          {onDismiss && (
-            <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
-              <Button
-                size={"small"}
-                onClick={onDismiss}
-                aria-label={"Dismiss proposal"}
-              >
-                Dismiss
-              </Button>
-            </Stack>
-          )}
+          <ProposalCardActions state={state} onDismiss={onDismiss} />
         </>
       </ProposalCardShell>
     );
@@ -391,11 +383,7 @@ export function ProposalCard(props: ProposalCardProps) {
         <Typography variant={"subtitle1"} sx={{ mt: 0.5 }}>
           {objectName(parsed.kind, afterObject ?? beforeObject, parsed.targetId)}
         </Typography>
-        {state.status === "pending" && state.problem?.trim() && (
-          <Alert severity={"error"} sx={{ mt: 1 }}>
-            {state.problem}
-          </Alert>
-        )}
+        <ProposalCardProblem state={state} />
         <Stack
           direction={"row"}
           spacing={2}
@@ -414,29 +402,11 @@ export function ProposalCard(props: ProposalCardProps) {
               afterObject,
             )}
         </Stack>
-        {state.status === "pending" && (onApply || onDismiss) && (
-          <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
-            {onApply && (
-              <Button
-                size={"small"}
-                variant={"contained"}
-                onClick={onApply}
-                aria-label={"Apply proposal"}
-              >
-                Apply
-              </Button>
-            )}
-            {onDismiss && (
-              <Button
-                size={"small"}
-                onClick={onDismiss}
-                aria-label={"Dismiss proposal"}
-              >
-                Dismiss
-              </Button>
-            )}
-          </Stack>
-        )}
+        <ProposalCardActions
+          state={state}
+          onApply={onApply}
+          onDismiss={onDismiss}
+        />
       </>
     </ProposalCardShell>
   );

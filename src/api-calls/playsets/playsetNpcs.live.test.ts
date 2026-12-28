@@ -147,12 +147,14 @@ describe.skipIf(!config)("playset NPCs table", () => {
     );
 
     // Another signed-in user (a GM elsewhere) reads none of the four
-    // tables, directly or through the API.
+    // tables -- every NPC row and both notes' contents -- directly or
+    // through the API.
     for (const [table, column, value] of [
       ["playset_npcs", "id", npc.id],
       ["playset_npc_gm_details", "npc_id", npc.id],
       ["playset_notes", "npc_id", npc.id],
       ["playset_note_contents", "note_id", notes.publicNoteId],
+      ["playset_note_contents", "note_id", notes.gmNoteId],
     ] as const) {
       const { data, error } = await outsider.client
         .from(table)
@@ -162,15 +164,34 @@ describe.skipIf(!config)("playset NPCs table", () => {
       expect(data ?? []).toEqual([]);
     }
 
+    // Direct table writes are refused too, not just the API calls. An
+    // insert hits the WITH CHECK and errors; an update or delete matches
+    // no row under the USING policy, so it lands empty and the row stands.
+    const directInsert = await outsider.client.from("playset_npcs").insert({
+      playset_id: playsetId,
+      name: "Outsider NPC Direct",
+    });
+    expect(directInsert.error?.code).toBe("42501");
+    const directUpdate = await outsider.client
+      .from("playset_npcs")
+      .update({ name: "Taken Over Direct" })
+      .eq("id", npc.id)
+      .select();
+    expect(directUpdate.data).toEqual([]);
+    await outsider.client.from("playset_npcs").delete().eq("id", npc.id);
+    expect(await readAsAdmin(cfg, "playset_npcs", "id", npc.id)).toHaveLength(1);
+
     await signSingletonInAs(outsider);
     expect(await listPlaysetNPCs({ playsetId })).toEqual([]);
     await expect(
       createPlaysetNPC({ playsetId, name: "Outsider NPC" })
-    ).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "42501" }));
     await expect(
       updatePlaysetNPC({ npcId: npc.id, name: "Taken Over" })
-    ).rejects.toThrow();
-    await expect(deletePlaysetNPC({ npcId: npc.id })).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "PGRST116" }));
+    await expect(deletePlaysetNPC({ npcId: npc.id })).rejects.toThrow(
+      "Playset NPC not found"
+    );
     expect(await readAsAdmin(cfg, "playset_npcs", "id", npc.id)).toHaveLength(1);
   });
 
@@ -203,13 +224,13 @@ describe.skipIf(!config)("playset NPCs table", () => {
         name: "Wrong Location",
         lastLocationId: foreignLocation.id,
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "23514" }));
     await expect(
       updatePlaysetNPC({
         npcId: npc.id,
         lastLocationId: foreignLocation.id,
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "23514" }));
     const directInsert = await creator.client.from("playset_npcs").insert({
       playset_id: playsetId,
       name: "Wrong Location Direct",

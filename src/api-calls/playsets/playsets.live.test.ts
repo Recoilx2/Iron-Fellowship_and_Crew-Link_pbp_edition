@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { getSupabaseClient } from "config/supabase.config";
 import { createPlayset } from "api-calls/playsets/createPlayset";
 import { listPlaysets } from "api-calls/playsets/listPlaysets";
 import { updatePlayset } from "api-calls/playsets/updatePlayset";
@@ -13,23 +12,12 @@ import {
   type LivePerson,
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
+import {
+  signSingletonInAs,
+  signSingletonOut,
+} from "api-calls/testing/playsetLiveHarness";
 
 const config = liveStackConfig();
-
-// The playsets API calls read through the data-layer singleton, so the
-// live calls below sign that client in as the acting person, as the
-// app's signed-in client would.
-async function signSingletonInAs(person: LivePerson): Promise<void> {
-  const { error } = await getSupabaseClient().auth.signInWithPassword({
-    email: person.email,
-    password: person.password,
-  });
-  if (error) throw error;
-}
-
-async function signSingletonOut(): Promise<void> {
-  await getSupabaseClient().auth.signOut();
-}
 
 // Seam under test: the playsets table and its API calls (#389). A creator
 // inserts (through createPlayset), updates and deletes their playset;
@@ -58,11 +46,12 @@ describe.skipIf(!config)("playsets table", () => {
   });
 
   async function readRowAsAdmin(id: string) {
-    const { data } = await adminClient(cfg)
+    const { data, error } = await adminClient(cfg)
       .from("playsets")
       .select("id,name,creator,description,introduction,content_filter")
       .eq("id", id)
       .maybeSingle();
+    if (error) throw error;
     return data;
   }
 
@@ -174,7 +163,9 @@ describe.skipIf(!config)("playsets table", () => {
         playsetId: inserted.id,
         introduction: "Taken-over opening.",
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      expect.objectContaining({ code: "PGRST116" })
+    );
     expect(await readRowAsAdmin(inserted.id)).toMatchObject({
       introduction: "Original opening.",
     });
@@ -233,7 +224,9 @@ describe.skipIf(!config)("playsets table", () => {
     await signSingletonInAs(reader);
     await expect(
       updatePlayset({ playsetId: inserted.id, contentFilter: filter })
-    ).rejects.toThrow();
+    ).rejects.toThrow(
+      expect.objectContaining({ code: "PGRST116" })
+    );
     expect(await readRowAsAdmin(inserted.id)).toMatchObject({
       content_filter: {},
     });
