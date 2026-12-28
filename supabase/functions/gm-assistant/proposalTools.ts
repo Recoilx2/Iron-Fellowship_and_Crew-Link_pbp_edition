@@ -45,6 +45,7 @@ import {
   checkAssistantPostDraft,
   checkAssistantProposal,
   NPC_EDIT_FIELDS,
+  withoutServerOwnedFields,
   type AssistantLocationEditProposal,
   type AssistantLoreEditProposal,
   type AssistantNoteEditProposal,
@@ -181,13 +182,20 @@ export function checkProposalArguments(
       problem: "the propose_campaign_item tool call arguments must be an object",
     };
   }
-  const kind = typeof parsed.kind === "string" ? parsed.kind : "";
-  const checked = checkAssistantProposal(parsed);
+  // A model-written server-owned field (the auto mark) is dropped
+  // before anything is kept: an invalid proposal's payload is the raw
+  // parsed arguments saved and streamed as they came, so leaving the
+  // mark there would store and show a flag no server wrote (#989). The
+  // shape check drops it on the valid path too; stripped here it is
+  // gone on both.
+  const cleaned = withoutServerOwnedFields<Record<string, unknown>>(parsed);
+  const kind = typeof cleaned.kind === "string" ? cleaned.kind : "";
+  const checked = checkAssistantProposal(cleaned);
   if ("problem" in checked) {
     return {
       state: "invalid",
       kind,
-      proposal: parsed,
+      proposal: cleaned,
       problem: checked.problem,
     };
   }
@@ -195,7 +203,7 @@ export function checkProposalArguments(
     return {
       state: "invalid",
       kind,
-      proposal: parsed,
+      proposal: cleaned,
       problem: noWorldProblem(checked.proposal.kind),
     };
   }
@@ -588,13 +596,17 @@ export async function checkPostDraftCall(
   if (!isRecord(parsed)) {
     return invalid(parsed, "the draft_channel_post tool call arguments must be an object");
   }
+  // As on the campaign-item path (#989), a model-written server-owned
+  // field is dropped before anything is kept, so a refused draft's
+  // saved and streamed payload never carries a forged auto mark.
+  const cleaned = withoutServerOwnedFields<Record<string, unknown>>(parsed);
   // The tool's name carries the kind; the payload saved and read back
   // carries it too, so the card reads a saved draft field for field
   // through the same shared check.
-  const payload = { ...parsed, kind };
+  const payload = { ...cleaned, kind };
   const checked = checkAssistantPostDraft(payload);
   if ("problem" in checked) {
-    return invalid(parsed, checked.problem);
+    return invalid(cleaned, checked.problem);
   }
   const draft = checked.proposal;
   const { status, rows } = await postgrest(
@@ -604,17 +616,17 @@ export async function checkPostDraftCall(
     fetchImpl,
   );
   if (status !== 200) {
-    return invalid(parsed, "the channel lookup in this campaign failed");
+    return invalid(cleaned, "the channel lookup in this campaign failed");
   }
   if (rows.length === 0) {
     return invalid(
-      parsed,
+      cleaned,
       `a channel named "${draft.channel}" was not found in this campaign`,
     );
   }
   if (rows.length > 1) {
     return invalid(
-      parsed,
+      cleaned,
       `several channels named "${draft.channel}" are in this campaign, so the draft is ambiguous`,
     );
   }
