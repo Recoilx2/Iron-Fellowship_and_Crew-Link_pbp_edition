@@ -127,7 +127,11 @@ carries its attachments as `image_paths` and may be images only, with no text
 GM's alone: the first path segment must be the caller and the second a
 conversation they own, so a player or a co-GM of the same campaign reads
 nothing (`src/api-calls/assistant/assistantImages.ts`). The bucket keeps the
-chat image types and the same `CHAT_IMAGE_MAX_MB` cap.
+chat image types and the same `CHAT_IMAGE_MAX_MB` cap, re-applied on every
+start alongside the chat-images cap (`supabase/migrate/apply.sh`). Upload,
+removal and loading for both buckets are the one shared module
+(`src/api-calls/storage/bucketImages.ts`); each side's file names only its
+bucket and folders.
 
 ## Type Links
 

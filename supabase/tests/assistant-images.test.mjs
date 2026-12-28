@@ -62,6 +62,31 @@ describe("gm assistant images storage", () => {
     }
   });
 
+  it("re-pins the bucket cap on every start, like the chat-images bucket (#991)", () => {
+    const apply = readFileSync(join(dir, "..", "migrate", "apply.sh"), "utf8");
+    // Both image buckets are pinned from the one CHAT_IMAGE_MAX_MB setting
+    // in the same every-start step, so neither cap can drift from the
+    // setting the migrations froze it at.
+    assert.ok(
+      /file_size_limit/.test(apply),
+      "apply.sh does not set any bucket file_size_limit outside migrations"
+    );
+    // One loop body, one bytes value: the pin cannot set the two buckets
+    // from different caps, because it never names either cap separately.
+    assert.ok(
+      /for bucket in chat-images assistant-images/.test(apply),
+      "apply.sh does not pin both buckets in one every-start loop"
+    );
+    assert.ok(
+      /file_size_limit = \$\{chat_image_bytes\}/.test(apply),
+      "the every-start pin does not set the cap from the one CHAT_IMAGE_MAX_MB bytes"
+    );
+    assert.ok(
+      /WHERE id = '\$\{bucket\}'/.test(apply),
+      "the every-start pin does not address each bucket by the loop variable"
+    );
+  });
+
   it("lets only the owning GM read and write an image", () => {
     const sql = text();
     assert.ok(/CREATE POLICY/i.test(sql), "no storage access rules");
