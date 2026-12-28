@@ -490,4 +490,83 @@ describe("gm assistant proposal tool (#407)", () => {
       "proposal-id-2",
     ]);
   });
+
+  // A stream carrying proposal and draft calls anyway (#1234): on a
+  // turn where no tools were offered, both calls are ignored — no
+  // proposal saved, no card streamed — and the reply text still saves.
+  const unofferedReply = {
+    chunks: ["Here is the reply."],
+    toolCalls: [
+      {
+        id: "call-1",
+        name: "propose_campaign_item",
+        arguments: JSON.stringify({
+          kind: "npc",
+          name: "Mara Fenwick",
+          voice: "Low and unhurried.",
+        }),
+      },
+      {
+        id: "call-2",
+        name: "draft_channel_post",
+        arguments: JSON.stringify({
+          channel: "In character",
+          text: "Mara steps into the firelight.",
+        }),
+      },
+    ],
+  };
+
+  it("ignores proposal and draft calls streamed in outline-revision mode, where no tools are offered (#1234)", async () => {
+    const { fetchImpl, calls } = makeFake({ chatReplies: [unofferedReply] });
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Revise the outline",
+        mode: "outline-revision",
+      }),
+    );
+    expect(res.status).toBe(200);
+    const payloads = await readSsePayloads(res);
+
+    const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
+    expect(upstream?.body).not.toHaveProperty("tools");
+    expect(restPosts(calls, "assistant_proposals")).toHaveLength(0);
+    expect(payloads.filter((payload) => payload.type === "proposal")).toHaveLength(0);
+    const replySave = restPosts(calls, "assistant_messages").find(
+      (call) => (call.body as { role?: string }).role === "assistant",
+    );
+    expect(replySave?.body).toMatchObject({
+      role: "assistant",
+      content: "Here is the reply.",
+    });
+  });
+
+  it("ignores proposal and draft calls from a model outside the tool list (#1234)", async () => {
+    const { fetchImpl, calls } = makeFake({ chatReplies: [unofferedReply] });
+    // The server marks only some other model as taking tools, so the
+    // stand-in chat model is offered none.
+    const handle = createGmAssistantHandler(
+      baseEnv({ toolModels: "some-other-tool-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "Make an NPC" }),
+    );
+    expect(res.status).toBe(200);
+    const payloads = await readSsePayloads(res);
+
+    const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
+    expect(upstream?.body).not.toHaveProperty("tools");
+    expect(restPosts(calls, "assistant_proposals")).toHaveLength(0);
+    expect(payloads.filter((payload) => payload.type === "proposal")).toHaveLength(0);
+    const replySave = restPosts(calls, "assistant_messages").find(
+      (call) => (call.body as { role?: string }).role === "assistant",
+    );
+    expect(replySave?.body).toMatchObject({
+      role: "assistant",
+      content: "Here is the reply.",
+    });
+  });
 });
