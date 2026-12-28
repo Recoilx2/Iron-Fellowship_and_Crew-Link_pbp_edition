@@ -187,6 +187,10 @@ describe("ProposalCard", () => {
     );
   }
 
+  function rangeText(min: unknown, max: unknown): string {
+    return min === max ? `${min}` : `${min} - ${max}`;
+  }
+
   function firstRow(object: Rec): Rec {
     const rows = Array.isArray(object.rows) ? object.rows : [];
     return asRecord(rows[0]) ?? {};
@@ -334,8 +338,41 @@ describe("ProposalCard", () => {
     expect(view.textContent).toContain("add");
     expect(view.textContent).toContain("Added preview oracle");
     expect(view.textContent).toContain(String(added.dice));
-    expect(view.textContent).toContain(`${roll?.min}–${roll?.max}`);
+    expect(view.textContent).toContain(rangeText(roll?.min, roll?.max));
     expect(view.textContent).toContain(String(row.text));
+    expect(hasButton(view, "Apply")).toBe(true);
+  });
+
+  it("prints an oracle row range with spaces, like every other oracle range", () => {
+    const f = fixture();
+    const added = reIded(f.oracle.object, "added");
+    added.name = "Added preview oracle";
+    const rows = Array.isArray(added.rows) ? added.rows : [];
+    const firstRoll = asRecord(asRecord(rows[0])?.roll);
+    if (firstRoll) {
+      firstRoll.min = 1;
+      firstRoll.max = 3;
+    }
+    // The fixture's next rows are the single faces 2 and 3; dropping
+    // them leaves the table contiguous from 1 to 3 onward.
+    rows.splice(1, 2);
+    const view = renderCard({
+      change: {
+        kind: "oracle-table",
+        operation: "add",
+        targetId: String(added._id),
+        parentId: f.oracle.parentId,
+        object: added,
+      } satisfies RulesetChange,
+      content: f.content,
+      settings: {},
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    expect(view.textContent).toContain("1 - 3");
+    expect(view.textContent).not.toContain("1–3");
     expect(hasButton(view, "Apply")).toBe(true);
   });
 
@@ -387,7 +424,7 @@ describe("ProposalCard", () => {
 
     expect(view.textContent).toContain("remove");
     expect(view.textContent).toContain(String(f.oracle.object.name));
-    expect(view.textContent).toContain(`${roll?.min}–${roll?.max}`);
+    expect(view.textContent).toContain(rangeText(roll?.min, roll?.max));
     expect(view.textContent).toContain(String(row.text));
     expect(hasButton(view, "Apply")).toBe(true);
   });
@@ -573,7 +610,7 @@ describe("ProposalCard", () => {
     expect(view.textContent).toContain("add");
     expect(view.textContent).toContain("Nerve");
     expect(view.textContent).toContain("A proposed new meter.");
-    expect(view.textContent).toContain(`${added.min}–${added.max}`);
+    expect(view.textContent).toContain(rangeText(added.min, added.max));
     expect(hasButton(view, "Apply")).toBe(true);
   });
 
