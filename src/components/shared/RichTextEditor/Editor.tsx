@@ -28,6 +28,7 @@ export function Editor(props: EditorProps) {
 
   return (
     <Box
+      position={"relative"}
       sx={(theme) =>
         outlined
           ? {
@@ -55,6 +56,8 @@ export function Editor(props: EditorProps) {
           onClick={() => editor.chain().focus().run()}
           sx={{
             position: "absolute",
+            top: 0,
+            left: 0,
             zIndex: 1,
             m: 1,
             "&:not(:focus)": {

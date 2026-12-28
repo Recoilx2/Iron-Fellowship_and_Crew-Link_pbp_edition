@@ -193,7 +193,10 @@ test.describe("a ruleset's creator adds, edits and removes oracle tables by hand
       .click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText(ROW_TEXTS[0]);
+    // Row results live in input values, not dialog text.
+    await expect(dialog.getByPlaceholder("Result").first()).toHaveValue(
+      ROW_TEXTS[0],
+    );
     await dialog.getByPlaceholder("Result").first().fill(EDITED_TEXT);
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(dialog).toBeHidden();
@@ -392,11 +395,9 @@ test.describe("a ruleset's creator adds, edits and removes oracle tables by hand
     await dialog.getByRole("button", { name: "Add Row" }).click();
     await expect(dialog.getByPlaceholder("Roll")).toBeVisible();
 
-    // The description editor's skip link overlays only while focused (by
-    // design, like skip-to-content); no field has focus for this check.
-    await page.evaluate(() => {
-      (document.activeElement as HTMLElement | null)?.blur();
-    });
+    // Move focus to the name field: the description editor's skip link
+    // overlays only while it holds focus (by design, like skip-to-content).
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).click();
 
     await layoutCheck(
       page,
