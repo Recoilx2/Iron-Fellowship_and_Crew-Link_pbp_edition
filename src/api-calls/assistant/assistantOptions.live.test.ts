@@ -27,9 +27,15 @@ import {
   createPerson,
   deletePerson,
   liveStackConfig,
+  personToken,
   type LivePerson,
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
+// The server function's own settings read (#980), called here with a
+// live caller's JWT against the real stack: the module is web-standard
+// and dependency-free, so the test runner can load it as-is.
+import { readApprovalMode } from "../../../supabase/functions/gm-assistant/autoMark";
+import type { GmAssistantEnv } from "../../../supabase/functions/gm-assistant/env";
 
 const config = liveStackConfig();
 
@@ -217,5 +223,66 @@ describe.skipIf(!config)("gm assistant options data layer", () => {
     expect(saved.error).not.toBeNull();
     await signOut();
     expect(await readRowsAs(player, "campaign_id", campaignId)).toEqual([]);
+  });
+
+  it("reads each GM's approval mode for the campaign the server asks about (#980)", { timeout: 120000 }, async () => {
+    const { gm, coGm, campaignId } = await setUpCampaign();
+
+    // The GM's own modes differ by campaign, and the co-GM's mode for
+    // this campaign differs from the GM's: a read filtered by the
+    // wrong campaign (or returning another GM's row) answers wrong.
+    await signInAs(gm);
+    const otherCampaignId = await createCampaign({
+      uid: gm.userId,
+      campaignName: "Other quest",
+      campaignType: CampaignType.Coop,
+    });
+    await saveAssistantSettings({
+      campaignId,
+      model: "gm-chat",
+      context: emptyAssistantContextChoice(),
+      approvalMode: "auto-apply",
+      visionModel: null,
+    });
+    await saveAssistantSettings({
+      campaignId: otherCampaignId,
+      model: "gm-chat",
+      context: emptyAssistantContextChoice(),
+      approvalMode: "explicit",
+      visionModel: null,
+    });
+    await signOut();
+    await signInAs(coGm);
+    await saveAssistantSettings({
+      campaignId,
+      model: "cogm-chat",
+      context: emptyAssistantContextChoice(),
+      approvalMode: "explicit",
+      visionModel: null,
+    });
+    await signOut();
+
+    // The server function's own read, with each caller's real JWT
+    // against the real database and its access rules.
+    const env = {
+      supabaseUrl: cfg.url,
+      anonKey: cfg.anonKey,
+    } as unknown as GmAssistantEnv;
+    const gmToken = await personToken(gm);
+    const coGmToken = await personToken(coGm);
+    await expect(
+      readApprovalMode(env, gmToken, gm.userId, campaignId, fetch)
+    ).resolves.toBe("auto-apply");
+    await expect(
+      readApprovalMode(env, gmToken, gm.userId, otherCampaignId, fetch)
+    ).resolves.toBe("explicit");
+    await expect(
+      readApprovalMode(env, coGmToken, coGm.userId, campaignId, fetch)
+    ).resolves.toBe("explicit");
+    // Asked for the GM's mode with the co-GM's JWT, no row answers:
+    // explicit, never the other GM's auto-apply.
+    await expect(
+      readApprovalMode(env, coGmToken, gm.userId, campaignId, fetch)
+    ).resolves.toBe("explicit");
   });
 });

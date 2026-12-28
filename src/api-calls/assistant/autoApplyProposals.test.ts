@@ -7,6 +7,7 @@ import {
 } from "api-calls/assistant/autoApplyProposals";
 import {
   ASSISTANT_PROPOSALS_TABLE,
+  applyAssistantProposal,
   type AssistantProposalDocument,
 } from "api-calls/assistant/assistantProposals";
 import { getSupabaseClient } from "config/supabase.config";
@@ -87,12 +88,12 @@ beforeEach(() => {
     from: (table: string) => ({
       update: (columns: Record<string, unknown>) => {
         state.updated.push({ table, columns });
-        return {
-          eq: () => ({
-            select: () =>
-              Promise.resolve({ data: state.updateResult, error: null }),
-          }),
-        };
+        const builder = (): unknown => ({
+          eq: () => builder(),
+          select: () =>
+            Promise.resolve({ data: state.updateResult, error: null }),
+        });
+        return { eq: () => builder() };
       },
       // The campaign-notes order read a note proposal makes before it
       // appends one; every other select reads empty.
@@ -233,6 +234,48 @@ describe("applying auto proposals", () => {
     expect(applied).toEqual(results);
   });
 
+  it("writes a proposal once when a second tab applies it after the first (#980)", async () => {
+    const proposal = autoNPC("Mara Fenwick");
+    await applyAssistantProposal({
+      campaignId: "campaign-1",
+      proposal,
+      appliedAutomatically: true,
+    });
+    expect(mockedCreateNPC).toHaveBeenCalledTimes(1);
+
+    // The second tab still holds the pending document, but the claim
+    // update now matches no pending row: the first tab already claimed
+    // it. The second apply refuses, says it was already applied, and
+    // writes no second NPC.
+    state.updateResult = [];
+    await expect(
+      applyAssistantProposal({
+        campaignId: "campaign-1",
+        proposal,
+        appliedAutomatically: true,
+      })
+    ).rejects.toThrow(/already been applied/i);
+    expect(mockedCreateNPC).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads a proposal another tab already applied as applied, not failed (#980)", async () => {
+    // Another tab claimed this auto proposal first, so this tab's claim
+    // matches no pending row.
+    state.updateResult = [];
+    const results = await applyAutoProposals({
+      campaignId: "campaign-1",
+      proposals: [autoNPC("Mara Fenwick")],
+    });
+
+    expect(mockedCreateNPC).not.toHaveBeenCalled();
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ id: "proposal-1", state: "applied" });
+    // Nothing is saved failed over the other tab's applied row.
+    expect(
+      state.updated.filter((entry) => entry.columns.state === "failed")
+    ).toEqual([]);
+  });
+
   it("saves a refused apply as failed with a generic message and no world change claimed", async () => {
     // A world this GM may not write: the GM's own call refuses it, so
     // nothing is created and the card says the apply failed.
@@ -254,7 +297,25 @@ describe("applying auto proposals", () => {
     expect(results[0].problem).toMatch(/\(ref: [A-Z0-9]{6}\)/);
     expect(results[0].problem).not.toMatch(/row-level security/i);
 
+    // The claim landed, the refusal released it to pending, and the
+    // auto failure then saved over that pending row.
     expect(state.updated).toEqual([
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "applied",
+          problem: null,
+          applied_automatically: true,
+        },
+      },
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "pending",
+          problem: null,
+          applied_automatically: false,
+        },
+      },
       {
         table: ASSISTANT_PROPOSALS_TABLE,
         columns: {
@@ -578,7 +639,18 @@ describe("applying every world kind (#422)", () => {
     expect(results[0].problem).toMatch(/\(ref: [A-Z0-9]{6}\)/);
     expect(results[0].problem).not.toMatch(/row-level security/i);
     expect(mockedReplaceText).not.toHaveBeenCalled();
+    // The claim landed, the refusal released it to pending, and the
+    // auto failure then saved over that pending row.
     expect(state.updated).toEqual([
+      APPLIED_AUTOMATICALLY,
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "pending",
+          problem: null,
+          applied_automatically: false,
+        },
+      },
       {
         table: ASSISTANT_PROPOSALS_TABLE,
         columns: {

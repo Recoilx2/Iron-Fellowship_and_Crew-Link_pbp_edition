@@ -1,5 +1,6 @@
 import {
   applyAssistantProposal,
+  proposalAlreadyApplied,
   saveAssistantProposalState,
   type AssistantProposalDocument,
 } from "api-calls/assistant/assistantProposals";
@@ -95,12 +96,22 @@ export async function applyAutoProposal(params: {
       appliedAutomatically: true,
     };
   } catch (error) {
+    // Another tab or a click already applied this proposal (#980): the
+    // item exists and the row reads applied, so this tab reads it the
+    // same way instead of saving a failure over the settled row.
+    if (proposalAlreadyApplied(error)) {
+      return { ...proposal, state: "applied", problem: null };
+    }
     const problem = `${AUTO_APPLY_FAILED_MESSAGE} (ref: ${shownReference(error)})`;
     try {
+      // The refused apply released its claim back to pending (#980), so
+      // the failure lands only while the row is still pending — never
+      // over a decision another tab has since saved.
       await saveAssistantProposalState({
         proposalId: proposal.id,
         state: "failed",
         problem,
+        expectedState: "pending",
       });
     } catch {
       // The listener keeps the saved state; the card still shows this

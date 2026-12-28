@@ -46,11 +46,12 @@ beforeEach(() => {
     from: (table: string) => ({
       update: (columns: Record<string, unknown>) => {
         state.updated.push({ table, columns });
-        return {
-          eq: () => ({
-            select: () => Promise.resolve({ data: state.updateResult, error: null }),
-          }),
-        };
+        const builder = (): unknown => ({
+          eq: () => builder(),
+          select: () =>
+            Promise.resolve({ data: state.updateResult, error: null }),
+        });
+        return { eq: () => builder() };
       },
     }),
   } as unknown as ReturnType<typeof getSupabaseClient>);
@@ -145,7 +146,21 @@ describe("applyAssistantProposal npc-edit (#418)", () => {
       })
     ).rejects.toThrow(/world/i);
     expect(mockedUpdateNPC).not.toHaveBeenCalled();
-    expect(state.updated).toEqual([]);
+    // The claim landed first, then the refusal released it to pending.
+    expect(state.updated).toEqual([
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: { state: "applied", problem: null },
+      },
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "pending",
+          problem: null,
+          applied_automatically: false,
+        },
+      },
+    ]);
   });
 
   it("refuses an edit proposal that names no NPC id", async () => {
@@ -155,6 +170,20 @@ describe("applyAssistantProposal npc-edit (#418)", () => {
       applyAssistantProposal({ campaignId: "campaign-1", proposal })
     ).rejects.toThrow(/npc/i);
     expect(mockedUpdateNPC).not.toHaveBeenCalled();
-    expect(state.updated).toEqual([]);
+    // The claim landed first, then the refusal released it to pending.
+    expect(state.updated).toEqual([
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: { state: "applied", problem: null },
+      },
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "pending",
+          problem: null,
+          applied_automatically: false,
+        },
+      },
+    ]);
   });
 });

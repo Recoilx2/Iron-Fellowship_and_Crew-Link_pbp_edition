@@ -61,11 +61,12 @@ beforeEach(() => {
     from: (table: string) => ({
       update: (columns: Record<string, unknown>) => {
         state.updated.push({ table, columns });
-        return {
-          eq: () => ({
-            select: () => Promise.resolve({ data: state.updateResult, error: null }),
-          }),
-        };
+        const builder = (): unknown => ({
+          eq: () => builder(),
+          select: () =>
+            Promise.resolve({ data: state.updateResult, error: null }),
+        });
+        return { eq: () => builder() };
       },
     }),
   } as unknown as ReturnType<typeof getSupabaseClient>);
@@ -163,7 +164,21 @@ describe("applyAssistantProposal location-edit (#419)", () => {
       })
     ).rejects.toThrow(/location/i);
     expect(mockedUpdateLocation).not.toHaveBeenCalled();
-    expect(state.updated).toEqual([]);
+    // The claim landed first, then the refusal released it to pending.
+    expect(state.updated).toEqual([
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: { state: "applied", problem: null },
+      },
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "pending",
+          problem: null,
+          applied_automatically: false,
+        },
+      },
+    ]);
   });
 });
 
@@ -279,6 +294,20 @@ describe("applyAssistantProposal note-edit (#419)", () => {
       })
     ).rejects.toThrow(/note/i);
     expect(mockedUpdateNote).not.toHaveBeenCalled();
-    expect(state.updated).toEqual([]);
+    // The claim landed first, then the refusal released it to pending.
+    expect(state.updated).toEqual([
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: { state: "applied", problem: null },
+      },
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "pending",
+          problem: null,
+          applied_automatically: false,
+        },
+      },
+    ]);
   });
 });

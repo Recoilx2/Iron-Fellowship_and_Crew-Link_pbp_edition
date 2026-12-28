@@ -3,12 +3,9 @@ import { createApiFunction } from "api-calls/createApiFunction";
 import type { Unsubscribe } from "api-calls/helpers.type";
 import {
   broadcastRowsBinding,
-  listenToRowsDeferred,
+  listenToRows,
 } from "api-calls/realtime/listenToRows";
-import {
-  campaignGmTopic,
-  campaignIdsForConversation,
-} from "api-calls/realtime/sharedTopics";
+import { campaignGmTopic } from "api-calls/realtime/sharedTopics";
 import { getCampaign } from "api-calls/campaign/getCampaign";
 import { createNPC } from "api-calls/world/npcs/createNPC";
 import { updateNPC } from "api-calls/world/npcs/updateNPC";
@@ -28,6 +25,7 @@ import {
 } from "api-calls/notes/noteDocument";
 import type { NPC } from "types/NPCs.type";
 import {
+  ASSISTANT_CONVERSATIONS_TABLE,
   ASSISTANT_MESSAGES_TABLE,
 } from "./_getRef";
 // The proposal shape check and the wire event are shared with the server
@@ -157,15 +155,21 @@ export function proposalEventToDocument(
 }
 
 /**
- * Follows one conversation's proposals. The access rules decide which
- * rows arrive: the owning GM sees their proposals, anyone else none.
+ * Follows every proposal in one campaign, across all of the GM's
+ * conversations in it (#980): the access rules decide which rows
+ * arrive — the owning GM sees their proposals, anyone else none.
  * Broadcasts on the campaign's GM assistant topic carry every assistant
  * table's rows, so the binding refreshes instead of applying row data
- * and the RLS-filtered fetch decides what this conversation may see.
- * Returns a plain unsubscribe function.
+ * and the RLS-filtered fetch decides what this campaign may see.
+ *
+ * Campaign-wide, not one conversation's, so the thread's auto-apply
+ * scan sees a marked proposal in a conversation the GM is not looking
+ * at and applies it there too: by the time that conversation is opened
+ * its card already reads applied, never a stale pending card for an
+ * item that exists. Returns a plain unsubscribe function.
  */
-export function listenToProposals(
-  conversationId: string,
+export function listenToCampaignProposals(
+  campaignId: string,
   dataHandler: {
     onProposals: (proposals: AssistantProposalDocument[]) => void;
     onLoaded: () => void;
@@ -174,64 +178,85 @@ export function listenToProposals(
   onError: (error: any) => void
 ): Unsubscribe {
   const { onProposals, onLoaded } = dataHandler;
-  if (!conversationId) {
-    onError(new Error("Must open a conversation to load its proposals."));
+  if (!campaignId) {
+    onError(new Error("Must open a campaign to load its proposals."));
     return () => {};
   }
   const client = getSupabaseClient();
   let loaded = false;
 
-  return listenToRowsDeferred<AssistantProposalRow>(
-    async () => ({
-      client,
-      channelName: `assistant-proposals:${conversationId}`,
-      bindings: [
-        ...(await campaignIdsForConversation(client, conversationId)).map(
-          (campaignId) =>
-            broadcastRowsBinding<AssistantProposalRow>({
-              topic: campaignGmTopic(campaignId, "assistant"),
-              optional: true,
-              table: ASSISTANT_PROPOSALS_TABLE,
-              getKey: (row) => row.id,
-              refreshOnly: true,
-            })
-        ),
-      ],
-      fetchRows: async () => {
-        const { data: messages, error: messagesError } = await client
-          .from(ASSISTANT_MESSAGES_TABLE)
-          .select("id")
-          .eq("conversation_id", conversationId);
-        if (messagesError) {
-          throw messagesError;
-        }
-        const ids = ((messages ?? []) as Array<{ id: string }>).map(
-          (row) => row.id
-        );
-        if (ids.length === 0) {
-          return [];
-        }
-        const { data, error } = await client
-          .from(ASSISTANT_PROPOSALS_TABLE)
-          .select("*")
-          .in("message_id", ids);
-        if (error) {
-          throw error;
-        }
-        return (data ?? []) as unknown as AssistantProposalRow[];
-      },
-      getKey: (row: AssistantProposalRow) => row.id,
-      getUpdatedAt: (row: AssistantProposalRow) => row.updated_at,
-      onRows: (rows: AssistantProposalRow[]) => {
-        onProposals(rows.map((row) => proposalRowToDocument(row)));
-        if (!loaded) {
-          loaded = true;
-          onLoaded();
-        }
-      },
-      onError,
-    }),
-    onError
+  return listenToRows<AssistantProposalRow>({
+    client,
+    channelName: `assistant-proposals:campaign:${campaignId}`,
+    bindings: [
+      broadcastRowsBinding<AssistantProposalRow>({
+        topic: campaignGmTopic(campaignId, "assistant"),
+        optional: true,
+        table: ASSISTANT_PROPOSALS_TABLE,
+        getKey: (row) => row.id,
+        refreshOnly: true,
+      }),
+    ],
+    fetchRows: async () => {
+      const { data: conversations, error: conversationsError } = await client
+        .from(ASSISTANT_CONVERSATIONS_TABLE)
+        .select("id")
+        .eq("campaign_id", campaignId)
+        .order("updated_at", { ascending: false });
+      if (conversationsError) {
+        throw conversationsError;
+      }
+      const conversationIds = (
+        (conversations ?? []) as Array<{ id: string }>
+      ).map((row) => row.id);
+      if (conversationIds.length === 0) {
+        return [];
+      }
+      // Proposals ride embedded on their replies, so the only id list
+      // in a query is the campaign's conversations — a campaign's
+      // messages would outgrow a message-id list in the URL (#980).
+      const { data: messages, error: messagesError } = await client
+        .from(ASSISTANT_MESSAGES_TABLE)
+        .select("id, assistant_proposals(*)")
+        .in("conversation_id", conversationIds)
+        .order("created_at", { ascending: true });
+      if (messagesError) {
+        throw messagesError;
+      }
+      const withProposals = (messages ?? []) as unknown as Array<{
+        assistant_proposals?: AssistantProposalRow[] | null;
+      }>;
+      return withProposals.flatMap((row) => row.assistant_proposals ?? []);
+    },
+    getKey: (row: AssistantProposalRow) => row.id,
+    getUpdatedAt: (row: AssistantProposalRow) => row.updated_at,
+    onRows: (rows: AssistantProposalRow[]) => {
+      onProposals(rows.map((row) => proposalRowToDocument(row)));
+      if (!loaded) {
+        loaded = true;
+        onLoaded();
+      }
+    },
+    onError,
+  });
+}
+
+/**
+ * What applying a proposal says when it was already applied — by
+ * another tab, a click during an auto-apply, or this same tab holding
+ * the settled document (#980). The apply refuses without writing the
+ * item again, and callers that must not overwrite the settled row
+ * (auto-apply's failed save) read the refusal through
+ * `proposalAlreadyApplied`.
+ */
+export const PROPOSAL_ALREADY_APPLIED_MESSAGE =
+  "This proposal has already been applied.";
+
+/** True when an apply was refused as already applied (#980). */
+export function proposalAlreadyApplied(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message === PROPOSAL_ALREADY_APPLIED_MESSAGE
   );
 }
 
@@ -241,6 +266,12 @@ export function listenToProposals(
  * auto-apply also marks failed here). Only the owning GM may write;
  * anyone else's update matches no row, which reads as "proposal not
  * found".
+ *
+ * `expectedState` (#980) makes the write conditional on the row still
+ * being in that state: a row another tab has since decided matches no
+ * row and reads as not found, so a claim on a pending proposal — or a
+ * failed save over a just-released claim — can never overwrite a
+ * decision that has already landed.
  */
 export const saveAssistantProposalState = createApiFunction<
   {
@@ -253,14 +284,40 @@ export const saveAssistantProposalState = createApiFunction<
      * applied from the card.
      */
     appliedAutomatically?: boolean;
+    /** Only write while the row is still in this state (#980). */
+    expectedState?: AssistantProposalState;
   },
   void
 >(async (params) => {
-  const { proposalId, state, problem = null, appliedAutomatically } = params;
+  await updateProposalStateRow(params);
+}, "Failed to save the proposal state.");
+
+/**
+ * The proposal state update itself, without the toast every other
+ * save carries: the apply's claim and release (#980) call it directly,
+ * because a claim another tab won is the expected race outcome, not a
+ * failure to announce — the card settles on the applied state itself.
+ * Throws "Proposal not found." when no row matched (another GM's
+ * proposal, or a state condition another decision beat).
+ */
+async function updateProposalStateRow(params: {
+  proposalId: string;
+  state: AssistantProposalState;
+  problem?: string | null;
+  appliedAutomatically?: boolean;
+  expectedState?: AssistantProposalState;
+}): Promise<void> {
+  const {
+    proposalId,
+    state,
+    problem = null,
+    appliedAutomatically,
+    expectedState,
+  } = params;
   if (!proposalId || proposalId.trim().length === 0) {
     throw new Error("A proposal is required to save its state.");
   }
-  const { data, error } = await getSupabaseClient()
+  let update = getSupabaseClient()
     .from(ASSISTANT_PROPOSALS_TABLE)
     .update({
       state,
@@ -269,12 +326,15 @@ export const saveAssistantProposalState = createApiFunction<
         ? {}
         : { applied_automatically: appliedAutomatically }),
     })
-    .eq("id", proposalId)
-    .select("id");
+    .eq("id", proposalId);
+  if (expectedState !== undefined) {
+    update = update.eq("state", expectedState);
+  }
+  const { data, error } = await update.select("id");
   if (error || !data || data.length === 0) {
     throw error ?? new Error("Proposal not found.");
   }
-}, "Failed to save the proposal state.");
+}
 
 /**
  * Applies one pending proposal through the GM's own calls and marks it
@@ -300,6 +360,15 @@ export const saveAssistantProposalState = createApiFunction<
  * `appliedAutomatically` (#412) is the one difference an auto apply makes:
  * the same writes, the same access rules, and the row marked applied with
  * the flag the card reads as "Applied automatically".
+ *
+ * One proposal is applied once, whoever applies it first (#980): the
+ * apply claims the row first — a conditional update to applied that
+ * matches only a still-pending row — and only then writes the item, so
+ * a second tab or a click during an auto-apply finds no pending row to
+ * claim, refuses with `PROPOSAL_ALREADY_APPLIED_MESSAGE`, and writes
+ * nothing. A refused write releases the claim back to pending, so the
+ * card keeps its retry exactly as before; a document whose state is
+ * not pending refuses the same way without asking the database.
  */
 export async function applyAssistantProposal(params: {
   campaignId: string;
@@ -308,6 +377,13 @@ export async function applyAssistantProposal(params: {
   appliedAutomatically?: boolean;
 }): Promise<void> {
   const { campaignId, proposal, appliedAutomatically = false } = params;
+  if (proposal.state !== "pending") {
+    throw new Error(
+      proposal.state === "applied"
+        ? PROPOSAL_ALREADY_APPLIED_MESSAGE
+        : "This proposal is no longer pending."
+    );
+  }
   const checked = checkAssistantProposal(proposal.proposal);
   if ("problem" in checked) {
     throw new Error(checked.problem);
@@ -316,6 +392,76 @@ export async function applyAssistantProposal(params: {
   // Widened to string so a future kind the apply does not know still
   // refuses here instead of narrowing to never.
   const kind: string = item.kind;
+  await claimProposalForApply(proposal, appliedAutomatically);
+  try {
+    await writeProposalItem(campaignId, item, kind);
+  } catch (error) {
+    await releaseProposalClaim(proposal.id);
+    throw error;
+  }
+}
+
+/**
+ * Claims one pending proposal for applying (#980): the conditional
+ * update to applied (with the auto-apply flag when this apply is one)
+ * that only a still-pending row matches. No row matched — another tab
+ * or a click already claimed it, or the row is not this GM's to write —
+ * refuses as already applied, saying so.
+ */
+async function claimProposalForApply(
+  proposal: AssistantProposalDocument,
+  appliedAutomatically: boolean
+): Promise<void> {
+  try {
+    await updateProposalStateRow({
+      proposalId: proposal.id,
+      state: "applied",
+      ...(appliedAutomatically ? { appliedAutomatically: true } : {}),
+      expectedState: "pending",
+    });
+  } catch (error) {
+    if (error instanceof Error && /not found/i.test(error.message)) {
+      throw new Error(PROPOSAL_ALREADY_APPLIED_MESSAGE);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Releases an apply's claim back to pending when writing the item was
+ * refused (#980), so the card stays pending with its retry. Retried,
+ * because a claim left applied with no item behind it would read as
+ * applied and lose that retry; the claim the release matches is this
+ * apply's own, and a release that still cannot land leaves the
+ * original refusal to report rather than masking it.
+ */
+async function releaseProposalClaim(proposalId: string): Promise<void> {
+  // A claim left applied with no item behind it would read as applied
+  // and lose its retry, so a transient failure gets further attempts
+  // before giving up — the original refusal still reports either way.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await updateProposalStateRow({
+        proposalId,
+        state: "pending",
+        problem: null,
+        appliedAutomatically: false,
+        expectedState: "applied",
+      });
+      return;
+    } catch {
+      // Fall through to the next attempt; the listener keeps the
+      // saved state beside the original refusal.
+    }
+  }
+}
+
+/** Writes one claimed proposal's item through the GM's own calls (#980). */
+async function writeProposalItem(
+  campaignId: string,
+  item: AssistantProposal,
+  kind: string
+): Promise<void> {
   if (kind === "note") {
     // A campaign note belongs to the campaign, not its world (#408).
     await applyCampaignNote(campaignId, item as AssistantNoteProposal);
@@ -346,11 +492,6 @@ export async function applyAssistantProposal(params: {
       throw new Error(`A ${kind} proposal cannot be applied here.`);
     }
   }
-  await saveAssistantProposalState({
-    proposalId: proposal.id,
-    state: "applied",
-    ...(appliedAutomatically ? { appliedAutomatically: true } : {}),
-  });
 }
 
 /**
