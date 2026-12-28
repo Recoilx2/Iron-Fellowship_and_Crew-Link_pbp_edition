@@ -282,7 +282,7 @@ def watch_for(ctx, job_text: str) -> Watch | None:
         return Watch(ticket.closing_refs(pr["body"]), [m.group(2).rstrip(".")])
     if m := re.match(r"Run the batch on spec #(\d+) \(target (\S+?)\)", job_text):
         spec, target = int(m.group(1)), m.group(2)
-        issues = ctx.r.json(["gh", "issue", "list", "--state", "open", "--limit", "300", "--json",
+        issues = ctx.r.json(["gh", "issue", "list", "--state", "open", "--limit", "1000", "--json",
                              "number,title,comments"]) or []
         members = [i for i in issues if ticket.active_batch(i["comments"], ctx.orch) == target]
         return Watch([spec] + [i["number"] for i in members],

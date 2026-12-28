@@ -108,8 +108,8 @@ def cmd_batch_next(ctx, a):
     spec = a.spec or a.spec_pos
     if spec is None:
         raise ContractError("batch next needs a spec number: `ticket.py batch next <spec>`")
-    issues = ctx.mirror_or_gh(lambda m: m.issues("open", limit=300),
-                              ["gh", "issue", "list", "--state", "open", "--limit", "300",
+    issues = ctx.mirror_or_gh(lambda m: m.issues("open", limit=1000),
+                              ["gh", "issue", "list", "--state", "open", "--limit", "1000",
                                "--json", "number,title,body,labels,comments,state"])
     members = [i for i in issues if parent_of(i["body"]) == spec and active_batch(i["comments"], ctx.orch)]
     if not members:
@@ -140,7 +140,7 @@ def refresh_dependencies(ctx, target: str):
     """The open PR from `target` (a batch PR, or the ship PR from the spec's branch) gets the `## Dependencies` lines of the
     ticket PRs merged into `target` that its section lacks: a late fix that adds a dependency must not leave the body short
     of its own diff, and a line written by hand stays. Edits only on a change."""
-    prs = ctx.r.json(["gh", "pr", "list", "--state", "open", "--limit", "300", "--json", "number,headRefName,body"]) or []
+    prs = ctx.r.json(["gh", "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,headRefName,body"]) or []
     pr = next((p for p in prs if p["headRefName"] == target), None)
     have = dependency_entries(pr["body"]) if pr else []
     missing = [l for l in landed_dependencies(ctx, target).splitlines() if l not in have]
