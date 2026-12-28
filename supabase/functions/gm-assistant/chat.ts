@@ -155,6 +155,30 @@ async function readSavedModel(
 }
 
 /**
+ * True for an attached image's path when it is exactly the caller's own file
+ * of this conversation: `<caller id>/<conversation id>/<filename>`, three
+ * segments, none empty and none `.` or `..`. A prefix check would let a path
+ * climb out of the folder once the server reads those bytes back for the
+ * model (#414), so the segments are checked, as the builder's document ids
+ * are (#382).
+ */
+function isOwnMessageImagePath(
+  path: string,
+  callerId: string,
+  conversationId: string,
+): boolean {
+  const segments = path.split("/");
+  return (
+    segments.length === 3 &&
+    segments[0] === callerId &&
+    segments[1] === conversationId &&
+    segments[2].length > 0 &&
+    !segments.includes(".") &&
+    !segments.includes("..")
+  );
+}
+
+/**
  * The model the GM picked for images (#411's options screen, #414), read
  * with the caller's own JWT from their own settings row: null when they
  * have picked none, which reads as "ask them to pick one" rather than as a
@@ -321,9 +345,15 @@ export async function handleChat(
   }
   // The attached images must be the GM's own files of this conversation: the
   // storage rules already refuse everyone else's bytes, and this keeps
-  // another GM's paths off the message row as well (#413).
-  const imageFolder = `${caller.sub}/${conversation.id}/`;
-  if (chat.imagePaths.some((path) => !path.startsWith(imageFolder))) {
+  // another GM's paths off the message row as well (#413). The path has to
+  // be exactly `<caller>/<conversation>/<filename>` — no empty or dot
+  // segments — because the server now reads those bytes back for the model
+  // (#414), and a prefix alone would let a path climb out of the folder.
+  if (
+    chat.imagePaths.some(
+      (path) => !isOwnMessageImagePath(path, caller.sub, conversation.id),
+    )
+  ) {
     return errorResponse(
       req,
       env,

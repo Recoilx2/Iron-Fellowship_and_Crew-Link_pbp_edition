@@ -1548,6 +1548,29 @@ describe("gm assistant image messages", () => {
     expect(userSavings(calls)).toEqual([]);
   });
 
+  it("refuses a path that climbs out of the caller's own folder with dot segments", async () => {
+    // The prefix alone would match a path that escapes the folder by
+    // climbing out of it (#414): the segments must be exactly the caller,
+    // the conversation and one file name.
+    for (const imagePath of [
+      `${GM_ID}/${CONVERSATION_ID}/../../99999999-9999-4999-8999-999999999999/x/map.png`,
+      `${GM_ID}/${CONVERSATION_ID}/./map.png`,
+      `${GM_ID}/${CONVERSATION_ID}/`,
+    ]) {
+      const { fetchImpl, calls } = makeFake({ visionModel: "test-chat-model" });
+      const handle = createGmAssistantHandler(imageEnv(), fetchImpl);
+      const res = await handle(
+        postChat({ conversationId: CONVERSATION_ID, message: "hi", imagePaths: [imagePath] }),
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "INVALID_REQUEST" });
+      expect(
+        calls.filter((call) => call.url.includes("/storage/v1/object/")),
+      ).toEqual([]);
+      expect(userSavings(calls)).toEqual([]);
+    }
+  });
+
   it("refuses a message with neither text nor images, and malformed image lists", async () => {
     for (const body of [
       { conversationId: CONVERSATION_ID, message: "   " },
