@@ -214,6 +214,7 @@ describe("assistant listeners", () => {
         proposalState: null,
         appliedVersionId: null,
         imagePaths: [],
+        modelTakesTools: null,
         createdAt: "2026-11-14T12:00:00.000Z",
       },
       {
@@ -225,6 +226,7 @@ describe("assistant listeners", () => {
         proposalState: null,
         appliedVersionId: null,
         imagePaths: [],
+        modelTakesTools: null,
         createdAt: "2026-11-14T12:01:00.000Z",
       },
     ]);
