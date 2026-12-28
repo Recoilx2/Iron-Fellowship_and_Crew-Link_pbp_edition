@@ -27,6 +27,21 @@ import {
  */
 
 test.describe("campaign outline", () => {
+  // Opening the Outline tab in two browsers makes a load the stack copy
+  // answers 503 (the pristine stack has no model server); the browser
+  // logs the failed resource while the outline sync under test passes.
+  // Declared here, for this spec only (#986).
+  test.use({
+    allowedConsoleStatuses: {
+      statuses: [
+        {
+          status: 503,
+          reason:
+            "this spec opens the Outline tab in two browsers and the stack copy answers a load that screen makes with 503; the browser logs the failed resource while the outline sync under test passes",
+        },
+      ],
+    },
+  });
   let config: StackConfig;
   let campaignId: string;
   const campaignName = `E2E Outline ${Date.now()}`;

@@ -182,6 +182,41 @@ export async function joinCampaignAs(
   }
 }
 
+/**
+ * Creates the person's one campaign character: the in-character
+ * composer posts as the active character. The insert names the
+ * campaign's ruleset, which the database refuses to mismatch (#285).
+ */
+export async function createCampaignCharacter(
+  person: E2EPerson,
+  campaignId: string,
+  characterName: string
+): Promise<void> {
+  const { data: campaignRow, error: campaignError } = await person.client
+    .from("campaigns")
+    .select("ruleset_id")
+    .eq("id", campaignId)
+    .single();
+  if (campaignError || !campaignRow) {
+    throw new Error(
+      `e2e: could not read the campaign: ${campaignError?.message}`
+    );
+  }
+  const { error: characterError } = await person.client
+    .from("characters")
+    .insert({
+      owner_id: person.userId,
+      name: characterName,
+      campaign_id: campaignId,
+      ruleset_id: (campaignRow as { ruleset_id: string }).ruleset_id,
+    });
+  if (characterError) {
+    throw new Error(
+      `e2e: could not create the campaign character: ${characterError.message}`
+    );
+  }
+}
+
 export async function deleteCampaignAsAdmin(
   config: StackConfig,
   campaignId: string
@@ -218,6 +253,20 @@ export async function signInAs(
     [storageKeyFor(config.url), JSON.stringify(person.session)]
   );
   await page.goto(target);
+}
+
+/** Creates a playset through the UI as the signed-in creator and returns its id. */
+export async function createPlaysetThroughUi(
+  page: Page,
+  playsetName: string
+): Promise<string> {
+  await page.getByLabel("Playset name").fill(playsetName);
+  await page.getByRole("button", { name: "Create playset" }).click();
+  await page.getByRole("link", { name: playsetName }).click();
+  await expect(page).toHaveURL(/\/playsets\/[^/]+$/);
+  const playsetId = page.url().split("/").pop() ?? "";
+  expect(playsetId.length).toBeGreaterThan(0);
+  return playsetId;
 }
 
 /**

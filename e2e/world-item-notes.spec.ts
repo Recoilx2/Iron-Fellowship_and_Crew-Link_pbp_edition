@@ -27,6 +27,20 @@ import {
  */
 
 test.describe("world item notes", () => {
+  // The player-side read is refused 403 for the GM-held part of an NPC's
+  // notes while the public notes under test read fine; the browser logs
+  // the refused request. Declared here, for this spec only (#986).
+  test.use({
+    allowedConsoleStatuses: {
+      statuses: [
+        {
+          status: 403,
+          reason:
+            "the player-side read is refused 403 for the GM-held part of an NPC's notes while the public notes under test read fine; the browser logs the refused request",
+        },
+      ],
+    },
+  });
   let config: StackConfig;
   let campaignId: string;
   let worldId: string;
