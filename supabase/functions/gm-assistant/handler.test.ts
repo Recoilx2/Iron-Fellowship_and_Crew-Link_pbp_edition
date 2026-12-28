@@ -195,12 +195,17 @@ function makeFake(options: FakeOptions = {}): {
       }
       return Response.json([]);
     }
-    // A stored assistant image read back for the vision model (#414).
+    // A stored assistant image read back for the vision model (#414):
+    // a PNG's magic bytes, so the shared bytes-sniffing read (#994)
+    // types them as the image they stand in for.
     if (url.includes("/storage/v1/object/assistant-images/")) {
-      return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), {
-        status: 200,
-        headers: { "Content-Type": "image/png" },
-      });
+      return new Response(
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        },
+      );
     }
     if (url.endsWith("/models")) {
       const status = options.modelsStatus ?? 200;
