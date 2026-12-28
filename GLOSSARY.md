@@ -10,6 +10,14 @@ A companion app for Ironsworn and Starforged, reshaped so a group plays a campai
 The complete rules a campaign plays by: stats, moves, oracles and assets. It is a built-in one (Ironsworn, Starforged, Starforged with Sundered Isles) or one built from the owner's documents. Planned: each campaign will have exactly one, and one server will host campaigns with different rulesets side by side.
 _Avoid_: Game system, rule set, flavour
 
+**Expansion**:
+A homebrew or official add-on to a ruleset that a campaign or character turns on.
+_Avoid_: Homebrew (for the add-on), supplement, module
+
+**Retired asset**:
+An asset its ruleset's creator removed while someone held it: kept for its holders, offered by no picker.
+_Avoid_: Deleted asset, archived asset
+
 **Adventure**:
 A reusable world-and-story package: places with maps, NPCs, lore, random tables, the story's chapters and scenes, handouts, a source book, an introduction for everyone, and content filters. It can be a published adventure or the GM's own story, open-ended or not. Starting a campaign from an adventure copies it into a new world, so play never changes the adventure. The code calls it a playset (`playset` tables, `/playsets` routes); screens say adventure.
 _Avoid_: Playset (in prose and on screen), module, setting, world (the copy a campaign plays in)

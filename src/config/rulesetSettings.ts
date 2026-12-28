@@ -39,6 +39,12 @@ export interface RulesetSettingsValues {
   oracleThresholds: Partial<Record<AskTheOracle, string>>;
   /** The journey prompt, or null when the ruleset turns it off. */
   journeyPrompt: JourneyPromptSetting | null;
+  /**
+   * Datasworn ids of the retired assets (#740): removed by the
+   * ruleset's creator while someone held them. Like a content filter
+   * it filters choices only, never what someone already has.
+   */
+  retiredAssets: string[];
 }
 
 export type RulesetSettingName = keyof RulesetSettingsValues;
@@ -181,6 +187,11 @@ const normalizeByName: {
       : fallback,
   oracleThresholds: normalizeOracleThresholds,
   journeyPrompt: normalizeJourneyPrompt,
+  retiredAssets: (stored, fallback) =>
+    Array.isArray(stored) &&
+    stored.every((id) => typeof id === "string" && id.trim().length > 0)
+      ? [...(stored as string[])]
+      : fallback,
 };
 
 /**
@@ -224,6 +235,7 @@ export const RULESET_SETTINGS: readonly AnyRulesetSettingDefinition[] = [
   definitionFor("progressTracks"),
   definitionFor("oracleThresholds"),
   definitionFor("journeyPrompt"),
+  definitionFor("retiredAssets"),
 ];
 
 if (RULESET_SETTINGS.length !== RULESET_SETTING_DEFINITIONS.length) {

@@ -82,7 +82,7 @@ test.describe("document and image upload to the builder for a playset", () => {
     page,
   }) => {
     await signInAs(page, config, creator, `/playsets/${playsetId}/builder`);
-    await expect(page).toHaveURL(new RegExp(`/playsets/${playsetId}/builder$`));
+    await expect(page).toHaveURL(new RegExp(`/(playsets|adventures)/${playsetId}/builder$`));
     await expect(
       page.getByRole("heading", { name: "Documents", exact: true })
     ).toBeVisible();

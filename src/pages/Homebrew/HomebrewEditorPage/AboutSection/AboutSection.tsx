@@ -159,9 +159,9 @@ export function AboutSection(props: AboutSectionProps) {
         {isEditor && (
           <Grid item xs={12}>
             <Alert severity={"info"}>
-              Players and Guides in the campaigns you run will automatically be
+              Players and GMs in the campaigns you run will automatically be
               able to view enabled homebrew content within their character
-              sheets and Guide screens, but will not be able to edit content
+              sheets and GM screens, but will not be able to edit content
               unless you invite them as an editor.
             </Alert>
           </Grid>

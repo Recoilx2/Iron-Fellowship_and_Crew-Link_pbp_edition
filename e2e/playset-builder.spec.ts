@@ -139,7 +139,7 @@ test.describe("the builder for a playset", () => {
       .getByRole("link", { name: `Open builder for ${playsetName}` })
       .click();
     await expect(page).toHaveURL(
-      new RegExp(`/playsets/${playsetId}/builder$`)
+      new RegExp(`/(playsets|adventures)/${playsetId}/builder$`)
     );
     await expect(
       page.getByRole("heading", { name: "Conversation", exact: true })

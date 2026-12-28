@@ -127,6 +127,49 @@ describe("checkPlaysetProposal (#378)", () => {
     });
   });
 
+  it("accepts each of the five NPC ranks (#725)", () => {
+    for (const rank of [
+      "troublesome",
+      "dangerous",
+      "formidable",
+      "extreme",
+      "epic",
+    ]) {
+      const proposal = { kind: "npc", name: "Mara Fenwick", rank };
+      expect(checkPlaysetProposal(proposal)).toEqual({
+        ok: true,
+        proposal,
+      });
+    }
+  });
+
+  it("names an NPC rank that is not one of the five, and a rank on another kind (#725)", () => {
+    const badRank = checkPlaysetProposal({
+      kind: "npc",
+      name: "Mara Fenwick",
+      rank: "legendary",
+    });
+    expect(problemOf(badRank)).toContain("rank");
+
+    const notText = checkPlaysetProposal({
+      kind: "npc",
+      name: "Mara Fenwick",
+      rank: 42,
+    });
+    expect(problemOf(notText)).toContain("rank");
+
+    const onLocation = checkPlaysetProposal({
+      ...locationProposal,
+      rank: "epic",
+    });
+    expect(problemOf(onLocation)).toContain("location");
+    expect(problemOf(onLocation)).toContain("rank");
+
+    const onLore = checkPlaysetProposal({ ...loreProposal, rank: "epic" });
+    expect(problemOf(onLore)).toContain("lore");
+    expect(problemOf(onLore)).toContain("rank");
+  });
+
   it("names a map image name that is not text, is blank, or sits on another kind (#383)", () => {
     const notText = checkPlaysetProposal({
       kind: "location",

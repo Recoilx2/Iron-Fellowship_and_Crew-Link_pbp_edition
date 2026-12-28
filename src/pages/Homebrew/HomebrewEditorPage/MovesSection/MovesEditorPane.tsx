@@ -8,6 +8,11 @@ import { MoveCategoryCard } from "./MoveCategoryCard";
 import { MoveCategoryDialog } from "./MoveCategoryDialog";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { MoveDialog } from "./MoveDialog";
+import {
+  buildHomebrewMoveChoices,
+  homebrewMoveToDraft,
+  makeHomebrewMoveSaveCallback,
+} from "./MoveDialog/homebrewMoveAdapter";
 import { useStore } from "stores/store";
 import { useConfirm } from "material-ui-confirm";
 import { MoveCard } from "./MoveCard";
@@ -46,6 +51,10 @@ export function MovesEditorPane(props: MovesEditorPaneProps) {
     : [];
 
   const confirm = useConfirm();
+
+  const rules = useStore((store) => store.rules);
+  const createMove = useStore((store) => store.homebrew.createMove);
+  const updateMove = useStore((store) => store.homebrew.updateMove);
 
   const deleteMoveCategory = useStore(
     (store) => store.homebrew.deleteMoveCategory
@@ -263,9 +272,20 @@ export function MovesEditorPane(props: MovesEditorPaneProps) {
           onClose={() =>
             setMoveDialogState((prev) => ({ ...prev, open: false }))
           }
-          existingMoveId={moveDialogState.openMoveId}
-          categoryId={openMoveCategoryId}
-          homebrewId={homebrewId}
+          draft={
+            moveDialogState.openMoveId && moves[moveDialogState.openMoveId]
+              ? homebrewMoveToDraft(moves[moveDialogState.openMoveId])
+              : undefined
+          }
+          choices={buildHomebrewMoveChoices(rules)}
+          existingMoveIds={Object.keys(moves)}
+          onSave={makeHomebrewMoveSaveCallback({
+            createMove,
+            updateMove,
+            homebrewId,
+            categoryId: openMoveCategoryId,
+            existingMoveId: moveDialogState.openMoveId,
+          })}
         />
       )}
     </>

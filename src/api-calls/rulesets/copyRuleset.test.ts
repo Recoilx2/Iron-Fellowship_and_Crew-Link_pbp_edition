@@ -78,6 +78,28 @@ describe("copyRuleset", () => {
     ]);
   });
 
+  it("saves the copy under the name the caller chose, and nothing else changes", async () => {
+    await copyRuleset({
+      creator: "me",
+      sourceName: "Starforged",
+      package: sourcePackage,
+      settings: {},
+      copiedFrom: null,
+      name: "Hearth rules",
+    });
+
+    expect(state.payloads).toEqual([
+      {
+        name: "Hearth rules",
+        creator: "me",
+        source: "user",
+        content: sourcePackage,
+        settings: {},
+        copied_from: null,
+      },
+    ]);
+  });
+
   it("fails with the database error when the insert itself fails", async () => {
     const failure = { message: "permission denied" };
     state.response = { data: null, error: failure };

@@ -100,7 +100,7 @@ export function RulesPage() {
       <Head title={"Rules"} />
       <PageHeader label={"Rules"} />
       <PageContent isPaper>
-        <Box sx={{ pt: 2, px: { xs: 2, sm: 0 } }}>
+        <Box sx={{ px: { xs: 2, sm: 0 } }}>
           <TextField
             select
             label={"Ruleset"}

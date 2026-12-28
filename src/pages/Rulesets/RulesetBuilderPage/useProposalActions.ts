@@ -4,11 +4,11 @@ import type {
   BuilderMessageWithId,
   BuilderProposalState,
 } from "api-calls/builder/_builder.type";
-import { applyRulesetChange } from "api-calls/rulesets/applyRulesetChange";
-import { dataswornPackageProblem } from "data/mountedRulesets";
 import {
-  applyChange,
-  recordedChange,
+  apply as applyRulesetChangeThroughModule,
+  refusalText,
+} from "api-calls/rulesets/rulesetChangeModule";
+import {
   type RulesetChange,
   type RulesetContent,
   type RulesetSettings,
@@ -52,46 +52,11 @@ export function savedProposalOf(
 }
 
 /**
- * The builder's fixed failure text with its reference, for a failure
- * that carries no wording of its own to show (#592): Dismiss shows
- * it directly, and `refusalText` shows it for every failure that is
- * not a database refusal.
+ * Re-exported for the other proposal cards' actions and the ruleset
+ * view's undo refusals, which word a refusal the same way; the
+ * ruleset change module owns it (#717).
  */
-function builderFailureText(error: unknown): string {
-  const failure = toBuilderFailure(error);
-  return withReference(failure.message, failure.ref);
-}
-
-/**
- * The wording of an apply refusal for the card: the database error's
- * own message -- naming the stale ruleset, say -- which the apply
- * call carries through for exactly this (#320), or the builder's
- * fixed failure text with its reference for any other failure
- * (#592), as Dismiss already shows. A database refusal is the
- * PostgREST error the apply call throws: a non-Error object whose
- * `code` is the refusal's SQLSTATE. A network failure arrives in
- * the same plain-object shape but with an empty code (postgrest-js
- * builds it client-side), and any other thrown error carries no
- * SQLSTATE at all; neither reaches the screen in its own wording.
- * Shared with the ruleset view's undo refusals (#322), which are
- * worded the same way.
- */
-export function refusalText(error: unknown): string {
-  if (!(error instanceof Error)) {
-    const record = asRecord(error);
-    const message = record?.message;
-    const code = record?.code;
-    if (
-      typeof message === "string" &&
-      message.trim().length > 0 &&
-      typeof code === "string" &&
-      code.trim().length > 0
-    ) {
-      return message;
-    }
-  }
-  return builderFailureText(error);
-}
+export { refusalText };
 
 /**
  * The refusal and in-flight state every builder proposal card's
@@ -228,63 +193,50 @@ export function useProposalActions(args: {
       return;
     }
     const change = saved.change as RulesetChange;
-    const result = applyChange(
-      { content: rulesetContent, settings: rulesetSettings },
-      change,
-      (changed) => dataswornPackageProblem(changed)
-    );
-    if ("refused" in result) {
-      setProposalProblem(message.id, result.refused);
-      return;
-    }
     proposalBusyRef.current.add(message.id);
     try {
-      const applied = await applyRulesetChange({
-        rulesetId,
-        content: result.content,
-        settings: result.settings,
-        // A remove records the position its object occupied, so
-        // undoing it restores the object there (#322, decision #328);
-        // every other change records as proposed.
-        change: recordedChange(change, result.beforeIndex),
-        before: result.before,
-        after: result.after,
-        expectedUpdatedAt: rulesetUpdatedAt,
-        proposalMessageId: message.id,
-      });
-      onRulesetApplied?.({
-        content: result.content,
-        settings: result.settings,
-        updatedAt: applied.updatedAt,
-      });
+      // The module refreshes through this callback after a database
+      // refusal; the snapshot it returns is kept here to decide which
+      // refusals still describe the ruleset. The refresh is
+      // best-effort: a failed one leaves `refreshed` null.
+      const refreshed: { current: AppliedRulesetSnapshot | null } = {
+        current: null,
+      };
+      const outcome = await applyRulesetChangeThroughModule(
+        {
+          content: rulesetContent,
+          settings: rulesetSettings,
+          updatedAt: rulesetUpdatedAt,
+        },
+        change,
+        {
+          rulesetId,
+          proposalMessageId: message.id,
+          refresh: async () => {
+            refreshed.current = (await refreshRulesetSnapshot?.()) ?? null;
+          },
+        }
+      );
+      if ("refused" in outcome) {
+        // When the snapshot moved, the other cards' refusals were
+        // written against the old one, so only this card's is kept.
+        if (
+          refreshed.current &&
+          refreshed.current.updatedAt !== rulesetUpdatedAt
+        ) {
+          setProposalProblems({ [message.id]: outcome.refused });
+        } else {
+          setProposalProblem(message.id, outcome.refused);
+        }
+        return;
+      }
+      onRulesetApplied?.(outcome.snapshot);
       // The snapshot just moved, so every other card's refusal --
       // computed against the old one -- no longer describes the
       // ruleset; clear them all rather than leaving stale wording
       // on screen.
       setProposalProblems({});
       showProposalState(message.id, "applied");
-    } catch (error) {
-      const text = refusalText(error);
-      // A refusal may mean the ruleset changed under this page (the
-      // database refused this snapshot's updated_at). Refresh the
-      // page-owned snapshot so a retry runs the change module and
-      // the apply function against the ruleset as it now stands,
-      // instead of resending the same stale timestamp forever. The
-      // refresh is best-effort: a failed or unchanged refresh leaves
-      // this refusal showing and the other cards' refusals alone.
-      // When the snapshot moved, those other refusals were written
-      // against the old one, so only this card's is kept.
-      let refreshed: AppliedRulesetSnapshot | null = null;
-      try {
-        refreshed = (await refreshRulesetSnapshot?.()) ?? null;
-      } catch {
-        refreshed = null;
-      }
-      if (refreshed && refreshed.updatedAt !== rulesetUpdatedAt) {
-        setProposalProblems({ [message.id]: text });
-      } else {
-        setProposalProblem(message.id, text);
-      }
     } finally {
       proposalBusyRef.current.delete(message.id);
     }
