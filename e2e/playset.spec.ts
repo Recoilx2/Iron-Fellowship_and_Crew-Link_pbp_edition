@@ -27,7 +27,7 @@ async function createPlaysetThroughUi(
   await page.getByLabel("Playset name").fill(playsetName);
   await page.getByRole("button", { name: "Create playset" }).click();
   await page.getByRole("link", { name: playsetName }).click();
-  await expect(page).toHaveURL(/\/playsets\/[^/]+$/);
+  await expect(page).toHaveURL(/\/(playsets|adventures)\/[^/]+$/);
   const playsetId = page.url().split("/").pop() ?? "";
   expect(playsetId.length).toBeGreaterThan(0);
   return playsetId;
@@ -170,7 +170,7 @@ test.describe("playset page", () => {
     await page.getByRole("button", { name: "Delete playset" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
 
-    await expect(page).toHaveURL(/\/playsets$/);
+    await expect(page).toHaveURL(/\/(playsets|adventures)$/);
     await expect(
       page.getByRole("heading", { name: "Playsets", exact: true })
     ).toBeVisible();

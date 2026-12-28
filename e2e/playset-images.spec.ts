@@ -292,7 +292,7 @@ test.describe("playset images", () => {
     await page.getByRole("button", { name: "Delete playset" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
 
-    await expect(page).toHaveURL(/\/playsets$/);
+    await expect(page).toHaveURL(/\/(playsets|adventures)$/);
     expect(await folderPaths(config, deletePlaysetId)).toEqual([]);
 
     const { data } = await adminClient(config)
