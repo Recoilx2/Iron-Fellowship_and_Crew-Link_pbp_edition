@@ -139,6 +139,14 @@ export interface StoredImageContext extends StoredFileContext {
    * own ticked-image list) passes its own.
    */
   acceptsPath?: (path: string) => boolean;
+  /**
+   * The sniffed types this caller serves; defaults to every type the
+   * sniff names. A caller whose bucket takes a narrower set (the
+   * builder's PNG, JPEG and WebP, #682) passes its own, so bytes of a
+   * type it does not serve are refused as not-image however they are
+   * named — exactly as a path outside its gate is.
+   */
+  mimeTypes?: readonly string[];
 }
 
 /**
@@ -174,7 +182,12 @@ export async function loadStoredImageDataUrls(
       return { ok: false, reason: "too-large", limit: "total" };
     }
     const mimeType = sniffImageMimeType(bytes);
-    if (mimeType === null) return { ok: false, reason: "not-image" };
+    if (
+      mimeType === null ||
+      (context.mimeTypes && !context.mimeTypes.includes(mimeType))
+    ) {
+      return { ok: false, reason: "not-image" };
+    }
     urls.push(`data:${mimeType};base64,${bytesToBase64(bytes)}`);
   }
   return { ok: true, urls };

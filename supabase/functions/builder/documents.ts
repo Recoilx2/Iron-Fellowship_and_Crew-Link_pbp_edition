@@ -308,6 +308,10 @@ export async function loadTickedImageDataUrls(
       callerToken: context.callerToken,
       fetchImpl: context.fetchImpl,
       bucket: BUILDER_DOCUMENTS_BUCKET,
+      // The builder serves PNG, JPEG and WebP only (#682), as it did
+      // before the shared read: GIF bytes in a PNG-named upload are
+      // refused here, never served as a type this caller does not take.
+      mimeTypes: ["image/png", "image/jpeg", "image/webp"],
     },
     documentIds,
   );
