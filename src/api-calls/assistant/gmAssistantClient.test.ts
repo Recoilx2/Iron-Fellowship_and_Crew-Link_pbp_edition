@@ -168,6 +168,28 @@ describe("gmAssistantClient", () => {
     expect(seen).toEqual(["Hello ", "traveller"]);
   });
 
+  it("sends the attached images beside an empty message (#413)", async () => {
+    const fetchMock = vi.fn(async () => sseResponse(["That is the harbour."]));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await streamAssistantChat({
+      conversationId: "convo-1",
+      message: "",
+      imagePaths: ["gm-1/convo-1/map.png"],
+      signal: new AbortController().signal,
+      onChunk: () => {},
+    });
+
+    const [call] = fetchMock.mock.calls as unknown as Array<
+      [unknown, RequestInit]
+    >;
+    expect(JSON.parse(String(call?.[1].body))).toEqual({
+      conversationId: "convo-1",
+      message: "",
+      imagePaths: ["gm-1/convo-1/map.png"],
+    });
+  });
+
   it("carries the server reference on a chat failure", async () => {
     globalThis.fetch = (async () =>
       jsonResponse(502, {

@@ -11,14 +11,20 @@ import {
   Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
+import CloseIcon from "@mui/icons-material/Close";
 import DeleteIcon from "@mui/icons-material/DeleteOutline";
 import HistoryIcon from "@mui/icons-material/History";
 import CopyIcon from "@mui/icons-material/ContentCopy";
+import ImageIcon from "@mui/icons-material/Image";
 import SendIcon from "@mui/icons-material/Send";
 import StopIcon from "@mui/icons-material/Stop";
 import type { ConversationFailure } from "./conversationFailure";
 import type { AssistantProposalDocument } from "api-calls/assistant/assistantProposals";
 import { ProposalCardSwitch } from "./ProposalCardSwitch";
+import {
+  ConversationMessageImages,
+  type ConversationImageLoader,
+} from "./ConversationMessageImages";
 
 /** One message in a conversation thread. Callers may add their own
  * fields (a campaign outline proposal, say) and read them in the
@@ -29,6 +35,38 @@ export interface ConversationThreadMessage {
   content: string;
   /** A reply stopped partway still keeps the text written so far. */
   stoppedPartway?: boolean;
+  /** The images the message carries, as stored paths (#413). */
+  imagePaths?: readonly string[];
+}
+
+/**
+ * Images on the composer (spec #251, #413): the attachments the next
+ * message will carry, the refusal to show when one was not accepted, and
+ * how a drop, a pick or a Remove reports itself. A surface that takes no
+ * images passes none, and the composer shows no attach button, no drop
+ * area and no thumbnails.
+ */
+export interface ConversationThreadPendingImage {
+  key: string;
+  /** The filename, shown beside its thumbnail and in Remove's label. */
+  name: string;
+  /** A local object URL, shown while the upload runs. */
+  previewUrl: string;
+  /** The stored path, once the upload finished. */
+  path: string | null;
+  uploading?: boolean;
+}
+
+export interface ConversationThreadImages {
+  pending: readonly ConversationThreadPendingImage[];
+  /** The refusal to show above the composer (wrong type, too large). */
+  error?: string | null;
+  onAttach: (files: File[]) => void;
+  onRemove: (key: string) => void;
+  /** Dismisses the refusal once the GM has read it. */
+  onDismissError?: () => void;
+  /** The attach button's label; defaults to "Attach images". */
+  attachLabel?: string;
 }
 
 /**
@@ -100,6 +138,13 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
      * no changes. Absent means no notice.
      */
     assistantReplyNotice?: string;
+    /** Images on the composer (#413); absent means the surface takes none. */
+    images?: ConversationThreadImages;
+    /**
+     * How a message's images are loaded (#413): present only where messages
+     * carry them, so a thread without images renders exactly as before.
+     */
+    messageImages?: { loadUrl: ConversationImageLoader };
   }
 ) {
   const {
@@ -126,10 +171,14 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     proposalCards,
     composerExtra,
     assistantReplyNotice,
+    images,
+    messageImages,
   } = props;
   const [historyAnchor, setHistoryAnchor] = useState<HTMLElement | null>(
     null
   );
+  const [dragging, setDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -284,6 +333,12 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                 </Stack>
               )}
               {renderMessageExtra?.(message)}
+              {messageImages && (message.imagePaths ?? []).length > 0 && (
+                <ConversationMessageImages
+                  paths={message.imagePaths ?? []}
+                  loadUrl={messageImages.loadUrl}
+                />
+              )}
               {proposalCards &&
                 (proposalCards.proposals.get(message.id) ?? []).map(
                   (proposal) => (
@@ -333,8 +388,101 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
           </Alert>
         </Box>
       )}
-      <Box sx={{ borderTop: 1, borderColor: "divider", p: 1 }}>
+      <Box
+        sx={{ borderTop: 1, borderColor: "divider", p: 1 }}
+        onDragOver={(e) => {
+          if (images && e.dataTransfer.types.includes("Files")) {
+            e.preventDefault();
+            setDragging(true);
+          }
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          if (!images) {
+            return;
+          }
+          setDragging(false);
+          if (e.dataTransfer.files.length > 0) {
+            e.preventDefault();
+            images.onAttach(Array.from(e.dataTransfer.files));
+          }
+        }}
+      >
+        {images && images.pending.length > 0 && (
+          <Stack
+            direction={"row"}
+            spacing={1}
+            sx={{ px: 0.5, pb: 1, overflowX: "auto" }}
+            aria-label={"Attached images"}
+          >
+            {images.pending.map((image) => (
+              <Box key={image.key} sx={{ position: "relative", flexShrink: 0 }}>
+                <Box
+                  component={"img"}
+                  src={image.previewUrl}
+                  alt={image.name}
+                  sx={{
+                    width: 72,
+                    height: 72,
+                    objectFit: "cover",
+                    borderRadius: 1,
+                    display: "block",
+                    opacity: image.uploading ? 0.5 : 1,
+                  }}
+                />
+                <IconButton
+                  size={"small"}
+                  aria-label={`Remove ${image.name}`}
+                  onClick={() => images.onRemove(image.key)}
+                  sx={{
+                    position: "absolute",
+                    top: 0,
+                    right: 0,
+                    bgcolor: "background.paper",
+                  }}
+                >
+                  <CloseIcon fontSize={"small"} />
+                </IconButton>
+              </Box>
+            ))}
+          </Stack>
+        )}
+        {images && images.error && (
+          <Alert
+            severity={"error"}
+            onClose={images.onDismissError}
+            sx={{ mb: 1 }}
+          >
+            {images.error}
+          </Alert>
+        )}
         <Stack direction={"row"} spacing={1} alignItems={"flex-end"}>
+          {images && (
+            <>
+              <Tooltip title={images.attachLabel ?? "Attach images"}>
+                <IconButton
+                  color={"inherit"}
+                  aria-label={images.attachLabel ?? "Attach images"}
+                  disabled={streamingText !== null}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <ImageIcon />
+                </IconButton>
+              </Tooltip>
+              <input
+                ref={fileInputRef}
+                type={"file"}
+                accept={"image/png,image/jpeg,image/gif,image/webp"}
+                multiple
+                hidden
+                aria-label={images.attachLabel ?? "Attach images"}
+                onChange={(e) => {
+                  images.onAttach(Array.from(e.target.files ?? []));
+                  e.target.value = "";
+                }}
+              />
+            </>
+          )}
           <TextField
             multiline
             maxRows={6}
@@ -349,6 +497,23 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                 onSend();
               }
             }}
+            onPaste={(event) => {
+              if (!images) {
+                return;
+              }
+              const pasted = Array.from(event.clipboardData?.files ?? []).filter(
+                (file) => file.type.startsWith("image/")
+              );
+              if (pasted.length > 0) {
+                event.preventDefault();
+                images.onAttach(pasted);
+              }
+            }}
+            sx={
+              dragging
+                ? { "& .MuiOutlinedInput-root": { borderColor: "primary.main" } }
+                : undefined
+            }
           />
           {composerExtra}
           {streamingText !== null ? (
@@ -359,7 +524,11 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
             <IconButton
               color={"primary"}
               onClick={onSend}
-              disabled={input.trim().length === 0}
+              disabled={
+                (input.trim().length === 0 &&
+                  !(images?.pending ?? []).some((image) => image.path)) ||
+                (images?.pending ?? []).some((image) => image.uploading)
+              }
               aria-label={sendLabel}
             >
               <SendIcon />

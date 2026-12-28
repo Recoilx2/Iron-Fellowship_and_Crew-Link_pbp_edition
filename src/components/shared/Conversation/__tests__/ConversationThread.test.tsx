@@ -303,10 +303,234 @@ describe("shared ConversationThread", () => {
   });
 });
 
+/**
+ * A thread that takes images (spec #251, #413): the GM's attachments sit on
+ * the composer with Remove on each, a drop attaches files, a refusal shows
+ * above the composer, and a saved message shows the thumbnails it carries.
+ */
+function ImageHarness(props: {
+  streamReply: ConversationStreamReply;
+  pending: Array<{
+    key: string;
+    name: string;
+    previewUrl: string;
+    path: string | null;
+    uploading?: boolean;
+  }>;
+  error?: string | null;
+  messages?: ConversationThreadMessage[];
+  onAttach?: (files: File[]) => void;
+  onRemove?: (key: string) => void;
+  loadUrl?: (path: string) => Promise<string>;
+}) {
+  const [messages, setMessages] = useState(props.messages ?? []);
+  const stream = useConversationStream({
+    conversationId: "assistant-conversation-1",
+    messages,
+    streamReply: async (args) => {
+      const result = (await props.streamReply(args)) as
+        | { text: string; aborted: boolean }
+        | undefined;
+      if (result?.text) {
+        setMessages((previous) => [
+          ...previous,
+          {
+            id: "m-reply-1",
+            role: "assistant" as const,
+            content: result.text,
+            stoppedPartway: result.aborted,
+          },
+        ]);
+      }
+      return result;
+    },
+    attachedImages: () =>
+      props.pending.flatMap((image) => (image.path ? [image.path] : [])),
+    toFailure: (error) =>
+      toConversationFailure(error, {
+        messagesByCode: { UPSTREAM_ERROR: "The request failed." },
+      }),
+    estimateTokens: (chars: number) => Math.ceil(chars / 4),
+  });
+  return (
+    <ConversationThread
+      conversations={[{ id: "assistant-conversation-1", title: "Map talk" }]}
+      selectedId={"assistant-conversation-1"}
+      onSelectConversation={() => {}}
+      onNewConversation={() => {}}
+      onDeleteConversation={() => {}}
+      messages={messages}
+      input={stream.input}
+      onInputChange={stream.setInput}
+      streamingText={stream.streamingText}
+      failure={stream.failure}
+      onDismissFailure={stream.clearFailure}
+      onSend={() => void stream.send()}
+      onStop={stream.stop}
+      sendLabel={"Send to assistant"}
+      inputPlaceholder={"Ask the assistant…"}
+      images={{
+        pending: props.pending,
+        error: props.error ?? null,
+        onAttach: props.onAttach ?? (() => {}),
+        onRemove: props.onRemove ?? (() => {}),
+      }}
+      messageImages={props.loadUrl ? { loadUrl: props.loadUrl } : undefined}
+    />
+  );
+}
+
+describe("shared ConversationThread images (#413)", () => {
+  let root: Root | undefined;
+  let container: HTMLDivElement | undefined;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+  });
+
+  function renderImages(props: Parameters<typeof ImageHarness>[0]) {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <ImageHarness {...props} />
+        </ThemeProvider>
+      );
+    });
+    return container as HTMLDivElement;
+  }
+
+  it("shows an attached thumbnail and sends images with no text at all", async () => {
+    const calls: Array<{ message: string; imagePaths: string[] }> = [];
+    const view = renderImages({
+      pending: [
+        {
+          key: "image-1",
+          name: "map.png",
+          previewUrl: "blob:preview-1",
+          path: "gm-1/conversation-1/map.png",
+        },
+      ],
+      streamReply: async ({ message, imagePaths, onChunk }) => {
+        calls.push({ message, imagePaths });
+        onChunk("That is the harbour.");
+        return { text: "That is the harbour.", aborted: false };
+      },
+    });
+
+    // The pending upload shows as a thumbnail before sending.
+    const thumbnail = view.querySelector('img[alt="map.png"]');
+    expect(thumbnail?.getAttribute("src")).toBe("blob:preview-1");
+    expect(buttonByLabel(view, "Remove map.png")).toBeTruthy();
+
+    // A message may be images only: Send works with an empty composer.
+    act(() => {
+      buttonByLabel(view, "Send to assistant").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(calls).toEqual([
+      { message: "", imagePaths: ["gm-1/conversation-1/map.png"] },
+    ]);
+    expect(view.textContent).toContain("That is the harbour.");
+  });
+
+  it("attaches the files dropped on the composer and reports a refusal", () => {
+    const attached: string[] = [];
+    const removed: string[] = [];
+    const view = renderImages({
+      pending: [
+        {
+          key: "image-1",
+          name: "map.png",
+          previewUrl: "blob:preview-1",
+          path: "gm-1/conversation-1/map.png",
+        },
+      ],
+      error: "Images must be PNG, JPEG, GIF or WebP.",
+      streamReply: async () => undefined,
+      onAttach: (files) => attached.push(...files.map((file) => file.name)),
+      onRemove: (key) => removed.push(key),
+    });
+
+    const file = new File([new Uint8Array([1, 2, 3])], "handout.png", {
+      type: "image/png",
+    });
+    const drop = new Event("drop", { bubbles: true }) as Event & {
+      dataTransfer?: unknown;
+    };
+    Object.defineProperty(drop, "dataTransfer", {
+      value: { files: [file], types: ["Files"] },
+    });
+    act(() => {
+      view.querySelector("textarea")?.dispatchEvent(drop);
+    });
+    expect(attached).toEqual(["handout.png"]);
+
+    // The refusal the caller reports shows with its message.
+    expect(view.textContent).toContain(
+      "Images must be PNG, JPEG, GIF or WebP."
+    );
+
+    act(() => {
+      buttonByLabel(view, "Remove map.png").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    expect(removed).toEqual(["image-1"]);
+  });
+
+  it("shows the thumbnails a saved message carries, and sends while an upload runs never", async () => {
+    const view = renderImages({
+      pending: [],
+      messages: [
+        {
+          id: "m-user-1",
+          role: "user",
+          content: "",
+          stoppedPartway: false,
+          imagePaths: ["gm-1/conversation-1/map.png"],
+        },
+      ],
+      streamReply: async () => undefined,
+      loadUrl: async () => "blob:saved-1",
+    });
+    await flush();
+
+    const saved = view.querySelector('img[alt="Attached image 1"]');
+    expect(saved?.getAttribute("src")).toBe("blob:saved-1");
+  });
+
+  it("will not send while an image is still uploading", () => {
+    const view = renderImages({
+      pending: [
+        {
+          key: "image-1",
+          name: "map.png",
+          previewUrl: "blob:preview-1",
+          path: null,
+          uploading: true,
+        },
+      ],
+      streamReply: async () => undefined,
+    });
+    // Text alone would send; an upload still running holds it back, so an
+    // image never reaches a message without its bytes.
+    typeMessage(view, "Here is the map");
+    expect(buttonByLabel(view, "Send to assistant").disabled).toBe(true);
+  });
+});
+
 // Seam under test: the shared model picker. The parent owns the model
 // list and the choice; the picker only reports a change.
-describe("shared ConversationModelPicker", () => {
-  let root: Root | undefined;
+describe("shared ConversationModelPicker", () => {  let root: Root | undefined;
   let container: HTMLDivElement | undefined;
 
   afterEach(() => {

@@ -13,11 +13,13 @@
 import {
   GM_ASSISTANT_CHAT_PATH,
   GM_ASSISTANT_MAX_MODEL_CALLS,
+  GM_ASSISTANT_MAX_MESSAGE_IMAGES,
   GM_ASSISTANT_STOPPED_AFTER_STEPS_MESSAGE,
   OUTLINE_PROPOSAL_BEGIN,
   OUTLINE_PROPOSAL_END,
   DRAFT_CHANNEL_POST_TOOL_NAME,
   PROPOSE_CAMPAIGN_ITEM_TOOL_NAME,
+  imageOnlyMessageNote,
   type AssistantRequestMode,
   type GmAssistantProposalEvent,
 } from "./protocol.ts";
@@ -101,19 +103,25 @@ async function readHistory(
   const { status, rows } = await postgrest(
     env,
     callerToken,
-    `assistant_messages?conversation_id=eq.${encodeURIComponent(conversationId)}&select=role,content&order=created_at.desc,id.desc&limit=100`,
+    `assistant_messages?conversation_id=eq.${encodeURIComponent(conversationId)}&select=role,content,image_paths&order=created_at.desc,id.desc&limit=100`,
     fetchImpl,
   );
   if (status !== 200) return null;
   const history: ChatMessage[] = [];
   // Newest 100 come back newest first; the model wants oldest first.
   for (const row of [...rows].reverse()) {
-    if (
-      (row.role === "user" || row.role === "assistant") &&
-      typeof row.content === "string"
-    ) {
-      history.push({ role: row.role, content: row.content });
-    }
+    if (row.role !== "user" && row.role !== "assistant") continue;
+    const content = typeof row.content === "string" ? row.content : "";
+    // An image-only turn says nothing in its text (#413): it reads as the
+    // note until the vision ticket sends the images themselves (#414).
+    const imageCount = Array.isArray(row.image_paths)
+      ? row.image_paths.length
+      : 0;
+    if (!content.trim() && imageCount === 0) continue;
+    history.push({
+      role: row.role,
+      content: content.trim() ? content : imageOnlyMessageNote(imageCount),
+    });
   }
   return history;
 }
@@ -144,6 +152,7 @@ async function saveMessage(
   content: string,
   stoppedPartway: boolean,
   fetchImpl: UpstreamFetch,
+  imagePaths: readonly string[] = [],
 ): Promise<string | null> {
   const { status, rows } = await postgrest(
     env,
@@ -158,6 +167,7 @@ async function saveMessage(
         role,
         content,
         stopped_partway: stoppedPartway,
+        image_paths: imagePaths,
       },
     },
   );
@@ -178,24 +188,43 @@ export function outlineRevisionInstruction(): string {
 interface ChatRequestBody {
   conversationId: string;
   message: string;
+  /** The images attached to this message (#413); empty when it has none. */
+  imagePaths: string[];
   mode: AssistantRequestMode;
 }
 
 function parseChatBody(body: unknown): ChatRequestBody | null {
   if (!body || typeof body !== "object") return null;
-  const { conversationId, message, mode } = body as Record<string, unknown>;
+  const { conversationId, message, mode, imagePaths } = body as Record<string, unknown>;
   if (typeof conversationId !== "string" || !UUID_PATTERN.test(conversationId)) {
     return null;
   }
   if (typeof message !== "string") return null;
   const trimmed = message.trim();
-  if (!trimmed || trimmed.length > 20000) return null;
+  if (trimmed.length > 20000) return null;
+  // Attached images are paths in the caller's own storage folder (#413);
+  // anything but a list of strings is a malformed request, and which
+  // paths are the caller's own is checked once the conversation and the
+  // caller are known, below.
+  let paths: string[] = [];
+  if (imagePaths !== undefined) {
+    if (!Array.isArray(imagePaths) || imagePaths.length > GM_ASSISTANT_MAX_MESSAGE_IMAGES) {
+      return null;
+    }
+    if (!imagePaths.every((entry) => typeof entry === "string" && entry.length > 0)) {
+      return null;
+    }
+    paths = imagePaths as string[];
+  }
+  // A message needs text, images, or both.
+  if (!trimmed && paths.length === 0) return null;
   if (mode !== undefined && mode !== "chat" && mode !== "outline-revision") {
     return null;
   }
   return {
     conversationId,
     message: trimmed,
+    imagePaths: paths,
     mode: mode === "outline-revision" ? "outline-revision" : "chat",
   };
 }
@@ -255,6 +284,20 @@ export async function handleChat(
       mintReference(),
     );
   }
+  // The attached images must be the GM's own files of this conversation: the
+  // storage rules already refuse everyone else's bytes, and this keeps
+  // another GM's paths off the message row as well (#413).
+  const imageFolder = `${caller.sub}/${conversation.id}/`;
+  if (chat.imagePaths.some((path) => !path.startsWith(imageFolder))) {
+    return errorResponse(
+      req,
+      env,
+      400,
+      "INVALID_REQUEST",
+      "That request was not valid.",
+      mintReference(),
+    );
+  }
   const history = await readHistory(env, callerToken, conversation.id, fetchImpl);
   if (!history) {
     const ref = mintReference();
@@ -291,6 +334,7 @@ export async function handleChat(
     chat.message,
     false,
     fetchImpl,
+    chat.imagePaths,
   );
   if (!userSaved) {    const ref = mintReference();
     return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The assistant request failed.", ref, "user message save failed");
@@ -329,7 +373,10 @@ export async function handleChat(
       ? [{ role: "system", content: outlineRevisionInstruction() }]
       : []),
     ...history.map((turn) => ({ role: turn.role, content: turn.content })),
-    { role: "user", content: chat.message },
+    {
+      role: "user",
+      content: chat.message || imageOnlyMessageNote(chat.imagePaths.length),
+    },
   ];
 
   // The read tools (#402), the proposal tool (#407) and the post-draft

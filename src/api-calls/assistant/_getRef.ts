@@ -112,6 +112,8 @@ export interface AssistantMessageRow {
   stopped_partway: boolean;
   proposal_state: AssistantProposalState | null;
   applied_version_id: string | null;
+  /** The images this message carries, as stored paths (#413). */
+  image_paths: string[];
   created_at: string;
   updated_at: string;
 }

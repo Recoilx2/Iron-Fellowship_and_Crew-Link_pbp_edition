@@ -64,6 +64,8 @@ interface ConversationMessageRowBase<ProposalState> {
 interface MessageRowWithAppliedVersion<ProposalState>
   extends ConversationMessageRowBase<ProposalState> {
   applied_version_id: string | null;
+  /** The images an assistant message carries (#413). */
+  image_paths?: readonly string[];
 }
 
 interface MessageRowWithProposal<ProposalState>
@@ -83,6 +85,8 @@ interface ConversationMessageDocumentBase<ProposalState> {
 interface MessageDocumentWithAppliedVersion<ProposalState>
   extends ConversationMessageDocumentBase<ProposalState> {
   appliedVersionId: string | null;
+  /** The images the message carries, as stored paths (#413). */
+  imagePaths: string[];
 }
 
 interface MessageDocumentWithProposal<ProposalState>
@@ -100,11 +104,13 @@ export function messageRowToDocument<ProposalState>(
 export function messageRowToDocument(
   row: ConversationMessageRowBase<unknown> & {
     applied_version_id?: string | null;
+    image_paths?: readonly string[];
     proposal?: unknown;
     edited_proposal?: unknown;
   }
 ): ConversationMessageDocumentBase<unknown> & {
   appliedVersionId?: string | null;
+  imagePaths?: string[];
   proposal?: unknown;
   editedProposal?: unknown;
 } {
@@ -115,6 +121,7 @@ export function messageRowToDocument(
       stoppedPartway: row.stopped_partway,
       proposalState: row.proposal_state ?? null,
       appliedVersionId: row.applied_version_id ?? null,
+      imagePaths: [...(row.image_paths ?? [])],
       createdAt: row.created_at,
     };
   }
