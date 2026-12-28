@@ -111,8 +111,15 @@ import { fetchAssistantSettings } from "api-calls/assistant/assistantSettings";
 import { listenToConversations } from "api-calls/assistant/listenToConversations";
 import { listenToMessages } from "api-calls/assistant/listenToMessages";
 import { createConversation } from "api-calls/assistant/createConversation";
-import { uploadAssistantImage } from "api-calls/assistant/assistantImages";
-import { emptyAssistantContextChoice } from "api-calls/assistant/_assistant.type";
+import {
+  getAssistantImageUrl,
+  removeAssistantImage,
+  uploadAssistantImage,
+} from "api-calls/assistant/assistantImages";
+import {
+  emptyAssistantContextChoice,
+  type AssistantMessageWithId,
+} from "api-calls/assistant/_assistant.type";
 
 const theme = createTheme();
 
@@ -198,9 +205,15 @@ describe("GM assistant panel images", () => {
   let root: Root | undefined;
   let container: HTMLDivElement | undefined;
   let created = 0;
+  // The latest messages listener's handlers, so a test can deliver the
+  // saved user message the way the listener would (#1231).
+  let messagesHandler:
+    | { onMessages: (messages: AssistantMessageWithId[]) => void }
+    | undefined;
 
   beforeEach(() => {
     created = 0;
+    messagesHandler = undefined;
     vi.mocked(fetchAssistantContextSize).mockResolvedValue({
       items: [],
       totalChars: 0,
@@ -232,6 +245,7 @@ describe("GM assistant panel images", () => {
     );
     vi.mocked(listenToMessages).mockImplementation(
       (_conversationId, handlers) => {
+        messagesHandler = handlers;
         handlers.onMessages([]);
         handlers.onLoaded();
         return () => {};
@@ -423,5 +437,131 @@ describe("GM assistant panel images", () => {
       ["gm-1", "conversation-1", expect.objectContaining({ name: "dropped.png" })],
     ]);
     expect(view.querySelectorAll("img[alt]").length).toBe(1);
+  });
+
+  it("removes no stored file when the panel closes while a reply carrying a picture is still streaming (#1231)", async () => {
+    // The reply never settles in this test: the panel closes mid-stream,
+    // after the user message — and the picture it carries — is saved.
+    vi.mocked(streamAssistantChat).mockImplementation(
+      ({ onChunk }) =>
+        new Promise<{ text: string; aborted: boolean }>(() => {
+          onChunk("Looking…");
+        })
+    );
+    const view = await render();
+
+    dropFiles(view, [imageFile("a.png")]);
+    await flush();
+    typeMessage(view, "What is this?");
+    act(() => {
+      buttonByLabel(view, "Send to assistant")?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(vi.mocked(streamAssistantChat)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(streamAssistantChat).mock.calls[0][0]).toMatchObject({
+      message: "What is this?",
+      imagePaths: ["gm-1/conversation-1/a.png"],
+    });
+    expect(view.textContent).toContain("Looking…");
+
+    act(() => root?.unmount());
+    root = undefined;
+
+    expect(vi.mocked(removeAssistantImage)).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed send's picture for a retry, then removes it when the panel closes unsent (#1231)", async () => {
+    vi.mocked(streamAssistantChat).mockRejectedValue(
+      new Error("upstream refused")
+    );
+    const view = await render();
+
+    dropFiles(view, [imageFile("a.png")]);
+    await flush();
+    typeMessage(view, "What is this?");
+    act(() => {
+      buttonByLabel(view, "Send to assistant")?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    // The send failed before any message owned the picture: it stays on
+    // the composer for a retry, and nothing has been deleted yet.
+    expect(vi.mocked(removeAssistantImage)).not.toHaveBeenCalled();
+    expect(view.querySelector('img[alt="a.png"]')).not.toBeNull();
+
+    // Closing the panel now removes it: no saved message owns it.
+    act(() => root?.unmount());
+    root = undefined;
+
+    expect(vi.mocked(removeAssistantImage)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(removeAssistantImage)).toHaveBeenCalledWith(
+      "gm-1/conversation-1/a.png"
+    );
+  });
+
+  it("does not restore a picture whose send failed after the server saved it (#1231)", async () => {
+    // The server saves the user message with its pictures before the
+    // work that can still fail (context, upstream): the listener
+    // delivers that saved message, then the stream fails. The picture
+    // is the saved message's — restoring it for a "retry" would
+    // duplicate the message, and closing the panel must not delete it.
+    vi.mocked(getAssistantImageUrl).mockResolvedValue("blob:saved");
+    vi.mocked(streamAssistantChat).mockImplementation(async () => {
+      messagesHandler?.onMessages([
+        {
+          id: "m-user-1",
+          conversationId: "conversation-1",
+          role: "user",
+          content: "What is this?",
+          stoppedPartway: false,
+          proposalState: null,
+          appliedVersionId: null,
+          imagePaths: ["gm-1/conversation-1/a.png"],
+          createdAt: "2026-12-28T00:00:00Z",
+        },
+      ]);
+      throw new Error("upstream failed after the save");
+    });
+    const view = await render();
+
+    dropFiles(view, [imageFile("a.png")]);
+    await flush();
+    typeMessage(view, "What is this?");
+    act(() => {
+      buttonByLabel(view, "Send to assistant")?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    // Not restored to the composer, and nothing deleted.
+    expect(view.querySelector('img[alt="a.png"]')).toBeNull();
+    expect(vi.mocked(removeAssistantImage)).not.toHaveBeenCalled();
+
+    act(() => root?.unmount());
+    root = undefined;
+
+    expect(vi.mocked(removeAssistantImage)).not.toHaveBeenCalled();
+  });
+
+  it("removes a picture that was attached but never sent when the panel closes (#1231)", async () => {
+    const view = await render();
+
+    dropFiles(view, [imageFile("a.png")]);
+    await flush();
+    expect(vi.mocked(streamAssistantChat)).not.toHaveBeenCalled();
+
+    act(() => root?.unmount());
+    root = undefined;
+
+    expect(vi.mocked(removeAssistantImage)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(removeAssistantImage)).toHaveBeenCalledWith(
+      "gm-1/conversation-1/a.png"
+    );
   });
 });
