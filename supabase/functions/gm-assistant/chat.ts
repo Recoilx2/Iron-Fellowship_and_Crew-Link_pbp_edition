@@ -751,6 +751,10 @@ export async function handleChat(
             if (!clientGone) enqueue(sseChunk(content));
           },
           onToolCalls: (calls) => {
+            // A turn offered no tools (outline revision, or a model
+            // outside the tool list) collects no proposal or draft
+            // calls, whatever its stream carries (#1234).
+            if (offeredTools.length === 0) return;
             for (const call of calls) {
               if (
                 call.name === PROPOSE_CAMPAIGN_ITEM_TOOL_NAME ||
