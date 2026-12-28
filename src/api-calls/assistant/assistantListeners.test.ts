@@ -29,6 +29,7 @@ interface StubState {
   messageRows: AssistantMessageRow[];
   proposalRows: AssistantProposalRow[];
   subscribeCbs: StatusCallback[];
+  broadcastCbs: Array<(message: { event: string; payload: unknown }) => void>;
 }
 
 function setUpClient(): StubState {
@@ -41,9 +42,19 @@ function setUpClient(): StubState {
     messageRows: [],
     proposalRows: [],
     subscribeCbs: [],
+    broadcastCbs: [],
   };
   const channel = {
-    on: () => channel,
+    on: (
+      type: string,
+      _filter: unknown,
+      cb: (message: { event: string; payload: unknown }) => void
+    ) => {
+      if (type === "broadcast") {
+        state.broadcastCbs.push(cb);
+      }
+      return channel;
+    },
     subscribe: (cb: StatusCallback) => {
       state.subscribeCbs.push(cb);
       return channel;
@@ -133,6 +144,16 @@ function setUpClient(): StubState {
 function fireSubscribed(state: StubState) {
   for (const cb of state.subscribeCbs.splice(0)) {
     cb("SUBSCRIBED");
+  }
+}
+
+function fireBroadcast(
+  state: StubState,
+  event: string,
+  payload: unknown
+): void {
+  for (const cb of state.broadcastCbs) {
+    cb({ event, payload });
   }
 }
 
@@ -380,6 +401,269 @@ describe("assistant listeners", () => {
     ]);
     expect(onLoaded).toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
+  // Ticket #1233: the assistant topic is joined by every campaign GM,
+  // but assistant conversations, messages and proposals are private to
+  // their owning GM. Their listeners must therefore never apply a
+  // broadcast row: a row-shaped broadcast only re-reads through the
+  // access rules, and a payload-free refresh re-reads too — which is
+  // also how another tab's apply/dismiss lands live.
+  it("never applies broadcast row data to conversations, and a refresh re-reads them (#1233)", async () => {
+    const client = setUpClient();
+    const first: AssistantConversationRow = {
+      id: "conversation-1",
+      campaign_id: "campaign-1",
+      owner_id: "gm-1",
+      title: "Story planning",
+      created_at: "2026-11-14T12:00:00.000Z",
+      updated_at: "2026-11-14T12:00:00.000Z",
+    };
+    const broadcastOnly: AssistantConversationRow = {
+      id: "conversation-2",
+      campaign_id: "campaign-1",
+      owner_id: "gm-2",
+      title: "Someone else's conversation",
+      created_at: "2026-11-14T12:01:00.000Z",
+      updated_at: "2026-11-14T12:01:00.000Z",
+    };
+    client.conversationRows = [first];
+    const onConversations = vi.fn();
+    const unsubscribe = listenToConversations(
+      "campaign-1",
+      { onConversations, onLoaded: vi.fn() },
+      vi.fn()
+    );
+    fireSubscribed(client);
+    await vi.waitFor(() => {
+      expect(onConversations).toHaveBeenCalled();
+    });
+
+    const fetchesBefore = client.seenFrom.filter(
+      (table) => table === "assistant_conversations"
+    ).length;
+    fireBroadcast(client, "INSERT", {
+      operation: "INSERT",
+      table: "assistant_conversations",
+      schema: "public",
+      record: broadcastOnly,
+      old_record: null,
+    });
+    // The row-shaped broadcast may only trigger a re-read; the fetched
+    // rows still hold just the first conversation, so nothing applies.
+    await vi.waitFor(() => {
+      expect(
+        client.seenFrom.filter((table) => table === "assistant_conversations")
+          .length
+      ).toBeGreaterThan(fetchesBefore);
+    });
+    expect(
+      onConversations.mock.calls.some(([conversations]) =>
+        (conversations as Array<{ id: string }>).some(
+          (row) => row.id === "conversation-2"
+        )
+      )
+    ).toBe(false);
+
+    client.conversationRows = [first, broadcastOnly];
+    fireBroadcast(client, "refresh", { kind: "refresh" });
+    await vi.waitFor(() => {
+      expect(onConversations).toHaveBeenLastCalledWith([
+        expect.objectContaining({ id: "conversation-1" }),
+        expect.objectContaining({
+          id: "conversation-2",
+          title: "Someone else's conversation",
+        }),
+      ]);
+    });
+    unsubscribe();
+  });
+
+  it("never applies broadcast row data to messages, and a refresh re-reads them (#1233)", async () => {
+    const client = setUpClient();
+    client.conversationRows = [
+      {
+        id: "conversation-1",
+        campaign_id: "campaign-1",
+        owner_id: "gm-1",
+        title: "Story planning",
+        created_at: "2026-11-14T12:00:00.000Z",
+        updated_at: "2026-11-14T12:00:00.000Z",
+      },
+    ];
+    const first: AssistantMessageRow = {
+      id: "message-1",
+      conversation_id: "conversation-1",
+      role: "user",
+      content: "First",
+      stopped_partway: false,
+      proposal_state: null,
+      applied_version_id: null,
+      image_paths: [],
+      model_takes_tools: null,
+      created_at: "2026-11-14T12:00:00.000Z",
+      updated_at: "2026-11-14T12:00:00.000Z",
+    };
+    const broadcastOnly: AssistantMessageRow = {
+      id: "message-2",
+      conversation_id: "conversation-1",
+      role: "assistant",
+      content: "Someone else's reply",
+      stopped_partway: false,
+      proposal_state: null,
+      applied_version_id: null,
+      image_paths: [],
+      model_takes_tools: null,
+      created_at: "2026-11-14T12:01:00.000Z",
+      updated_at: "2026-11-14T12:01:00.000Z",
+    };
+    client.messageRows = [first];
+    const onMessages = vi.fn();
+    const unsubscribe = listenToMessages(
+      "conversation-1",
+      { onMessages, onLoaded: vi.fn() },
+      vi.fn()
+    );
+    await vi.waitFor(() => {
+      expect(client.subscribeCbs.length).toBeGreaterThan(0);
+    });
+    fireSubscribed(client);
+    await vi.waitFor(() => {
+      expect(onMessages).toHaveBeenCalled();
+    });
+
+    const fetchesBefore = client.seenFrom.filter(
+      (table) => table === "assistant_messages"
+    ).length;
+    fireBroadcast(client, "INSERT", {
+      operation: "INSERT",
+      table: "assistant_messages",
+      schema: "public",
+      record: broadcastOnly,
+      old_record: null,
+    });
+    await vi.waitFor(() => {
+      expect(
+        client.seenFrom.filter((table) => table === "assistant_messages")
+          .length
+      ).toBeGreaterThan(fetchesBefore);
+    });
+    expect(
+      onMessages.mock.calls.some(([messages]) =>
+        (messages as Array<{ id: string }>).some(
+          (row) => row.id === "message-2"
+        )
+      )
+    ).toBe(false);
+
+    client.messageRows = [first, broadcastOnly];
+    fireBroadcast(client, "refresh", { kind: "refresh" });
+    await vi.waitFor(() => {
+      expect(onMessages).toHaveBeenLastCalledWith([
+        expect.objectContaining({ id: "message-1", content: "First" }),
+        expect.objectContaining({
+          id: "message-2",
+          content: "Someone else's reply",
+        }),
+      ]);
+    });
+    unsubscribe();
+  });
+
+  it("never applies broadcast row data to proposals, and a refresh re-reads them (#1233)", async () => {
+    const client = setUpClient();
+    client.conversationRows = [
+      {
+        id: "conversation-1",
+        campaign_id: "campaign-1",
+        owner_id: "gm-1",
+        title: "Story planning",
+        created_at: "2026-11-14T12:00:00.000Z",
+        updated_at: "2026-11-14T12:00:00.000Z",
+      },
+    ];
+    client.messageRows = [
+      {
+        id: "message-1",
+        conversation_id: "conversation-1",
+        role: "assistant",
+        content: "Proposed 1 change",
+        stopped_partway: false,
+        proposal_state: null,
+        applied_version_id: null,
+        image_paths: [],
+        model_takes_tools: null,
+        created_at: "2026-11-14T12:00:00.000Z",
+        updated_at: "2026-11-14T12:00:00.000Z",
+      },
+    ];
+    const first: AssistantProposalRow = {
+      id: "proposal-1",
+      message_id: "message-1",
+      kind: "npc",
+      proposal: { kind: "npc", name: "Mara Fenwick" },
+      state: "pending",
+      problem: null,
+      applied_automatically: false,
+      created_at: "2026-11-14T12:00:00.000Z",
+      updated_at: "2026-11-14T12:00:00.000Z",
+    };
+    const broadcastOnly: AssistantProposalRow = {
+      id: "proposal-2",
+      message_id: "message-1",
+      kind: "npc",
+      proposal: { kind: "npc", name: "Someone else's NPC" },
+      state: "pending",
+      problem: null,
+      applied_automatically: false,
+      created_at: "2026-11-14T12:01:00.000Z",
+      updated_at: "2026-11-14T12:01:00.000Z",
+    };
+    client.proposalRows = [first];
+    const onProposals = vi.fn();
+    const unsubscribe = listenToCampaignProposals(
+      "campaign-1",
+      { onProposals, onLoaded: vi.fn() },
+      vi.fn()
+    );
+    fireSubscribed(client);
+    await vi.waitFor(() => {
+      expect(onProposals).toHaveBeenCalled();
+    });
+
+    const fetchesBefore = client.seenFrom.filter(
+      (table) => table === "assistant_conversations"
+    ).length;
+    fireBroadcast(client, "UPDATE", {
+      operation: "UPDATE",
+      table: "assistant_proposals",
+      schema: "public",
+      record: { ...broadcastOnly, state: "applied" },
+      old_record: broadcastOnly,
+    });
+    await vi.waitFor(() => {
+      expect(
+        client.seenFrom.filter((table) => table === "assistant_conversations")
+          .length
+      ).toBeGreaterThan(fetchesBefore);
+    });
+    expect(
+      onProposals.mock.calls.some(([proposals]) =>
+        (proposals as Array<{ id: string }>).some(
+          (row) => row.id === "proposal-2"
+        )
+      )
+    ).toBe(false);
+
+    client.proposalRows = [first, { ...broadcastOnly, state: "applied" }];
+    fireBroadcast(client, "refresh", { kind: "refresh" });
+    await vi.waitFor(() => {
+      expect(onProposals).toHaveBeenLastCalledWith([
+        expect.objectContaining({ id: "proposal-1", state: "pending" }),
+        expect.objectContaining({ id: "proposal-2", state: "applied" }),
+      ]);
+    });
     unsubscribe();
   });
 

@@ -162,7 +162,10 @@ export function proposalEventToDocument(
  * table's rows, so the binding refreshes instead of applying row data
  * and the RLS-filtered fetch decides what this campaign may see.
  *
- * Campaign-wide, not one conversation's, so the thread's auto-apply
+ * Campaign-wide (the trigger publishes a payload-free refresh on
+ * that topic since #1233: proposals are private to their owning GM,
+ * while every campaign GM may join the topic), not one
+ * conversation's, so the thread's auto-apply
  * scan sees a marked proposal in a conversation the GM is not looking
  * at and applies it there too: by the time that conversation is opened
  * its card already reads applied, never a stale pending card for an

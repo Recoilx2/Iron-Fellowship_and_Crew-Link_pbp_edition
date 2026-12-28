@@ -40,13 +40,18 @@ export function listenToConversations(
     client,
     channelName: constructAssistantConversationsChannelName(campaignId),
     bindings: [
-      // Conversations are GM-only: only campaign-gm:assistant publishes
-      // them, and a denied player join is never surfaced.
+      // Conversations are GM-only and private to their owner: the
+      // trigger publishes a payload-free refresh on
+      // campaign-gm:assistant (#1233), and refreshOnly means this
+      // listener never applies broadcast row data either — it
+      // re-reads through the access rules, and a denied player join
+      // is never surfaced.
       broadcastRowsBinding<AssistantConversationRow>({
         topic: campaignGmTopic(campaignId, "assistant"),
         optional: true,
         table: ASSISTANT_CONVERSATIONS_TABLE,
         getKey: (row) => row.id,
+        refreshOnly: true,
       }),
     ],
     fetchRows: async () => {
