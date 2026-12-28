@@ -228,6 +228,13 @@ export async function layoutCheck(
       const neighbours = Array.from(
         new Set([...texts, ...Array.from(document.querySelectorAll(controlSelector))])
       ).filter(isVisible);
+      // An open modal dialog covers the page behind its backdrop: a
+      // heading inside it and a control of the covered page share
+      // viewport coordinates without either being seen over the other,
+      // so only pairs on the same side of a dialog can overlap (#737,
+      // the full-screen phone form under the shell's top bar).
+      const dialogOf = (el: Element): Element | null =>
+        el.closest('[role="dialog"]');
       for (const el of texts) {
         const rect = el.getBoundingClientRect();
         const own = el instanceof HTMLLabelElement ? el.control : null;
@@ -236,7 +243,8 @@ export async function layoutCheck(
             other === el ||
             other === own ||
             el.contains(other) ||
-            other.contains(el)
+            other.contains(el) ||
+            dialogOf(el) !== dialogOf(other)
           ) {
             continue;
           }
