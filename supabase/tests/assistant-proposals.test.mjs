@@ -127,6 +127,62 @@ describe("assistant proposals migration (#407)", () => {
     );
   });
 
+  it("is followed by the owner-only broadcast migration (#1233)", () => {
+    // Ticket #1233: the proposals migration above publishes full rows
+    // on campaign-gm:<cid>:assistant, a topic every campaign GM may
+    // join, while the tables' policies admit only the owning GM. The
+    // follow-up migration keeps the topic and the owning GM's live
+    // updates but publishes no row data for the private tables.
+    const ownerOnly = readFileSync(
+      join(dir, "20270126000000_assistant_broadcast_owner_only.sql"),
+      "utf8"
+    );
+    assert.ok(
+      "20270126000000" > "20270125000000",
+      "the owner-only migration does not sort after the newest migration"
+    );
+    // The helper is replaced whole, so the new definition must keep
+    // every branch the proposals definition carried — including the
+    // shared outline versions and the world / plot-step branches.
+    const branches = (body) =>
+      [...body.matchAll(/TG_TABLE_NAME(?:\s+IN\s*\(([^)]*)\)|\s*=\s*'([^']+)')/g)]
+        .map((match) => match[1] ?? match[2])
+        .flatMap((list) =>
+          list.split(",").map((entry) => entry.trim().replace(/'/g, ""))
+        );
+    for (const table of branches(text())) {
+      assert.ok(
+        branches(ownerOnly).includes(table),
+        `the owner-only broadcast helper dropped the ${table} branch`
+      );
+    }
+    // The three owner-only tables publish a payload-free refresh on
+    // the assistant topic: no row, no key, nothing for a co-GM to read.
+    assert.ok(
+      /TG_TABLE_NAME IN \('assistant_conversations', 'assistant_messages', 'assistant_proposals'\)[\s\S]{0,400}?broadcast_realtime_refresh\(\s*'campaign-gm:' \|\| cid \|\| ':' \|\| family\s*\)/i.test(
+        ownerOnly
+      ),
+      "the private assistant tables do not publish a payload-free refresh"
+    );
+    // The refresh branch runs before the row broadcasts, so a private
+    // table can never fall through to a full-row publish.
+    const refreshAt = ownerOnly.indexOf("broadcast_realtime_refresh(");
+    const rowsAt = ownerOnly.indexOf("realtime.broadcast_changes(");
+    assert.ok(refreshAt > -1, "no refresh publish in the new definition");
+    assert.ok(rowsAt > refreshAt, "full-row broadcasts still come first");
+    // Outline versions stay shared full-row broadcasts on the topic.
+    assert.ok(
+      /TG_TABLE_NAME = 'assistant_outline_versions'/i.test(ownerOnly),
+      "the shared outline-versions branch is missing"
+    );
+    assert.ok(
+      /CREATE OR REPLACE FUNCTION private\.broadcast_gm_only_change\(\)/i.test(
+        ownerOnly
+      ),
+      "the broadcast helper is not replaced whole"
+    );
+  });
+
   it("keeps every broadcast branch the previous definition carried", () => {
     // The helper is re-defined whole (CREATE OR REPLACE replaces the
     // entire body), so a branch dropped here silently stops another
