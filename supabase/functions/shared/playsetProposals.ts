@@ -17,7 +17,8 @@
  * field for field.
  *
  * The shape, per kind:
- * - `npc`: `name`, an optional `voice` (how they talk) text, optional
+ * - `npc`: `name`, an optional `voice` (how they talk) text, an
+ *   optional `rank` (one of the five difficulties, #725), optional
  *   `gmDetails` (the playset NPC GM details fields), and optional
  *   Markdown `notes` (`public`, `gmOnly`).
  * - `location`: `name`, optional `gmDetails` (the playset location
@@ -124,10 +125,26 @@ export interface PlaysetProposalNotes {
   gmOnly?: string;
 }
 
+/**
+ * The ranks an NPC proposal may carry (#725): the five difficulties,
+ * as the stored NPC `rank` column reads them.
+ */
+export const PLAYSET_NPC_RANKS = [
+  "troublesome",
+  "dangerous",
+  "formidable",
+  "extreme",
+  "epic",
+] as const;
+
+/** One NPC rank (#725). */
+export type PlaysetNPCRank = (typeof PLAYSET_NPC_RANKS)[number];
+
 export interface PlaysetNPCProposal {
   kind: "npc";
   name: string;
   voice?: string;
+  rank?: PlaysetNPCRank;
   gmDetails?: PlaysetNPCGMDetailsProposal;
   notes?: PlaysetProposalNotes;
 }
@@ -205,6 +222,21 @@ function voiceProblem(value: unknown): string | null {
   return "an NPC proposal's voice must be text";
 }
 
+/** The `rank` problem, or null when it is absent or one of the five (#725). */
+function rankProblem(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (
+    !isText(value) ||
+    !(PLAYSET_NPC_RANKS as readonly string[]).includes(value)
+  ) {
+    return (
+      "an npc proposal's rank must be troublesome, dangerous, " +
+      "formidable, extreme or epic"
+    );
+  }
+  return null;
+}
+
 /**
  * The notes problem, or null: notes are an optional object whose
  * `public` and `gmOnly` members, when carried, are Markdown text.
@@ -265,6 +297,9 @@ function otherKindFieldProblem(
   const article = kind === "introduction" ? "an" : "a";
   if (value.voice !== undefined) {
     return `${article} ${kind} proposal has no voice`;
+  }
+  if (value.rank !== undefined) {
+    return `${article} ${kind} proposal has no rank`;
   }
   if (value.gmDetails !== undefined) {
     return `${article} ${kind} proposal has no gmDetails`;
@@ -441,8 +476,12 @@ export function checkPlaysetProposal(value: unknown): PlaysetProposalCheck {
   if (kind === "npc") {
     const voice = voiceProblem(value.voice);
     if (voice) return { problem: voice };
+    const rank = rankProblem(value.rank);
+    if (rank) return { problem: rank };
   } else if (value.voice !== undefined) {
     return { problem: `a ${kind} proposal has no voice` };
+  } else if (value.rank !== undefined) {
+    return { problem: `a ${kind} proposal has no rank` };
   }
   const gmDetails = gmDetailsProblem(kind, value.gmDetails);
   if (gmDetails) return { problem: gmDetails };

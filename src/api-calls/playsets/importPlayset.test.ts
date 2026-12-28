@@ -472,12 +472,29 @@ describe("importPlaysetZip", () => {
       })
     );
 
-    // The NPC's last location names its copy.
+    // The NPC's last location names its copy, and every copy keeps
+    // its file's sharing value under the new hidden default (#725):
+    // the locations and lore were shared in the file, the NPC was not.
     expect(mocks.createPlaysetNPC).toHaveBeenCalledWith(
       expect.objectContaining({
         playsetId: "new-playset",
         name: "Miri",
         lastLocationId: "new-loc-2",
+        sharedWithPlayers: false,
+      })
+    );
+    expect(mocks.createPlaysetLocation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        playsetId: "new-playset",
+        name: "Harbour Town",
+        sharedWithPlayers: true,
+      })
+    );
+    expect(mocks.createPlaysetLore).toHaveBeenCalledWith(
+      expect.objectContaining({
+        playsetId: "new-playset",
+        name: "The Sunken Vault",
+        sharedWithPlayers: true,
       })
     );
 
