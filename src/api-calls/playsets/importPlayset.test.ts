@@ -68,7 +68,11 @@ vi.mock("api-calls/notes/noteDocument", () => ({
   playsetNoteRef: (id: string) => ({ kind: "playset", id }),
 }));
 
-import { importPlaysetZip } from "./importPlayset";
+import {
+  importPlaysetZip,
+  MAX_PLAYSET_ZIP_SIZE,
+  MAX_PLAYSET_ZIP_SIZE_LABEL,
+} from "./importPlayset";
 
 const T = "2026-12-20T00:00:00.000Z";
 
@@ -346,27 +350,35 @@ describe("importPlaysetZip", () => {
     expect(mocks.createPlayset).not.toHaveBeenCalled();
   });
 
-  it("rejects a zip over the 200 MB limit before creating anything", async () => {
+  it("rejects a zip over the size limit naming that limit before creating anything", async () => {
+    // The refusal must name the limit constant's own value (#985):
+    // a size one byte over the cap refuses, and the message carries
+    // the label built from that cap, so the two cannot drift apart.
+    expect(MAX_PLAYSET_ZIP_SIZE_LABEL).toBe(
+      `${MAX_PLAYSET_ZIP_SIZE / (1024 * 1024)} MB`
+    );
     // A stand-in input whose reported size is over the cap: the size
-    // check runs before the zip is read, so no real 200 MB file is
-    // needed to exercise it.
+    // check runs before the zip is read, so no real file at the cap
+    // is needed to exercise it.
     const huge = new Uint8Array(0);
     Object.defineProperty(huge, "byteLength", {
-      value: 201 * 1024 * 1024,
+      value: MAX_PLAYSET_ZIP_SIZE + 1,
     });
     await expect(importPlaysetZip({ zip: huge })).rejects.toThrow(
-      "200 MB"
+      `over the ${MAX_PLAYSET_ZIP_SIZE_LABEL} limit`
     );
     expect(mocks.createPlayset).not.toHaveBeenCalled();
   });
 
-  it("rejects a Blob over the 200 MB limit by its size before creating anything", async () => {
+  it("rejects a Blob over the size limit by its size before creating anything", async () => {
     // The browser passes a File (a Blob) from the file picker, so the
     // Blob.size branch is the one real uploads take (#682).
     const huge = new Blob([new Uint8Array(0)]);
-    Object.defineProperty(huge, "size", { value: 201 * 1024 * 1024 });
+    Object.defineProperty(huge, "size", {
+      value: MAX_PLAYSET_ZIP_SIZE + 1,
+    });
     await expect(importPlaysetZip({ zip: huge })).rejects.toThrow(
-      "200 MB"
+      `over the ${MAX_PLAYSET_ZIP_SIZE_LABEL} limit`
     );
     expect(mocks.createPlayset).not.toHaveBeenCalled();
   });

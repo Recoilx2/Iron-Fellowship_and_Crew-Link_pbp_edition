@@ -59,6 +59,22 @@ export function imageSizeRefusalMessage(error: unknown): string | null {
     : null;
 }
 
+/**
+ * Shows an upload failure's size refusal, if it is one, through the
+ * caller's error reporter (the snackbar in the pickers); any other
+ * failure is left to the caller's existing generic handling. The one
+ * handler every image picker calls from its upload's catch block (#985).
+ */
+export function showImageSizeRefusal(
+  showError: (message: string) => void,
+  error: unknown
+): void {
+  const refusal = imageSizeRefusalMessage(error);
+  if (refusal) {
+    showError(refusal);
+  }
+}
+
 /** The refusal message for a homebrew image over its bucket's 5 MB cap. */
 export function homebrewImageSizeError(size: number): string | null {
   return imageSizeError(

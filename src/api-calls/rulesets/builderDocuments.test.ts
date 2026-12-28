@@ -5,13 +5,13 @@ import {
   MAX_BUILDER_DOCUMENT_BYTES,
   MAX_BUILDER_DOCUMENT_LABEL,
   builderDocumentPath,
-  isBuilderImageFilename,
   playsetBuilderDocumentPath,
   uploadBuilderDocument,
   uploadBuilderDocumentText,
   uploadPlaysetBuilderDocument,
   validateBuilderDocumentFile,
 } from "api-calls/rulesets/builderDocuments";
+import { isImageDocumentId } from "../../../supabase/functions/builder/protocol";
 import { PDF_NO_TEXT_MESSAGE } from "api-calls/rulesets/pdfText";
 import { getSupabaseClient } from "config/supabase.config";
 import {
@@ -189,14 +189,14 @@ describe("document and image files for the builder for a playset (#377)", () => 
   });
 
   it("names PNG, JPEG and WebP files as images, and no documents", () => {
-    expect(isBuilderImageFilename("harbour-map.png")).toBe(true);
-    expect(isBuilderImageFilename("harbour-map.PNG")).toBe(true);
-    expect(isBuilderImageFilename("harbour-map.jpg")).toBe(true);
-    expect(isBuilderImageFilename("harbour-map.jpeg")).toBe(true);
-    expect(isBuilderImageFilename("harbour-map.webp")).toBe(true);
-    expect(isBuilderImageFilename("invented-rules.md")).toBe(false);
-    expect(isBuilderImageFilename("invented-rules.pdf")).toBe(false);
-    expect(isBuilderImageFilename("harbour-map.gif")).toBe(false);
+    expect(isImageDocumentId("harbour-map.png")).toBe(true);
+    expect(isImageDocumentId("harbour-map.PNG")).toBe(true);
+    expect(isImageDocumentId("harbour-map.jpg")).toBe(true);
+    expect(isImageDocumentId("harbour-map.jpeg")).toBe(true);
+    expect(isImageDocumentId("harbour-map.webp")).toBe(true);
+    expect(isImageDocumentId("invented-rules.md")).toBe(false);
+    expect(isImageDocumentId("invented-rules.pdf")).toBe(false);
+    expect(isImageDocumentId("harbour-map.gif")).toBe(false);
   });
 
   it("accepts the image types for a playset, up to 10 MB", () => {

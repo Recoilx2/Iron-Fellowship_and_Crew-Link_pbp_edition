@@ -282,8 +282,12 @@ interface ParsedImage {
   bytes: Uint8Array;
 }
 
-/** The most one playset export zip may weigh, checked before it is read. */
-const MAX_PLAYSET_ZIP_SIZE = 200 * 1024 * 1024;
+/** The most one playset export zip may weigh, in megabytes, checked before it is read. */
+const MAX_PLAYSET_ZIP_SIZE_MB = 200;
+/** {@link MAX_PLAYSET_ZIP_SIZE_MB} in bytes: the cap checked before the zip is read. */
+export const MAX_PLAYSET_ZIP_SIZE = MAX_PLAYSET_ZIP_SIZE_MB * 1024 * 1024;
+/** The cap as the refusal message names it, built from {@link MAX_PLAYSET_ZIP_SIZE_MB} so the two cannot drift. */
+export const MAX_PLAYSET_ZIP_SIZE_LABEL = `${MAX_PLAYSET_ZIP_SIZE_MB} MB`;
 
 interface ParsedItemExtras {
   /** Whether either note side was present in the export. */
@@ -483,6 +487,10 @@ async function parseItemExtras(
     // Refuse an oversized image before its bytes are read: the zip
     // directory carries each entry's uncompressed size (negative when
     // unknown, e.g. zip64), and a zip bomb must not decompress here.
+    // JSZip's public API exposes no per-entry size without reading
+    // (decompressing) the entry, so this reads the directory metadata
+    // JSZip keeps on the entry itself (`_data.uncompressedSize`) --
+    // the only place the declared size is available before decompression.
     const uncompressedSize = (
       entry as unknown as { _data?: { uncompressedSize?: number } }
     )._data?.uncompressedSize;
@@ -532,7 +540,9 @@ async function parsePlaysetZip(
       ? zipInput.size
       : (zipInput as ArrayBuffer | Uint8Array).byteLength;
   if (inputSize > MAX_PLAYSET_ZIP_SIZE) {
-    throw new Error("This playset zip is over the 200 MB limit.");
+    throw new Error(
+      `This playset zip is over the ${MAX_PLAYSET_ZIP_SIZE_LABEL} limit.`
+    );
   }
   let zip: JSZip;
   try {
