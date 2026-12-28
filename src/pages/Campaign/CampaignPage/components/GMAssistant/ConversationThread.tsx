@@ -22,8 +22,10 @@ import {
 } from "api-calls/assistant/assistantProposals";
 import {
   applyAutoProposals,
+  AUTO_APPLY_FAILED_MESSAGE,
   pendingAutoProposals,
 } from "api-calls/assistant/autoApplyProposals";
+import { shownReference } from "functions/errorReference";
 import { listenToConversations } from "api-calls/assistant/listenToConversations";
 import { listenToMessages } from "api-calls/assistant/listenToMessages";
 import { createConversation } from "api-calls/assistant/createConversation";
@@ -46,6 +48,15 @@ import { checkAssistantPostDraft } from "../../../../../../supabase/functions/sh
 // One source for how many images a message may carry (#413): the composer
 // refuses the extras with a message before the server has to.
 import { GM_ASSISTANT_MAX_MESSAGE_IMAGES } from "../../../../../../supabase/functions/gm-assistant/protocol";
+
+/**
+ * What the GM reads when a post draft cannot reach its channel's
+ * composer: fixed generic text, plus the reference of the log line
+ * (`shownReference`), never the failure's own wording — the same shape
+ * auto-apply's refused cards use (#1232).
+ */
+const DRAFT_TO_COMPOSER_FAILED_MESSAGE =
+  "The draft could not be sent to the composer.";
 
 /** Groups proposals by the reply that carries them. */
 function groupByMessage(
@@ -589,7 +600,8 @@ export function ConversationThread(props: {  campaignId: string;
    * assistant never posts: no chat post is written here or anywhere
    * on the server, and the draft is marked sent on its proposal row so
    * a reload shows the same card. A draft that cannot be read or names
-   * no resolved channel shows the problem and stays pending.
+   * no resolved channel shows fixed failure text plus a reference and
+   * stays pending.
    */
   const sendDraftToComposer = async (
     proposal: AssistantProposalDocument
@@ -623,7 +635,7 @@ export function ConversationThread(props: {  campaignId: string;
         (current) =>
           new Map(current).set(
             proposal.id,
-            error instanceof Error ? error.message : "The send failed."
+            `${DRAFT_TO_COMPOSER_FAILED_MESSAGE} (ref: ${shownReference(error)})`
           )
       );
     } finally {
@@ -671,7 +683,7 @@ export function ConversationThread(props: {  campaignId: string;
           (current) =>
             new Map(current).set(
               proposal.id,
-              error instanceof Error ? error.message : "The apply failed."
+              `${AUTO_APPLY_FAILED_MESSAGE} (ref: ${shownReference(error)})`
             )
         );
       }

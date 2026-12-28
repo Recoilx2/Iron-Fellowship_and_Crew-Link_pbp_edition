@@ -8,23 +8,7 @@ import {
   ProposalCardShell,
   ProposalTextField,
 } from "./ProposalCardShell";
-
-/**
- * A lenient read of a draft payload's channel, for the states whose
- * payload did not pass the check (invalid, failed): the GM still sees
- * which channel the refused draft named, beside the problem.
- */
-function refusedDraftChannel(payload: unknown): string | null {
-  if (
-    typeof payload !== "object" ||
-    payload === null ||
-    Array.isArray(payload)
-  ) {
-    return null;
-  }
-  const channel = (payload as Record<string, unknown>).channel;
-  return typeof channel === "string" && channel.trim() ? channel : null;
-}
+import { refusedProposalName } from "./proposalRefusedName";
 
 /**
  * The card for one drafted post (ticket #409, spec #251): it names the
@@ -53,7 +37,7 @@ export function PostDraftCard(props: {
       label={"Post draft"}
       proposal={proposal}
       readable={draft !== null}
-      refusedName={refusedDraftChannel(proposal.proposal)}
+      refusedName={refusedProposalName(proposal.proposal, "channel")}
       onApply={onApply}
       onDismiss={onDismiss}
       applying={applying}
