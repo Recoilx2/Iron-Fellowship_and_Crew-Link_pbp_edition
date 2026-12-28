@@ -2,11 +2,14 @@ import { Datasworn } from "@datasworn-community/core";
 import {
   Box,
   Collapse,
+  IconButton,
   ListItem,
   ListItemButton,
   ListItemIcon,
 } from "@mui/material";
 import OpenIcon from "@mui/icons-material/ChevronRight";
+import EditIcon from "@mui/icons-material/Edit";
+import DeleteIcon from "@mui/icons-material/DeleteOutline";
 import { useId, useState } from "react";
 import { MoveContent } from "components/features/datasworn/MoveContent";
 
@@ -15,10 +18,15 @@ export interface MoveProps {
   openMove: (move: Datasworn.Move) => void;
   disabled?: boolean;
   shouldExpandLocally?: boolean;
+  /** Edits this move by hand; the row shows its Edit button only when given. */
+  onEditMove?: (move: Datasworn.Move) => void;
+  /** Removes this move; the row shows its Remove button only when given. */
+  onRemoveMove?: (move: Datasworn.Move) => void;
 }
 
 export function Move(props: MoveProps) {
-  const { move, openMove, disabled, shouldExpandLocally } = props;
+  const { move, openMove, disabled, shouldExpandLocally, onEditMove, onRemoveMove } =
+    props;
 
   const [isOpen, setIsOpen] = useState(false);
   const contentId = useId();
@@ -71,6 +79,28 @@ export function Move(props: MoveProps) {
             />
           </ListItemIcon>
         </ListItemButton>
+        {onEditMove || onRemoveMove ? (
+          <Box sx={{ display: "flex", flexShrink: 0 }}>
+            {onEditMove ? (
+              <IconButton
+                aria-label={`Edit ${move.name}`}
+                onClick={() => onEditMove(move)}
+                sx={{ minWidth: 44, minHeight: 44 }}
+              >
+                <EditIcon />
+              </IconButton>
+            ) : null}
+            {onRemoveMove ? (
+              <IconButton
+                aria-label={`Remove ${move.name}`}
+                onClick={() => onRemoveMove(move)}
+                sx={{ minWidth: 44, minHeight: 44 }}
+              >
+                <DeleteIcon />
+              </IconButton>
+            ) : null}
+          </Box>
+        ) : null}
       </ListItem>
       <Collapse in={isOpen} id={contentId}>
         <Box

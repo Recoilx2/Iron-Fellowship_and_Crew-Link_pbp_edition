@@ -19,7 +19,8 @@ import {
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import EditIcon from "@mui/icons-material/Edit";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { Datasworn } from "@datasworn-community/core";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { saveAs } from "file-saver";
@@ -50,6 +51,7 @@ import { updateRuleset } from "api-calls/rulesets/updateRuleset";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
 import { renameRuleset } from "api-calls/rulesets/renameRuleset";
 import {
+  apply as applyRulesetChange,
   snapshotFromRow,
   type RulesetSnapshot,
 } from "api-calls/rulesets/rulesetChangeModule";
@@ -57,6 +59,7 @@ import {
   campaignCount,
   getRulesetUsage,
   type RulesetUsage,
+  type UsageLists,
 } from "api-calls/rulesets/getRulesetUsage";
 import { useStore } from "stores/store";
 import { logError, shownReference } from "functions/errorReference";
@@ -66,6 +69,15 @@ import {
   constructRulesetPath,
 } from "pages/Rulesets/routes";
 import { BASE_ROUTES, basePaths } from "routes";
+import { MoveDialog } from "pages/Homebrew/HomebrewEditorPage/MovesSection/MoveDialog/MoveDialog";
+import { RemoveConfirmation } from "components/shared/RemoveConfirmation";
+import {
+  buildRulesetMoveChoices,
+  findRulesetMove,
+  makeRulesetMoveSaveCallback,
+  rulesetMoveRemoveChange,
+  rulesetMoveToDraft,
+} from "./rulesetMoveAdapter";
 import { RulesetPageIdContext } from "./RulesetPageContext";
 import { RulesetContentTabs } from "./RulesetContentTabs";
 import { RulesetTermsPanel } from "./RulesetTermsPanel";
@@ -212,6 +224,22 @@ function RulesetPageBody(props: { rulesetId: string }) {
   const [deleteChecking, setDeleteChecking] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteFailure, setDeleteFailure] = useState<string | null>(null);
+  // Moves by hand (#737): the form (adding, or editing one move) and the
+  // shared remove confirmation, with who uses the ruleset read fresh for
+  // the confirmation.
+  const [moveForm, setMoveForm] = useState<
+    { kind: "add" } | { kind: "edit"; moveId: string } | null
+  >(null);
+  const [moveRemove, setMoveRemove] = useState<{
+    move: Datasworn.Move;
+    usage: UsageLists | null;
+  } | null>(null);
+  const [moveRemoveBusy, setMoveRemoveBusy] = useState(false);
+  const [moveRemoveError, setMoveRemoveError] = useState<string | undefined>();
+  const moveChoices = useMemo(
+    () => (snapshot ? buildRulesetMoveChoices(snapshot.content) : null),
+    [snapshot],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -419,6 +447,69 @@ function RulesetPageBody(props: { rulesetId: string }) {
     return fresh;
   };
 
+  // Moves by hand (#737): a save or a remove lands through the ruleset
+  // change module; the page then keeps Undo's snapshot current and calls
+  // the rules store's setRuleset with the id again, so the change shows
+  // at once here and, through the ruleset refresh signal, in an open
+  // campaign.
+  const handleMoveApplied = (applied: RulesetSnapshot) => {
+    setSnapshot(applied);
+    setRulesFailedRef(null);
+    setRuleset(rulesetId).catch((e) => {
+      setRulesFailedRef(shownReference(e));
+    });
+  };
+
+  const startRemoveMove = (move: Datasworn.Move) => {
+    setMoveRemoveError(undefined);
+    setMoveRemove({ move, usage: null });
+    // Read where the ruleset is used now, not when the page loaded, so
+    // the confirmation names the campaigns and characters it affects.
+    getRulesetUsage({ rulesetId })
+      .then((fresh) => {
+        setMoveRemove((previous) =>
+          previous && previous.move._id === move._id
+            ? { ...previous, usage: fresh }
+            : previous,
+        );
+      })
+      .catch((e) => logError("RulesetPage", e));
+  };
+
+  const confirmRemoveMove = async () => {
+    if (!snapshot || !moveRemove || moveRemoveBusy) {
+      return;
+    }
+    setMoveRemoveError(undefined);
+    const built = rulesetMoveRemoveChange(
+      snapshot.content,
+      moveRemove.move._id,
+    );
+    if ("refused" in built) {
+      setMoveRemoveError(built.refused);
+      return;
+    }
+    setMoveRemoveBusy(true);
+    try {
+      const outcome = await applyRulesetChange(snapshot, built.change, {
+        rulesetId,
+        refresh: refreshSnapshot,
+      });
+      if ("refused" in outcome) {
+        setMoveRemoveError(outcome.refused);
+        return;
+      }
+      setMoveRemove(null);
+      handleMoveApplied(outcome.snapshot);
+    } catch (e) {
+      setMoveRemoveError(
+        `Could not remove this move. (ref: ${shownReference(e)})`,
+      );
+    } finally {
+      setMoveRemoveBusy(false);
+    }
+  };
+
   // Import over (#761): the file goes down the picker's own path whether
   // picked or dropped, and replaces this ruleset's content.
   const handleImportFile = async (file: File) => {
@@ -549,6 +640,24 @@ function RulesetPageBody(props: { rulesetId: string }) {
       setExporting(false);
     }
   };
+
+  const editingMove =
+    moveForm?.kind === "edit" && snapshot
+      ? findRulesetMove(snapshot.content, moveForm.moveId)
+      : null;
+  const moveUsageNotice = usage ? (
+    <RulesetUsageNotice
+      campaignCount={campaignCount(usage)}
+      campaignNames={usage.campaigns.named.map((c) => c.name)}
+      otherCampaigns={usage.campaigns.others}
+    />
+  ) : undefined;
+  const removeConsequence = moveRemove
+    ? moveRemove.usage &&
+      isUsed(moveRemove.usage)
+      ? `${moveRemove.move.name} leaves their games. Past rolls keep their text.`
+      : "Past rolls keep their text."
+    : "";
 
   return (
     <RulesetPageIdContext.Provider value={rulesetId}>
@@ -732,7 +841,21 @@ function RulesetPageBody(props: { rulesetId: string }) {
           )}
           {rulesLoaded && (
             <>
-              <RulesetContentTabs />
+              <RulesetContentTabs
+                onAddMove={
+                  isCreator && snapshot
+                    ? () => setMoveForm({ kind: "add" })
+                    : undefined
+                }
+                onEditMove={
+                  isCreator && snapshot
+                    ? (move) => setMoveForm({ kind: "edit", moveId: move._id })
+                    : undefined
+                }
+                onRemoveMove={
+                  isCreator && snapshot ? startRemoveMove : undefined
+                }
+              />
               <RulesetTermsPanel />
               <RulesetSettingsPanel />
               {isCreator && snapshot && (
@@ -860,6 +983,40 @@ function RulesetPageBody(props: { rulesetId: string }) {
             onClose={() => setCopyOpen(false)}
             failureText={copyFailure}
           />
+          {isCreator && snapshot && moveChoices && moveForm && (
+            <MoveDialog
+              open
+              title={moveForm.kind === "add" ? "Add move" : undefined}
+              notice={moveUsageNotice}
+              draft={
+                moveForm.kind === "edit" && editingMove
+                  ? rulesetMoveToDraft(editingMove.move)
+                  : undefined
+              }
+              choices={moveChoices}
+              onSave={makeRulesetMoveSaveCallback({
+                snapshot,
+                rulesetId,
+                refresh: refreshSnapshot,
+                existingMoveId:
+                  moveForm.kind === "edit" ? moveForm.moveId : undefined,
+                onApplied: handleMoveApplied,
+              })}
+              onClose={() => setMoveForm(null)}
+            />
+          )}
+          {moveRemove && (
+            <RemoveConfirmation
+              open
+              itemName={moveRemove.move.name}
+              usage={moveRemove.usage}
+              consequence={removeConsequence}
+              busy={moveRemoveBusy}
+              error={moveRemoveError}
+              onConfirm={() => void confirmRemoveMove()}
+              onCancel={() => setMoveRemove(null)}
+            />
+          )}
         </PageContent>
       </ReferenceModeContext.Provider>
     </RulesetPageIdContext.Provider>
