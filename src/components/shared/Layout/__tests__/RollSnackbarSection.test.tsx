@@ -50,9 +50,6 @@ const state = {
 vi.mock("stores/store", () => ({
   useStore: (selector: (store: typeof state) => unknown) => selector(state),
 }));
-vi.mock("hooks/useFooterState", () => ({
-  useFooterState: () => ({ isFooterVisible: true, footerHeight: 64 }),
-}));
 vi.mock(
   "components/features/charactersAndCampaigns/RollDisplay/NormalRollActions",
   () => ({ NormalRollActions: () => null })

@@ -4,13 +4,8 @@ import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
 
-// The phone-at-top-of-page state: the old footer offset logic reports a
-// visible 64 px footer. The floating button must not sit above a bar that
-// is no longer on the page, so its bottom offset stays the normal one.
-vi.mock("hooks/useFooterState", () => ({
-  useFooterState: () => ({ isFooterVisible: true, footerHeight: 64 }),
-}));
-
+// The floating button must not sit above a bottom bar that is no
+// longer on the page, so its bottom offset stays the normal one.
 import { FooterFab } from "../FooterFab";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
