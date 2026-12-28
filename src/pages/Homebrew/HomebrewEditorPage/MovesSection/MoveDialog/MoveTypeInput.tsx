@@ -20,7 +20,7 @@ export function MoveTypeInput(props: MoveTypeInputProps) {
 
   return (
     <Box>
-      <Typography variant={"overline"}>Move Type</Typography>
+      <Typography variant={"overline"}>Move type</Typography>
       <Controller
         control={control}
         name={"type"}

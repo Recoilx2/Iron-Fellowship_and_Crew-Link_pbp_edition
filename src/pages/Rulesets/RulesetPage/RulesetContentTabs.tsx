@@ -1,5 +1,7 @@
-import { Box, Tab, Tabs } from "@mui/material";
+import { Box, Button, Tab, Tabs } from "@mui/material";
+import AddIcon from "@mui/icons-material/Add";
 import { useId, useState } from "react";
+import type { Datasworn } from "@datasworn-community/core";
 import { MovesSection } from "components/features/charactersAndCampaigns/MovesSection";
 import { OracleSection } from "components/features/charactersAndCampaigns/OracleSection";
 import { useStore } from "stores/store";
@@ -9,14 +11,26 @@ import { useAssetCollections } from "./useAssetCollections";
 
 type TabKey = "moves" | "oracles" | "assets";
 
+export interface RulesetContentTabsProps {
+  /** The creator adds a move by hand (#737); the Moves tab's main action. */
+  onAddMove?: () => void;
+  /** Edits a move by hand; given only for the creator. */
+  onEditMove?: (move: Datasworn.Move) => void;
+  /** Removes a move; given only for the creator. */
+  onRemoveMove?: (move: Datasworn.Move) => void;
+}
+
 /**
  * The tabbed panel (#726): the ruleset's moves under their category
  * headings, its oracle tables under their collections and its assets
  * under theirs, each tab with its count. The displays are the Rules
  * page's own and read the rules store, which the page has loaded with
- * this ruleset; in reference mode nothing in them rolls or saves.
+ * this ruleset; in reference mode nothing in them rolls or saves. For
+ * the creator the Moves tab carries Add move, the page's main action
+ * there, and each move row its Edit and Remove buttons (#737).
  */
-export function RulesetContentTabs() {
+export function RulesetContentTabs(props: RulesetContentTabsProps) {
+  const { onAddMove, onEditMove, onRemoveMove } = props;
   const idBase = useId();
   const [tab, setTab] = useState<TabKey>("moves");
 
@@ -65,7 +79,45 @@ export function RulesetContentTabs() {
         id={`${idBase}-${tab}-panel`}
         aria-labelledby={`${idBase}-${tab}-tab`}
       >
-        {tab === "moves" && <MovesSection shouldExpandLocally />}
+        {tab === "moves" && (
+          <>
+            {onAddMove ? (
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 2,
+                  px: 2,
+                  py: 1.5,
+                }}
+              >
+                <Box
+                  sx={(theme) => ({
+                    ...theme.typography.body2,
+                    color: "text.secondary",
+                  })}
+                >
+                  Moves you can change
+                </Box>
+                <Button
+                  variant={"contained"}
+                  color={"primary"}
+                  startIcon={<AddIcon />}
+                  onClick={onAddMove}
+                  sx={{ minHeight: 44, flexShrink: 0 }}
+                >
+                  Add move
+                </Button>
+              </Box>
+            ) : null}
+            <MovesSection
+              shouldExpandLocally
+              onEditMove={onEditMove}
+              onRemoveMove={onRemoveMove}
+            />
+          </>
+        )}
         {tab === "oracles" && <OracleSection />}
         {tab === "assets" && <RulesetAssets />}
       </Box>
