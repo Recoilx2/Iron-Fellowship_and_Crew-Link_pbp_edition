@@ -340,4 +340,30 @@ describe.skipIf(!config)("world plot steps end to end", () => {
     expect(gone.error).toBeNull();
     expect(gone.data ?? []).toEqual([]);
   });
+
+  it("accepts an empty reorder for a world with no plot steps (#988)", { timeout: 90000 }, async () => {
+    const { owner, worldId } = await setUpLinkedWorld();
+
+    // No steps stand in the world, so an empty order names every
+    // step there is: it passes and moves nothing.
+    await signInAs(owner);
+    await expect(
+      reorderPlotSteps({ worldId, orderedPlotStepIds: [] })
+    ).resolves.toBeUndefined();
+
+    // An empty order on a world holding a step still refuses: the
+    // reorder must name every step exactly once.
+    const stepId = await createPlotStep({
+      worldId,
+      step: { title: "The only step", sortOrder: 0 },
+    });
+    await expect(
+      reorderPlotSteps({ worldId, orderedPlotStepIds: [] })
+    ).rejects.toBeTruthy();
+    await expect(
+      reorderPlotSteps({ worldId, orderedPlotStepIds: [stepId] })
+    ).resolves.toBeUndefined();
+
+    await deleteWorld(worldId);
+  });
 });

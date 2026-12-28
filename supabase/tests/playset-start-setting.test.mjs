@@ -108,6 +108,41 @@ describe("playset start setting mapping (#684)", () => {
     );
   });
 
+  // The copied-ruleset live test (#684) once deleted the copied ruleset
+  // row inline while its campaign still existed (ON DELETE RESTRICT),
+  // ignored the error and leaked a row each run (#987). Its cleanup now
+  // lives in the afterEach: campaigns before rulesets, every delete's
+  // error asserted. Pin that here so the fast suite catches a reorder.
+  it("cleans up the copied ruleset only after its campaign, asserting every cleanup delete (#987)", () => {
+    const live = readFileSync(
+      join(srcDir, "api-calls", "playsets", "startFromPlayset.live.test.ts"),
+      "utf8"
+    );
+    assert.match(
+      live,
+      /copiedRulesetIds\.push\(copiedRulesetId\)/,
+      "the copied ruleset id is not tracked for the afterEach cleanup"
+    );
+    const campaignDelete = live.indexOf('deleteChecked("campaigns"');
+    const rulesetDelete = live.indexOf('deleteChecked("rulesets"');
+    assert.ok(campaignDelete !== -1, "no checked campaigns cleanup delete");
+    assert.ok(rulesetDelete !== -1, "no checked rulesets cleanup delete");
+    assert.ok(
+      campaignDelete < rulesetDelete,
+      "the copied ruleset is deleted before the campaign referencing it"
+    );
+    assert.match(
+      live,
+      /expect\(cleanupErrors\)\.toEqual\(\[\]\)/,
+      "cleanup delete errors are not asserted"
+    );
+    assert.doesNotMatch(
+      live,
+      /from\("rulesets"\)\.delete\(\)\.eq\("id", copiedRulesetId\)/,
+      "the copied ruleset is still deleted inline, unchecked"
+    );
+  });
+
   it("reads the Datasworn package id, not just the catalogue row id, so a copied ruleset takes its source's setting", () => {
     const sql = latestStartSql();
     assert.match(

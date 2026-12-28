@@ -1,7 +1,6 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { GMLocation } from "types/Locations.type";
 import { createApiFunction } from "api-calls/createApiFunction";
-import { WORLD_LOCATION_GM_DETAILS_TABLE } from "./_getRef";
 
 interface Params {
   worldId: string;
@@ -13,45 +12,30 @@ interface Params {
  * Saves the structured GM-only fields of a location (descriptor, trouble
  * and the like). GM notes travel through the GM-only world note instead.
  * Only world GMs may write; the database enforces it.
+ *
+ * One field at a time is sent, as null for the rest, to the
+ * update_world_location_gm_details database function, which merges
+ * them over the stored row in a single statement (#988): two GMs
+ * saving different details at the same moment keep both edits,
+ * where the old read-merge-upsert from here lost one of them. A
+ * cleared field travels as an empty string and still wins; only an
+ * unmentioned field (null) keeps its stored value.
  */
 export const updateLocationGMProperties = createApiFunction<Params, void>(
   async (params) => {
     const { locationId, locationGMProperties } = params;
-    const client = getSupabaseClient();
-    const { data, error: readError } = await client
-      .from(WORLD_LOCATION_GM_DETAILS_TABLE)
-      .select("*")
-      .eq("location_id", locationId)
-      .maybeSingle();
-    if (readError) {
-      throw readError;
-    }
-    const current = (data ?? {}) as {
-      fields?: Record<string, string> | null;
-      descriptor?: string | null;
-      trouble?: string | null;
-      location_features?: string | null;
-    };
-    const { data: upserted, error } = await client
-      .from(WORLD_LOCATION_GM_DETAILS_TABLE)
-      .upsert({
-        location_id: locationId,
-        // The form saves one field at a time: merge it over the stored
-        // fields so saving one never drops the others.
-        fields: locationGMProperties.fields
-          ? { ...(current.fields ?? {}), ...locationGMProperties.fields }
-          : current.fields ?? null,
-        descriptor:
-          locationGMProperties.descriptor ?? current.descriptor ?? null,
-        trouble: locationGMProperties.trouble ?? current.trouble ?? null,
-        location_features:
-          locationGMProperties.locationFeatures ??
-          current.location_features ??
-          null,
-      })
-      .select("location_id");
-    if (error || !upserted || upserted.length === 0) {
-      throw error ?? new Error("Failed to update location.");
+    const { error } = await getSupabaseClient().rpc(
+      "update_world_location_gm_details",
+      {
+        p_location_id: locationId,
+        p_fields: locationGMProperties.fields ?? null,
+        p_descriptor: locationGMProperties.descriptor ?? null,
+        p_trouble: locationGMProperties.trouble ?? null,
+        p_location_features: locationGMProperties.locationFeatures ?? null,
+      }
+    );
+    if (error) {
+      throw error;
     }
   },
   "Failed to update location."
