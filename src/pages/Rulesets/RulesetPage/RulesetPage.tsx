@@ -233,6 +233,8 @@ function RulesetPageBody(props: { rulesetId: string }) {
   const [moveRemove, setMoveRemove] = useState<{
     move: Datasworn.Move;
     usage: UsageLists | null;
+    /** Whether the fresh usage read has settled (answered or failed). */
+    usageReady: boolean;
   } | null>(null);
   const [moveRemoveBusy, setMoveRemoveBusy] = useState(false);
   const [moveRemoveError, setMoveRemoveError] = useState<string | undefined>();
@@ -447,33 +449,35 @@ function RulesetPageBody(props: { rulesetId: string }) {
     return fresh;
   };
 
-  // Moves by hand (#737): a save or a remove lands through the ruleset
-  // change module; the page then keeps Undo's snapshot current and calls
-  // the rules store's setRuleset with the id again, so the change shows
-  // at once here and, through the ruleset refresh signal, in an open
-  // campaign.
-  const handleMoveApplied = (applied: RulesetSnapshot) => {
-    setSnapshot(applied);
-    setRulesFailedRef(null);
-    setRuleset(rulesetId).catch((e) => {
-      setRulesFailedRef(shownReference(e));
-    });
-  };
-
+  // Moves by hand (#737) land through the ruleset change module and
+  // then take the same path an Undo takes (`handleUndoApplied` above):
+  // the snapshot is kept current and the rules store's setRuleset runs
+  // again with the id, so the change shows at once here and, through
+  // the ruleset refresh signal, in an open campaign.
   const startRemoveMove = (move: Datasworn.Move) => {
     setMoveRemoveError(undefined);
-    setMoveRemove({ move, usage: null });
+    setMoveRemove({ move, usage: null, usageReady: false });
     // Read where the ruleset is used now, not when the page loaded, so
     // the confirmation names the campaigns and characters it affects.
+    // Until the read settles (answered or failed) the confirmation
+    // cannot be confirmed: nobody removes a move before they have read
+    // who it leaves.
     getRulesetUsage({ rulesetId })
       .then((fresh) => {
         setMoveRemove((previous) =>
           previous && previous.move._id === move._id
-            ? { ...previous, usage: fresh }
+            ? { ...previous, usage: fresh, usageReady: true }
             : previous,
         );
       })
-      .catch((e) => logError("RulesetPage", e));
+      .catch((e) => {
+        logError("RulesetPage", e);
+        setMoveRemove((previous) =>
+          previous && previous.move._id === move._id
+            ? { ...previous, usageReady: true }
+            : previous,
+        );
+      });
   };
 
   const confirmRemoveMove = async () => {
@@ -500,7 +504,7 @@ function RulesetPageBody(props: { rulesetId: string }) {
         return;
       }
       setMoveRemove(null);
-      handleMoveApplied(outcome.snapshot);
+      handleUndoApplied(outcome.snapshot);
     } catch (e) {
       setMoveRemoveError(
         `Could not remove this move. (ref: ${shownReference(e)})`,
@@ -1000,7 +1004,7 @@ function RulesetPageBody(props: { rulesetId: string }) {
                 refresh: refreshSnapshot,
                 existingMoveId:
                   moveForm.kind === "edit" ? moveForm.moveId : undefined,
-                onApplied: handleMoveApplied,
+                onApplied: handleUndoApplied,
               })}
               onClose={() => setMoveForm(null)}
             />
@@ -1011,7 +1015,7 @@ function RulesetPageBody(props: { rulesetId: string }) {
               itemName={moveRemove.move.name}
               usage={moveRemove.usage}
               consequence={removeConsequence}
-              busy={moveRemoveBusy}
+              busy={moveRemoveBusy || !moveRemove.usageReady}
               error={moveRemoveError}
               onConfirm={() => void confirmRemoveMove()}
               onCancel={() => setMoveRemove(null)}

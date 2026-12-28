@@ -191,7 +191,8 @@ describe("choices from the ruleset", () => {
     expect(Object.keys(choices.conditionMeters)).toContain("health");
     expect(choices.moves).toEqual({});
     expect(choices.progressTrackCategories).toContain("Vow");
-    expect(choices.assetControls).toBeDefined();
+    // Ironclad's "equipped" control, from the package's assets.
+    expect(choices.assetControls).toContain("equipped");
     expect(
       choices.moveCategories?.some(
         (category) => category.id === "move_category:classic/adventure",
