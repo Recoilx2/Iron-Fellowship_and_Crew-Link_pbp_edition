@@ -31,13 +31,18 @@
  * `--preflight` is the check to run *before* asking for a paid run (the
  * project's rule, from #674 and #676): it does everything a paid run does
  * except call the model — it reads the same env file, opens the same
- * session, seeds the same campaign and asks the assistant's models route
- * which model the run would use — so a missing endpoint, a blank key or a
- * model the server does not offer is found for free. It spends nothing.
+ * session, seeds a fresh copy of the same campaign and asks the
+ * assistant's models route about the model the run would use — so a
+ * missing endpoint, a blank key or a model the server does not offer is
+ * found for free. It spends nothing, and because each session seeds
+ * fresh ids, the paid run after it reseeds cleanly.
  *
  * Naming a model (`--model`, or `GM_PROBE_MODEL`) without `PAID_RUN=1` is
- * refused outright rather than quietly falling back to the stand-in: a
- * run that was asked to be real must not report a stand-in pass.
+ * refused outright at both entry points — the run and its preflight —
+ * rather than quietly falling back to the stand-in: a run that was asked
+ * to be real must not report a stand-in pass. A paid run must name its
+ * model: unnamed, the server would use its first allowed model, not the
+ * cheap one this probe means to spend on.
  *
  * What a paid run cannot see: the assistant forwards its reply text and
  * its proposal events, not the model's token use, so a real run reports
@@ -53,17 +58,21 @@ import { mintRs256, testJwks } from "./testTokens.ts";
 import { endpointHostOf } from "../_shared/ai/upstream.ts";
 import { checkAssistantProposal } from "../shared/assistantProposals.ts";
 import { PROPOSE_CAMPAIGN_ITEM_TOOL_NAME } from "./protocol.ts";
+import { matchesPostgrestFilter, textOf } from "./messageText.ts";
 import {
   CAMPAIGN_WORLD_FIXTURE,
   FERRY_NPC_ID,
   FERRY_NPC_NAME,
   FERRY_NPC_VOICE,
+  LIGHTHOUSE_NPC_ID,
   NUDGE_WORD,
   PROBE_CAMPAIGN_ID,
   PROBE_CHANNEL_ID,
   PROBE_CONVERSATION_ID,
   PROBE_GM_ID,
+  PROBE_WORLD_ID,
   TAVERN_CHANNEL_NAME,
+  TAVERN_POST_IDS,
   fixtureTables,
   type CampaignWorldFixture,
 } from "./probe-fixtures/campaignWorld.ts";
@@ -231,17 +240,16 @@ function namedModel(options: GmAssistantProbeOptions): string {
   return (options.model ?? process.env.GM_PROBE_MODEL ?? "").trim();
 }
 
-/** The text of a message's content, plain or split into parts. */
-function textOf(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter(
-      (part): part is { type: string; text?: unknown } =>
-        !!part && typeof part === "object" && part.type === "text",
-    )
-    .map((part) => (typeof part.text === "string" ? part.text : ""))
-    .join("");
+/** Refuses a named model when the paid switch is off; shared by both entry points. */
+function refuseUnpaidNamedModel(named: string): void {
+  if (!isPaidRun() && named) {
+    throw new Error(
+      `probe refused: "${named}" was named but the paid switch is off. Only ` +
+        `a paid run calls the real model: \`ticket.py paid-run\` starts one ` +
+        `(it sets ${PAID_SWITCH}=1) once the owner approves; nothing was ` +
+        `called`,
+    );
+  }
 }
 
 // -- Reading the assistant's answer ------------------------------------------
@@ -304,6 +312,14 @@ export function parseChatSse(body: string): {
  */
 export function assertProbePassed(result: GmAssistantProbeResult): void {
   const [lookup, nudge] = result.turns;
+  // A stand-in run can see the model's calls: it must have called a tool.
+  // A paid run cannot see them, and proves the reads by its answers below.
+  if (result.mode === "stand-in" && result.observedToolCalls.length === 0) {
+    throw new Error(
+      "probe failed: the stand-in model called no tool, so the assistant " +
+        "did not read the campaign",
+    );
+  }
   if (!lookup || !lookup.replyText.includes(FERRY_NPC_NAME)) {
     throw new Error(
       `probe failed: the lookup answer did not name ${FERRY_NPC_NAME}, the ` +
@@ -323,6 +339,14 @@ export function assertProbePassed(result: GmAssistantProbeResult): void {
     throw new Error(
       "probe failed: the assistant saved no proposal for the third " +
         "question, so a GM would have no card to apply",
+    );
+  }
+  // The proposal must be the third question's answer, not an earlier turn's.
+  const proposalTurn = result.turns[2];
+  if (!proposalTurn || !proposalTurn.proposals.includes(proposal)) {
+    throw new Error(
+      "probe failed: the saved proposal was not saved on the third " +
+        "question, the one that asked for a proposal",
     );
   }
   if (proposal.state !== "pending") {
@@ -499,26 +523,7 @@ function matchesRow(
   key: string,
   filter: string,
 ): boolean {
-  const dot = filter.indexOf(".");
-  const operator = filter.slice(0, dot);
-  const operand = filter.slice(dot + 1);
-  const value = row[key];
-  const text = value === null || value === undefined ? "" : String(value);
-  if (operator === "eq") return text === operand;
-  if (operator === "neq") return text !== operand;
-  if (operator === "ilike") {
-    return text.toLowerCase().includes(operand.replace(/\*/g, "").toLowerCase());
-  }
-  if (operator === "in") {
-    return operand
-      .replace(/^\(|\)$/g, "")
-      .split(",")
-      .map((entry) => entry.trim())
-      .includes(text);
-  }
-  throw new Error(
-    `the probe's fixture cannot answer the "${operator}" filter on "${key}"`,
-  );
+  return matchesPostgrestFilter(row[key], filter);
 }
 
 /**
@@ -530,9 +535,9 @@ function matchesRow(
  *
  * The shared test harness (`testHarness.ts`) holds the same idea for the
  * unit tests, but it imports vitest, and this file has to load under
- * plain Node for a paid run; so the probe carries its own copy of the
- * fixture, which holds one campaign and answers only the filters those
- * reads make.
+ * plain Node for a paid run; so the probe carries its own fake over the
+ * one fixture campaign. The filter and message-text semantics are not
+ * copied: both seams share `messageText.ts`, which imports nothing.
  */
 function fixtureFetch(args: {
   store: FixtureStore;
@@ -686,7 +691,9 @@ async function runStandInProbe(
   });
   const env = standInEnv(options.standInEnv);
   const handle = createGmAssistantHandler(env, fetchImpl);
-  const table = tables.chat_posts ?? [];
+  // Captured before the run: written posts land in this same array, so
+  // reading its length afterwards would already include them.
+  const postsBefore = (tables.chat_posts ?? []).length;
   const turns: ProbeTurn[] = [];
   const observedToolCalls: string[] = [];
   for (const question of [LOOKUP_QUESTION, NUDGE_QUESTION, PROPOSAL_QUESTION]) {
@@ -720,7 +727,7 @@ async function runStandInProbe(
     proposal: firstPending(turns),
     // The fixture's own posts, plus anything the assistant wrote into the
     // table while answering (it must write nothing).
-    chatPosts: { before: table.length, after: table.length + store.postsWritten },
+    chatPosts: { before: postsBefore, after: postsBefore + store.postsWritten },
     usageTotals: sumUsage(store.usage),
   };
 }
@@ -850,10 +857,67 @@ interface StackSession {
   fetchImpl: UpstreamFetch;
   gmId: string;
   gmToken: string;
+  /** This session's own campaign id (fresh per session; see below). */
+  campaignId: string;
+  conversationId: string;
+  channelId: string;
   model: string;
   endpointHost: string | null;
   allowedModels: Array<{ id: string; supportsTools: boolean }>;
   seeded: string[];
+}
+
+/**
+ * The fixture's rows with every fixed id replaced by a fresh one, for
+ * this session. A paid run follows a preflight on the same stack, and
+ * both seed the appointment-book ids of the fixture campaign; with the
+ * fixture's own ids the second seeding would refuse on the primary
+ * keys and burn the one approved run. A fresh person already made
+ * repeated runs safe for the auth row; fresh ids make the whole
+ * campaign safe to reseed, run after run.
+ */
+function freshSessionTables(
+  fixture: CampaignWorldFixture,
+  gmId: string,
+): {
+  tables: Record<string, Array<Record<string, unknown>>>;
+  campaignId: string;
+  conversationId: string;
+  channelId: string;
+} {
+  const fresh = new Map<string, string>([
+    [PROBE_CAMPAIGN_ID, crypto.randomUUID()],
+    [PROBE_WORLD_ID, crypto.randomUUID()],
+    [PROBE_CONVERSATION_ID, crypto.randomUUID()],
+    [PROBE_CHANNEL_ID, crypto.randomUUID()],
+    [FERRY_NPC_ID, crypto.randomUUID()],
+    [LIGHTHOUSE_NPC_ID, crypto.randomUUID()],
+    [TAVERN_POST_IDS[0], crypto.randomUUID()],
+    [TAVERN_POST_IDS[1], crypto.randomUUID()],
+  ]);
+  const remap = (value: unknown): unknown => {
+    if (typeof value === "string") return fresh.get(value) ?? value;
+    if (Array.isArray(value)) return value.map(remap);
+    if (value && typeof value === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [key, entry] of Object.entries(
+        value as Record<string, unknown>,
+      )) {
+        out[key] = remap(entry);
+      }
+      return out;
+    }
+    return value;
+  };
+  return {
+    tables: remap(fixtureTables(fixture, gmId)) as Record<
+      string,
+      Array<Record<string, unknown>>
+    >,
+    campaignId: fresh.get(PROBE_CAMPAIGN_ID) ?? PROBE_CAMPAIGN_ID,
+    conversationId: fresh.get(PROBE_CONVERSATION_ID) ?? PROBE_CONVERSATION_ID,
+    channelId: fresh.get(PROBE_CHANNEL_ID) ?? PROBE_CHANNEL_ID,
+  };
 }
 
 /**
@@ -866,9 +930,20 @@ interface StackSession {
 async function openStack(
   options: GmAssistantProbeOptions,
 ): Promise<StackSession> {
+  const named = namedModel(options);
+  // A paid run probes the chosen model, by name. Unnamed, the probe
+  // would write no model into the settings and the server would fall
+  // back to its first allowed model (`chat.ts`: `available[0]`) — a
+  // different, possibly non-tool model than the one this run reports.
+  if (!named) {
+    throw new Error(
+      "probe failed: name the model to probe (--model <id> or " +
+        "GM_PROBE_MODEL), so the run spends only on the chosen cheap " +
+        "model; nothing was called",
+    );
+  }
   const stack = options.stack ?? stackFromEnvFile(options.stackEnvFile);
   const fetchImpl = options.realFetch ?? fetch;
-  const named = namedModel(options);
   const base = stack.url.replace(/\/+$/, "");
 
   const health = await fetchImpl(`${base}/auth/v1/health`, {
@@ -925,54 +1000,42 @@ async function openStack(
   // depends on the app's own creation flows; every read the run makes then
   // carries the GM's token, so row-level security takes part from here on.
   // Order follows the foreign keys: a world before the campaign that links
-  // it, then the roster that makes the person a GM of it.
-  const tables = fixtureTables(fixture, gmId);
+  // it, then the roster that makes the person a GM of it. The ids are
+  // fresh for this session (see `freshSessionTables`), so a preflight and
+  // the paid run after it can both seed the same stack.
+  const {
+    tables,
+    campaignId,
+    conversationId,
+    channelId,
+  } = freshSessionTables(fixture, gmId);
   const seeded: string[] = [];
-  for (const table of [
-    "worlds",
-    "campaigns",
-    "campaign_members",
-    "world_npcs",
-    "chat_channels",
-    "chat_posts",
-    "assistant_conversations",
-  ]) {
-    const rows = tables[table] ?? [];
-    if (rows.length === 0) continue;
-    const response = await fetchImpl(`${base}/rest/v1/${table}`, {
-      method: "POST",
-      headers: serviceHeaders(stack.serviceRoleKey),
-      body: JSON.stringify(rows),
-    });
-    if (!response.ok) {
-      throw new Error(
-        `probe failed: the stack refused to seed ${table} ` +
-          `(${response.status}: ${(await response.text()).slice(0, 200)})`,
-      );
+  const seedTables = async (names: readonly string[]): Promise<void> => {
+    for (const table of names) {
+      const rows = tables[table] ?? [];
+      if (rows.length === 0) continue;
+      const response = await fetchImpl(`${base}/rest/v1/${table}`, {
+        method: "POST",
+        headers: serviceHeaders(stack.serviceRoleKey),
+        body: JSON.stringify(rows),
+      });
+      if (!response.ok) {
+        throw new Error(
+          `probe failed: the stack refused to seed ${table} ` +
+            `(${response.status}: ${(await response.text()).slice(0, 200)})`,
+        );
+      }
+      seeded.push(table);
     }
-    seeded.push(table);
-  }
-  const settings = await fetchImpl(`${base}/rest/v1/assistant_settings`, {
-    method: "POST",
-    headers: serviceHeaders(stack.serviceRoleKey),
-    body: JSON.stringify([
-      {
-        campaign_id: PROBE_CAMPAIGN_ID,
-        gm_id: gmId,
-        model: named || null,
-      },
-    ]),
-  });
-  if (!settings.ok) {
-    throw new Error(
-      `probe failed: the stack refused the assistant's settings row ` +
-        `(${settings.status})`,
-    );
-  }
-  seeded.push("assistant_settings");
+  };
+  // World, campaign and the GM roster first: the models route refuses
+  // anyone who is not a GM of the campaign, so it can only answer once
+  // those rows exist — and it must answer before the settings row names
+  // a model the server may not offer.
+  await seedTables(["worlds", "campaigns", "campaign_members"]);
 
   const modelsResponse = await fetchImpl(
-    `${base}/functions/v1/gm-assistant/models?campaignId=${PROBE_CAMPAIGN_ID}`,
+    `${base}/functions/v1/gm-assistant/models?campaignId=${campaignId}`,
     {
       headers: stackHeaders(gmToken, { apikey: stack.anonKey }),
     },
@@ -997,17 +1060,11 @@ async function openStack(
       }))
     : [];
   const offered = models.map((model) => model.id).filter(Boolean);
-  const chosen = named
-    ? models.find((model) => model.id === named)
-    : models.find((model) => model.supportsTools);
+  const chosen = models.find((model) => model.id === named);
   if (!chosen) {
     throw new Error(
-      named
-        ? `probe failed: "${named}" is not in the server's allowed models ` +
-            `(${offered.join(", ") || "none offered"})`
-        : "probe failed: the server offers no model that takes tools, so the " +
-            "assistant could not look the campaign up " +
-            `(${offered.join(", ") || "none offered"})`,
+      `probe failed: "${named}" is not in the server's allowed models ` +
+        `(${offered.join(", ") || "none offered"})`,
     );
   }
   if (!chosen.supportsTools) {
@@ -1017,11 +1074,43 @@ async function openStack(
         `(GM_ASSISTANT_TOOL_MODELS on the server decides this)`,
     );
   }
+
+  // The named model is allowed and takes tools; only now seed the rest
+  // of the campaign and write it into the GM's settings, so a refused
+  // model is never persisted as the one the server should use.
+  await seedTables([
+    "world_npcs",
+    "chat_channels",
+    "chat_posts",
+    "assistant_conversations",
+  ]);
+  const settings = await fetchImpl(`${base}/rest/v1/assistant_settings`, {
+    method: "POST",
+    headers: serviceHeaders(stack.serviceRoleKey),
+    body: JSON.stringify([
+      {
+        campaign_id: campaignId,
+        gm_id: gmId,
+        model: chosen.id,
+      },
+    ]),
+  });
+  if (!settings.ok) {
+    throw new Error(
+      `probe failed: the stack refused the assistant's settings row ` +
+        `(${settings.status})`,
+    );
+  }
+  seeded.push("assistant_settings");
+
   return {
     stack: { ...stack, url: base },
     fetchImpl,
     gmId,
     gmToken,
+    campaignId,
+    conversationId,
+    channelId,
     model: chosen.id,
     endpointHost:
       typeof modelsBody.endpointHost === "string" ? modelsBody.endpointHost : null,
@@ -1044,7 +1133,7 @@ async function jsonOf(response: Response): Promise<unknown> {
 /** How many posts the probe's channel holds, read with the GM's own token. */
 async function countChannelPosts(session: StackSession): Promise<number> {
   const response = await session.fetchImpl(
-    `${session.stack.url}/rest/v1/chat_posts?channel_id=eq.${PROBE_CHANNEL_ID}&select=id`,
+    `${session.stack.url}/rest/v1/chat_posts?channel_id=eq.${session.channelId}&select=id`,
     {
       headers: stackHeaders(session.gmToken, { apikey: session.stack.anonKey }),
     },
@@ -1070,7 +1159,7 @@ async function askOverStack(
       method: "POST",
       headers: stackHeaders(session.gmToken, { apikey: session.stack.anonKey }),
       body: JSON.stringify({
-        conversationId: PROBE_CONVERSATION_ID,
+        conversationId: session.conversationId,
         message: question,
       }),
     },
@@ -1138,15 +1227,7 @@ export async function runGmAssistantProbe(
   options: GmAssistantProbeOptions = {},
 ): Promise<GmAssistantProbeResult> {
   const paidRun = isPaidRun();
-  const named = namedModel(options);
-  if (!paidRun && named) {
-    throw new Error(
-      `probe refused: "${named}" was named but the paid switch is off. Only ` +
-        `a paid run calls the real model: \`ticket.py paid-run\` starts one ` +
-        `(it sets ${PAID_SWITCH}=1) once the owner approves; nothing was ` +
-        `called`,
-    );
-  }
+  refuseUnpaidNamedModel(namedModel(options));
   const result = paidRun
     ? await runStackProbe(options)
     : await runStandInProbe(options);
@@ -1164,13 +1245,17 @@ export async function runGmAssistantProbe(
 export async function runGmAssistantProbePreflight(
   options: GmAssistantProbeOptions = {},
 ): Promise<ProbePreflightReport> {
+  // The same refusal as the paid run itself: a preflight that names a
+  // real model is part of a real run's setup, so with the paid switch
+  // off it calls nothing at all — no seeding, no models route call.
+  refuseUnpaidNamedModel(namedModel(options));
   const session = await openStack(options);
   return {
     stackUrl: session.stack.url,
     gmId: session.gmId,
-    campaignId: PROBE_CAMPAIGN_ID,
-    conversationId: PROBE_CONVERSATION_ID,
-    channelId: PROBE_CHANNEL_ID,
+    campaignId: session.campaignId,
+    conversationId: session.conversationId,
+    channelId: session.channelId,
     endpointHost: session.endpointHost,
     model: session.model,
     supportsTools:

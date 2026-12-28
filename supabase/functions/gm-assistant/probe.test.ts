@@ -128,6 +128,28 @@ describe("gm assistant probe stand-in run (#415)", () => {
     expect(realFetch).not.toHaveBeenCalled();
   });
 
+  it("the gate refuses a stand-in run that called no tool, and a proposal saved on the wrong turn", async () => {
+    vi.stubEnv("PAID_RUN", "");
+    vi.stubEnv("GM_PROBE_MODEL", "");
+    const result = await runGmAssistantProbe();
+
+    expect(() =>
+      assertProbePassed({ ...result, observedToolCalls: [] }),
+    ).toThrow(/no tool/);
+    // The proposal must come from its own (third) question's turn.
+    const wrongTurn = {
+      ...result,
+      turns: result.turns.map((turn, index) =>
+        index === 0
+          ? { ...turn, proposals: [...turn.proposals, result.proposal!] }
+          : index === 2
+            ? { ...turn, proposals: [] }
+            : turn,
+      ),
+    };
+    expect(() => assertProbePassed(wrongTurn)).toThrow(/third/);
+  });
+
   it("passes as a plain node script without the paid switch", () => {
     const env = { ...process.env };
     delete env.PAID_RUN;
@@ -170,8 +192,17 @@ describe("gm assistant probe against the stack's gateway (#415)", () => {
       "assistant_settings",
     ]);
     expect(stack.chatRequests).toHaveLength(3);
+    // Each paid session seeds fresh ids, so a preflight and the paid run
+    // that follows it never collide on the fixture's primary keys.
+    const seededConversationId = String(
+      stack.seededRows.assistant_conversations?.[0]?.id ?? "",
+    );
+    expect(seededConversationId).not.toBe(PROBE_CONVERSATION_ID);
+    expect(String(stack.seededRows.campaigns?.[0]?.id)).not.toBe(
+      PROBE_CAMPAIGN_ID,
+    );
     for (const request of stack.chatRequests) {
-      expect(request.conversationId).toBe(PROBE_CONVERSATION_ID);
+      expect(request.conversationId).toBe(seededConversationId);
       expect(request.authorization).toBe("Bearer probe-access-token");
       expect(request.apikey).toBe("probe-anon-key");
     }
@@ -196,13 +227,58 @@ describe("gm assistant probe against the stack's gateway (#415)", () => {
     const stack = fakeStack({ postsAfterRun: 3 });
 
     await expect(
-      runGmAssistantProbe({ stack: stack.config, realFetch: stack.fetch }),
+      runGmAssistantProbe({
+        model: STACK_MODEL,
+        stack: stack.config,
+        realFetch: stack.fetch,
+      }),
     ).rejects.toThrow(/wrote a chat post/);
+  });
+
+  it("refuses an unnamed paid run before calling the stack, so the server cannot pick its own model", async () => {
+    vi.stubEnv("PAID_RUN", "1");
+    vi.stubEnv("GM_PROBE_MODEL", "");
+    const stack = fakeStack();
+    const countingFetch = vi.fn(stack.fetch);
+
+    await expect(
+      runGmAssistantProbe({ stack: stack.config, realFetch: countingFetch }),
+    ).rejects.toThrow(/name the model/);
+    expect(countingFetch).not.toHaveBeenCalled();
+  });
+
+  it("runs a paid run after a preflight on the same stack without a seeding collision", async () => {
+    vi.stubEnv("PAID_RUN", "1");
+    vi.stubEnv("GM_PROBE_MODEL", "");
+    const stack = fakeStack();
+
+    // The documented flow: preflight first, then the approved paid run.
+    // The fake stack refuses duplicate primary keys like the real one.
+    const report = await runGmAssistantProbePreflight({
+      model: STACK_MODEL,
+      stack: stack.config,
+      realFetch: stack.fetch,
+    });
+    const result = await runGmAssistantProbe({
+      model: STACK_MODEL,
+      stack: stack.config,
+      realFetch: stack.fetch,
+    });
+
+    expect(report.model).toBe(STACK_MODEL);
+    expect(result.mode).toBe("real");
+    expect(result.model).toBe(STACK_MODEL);
+    // Fresh ids each session: the paid run seeded its own campaign.
+    expect(String(stack.seededRows.campaigns?.[1]?.id)).not.toBe(
+      report.campaignId,
+    );
   });
 });
 
 describe("gm assistant probe preflight (#415)", () => {
   it("reports the campaign it seeds and the model the paid run would use, and calls no model", async () => {
+    vi.stubEnv("PAID_RUN", "1");
+    vi.stubEnv("GM_PROBE_MODEL", "");
     const stack = fakeStack();
 
     const report = await runGmAssistantProbePreflight({
@@ -213,29 +289,60 @@ describe("gm assistant probe preflight (#415)", () => {
 
     expect(report).toMatchObject({
       stackUrl: stack.config.url,
-      campaignId: PROBE_CAMPAIGN_ID,
-      conversationId: PROBE_CONVERSATION_ID,
-      channelId: PROBE_CHANNEL_ID,
+      campaignId: String(stack.seededRows.campaigns?.[0]?.id),
+      conversationId: String(
+        stack.seededRows.assistant_conversations?.[0]?.id,
+      ),
+      channelId: String(stack.seededRows.chat_channels?.[0]?.id),
       model: STACK_MODEL,
       supportsTools: true,
       endpointHost: "openrouter.ai",
     });
+    expect(report.campaignId).not.toBe(PROBE_CAMPAIGN_ID);
+    expect(report.conversationId).not.toBe(PROBE_CONVERSATION_ID);
+    expect(report.channelId).not.toBe(PROBE_CHANNEL_ID);
     // No chat call: a preflight proves the settings without spending.
     expect(stack.chatRequests).toHaveLength(0);
   });
 
+  it("refuses a named real model without the paid switch, and calls nothing", async () => {
+    vi.stubEnv("PAID_RUN", "");
+    vi.stubEnv("GM_PROBE_MODEL", "");
+    const stack = fakeStack();
+    const countingFetch = vi.fn(stack.fetch);
+
+    await expect(
+      runGmAssistantProbePreflight({
+        model: STACK_MODEL,
+        stack: stack.config,
+        realFetch: countingFetch,
+      }),
+    ).rejects.toThrow(/paid run/);
+    expect(countingFetch).not.toHaveBeenCalled();
+  });
+
   it("refuses a stack whose assistant offers no model that takes tools", async () => {
+    vi.stubEnv("PAID_RUN", "1");
+    vi.stubEnv("GM_PROBE_MODEL", "");
     const stack = fakeStack({
       models: [{ id: "no-tools-model", supports_tools: false }],
     });
 
     await expect(
-      runGmAssistantProbePreflight({ stack: stack.config, realFetch: stack.fetch }),
-    ).rejects.toThrow(/takes tools/);
+      runGmAssistantProbePreflight({
+        model: "no-tools-model",
+        stack: stack.config,
+        realFetch: stack.fetch,
+      }),
+    ).rejects.toThrow(/take tools/);
     expect(stack.chatRequests).toHaveLength(0);
+    // A refused model is never written into the seeded settings.
+    expect(stack.modelUsedByServer()).toBeNull();
   });
 
   it("refuses a model the server's allow-list does not carry", async () => {
+    vi.stubEnv("PAID_RUN", "1");
+    vi.stubEnv("GM_PROBE_MODEL", "");
     const stack = fakeStack();
 
     await expect(
@@ -245,6 +352,7 @@ describe("gm assistant probe preflight (#415)", () => {
         realFetch: stack.fetch,
       }),
     ).rejects.toThrow(/not in the server's allowed models/);
+    expect(stack.modelUsedByServer()).toBeNull();
   });
 });
 
@@ -303,6 +411,8 @@ interface FakeStack {
   fetch: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
   /** The tables the probe seeded, in order. */
   seeded: string[];
+  /** The rows seeded per table, in insert order. */
+  seededRows: Record<string, Array<Record<string, unknown>>>;
   /** The chat calls the assistant's route received, in order. */
   chatRequests: RecordedChatRequest[];
   /** The model the probe wrote into the GM's settings row, or null. */
@@ -333,6 +443,8 @@ function fakeStack(
     serviceRoleKey: "probe-service-role-key",
   };
   const seeded: string[] = [];
+  const seededRows: Record<string, Array<Record<string, unknown>>> = {};
+  const seenPks = new Set<string>();
   const chatRequests: RecordedChatRequest[] = [];
   let settingsModel: string | null = null;
   let chatCount = 0;
@@ -374,8 +486,28 @@ function fakeStack(
     if (url.pathname.startsWith("/rest/v1/")) {
       const table = url.pathname.slice("/rest/v1/".length);
       if (method === "POST") {
+        const rows = (Array.isArray(body) ? body : [body]) as Array<
+          Record<string, unknown>
+        >;
+        // Like the real tables: a second insert of the same primary key
+        // is refused, so reseeding fixed ids fails here as it would live.
+        const pks = rows.map((row) => {
+          if (typeof row.id === "string") return `${table}:${row.id}`;
+          if (table === "campaign_members")
+            return `${table}:${String(row.campaign_id)}:${String(row.user_id)}`;
+          if (table === "assistant_settings")
+            return `${table}:${String(row.campaign_id)}:${String(row.gm_id)}`;
+          return `${table}:${JSON.stringify(row)}`;
+        });
+        if (pks.some((pk) => seenPks.has(pk))) {
+          return Response.json(
+            { message: "duplicate key value violates unique constraint" },
+            { status: 409 },
+          );
+        }
+        for (const pk of pks) seenPks.add(pk);
         seeded.push(table);
-        const rows = Array.isArray(body) ? body : [body];
+        seededRows[table] = [...(seededRows[table] ?? []), ...rows];
         if (table === "assistant_settings") {
           settingsModel = (rows[0]?.model as string | null) ?? null;
         }
@@ -443,6 +575,7 @@ function fakeStack(
     config,
     fetch: fetchImpl,
     seeded,
+    seededRows,
     chatRequests,
     modelUsedByServer: () => settingsModel,
   };

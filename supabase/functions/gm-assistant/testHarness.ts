@@ -24,6 +24,7 @@ import {
   type UpstreamFetch,
 } from "./handler";
 import { mintRs256, testJwks } from "./testTokens";
+import { matchesPostgrestFilter, textOf } from "./messageText";
 
 export const API_KEY = "sk-test-secret-KEY-abcdef123456";
 export const GM_ID = "11111111-1111-4111-8111-111111111111";
@@ -47,20 +48,7 @@ export function baseEnv(): GmAssistantEnv {
 export type Row = Record<string, unknown>;
 
 function matchesFilter(value: unknown, filter: string): boolean {
-  const dot = filter.indexOf(".");
-  const operator = filter.slice(0, dot);
-  const operand = filter.slice(dot + 1);
-  const text = value === null || value === undefined ? "" : String(value);
-  if (operator === "eq") return text === operand;
-  if (operator === "neq") return text !== operand;
-  if (operator === "ilike") {
-    const needle = operand.replace(/\*/g, "").toLowerCase();
-    return text.toLowerCase().includes(needle);
-  }
-  if (operator === "in") {
-    return operand.replace(/^\(|\)$/g, "").split(",").includes(text);
-  }
-  throw new Error(`fake database: unsupported filter ${filter}`);
+  return matchesPostgrestFilter(value, filter);
 }
 
 export interface ScriptedCall {
@@ -95,17 +83,7 @@ export interface ModelCall {
 }
 
 /** The text of a message's content, plain or split into parts (#414). */
-export function textOf(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter(
-      (part): part is { type: string; text?: unknown } =>
-        !!part && typeof part === "object" && part.type === "text",
-    )
-    .map((part) => (typeof part.text === "string" ? part.text : ""))
-    .join("");
-}
+export { textOf };
 
 /** The image data URLs a message's content parts carry (#414), in order. */
 export function imageUrlsOf(content: unknown): string[] {

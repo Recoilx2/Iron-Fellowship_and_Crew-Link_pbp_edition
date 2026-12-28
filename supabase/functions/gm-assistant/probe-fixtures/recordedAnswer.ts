@@ -1,15 +1,16 @@
 /**
- * A recorded answer from the GM assistant's chat route (ticket #415,
- * spec #251): the exact stream the assistant sent for the probe's third
- * question — the NPC proposal — against the probe's invented campaign
- * (`probe-fixtures/campaignWorld.ts`).
+ * A recorded-shaped answer from the GM assistant's chat route (ticket
+ * #415, spec #251): the stream shape the assistant sends for the
+ * probe's third question — the NPC proposal — against the probe's
+ * invented campaign (`probe-fixtures/campaignWorld.ts`).
  *
- * Recorded 2026-12-27 from the stand-in model's turn: no paid run has
- * happened yet, so this is the stand-in's recording of the assistant's
- * own stream shape (`{content}` chunks, then `{type: "proposal"}` events,
- * then `[DONE]`). It is checked in so the probe's parse is proven on a
- * recording rather than on a guess: a paid run writes the same shape,
- * with the real model's words in place of the stand-in's.
+ * Built 2026-12-27 from the stand-in model's turn in-process: no paid
+ * run has happened yet, and the ids here are illustrative, not captured
+ * from a live stream. The shape is the assistant's own (`{content}`
+ * chunks, then `{type: "proposal"}` events, then `[DONE]`), and the
+ * proposal is the same one the stand-in run saves, so the probe's parse
+ * is proven on that shape rather than on a guess: a paid run writes the
+ * same shape, with the real model's words in place of the stand-in's.
  */
 
 /** Where the recording came from, so a later reader can re-record it. */
@@ -20,9 +21,9 @@ export const RECORDED_ANSWER_SOURCE = {
   route: "POST /gm-assistant/chat",
   question: "the probe's third question: propose one new NPC",
   note:
-    "the stand-in model's turn against the probe fixture; no paid run has " +
-    "happened, so the words are the stand-in's and the shape is the " +
-    "assistant's own",
+    "built from the stand-in model's in-process turn against the probe " +
+    "fixture (ids illustrative, not captured); no paid run has happened, " +
+    "so the words are the stand-in's and the shape is the assistant's own",
 } as const;
 
 /** The answer as it arrived: server-sent events, one JSON payload each. */
