@@ -182,14 +182,39 @@ export function ConversationThread(props: {  campaignId: string;
    * The conversation a message lands in, created and opened when the GM
    * has not started one: an image attaches to it at once, so the upload's
    * folder names the conversation it will belong to (#413).
+   *
+   * One conversation for a whole drop (#990): several images dropped
+   * before the GM has a conversation all attach to the same one, in the
+   * order they were dropped, because the send then names one conversation
+   * — and the server refuses images from any other folder. The creation in
+   * flight is shared, so a second image in the same drop waits for it
+   * instead of starting a conversation of its own.
    */
+  const creatingConversation = useRef<Promise<string> | null>(null);
+  useEffect(() => {
+    // Once the opened conversation is in the state, every later attach reads
+    // it from there; holding the promise past that would attach to a
+    // conversation the GM has since left.
+    creatingConversation.current = null;
+  }, [selectedId]);
   const ensureConversationId = async (): Promise<string> => {
     if (selectedId) {
       return selectedId;
     }
-    const created = await createConversation({ campaignId });
-    setSelectedId(created);
-    return created;
+    if (!creatingConversation.current) {
+      const created = createConversation({ campaignId }).then((id) => {
+        setSelectedId(id);
+        return id;
+      });
+      creatingConversation.current = created;
+      created.catch(() => {
+        // A creation that failed starts nothing: the next attach tries again.
+        if (creatingConversation.current === created) {
+          creatingConversation.current = null;
+        }
+      });
+    }
+    return creatingConversation.current;
   };
 
   /**
