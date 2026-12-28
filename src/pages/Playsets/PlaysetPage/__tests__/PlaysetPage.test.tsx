@@ -37,13 +37,17 @@ const reorderPlaysetPlotSteps = vi.hoisted(() =>
 );
 const navigate = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
+// The playset the mocked route stands on: a test may move it while
+// the page stays mounted to prove a late save for the old playset
+// cannot land on the new one (#988).
+const currentPlaysetId = vi.hoisted(() => ({ value: "playset-1" }));
 
 vi.mock("react-router-dom", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("react-router-dom")>();
   return {
     ...actual,
-    useParams: () => ({ playsetId: "playset-1" }),
+    useParams: () => ({ playsetId: currentPlaysetId.value }),
     useNavigate: () => navigate,
   };
 });
@@ -181,6 +185,7 @@ describe("PlaysetPage", () => {
     listPlaysetPlotSteps.mockResolvedValue([]);
     reorderPlaysetPlotSteps.mockResolvedValue(undefined);
     state.auth.uid = "me";
+    currentPlaysetId.value = "playset-1";
     confirm.mockResolvedValue(undefined);
   });
 
@@ -207,19 +212,23 @@ describe("PlaysetPage", () => {
     return { promise, resolve };
   }
 
+  function pageElement() {
+    return (
+      <ThemeProvider theme={theme}>
+        <MemoryRouter>
+          <PlaysetPage />
+          <LocationProbe />
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+  }
+
   async function renderPage() {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
-      root?.render(
-        <ThemeProvider theme={theme}>
-          <MemoryRouter>
-            <PlaysetPage />
-            <LocationProbe />
-          </MemoryRouter>
-        </ThemeProvider>
-      );
+      root?.render(pageElement());
     });
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -372,6 +381,72 @@ describe("PlaysetPage", () => {
     // The page keeps the later save's row: the new name still shows.
     const nameAfter = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
     expect(nameAfter?.value).toBe("Renamed Playset");
+  });
+
+  it("drops a save that answers after the page moves to another playset (#988)", async () => {
+    const pendingSave = deferred<unknown>();
+    getPlaysetRow.mockImplementation(
+      async (params: Record<string, unknown>) =>
+        params.playsetId === "playset-2"
+          ? playsetRow({
+              id: "playset-2",
+              name: "Second Playset",
+              description: "The second playset's description.",
+              introduction: "The second playset's opening.",
+            })
+          : playsetRow()
+    );
+    updatePlayset.mockImplementationOnce(() => pendingSave.promise);
+
+    const view = await renderPage();
+
+    // An edit on the first playset starts a save that has not answered.
+    const description = fieldByLabel(
+      view,
+      "Description"
+    ) as HTMLTextAreaElement | null;
+    expect(description).not.toBeNull();
+    await act(async () => {
+      setTextareaValue(description!, "A new description.");
+      description!.dispatchEvent(new Event("focusout", { bubbles: true }));
+    });
+    expect(updatePlayset).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+      description: "A new description.",
+    });
+
+    // The page moves to another playset before that save answers.
+    currentPlaysetId.value = "playset-2";
+    act(() => {
+      root?.render(pageElement());
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const nameOnSecond = fieldByLabel(
+      view,
+      "Playset name"
+    ) as HTMLInputElement | null;
+    expect(nameOnSecond?.value).toBe("Second Playset");
+
+    // The first playset's save finally answers: its row must not
+    // replace the second playset now on the page.
+    await act(async () => {
+      pendingSave.resolve(
+        playsetRow({
+          description: "A new description.",
+          updated_at: "2026-12-20T00:01:00.000Z",
+        })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const nameAfter = fieldByLabel(
+      view,
+      "Playset name"
+    ) as HTMLInputElement | null;
+    expect(nameAfter?.value).toBe("Second Playset");
+    expect(view.textContent).not.toContain("My Playset");
   });
 
   it("restores the saved name when the name field is left blank, saving nothing", async () => {
