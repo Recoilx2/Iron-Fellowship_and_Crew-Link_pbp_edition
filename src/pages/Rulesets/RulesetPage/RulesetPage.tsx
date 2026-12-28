@@ -672,9 +672,6 @@ function RulesetPageBody(props: { rulesetId: string }) {
       })
       .catch((e) => {
         logError("RulesetPage", e);
-        setAssetRemoveError(
-          "Could not read who holds this asset. Nothing was removed.",
-        );
         setAssetRemove((previous) =>
           previous && previous.asset._id === asset._id
             ? { ...previous, usageReady: true, usageFailed: true }
@@ -888,9 +885,13 @@ function RulesetPageBody(props: { rulesetId: string }) {
       ? `${oracleRemove.table.name} leaves their games. Past rolls keep their text.`
       : "Past rolls keep their text."
     : "";
-  const assetHolderSentencesForRemove = assetRemove?.assetUsage
-    ? assetHolderSentences(assetRemove.assetUsage, assetRemove.asset.name)
-    : [];
+  // A failed holder read refuses too, dismissably: the creator can
+  // always close, and confirmation stays blocked until a read answers.
+  const assetHolderSentencesForRemove = assetRemove?.usageFailed
+    ? ["Could not read who holds this asset. Nothing was removed."]
+    : assetRemove?.assetUsage
+      ? assetHolderSentences(assetRemove.assetUsage, assetRemove.asset.name)
+      : [];
   const assetRemoveConsequence = assetRemove
     ? assetHolderSentencesForRemove.length > 0
       ? ""
@@ -1352,11 +1353,7 @@ function RulesetPageBody(props: { rulesetId: string }) {
                   ? assetHolderSentencesForRemove
                   : undefined
               }
-              busy={
-                assetRemoveBusy ||
-                !assetRemove.usageReady ||
-                assetRemove.usageFailed
-              }
+              busy={assetRemoveBusy || !assetRemove.usageReady}
               error={assetRemoveError}
               onConfirm={() => void confirmRemoveAsset()}
               onCancel={() => setAssetRemove(null)}

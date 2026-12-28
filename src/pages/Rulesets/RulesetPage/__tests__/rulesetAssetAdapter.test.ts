@@ -133,6 +133,69 @@ describe("ruleset asset round trips", () => {
     expect(object.shared).toBe(hawk.shared);
     expect(object._id).toBe(hawk._id);
   });
+
+  it("keeps a surviving ability's own unshown fields when an earlier ability is deleted", () => {
+    const data = clone(classic) as unknown as RulesetContent;
+    const hawk = allAssets(data).find(
+      (asset) => asset._id === "asset:classic/companion/hawk",
+    );
+    if (!hawk) throw new Error("Hawk not found in Ironsworn");
+    const storedAbilities = hawk.abilities as Record<string, unknown>[];
+    // Delete the middle ability: the third stands with its own record.
+    const draft: AssetFormDraft = {
+      ...rulesetAssetToDraft(hawk as never),
+      abilities: rulesetAssetToDraft(hawk as never).abilities.filter(
+        (_ability, index) => index !== 1,
+      ),
+    };
+    const built = rulesetAssetEditChange(
+      data,
+      "asset:classic/companion/hawk",
+      draft,
+    );
+    if ("refused" in built) throw new Error(built.refused);
+    const abilities = (built.change.object?.abilities ?? []) as Record<
+      string,
+      unknown
+    >[];
+    expect(abilities).toHaveLength(2);
+    expect(abilities[1].text).toBe(storedAbilities[2].text);
+    expect(abilities[1]._id).toBe(storedAbilities[2]._id);
+    expect(abilities[1].enhance_moves).toEqual(
+      storedAbilities[2].enhance_moves,
+    );
+  });
+
+  it("keeps a surviving control's own unshown fields when an earlier control is deleted", () => {
+    const data = starforgedWithSundered();
+    const withTwoControls = allAssets(data).find((asset) => {
+      const controls = asRecord(asset.controls);
+      return controls && Object.keys(controls).length >= 2;
+    });
+    if (!withTwoControls)
+      throw new Error("No two-control asset in Starforged with Sundered Isles");
+    const storedControls = withTwoControls.controls as Record<
+      string,
+      Record<string, unknown>
+    >;
+    const storedKeys = Object.keys(storedControls);
+    const draft: AssetFormDraft = {
+      ...rulesetAssetToDraft(withTwoControls as never),
+      controls: rulesetAssetToDraft(withTwoControls as never).controls.slice(1),
+    };
+    const built = rulesetAssetEditChange(
+      data,
+      String(withTwoControls._id),
+      draft,
+    );
+    if ("refused" in built) throw new Error(built.refused);
+    const controls = (built.change.object?.controls ?? {}) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect(Object.keys(controls)).toEqual(storedKeys.slice(1));
+    expect(controls[storedKeys[1]]).toEqual(storedControls[storedKeys[1]]);
+  });
 });
 
 describe("adding an asset by hand", () => {
@@ -185,6 +248,33 @@ describe("adding an asset by hand", () => {
     expect(built.change.targetId).toBe("asset:classic/companion/hawk_2");
   });
 
+  it("builds select options and controls a validator accepts, with a null value", () => {
+    const data = clone(classic) as unknown as RulesetContent;
+    const built = rulesetAssetAddChange(data, {
+      ...gull(),
+      label: "Weather Vane",
+      options: [{ type: "select", label: "Material", options: ["Iron", "Wood"] }],
+      controls: [
+        { type: "select", label: "Equipped", options: ["Held", "Stowed"] },
+      ],
+    });
+    if ("refused" in built) throw new Error(built.refused);
+    const applied = applyChange(
+      { content: data, settings: {} },
+      built.change,
+      (changed) => dataswornPackageProblem(changed),
+    );
+    if ("refused" in applied) throw new Error(applied.refused);
+    const added = allAssets(applied.content).find(
+      (asset) => asset._id === built.change.targetId,
+    );
+    expect(added).toBeTruthy();
+    const options = added?.options as Record<string, Record<string, unknown>>;
+    expect(options.material.value).toBeNull();
+    const controls = added?.controls as Record<string, Record<string, unknown>>;
+    expect(controls.equipped.value).toBeNull();
+  });
+
   it("refuses an add with no collection picked", () => {
     const data = clone(classic) as unknown as RulesetContent;
     const draft = gull();
@@ -225,6 +315,25 @@ describe("choices from the ruleset", () => {
     expect(
       choices.collections?.some(
         (collection) => collection.id === "asset_collection:classic/path",
+      ),
+    ).toBe(true);
+  });
+
+  it("leaves out collections that only enhance another's assets", () => {
+    const data = starforgedWithSundered();
+    const choices = buildRulesetAssetChoices(data);
+    // Sundered Isles' companion collection enhances Starforged's: the
+    // tab and the character picker hide it, and so does the picker.
+    expect(
+      choices.collections?.some(
+        (collection) =>
+          collection.id === "asset_collection:sundered_isles/companion",
+      ),
+    ).toBe(false);
+    expect(
+      choices.collections?.some(
+        (collection) =>
+          collection.id === "asset_collection:starforged/companion",
       ),
     ).toBe(true);
   });

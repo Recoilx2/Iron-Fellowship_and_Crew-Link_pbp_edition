@@ -68,6 +68,22 @@ function countOf(list: UsageNames): number {
   return list.named.length + list.others;
 }
 
+/** The usage lists that name anybody, campaigns first, in words with their counts. */
+function namedGroups(
+  usage: UsageInWordsInput
+): { words: string; count: number }[] {
+  const campaigns = campaignsUsedInWords(usage);
+  const characters = charactersUsedInWords(usage);
+  const groups: { words: string; count: number }[] = [];
+  if (campaigns) {
+    groups.push({ words: campaigns, count: countOf(usage.campaigns) });
+  }
+  if (characters) {
+    groups.push({ words: characters, count: countOf(usage.characters) });
+  }
+  return groups;
+}
+
 /**
  * Who uses a ruleset, as sentences a refusal can show: "Saltmere
  * sessions and 2 other campaigns use this ruleset." and "Mara and 1 other
@@ -75,22 +91,12 @@ function countOf(list: UsageNames): number {
  * uses this ruleset."). Empty when nothing uses it.
  */
 export function usageSentences(usage: UsageInWordsInput): string[] {
-  const sentences: string[] = [];
-  const campaigns = campaignsUsedInWords(usage);
-  const characters = charactersUsedInWords(usage);
-  if (campaigns) {
-    const verb = countOf(usage.campaigns) === 1 ? "uses" : "use";
-    sentences.push(`${campaigns} ${verb} this ruleset.`);
-  }
-  if (characters) {
-    const verb = countOf(usage.characters) === 1 ? "uses" : "use";
-    sentences.push(
-      campaigns
-        ? `${characters} also ${verb} it.`
-        : `${characters} ${verb} this ruleset.`
-    );
-  }
-  return sentences;
+  return namedGroups(usage).map((group, index) => {
+    const verb = group.count === 1 ? "uses" : "use";
+    return index === 0
+      ? `${group.words} ${verb} this ruleset.`
+      : `${group.words} also ${verb} it.`;
+  });
 }
 
 /**
@@ -104,20 +110,10 @@ export function assetHolderSentences(
   usage: UsageInWordsInput,
   assetName: string
 ): string[] {
-  const sentences: string[] = [];
-  const campaigns = campaignsUsedInWords(usage);
-  const characters = charactersUsedInWords(usage);
-  if (campaigns) {
-    const verb = countOf(usage.campaigns) === 1 ? "holds" : "hold";
-    sentences.push(`${campaigns} ${verb} ${assetName}.`);
-  }
-  if (characters) {
-    const verb = countOf(usage.characters) === 1 ? "holds" : "hold";
-    sentences.push(
-      campaigns
-        ? `${characters} also ${verb} ${assetName}.`
-        : `${characters} ${verb} ${assetName}.`
-    );
-  }
-  return sentences;
+  return namedGroups(usage).map((group, index) => {
+    const verb = group.count === 1 ? "holds" : "hold";
+    return index === 0
+      ? `${group.words} ${verb} ${assetName}.`
+      : `${group.words} also ${verb} ${assetName}.`;
+  });
 }

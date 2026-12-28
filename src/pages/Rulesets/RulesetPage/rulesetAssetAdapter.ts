@@ -3,25 +3,32 @@ import {
   HomebrewAssetControl,
   HomebrewAssetOption,
 } from "api-calls/homebrew/assets/assets/_homebrewAssets.type";
-import {
-  apply as applyThroughChangeModule,
-  type RulesetChangeOutcome,
-  type RulesetSnapshot,
+import type {
+  RulesetChangeOutcome,
+  RulesetSnapshot,
 } from "api-calls/rulesets/rulesetChangeModule";
-import { dataswornPackageProblem } from "data/mountedRulesets";
 import { convertIdPart } from "functions/dataswornIdEncoder";
 import { isRecord } from "functions/isRecord";
-import { License } from "types/Datasworn";
+
 import type {
   AssetFormChoices,
   AssetFormDraft,
 } from "pages/Homebrew/HomebrewEditorPage/AssetsSection/Assets/AssetFormTypes";
-import {
-  applyChange,
-  type RulesetChange,
-  type RulesetChangeObject,
-  type RulesetContent,
+import type {
+  RulesetChange,
+  RulesetChangeObject,
+  RulesetContent,
 } from "../../../../supabase/functions/shared/rulesetChanges";
+import {
+  allocateRulesetItemId,
+  cloneRulesetJson,
+  findRulesetCollection,
+  findRulesetItem,
+  listRulesetCollections,
+  makeRulesetItemSaveCallback,
+  rulesetCollectionSource,
+  type RulesetAdapterRecord,
+} from "./rulesetAdapterShared";
 
 /**
  * The ruleset asset adapter (#739): everything a ruleset's creator
@@ -42,64 +49,26 @@ import {
  * words so the form shows them and nothing is saved.
  */
 
-type AssetRecord = Record<string, unknown>;
+type AssetRecord = RulesetAdapterRecord;
 
 export type RulesetAssetChangeResult =
   | { change: RulesetChange }
   | { refused: string };
 
-const DEFAULT_SOURCE: Datasworn.SourceInfo = {
-  title: "Homebrew Content",
-  authors: [],
-  date: "2000-01-01",
-  url: "",
-  license: License.None,
-};
-
-function cloneAssetJson<T extends object>(value: T): AssetRecord {
-  return JSON.parse(JSON.stringify(value)) as AssetRecord;
-}
-
-/** The asset collections of a content's assets section, nested ones included. */
-function walkAssetCollections(
-  section: unknown,
-  visit: (collection: AssetRecord) => void,
-): void {
-  if (!isRecord(section)) return;
-  for (const node of Object.values(section)) {
-    if (!isRecord(node)) continue;
-    visit(node);
-    walkAssetCollections(node.collections, visit);
-  }
-}
-
-/** Every asset collection in the ruleset, as the collection picker's choices. */
+/**
+ * Every asset collection in the ruleset that holds assets of its own,
+ * as the collection picker's choices. Collections that only enhance
+ * another's assets are left out, as the Assets tab and the character
+ * picker leave them out: a new asset filed there would vanish.
+ */
 export function listRulesetAssetCollections(
   content: RulesetContent,
 ): { id: string; label: string }[] {
-  const collections: { id: string; label: string }[] = [];
-  walkAssetCollections(content.assets, (collection) => {
-    if (
-      typeof collection._id === "string" &&
-      typeof collection.name === "string"
-    ) {
-      collections.push({ id: collection._id, label: collection.name });
-    }
-  });
-  return collections;
-}
-
-function findAssetCollection(
-  content: RulesetContent,
-  collectionId: string,
-): AssetRecord | null {
-  let found: AssetRecord | null = null;
-  walkAssetCollections(content.assets, (collection) => {
-    if (!found && collection._id === collectionId) {
-      found = collection;
-    }
-  });
-  return found;
+  return listRulesetCollections(
+    content.assets,
+    (collection) =>
+      !(Array.isArray(collection.enhances) && collection.enhances.length > 0),
+  );
 }
 
 /** One stored asset and the collection holding it, by the asset's id. */
@@ -107,21 +76,13 @@ export function findRulesetAsset(
   content: RulesetContent,
   assetId: string,
 ): { asset: Datasworn.Asset; collectionId: string } | null {
-  let found: { asset: Datasworn.Asset; collectionId: string } | null = null;
-  walkAssetCollections(content.assets, (collection) => {
-    if (found) return;
-    const contents = isRecord(collection.contents) ? collection.contents : {};
-    for (const candidate of Object.values(contents)) {
-      if (isRecord(candidate) && candidate._id === assetId) {
-        found = {
-          asset: candidate as unknown as Datasworn.Asset,
-          collectionId: String(collection._id),
-        };
-        return;
+  const found = findRulesetItem(content.assets, assetId);
+  return found
+    ? {
+        asset: found.record as unknown as Datasworn.Asset,
+        collectionId: found.collectionId,
       }
-    }
-  });
-  return found;
+    : null;
 }
 
 /** A stored dictionary field's choice labels, in order. */
@@ -192,7 +153,7 @@ function storedAbilitiesOf(record: AssetRecord): AssetRecord[] {
 export function rulesetAssetToDraft(
   asset: Datasworn.Asset,
 ): AssetFormDraft {
-  const record = cloneAssetJson(asset);
+  const record = cloneRulesetJson(asset);
   const replaces = Array.isArray(record.replaces)
     ? record.replaces.filter(
         (entry): entry is string => typeof entry === "string",
@@ -316,7 +277,7 @@ function mergedChoices(
   for (const label of draftOptions ?? []) {
     const kept = byLabel.get(label);
     if (kept) {
-      choices[kept[0]] = cloneAssetJson(kept[1]);
+      choices[kept[0]] = cloneRulesetJson(kept[1]);
     } else {
       choices[label] = { label, choice_type: "choice" };
     }
@@ -355,7 +316,9 @@ function buildAddedControl(control: HomebrewAssetControl): AssetRecord {
     return {
       field_type: "select_enhancement",
       label: control.label,
-      value: "",
+      // A select's value is a choice key or null in Datasworn, never
+      // the empty string the homebrew converter writes.
+      value: null,
       choices: mergedChoices(undefined, control.options),
     };
   }
@@ -381,7 +344,7 @@ function mergeControl(
   if (storedControlFormType(stored.field_type) !== draftControl.type) {
     return buildAddedControl(draftControl);
   }
-  const record = cloneAssetJson(stored);
+  const record = cloneRulesetJson(stored);
   record.label = draftControl.label;
   if (draftControl.type === "conditionMeter") {
     record.min = draftControl.min ?? 0;
@@ -400,7 +363,7 @@ function buildAddedOption(option: HomebrewAssetOption): AssetRecord {
   return {
     label: option.label,
     field_type: "select_enhancement",
-    value: "",
+    value: null,
     choices: mergedChoices(undefined, option.options),
   };
 }
@@ -416,7 +379,7 @@ function mergeOption(
   if (storedOptionFormType(stored.field_type) !== draftOption.type) {
     return buildAddedOption(draftOption);
   }
-  const record = cloneAssetJson(stored);
+  const record = cloneRulesetJson(stored);
   record.label = draftOption.label;
   if (draftOption.type === "select") {
     record.choices = mergedChoices(stored, draftOption.options);
@@ -425,18 +388,51 @@ function mergeOption(
 }
 
 /**
+ * Which stored dictionary entry each draft field merges onto, by
+ * label first: deleting an earlier field must not carry its stored
+ * record (choices, enhancements) onto the next field. A draft field
+ * whose label matches no standing stored field falls back to the
+ * stored entry at its position, then to any still-unmatched entry;
+ * only a field matched to nothing is built fresh.
+ */
+function matchStoredFields<T extends AssetRecord>(
+  storedEntries: [string, T][],
+  draftLabels: string[],
+): ([string, T] | undefined)[] {
+  const used = new Set<number>();
+  return draftLabels.map((label, index) => {
+    let found = storedEntries.findIndex(
+      ([, stored], entryIndex) =>
+        !used.has(entryIndex) && stored.label === label,
+    );
+    if (found < 0 && storedEntries[index] && !used.has(index)) {
+      found = index;
+    }
+    if (found < 0) {
+      found = storedEntries.findIndex(
+        (_entry, entryIndex) => !used.has(entryIndex),
+      );
+    }
+    if (found < 0) return undefined;
+    used.add(found);
+    return storedEntries[found];
+  });
+}
+
+/**
  * The stored asset a saved draft edits: the stored asset with the fields
  * the form shows replaced by the draft's, and every other field kept.
- * Abilities, options and controls still standing at each position keep
- * their stored record (ids, enhancements, a control's moves and value,
- * a select's choice records) with the draft laid over it; only entries
- * past the stored count are built fresh.
+ * Abilities match their stored records by name and text, options and
+ * controls by label, so deleting one entry keeps every survivor's own
+ * stored record (ids, enhancements, a control's moves and value, a
+ * select's choice records) with the draft laid over it; only entries
+ * matched to nothing are built fresh.
  */
 export function mergeDraftOntoAsset(
   stored: Datasworn.Asset,
   draft: AssetFormDraft,
 ): RulesetChangeObject {
-  const record = cloneAssetJson(stored) as AssetRecord;
+  const record = cloneRulesetJson(stored) as AssetRecord;
   const assetId = String(record._id);
   record.name = draft.label;
 
@@ -462,12 +458,47 @@ export function mergeDraftOntoAsset(
   }
 
   const storedAbilities = storedAbilitiesOf(record);
+  const abilityNameOf = (ability: AssetRecord): string | undefined =>
+    typeof ability.name === "string" && ability.name
+      ? ability.name
+      : undefined;
+  const usedAbilities = new Set<number>();
+  const matchAbility = (
+    draftAbility: AssetFormDraft["abilities"][number],
+    index: number,
+  ): AssetRecord | undefined => {
+    const draftName = draftAbility.name || undefined;
+    let found = storedAbilities.findIndex(
+      (stored, abilityIndex) =>
+        !usedAbilities.has(abilityIndex) &&
+        abilityNameOf(stored) === draftName &&
+        stored.text === draftAbility.text,
+    );
+    if (found < 0 && draftName) {
+      found = storedAbilities.findIndex(
+        (stored, abilityIndex) =>
+          !usedAbilities.has(abilityIndex) &&
+          abilityNameOf(stored) === draftName,
+      );
+    }
+    if (found < 0 && storedAbilities[index] && !usedAbilities.has(index)) {
+      found = index;
+    }
+    if (found < 0) {
+      found = storedAbilities.findIndex(
+        (_stored, abilityIndex) => !usedAbilities.has(abilityIndex),
+      );
+    }
+    if (found < 0) return undefined;
+    usedAbilities.add(found);
+    return storedAbilities[found];
+  };
   record.abilities = draft.abilities.map((draftAbility, index) => {
-    const surviving = storedAbilities[index];
+    const surviving = matchAbility(draftAbility, index);
     if (!surviving) {
       return buildAddedAbility(draftAbility, assetId, index);
     }
-    const ability = cloneAssetJson(surviving);
+    const ability = cloneRulesetJson(surviving);
     ability.text = draftAbility.text;
     if (draftAbility.name) {
       ability.name = draftAbility.name;
@@ -483,8 +514,12 @@ export function mergeDraftOntoAsset(
   const storedOptions = storedOptionsOf(record);
   if (draft.options.length > 0 || storedOptions.length > 0) {
     const options: AssetRecord = {};
+    const matchedOptions = matchStoredFields(
+      storedOptions,
+      draft.options.map((option) => option.label),
+    );
     draft.options.forEach((draftOption, index) => {
-      const storedEntry = storedOptions[index];
+      const storedEntry = matchedOptions[index];
       const storedOption = storedEntry?.[1];
       const key = fieldKey(
         draftOption.label,
@@ -501,8 +536,12 @@ export function mergeDraftOntoAsset(
   const storedControls = storedControlsOf(record);
   if (draft.controls.length > 0 || storedControls.length > 0) {
     const controls: AssetRecord = {};
+    const matchedControls = matchStoredFields(
+      storedControls,
+      draft.controls.map((control) => control.label),
+    );
     draft.controls.forEach((draftControl, index) => {
-      const storedEntry = storedControls[index];
+      const storedEntry = matchedControls[index];
       const storedControl = storedEntry?.[1];
       const key = fieldKey(
         draftControl.label,
@@ -531,7 +570,7 @@ function buildAddedAsset(
     type: "asset",
     name: draft.label,
     category: collectionName,
-    _source: cloneAssetJson(source),
+    _source: cloneRulesetJson(source),
     count_as_impact: false,
     shared: false,
     abilities: draft.abilities.map((draftAbility, index) =>
@@ -559,12 +598,6 @@ function buildAddedAsset(
   return record;
 }
 
-function assetCollectionSource(collection: AssetRecord): Datasworn.SourceInfo {
-  return isRecord(collection._source)
-    ? (cloneAssetJson(collection._source) as unknown as Datasworn.SourceInfo)
-    : DEFAULT_SOURCE;
-}
-
 /** The add change for a saved draft, in the collection the creator picked. */
 export function rulesetAssetAddChange(
   content: RulesetContent,
@@ -573,50 +606,35 @@ export function rulesetAssetAddChange(
   if (!draft.assetCollectionId) {
     return { refused: "Pick an asset collection for the new asset." };
   }
-  const collection = findAssetCollection(content, draft.assetCollectionId);
+  const collection = findRulesetCollection(
+    content.assets,
+    draft.assetCollectionId,
+  );
   if (!collection) {
     return {
       refused: `asset collection ${draft.assetCollectionId} was not found`,
     };
   }
-  const collectionId = String(collection._id);
-  const namespace = collectionId.startsWith("asset_collection:")
-    ? collectionId.slice("asset_collection:".length)
-    : null;
-  if (!namespace) {
-    return { refused: `asset collection ${collectionId} has no asset namespace` };
-  }
-  let slug: string;
-  try {
-    slug = convertIdPart(draft.label);
-  } catch (e) {
-    return { refused: e instanceof Error ? e.message : String(e) };
-  }
-  const contents = isRecord(collection.contents) ? collection.contents : {};
-  const taken = new Set(Object.keys(contents));
-  for (const candidate of Object.values(contents)) {
-    if (isRecord(candidate) && typeof candidate._id === "string") {
-      taken.add(String(candidate._id).split("/").pop() ?? "");
-    }
-  }
-  let candidate = slug;
-  let suffix = 2;
-  while (taken.has(candidate)) {
-    candidate = `${slug}_${suffix}`;
-    suffix += 1;
-  }
-  const assetId = `asset:${namespace}/${candidate}`;
+  const allocated = allocateRulesetItemId({
+    collection,
+    label: draft.label,
+    idPrefix: "asset:",
+    namespacePrefix: "asset_collection:",
+    parentNoun: "asset collection",
+    objectNoun: "asset",
+  });
+  if ("refused" in allocated) return allocated;
   return {
     change: {
       kind: "asset",
       operation: "add",
-      targetId: assetId,
-      parentId: collectionId,
+      targetId: allocated.targetId,
+      parentId: allocated.parentId,
       object: buildAddedAsset(
         draft,
-        assetId,
+        allocated.targetId,
         typeof collection.name === "string" ? collection.name : "",
-        assetCollectionSource(collection),
+        rulesetCollectionSource(collection),
       ),
     },
   };
@@ -682,49 +700,16 @@ export interface RulesetAssetSaveOptions {
 }
 
 /**
- * The save callback the asset form calls for a ruleset asset. It builds
- * the change, runs the browser's Datasworn validator over the content
- * the change would leave, and only then applies it through the ruleset
- * change module (#717). A refusal at any step throws its own words, so
- * the form shows them, stays open with what was typed, and nothing is
- * saved.
+ * The save callback the asset form calls for a ruleset asset, over the
+ * shared validate-then-apply machinery (#739).
  */
 export function makeRulesetAssetSaveCallback(
   options: RulesetAssetSaveOptions,
 ): (draft: AssetFormDraft) => Promise<void> {
-  const validate =
-    options.validate ??
-    ((content: RulesetContent) => dataswornPackageProblem(content));
-  const applyFn = options.applyChangeFn ?? applyThroughChangeModule;
-  return async (draft: AssetFormDraft) => {
-    const built = options.existingAssetId
-      ? rulesetAssetEditChange(
-          options.snapshot.content,
-          options.existingAssetId,
-          draft,
-        )
-      : rulesetAssetAddChange(options.snapshot.content, draft);
-    if ("refused" in built) {
-      throw new Error(built.refused);
-    }
-    const checked = applyChange(
-      {
-        content: options.snapshot.content,
-        settings: options.snapshot.settings,
-      },
-      built.change,
-      validate,
-    );
-    if ("refused" in checked) {
-      throw new Error(checked.refused);
-    }
-    const outcome = await applyFn(options.snapshot, built.change, {
-      rulesetId: options.rulesetId,
-      refresh: options.refresh,
-    });
-    if ("refused" in outcome) {
-      throw new Error(outcome.refused);
-    }
-    options.onApplied?.(outcome.snapshot);
-  };
+  return makeRulesetItemSaveCallback<AssetFormDraft>({
+    ...options,
+    existingItemId: options.existingAssetId,
+    buildAdd: rulesetAssetAddChange,
+    buildEdit: rulesetAssetEditChange,
+  });
 }
