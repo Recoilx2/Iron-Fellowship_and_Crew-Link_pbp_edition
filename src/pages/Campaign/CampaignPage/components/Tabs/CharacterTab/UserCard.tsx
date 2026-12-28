@@ -36,7 +36,7 @@ export function UserCard(props: UserCardProps) {
             {user.doc?.displayName}
           </Typography>
           {campaignType === CampaignType.Guided && gmIds.includes(uid) && (
-            <Typography color={"textSecondary"}>Guide</Typography>
+            <Typography color={"textSecondary"}>GM</Typography>
           )}
         </Box>
       </Box>
@@ -49,7 +49,7 @@ export function UserCard(props: UserCardProps) {
               Remove
             </Button>
             <Button color={"inherit"} onClick={() => updateGuide(uid)}>
-              Make Guide
+              Make GM
             </Button>
           </Stack>
         )}
