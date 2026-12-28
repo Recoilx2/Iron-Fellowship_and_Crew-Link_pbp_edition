@@ -52,7 +52,7 @@ def claim_blockers(ctx, issue: dict, issues: list[dict] | None = None) -> list[B
     elif batch := active_batch(issue["comments"], ctx.orch):
         cap = int(ctx.project.get("max_parallel_implementers", 3))
         if issues is None:                  # live: the cap is a refusal
-            issues = ctx.r.json(["gh", "issue", "list", "--state", "open", "--limit", "300",
+            issues = ctx.r.json(["gh", "issue", "list", "--state", "open", "--limit", "1000",
                                  "--json", "number,body,labels,comments,state"]) or []
         active = batch_active(ctx, batch, issues)
         if active < cap:
