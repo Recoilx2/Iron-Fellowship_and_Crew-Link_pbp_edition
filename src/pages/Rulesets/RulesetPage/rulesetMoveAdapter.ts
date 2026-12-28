@@ -7,6 +7,7 @@ import {
 } from "api-calls/rulesets/rulesetChangeModule";
 import { dataswornPackageProblem } from "data/mountedRulesets";
 import { convertIdPart } from "functions/dataswornIdEncoder";
+import { isRecord } from "functions/isRecord";
 import { License } from "types/Datasworn";
 import type {
   MoveFormChoices,
@@ -47,12 +48,6 @@ const DEFAULT_SOURCE: Datasworn.SourceInfo = {
   url: "",
   license: License.None,
 };
-
-function isRecord(value: unknown): value is MoveRecord {
-  return (
-    typeof value === "object" && value !== null && !Array.isArray(value)
-  );
-}
 
 function cloneRecord<T extends object>(value: T): MoveRecord {
   return JSON.parse(JSON.stringify(value)) as MoveRecord;
