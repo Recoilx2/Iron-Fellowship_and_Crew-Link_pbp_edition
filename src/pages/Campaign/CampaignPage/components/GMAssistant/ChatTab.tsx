@@ -24,11 +24,13 @@ export function ChatTab(props: {
   models: AssistantModelOption[] | null;
   failure: ModelsFailure | null;
   currentModel: string;
+  /** The model the GM picked for images (#414), or null when none is picked. */
+  visionModel: string | null;
   endpointHost: string | null;
   onTokenEstimate: (tokens: number) => void;
   onRetry: () => void;
 }) {
-  const { campaignId, models, failure, currentModel, endpointHost, onTokenEstimate, onRetry } = props;
+  const { campaignId, models, failure, currentModel, visionModel, endpointHost, onTokenEstimate, onRetry } = props;
   if (failure?.code === "NOT_SET_UP") {
     return (
       <Box sx={{ p: 2 }}>
@@ -66,15 +68,23 @@ export function ChatTab(props: {
   // A model the server config explicitly marks as taking no tools
   // (#410) gets the v1 fallback: no tools offered, and the thread shows
   // its notice. A list that never says (an older server) keeps tools.
-  const modelTakesTools =
+  // Both models' marks travel (#994): an image turn is served by the
+  // vision model, not the chat model, so the streaming reply's notice
+  // must follow whichever of them serves it — as a saved reply's own
+  // mark (#977) already does.
+  const chatModelTakesTools =
     models.find((model) => model.id === currentModel)?.supportsTools !== false;
+  const visionModelTakesTools = visionModel
+    ? models.find((model) => model.id === visionModel)?.supportsTools !== false
+    : undefined;
   return (
     <ConversationThread
       campaignId={campaignId}
       currentModel={currentModel}
       endpointHost={endpointHost}
       onTokenEstimate={onTokenEstimate}
-      modelTakesTools={modelTakesTools}
+      chatModelTakesTools={chatModelTakesTools}
+      visionModelTakesTools={visionModelTakesTools}
     />
   );
 }

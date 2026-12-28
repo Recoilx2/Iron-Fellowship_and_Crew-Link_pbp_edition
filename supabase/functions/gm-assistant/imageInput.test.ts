@@ -301,6 +301,63 @@ describe("gm assistant image input (spec #251, ticket #414)", () => {
     expect(imageUrlsOf(first.messages.at(-1)?.content)).toEqual([IMAGE_DATA_URL]);
   });
 
+  it("fails the turn generically when the vision-model settings read fails, instead of asking for a model (#994)", async () => {
+    const fake = fakeWith({ imageModels: VISION_MODEL });
+    // The settings read for the vision model fails outright: the GM has
+    // already picked one, so this is a failure to show, not an invitation
+    // to pick again.
+    const failSettingsRead: typeof fake.fetchImpl = async (input, init) => {
+      const url = typeof input === "string" ? input : String(input);
+      if (
+        url.includes("assistant_settings") &&
+        url.includes("vision_model")
+      ) {
+        return Response.json({ message: "boom" }, { status: 500 });
+      }
+      return fake.fetchImpl(input, init);
+    };
+    const handle = createGmAssistantHandler(
+      { ...baseEnv(), imageModels: VISION_MODEL },
+      failSettingsRead,
+    );
+
+    const res = await handle(
+      chatRequest({ message: "What is this?", imagePaths: [IMAGE_PATH] }),
+    );
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { code: string; message: string };
+    expect(body.code).toBe("UPSTREAM_ERROR");
+    expect(body.message).toBe("The assistant request failed.");
+    expect(body.message).not.toMatch(/pick a vision model/i);
+    expect(fake.modelCalls()).toEqual([]);
+  });
+
+  it("fails the turn generically when the stored bytes are not an image, whatever the name says (#994)", async () => {
+    const fake = fakeWith({ imageModels: VISION_MODEL });
+    // Storage answers with text for a path named .png: the bytes are
+    // typed by what they are, not by their filename, so nothing reaches
+    // the model mislabelled as an image.
+    const textStorage: typeof fake.fetchImpl = async (input, init) => {
+      const url = typeof input === "string" ? input : String(input);
+      if (url.includes("/storage/v1/object/")) {
+        return new Response("not an image", { status: 200 });
+      }
+      return fake.fetchImpl(input, init);
+    };
+    const handle = createGmAssistantHandler(
+      { ...baseEnv(), imageModels: VISION_MODEL },
+      textStorage,
+    );
+
+    const res = await handle(
+      chatRequest({ message: "What is this?", imagePaths: [IMAGE_PATH] }),
+    );
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as { code: string; message: string };
+    expect(body.code).toBe("UPSTREAM_ERROR");
+    expect(fake.modelCalls()).toEqual([]);
+  });
+
   it("fails the turn generically when an image cannot be read", async () => {
     const fake = fakeWith({ imageModels: VISION_MODEL });
     // Storage answers nothing for this one read.

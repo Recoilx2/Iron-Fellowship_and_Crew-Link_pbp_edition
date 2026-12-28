@@ -99,10 +99,13 @@ export function imageUrlsOf(content: unknown): string[] {
 
 /**
  * The bytes the fake storage answers with for a stored assistant image
- * (#414): four bytes standing in for a PNG, so a test can check the data
- * URL the model would receive without carrying a real picture.
+ * (#414): a PNG's magic bytes, so a test can check the data URL the
+ * model would receive without carrying a real picture — and the real
+ * bytes-sniffing read (#994) types them as the image they stand in for.
  */
-export const FAKE_IMAGE_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+export const FAKE_IMAGE_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
 
 export function makeFake(options: {
   tables?: Record<string, Row[]>;

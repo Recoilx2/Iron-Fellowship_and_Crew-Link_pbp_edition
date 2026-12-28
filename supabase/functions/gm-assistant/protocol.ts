@@ -85,9 +85,11 @@ export const GM_ASSISTANT_MAX_MESSAGE_IMAGES = 8;
 
 /**
  * What the GM is told when a message carries images and no model is set up
- * to see them (#414): the same words the panel shows for the server's
- * `VISION_MODEL_REQUIRED` code, and the words the server refuses with, so
- * the browser and the function cannot drift.
+ * to see them (#414): the words the server refuses with, and — imported
+ * by the panel's failure mapping — the words it shows for the server's
+ * `VISION_MODEL_REQUIRED` code, so the browser and the function say one
+ * thing. The panel's failure test pins the exact words the GM reads
+ * (#994), so changing them is a deliberate, visible change there.
  */
 export const GM_ASSISTANT_PICK_VISION_MODEL_MESSAGE =
   "Pick a vision model in the assistant options, then send the image again.";

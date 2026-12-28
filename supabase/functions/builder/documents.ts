@@ -23,7 +23,17 @@
  */
 import type { BuilderEnv, UpstreamFetch } from "./env.ts";
 import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
-import { bytesToBase64 } from "../_shared/ai/base64.ts";
+import {
+  fetchStoredObject,
+  loadStoredImageDataUrls,
+  MAX_STORED_IMAGE_BYTES,
+  MAX_STORED_IMAGES_TOTAL_BYTES,
+} from "../_shared/ai/storedFiles.ts";
+
+// Sniffing an image's type from its bytes lives with the other stored
+// reads (#994), shared with the GM assistant's images; re-exported here
+// under the name this module's readers and tests already use.
+export { sniffImageMimeType } from "../_shared/ai/storedFiles.ts";
 import {
   DOCUMENT_PIECE_CHARS,
   imageMimeTypeForDocumentId,
@@ -88,51 +98,14 @@ function paragraphCutInLastTenth(
   return best.after <= limit ? best.after : best.start;
 }
 
-/** The magic bytes each supported image type starts with (#682). */
-const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
-const JPEG_MAGIC_BYTES = [0xff, 0xd8, 0xff] as const;
-const RIFF_MAGIC_BYTES = [0x52, 0x49, 0x46, 0x46] as const; // "RIFF"
-const WEBP_MAGIC_BYTES = [0x57, 0x45, 0x42, 0x50] as const; // "WEBP"
-
-/** True when `bytes` carry `magic` at `offset`. */
-function hasMagicBytes(
-  bytes: Uint8Array,
-  magic: readonly number[],
-  offset: number = 0,
-): boolean {
-  if (bytes.length < offset + magic.length) return false;
-  return magic.every((byte, index) => bytes[offset + index] === byte);
-}
-
 /**
- * The MIME type an image's bytes sniff as (#682), read from their
- * magic bytes rather than their filename: PNG, JPEG or WebP, the
- * types the builder takes. Null when the bytes match none — a file
- * named `.png` holding something else is refused, never mislabelled
- * as an image it is not.
+ * The size bounds one turn's ticked images must stay inside (#382),
+ * sized once with every other stored-image read (#994): no single
+ * image past the 10 MB the bucket allows uploads, and no more than
+ * 25 MB of image bytes in a turn.
  */
-export function sniffImageMimeType(bytes: Uint8Array): string | null {
-  if (hasMagicBytes(bytes, PNG_MAGIC_BYTES)) return "image/png";
-  if (hasMagicBytes(bytes, JPEG_MAGIC_BYTES)) return "image/jpeg";
-  if (
-    hasMagicBytes(bytes, RIFF_MAGIC_BYTES) &&
-    hasMagicBytes(bytes, WEBP_MAGIC_BYTES, 8)
-  ) {
-    return "image/webp";
-  }
-  return null;
-}
-
-/**
- * The size bounds one turn's ticked images must stay inside (#382):
- * no single image past the 10 MB the bucket itself allows uploads,
- * and no more than 25 MB of image bytes in a turn — the server never
- * trusts the bucket cap alone, and an unbounded tick of 10 MB files
- * would build a base64 payload far past what one function call (or
- * one model request) can carry.
- */
-export const MAX_TICKED_IMAGE_BYTES = 10 * 1024 * 1024;
-export const MAX_TICKED_IMAGES_TOTAL_BYTES = 25 * 1024 * 1024;
+export const MAX_TICKED_IMAGE_BYTES = MAX_STORED_IMAGE_BYTES;
+export const MAX_TICKED_IMAGES_TOTAL_BYTES = MAX_STORED_IMAGES_TOTAL_BYTES;
 
 /**
  * The file names of the images uploaded to one playset's builder
@@ -235,20 +208,11 @@ async function fetchStoredDocument(
   documentId: string,
   signal?: AbortSignal,
 ): Promise<Response | null> {
-  const path = documentId.split("/").map(encodeURIComponent).join("/");
-  let response: Response;
-  try {
-    const headers = new Headers();
-    headers.set("apikey", env.anonKey);
-    headers.set("Authorization", `Bearer ${callerToken}`);
-    response = await fetchImpl(
-      `${env.supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/${BUILDER_DOCUMENTS_BUCKET}/${path}`,
-      { headers, signal },
-    );
-  } catch {
-    return null;
-  }
-  return response.ok ? response : null;
+  return fetchStoredObject(
+    { supabaseUrl: env.supabaseUrl, anonKey: env.anonKey, callerToken, fetchImpl, signal },
+    BUILDER_DOCUMENTS_BUCKET,
+    documentId,
+  );
 }
 
 /**
@@ -320,8 +284,10 @@ export async function loadTickedImageDataUrls(
   context: TickedImageContext,
   documentIds: readonly string[],
 ): Promise<TickedImageLoadResult> {
-  const urls: string[] = [];
-  let totalBytes = 0;
+  // The builder's own gate first: an id that is not the caller's own
+  // image for this target is refused as not-own (and nothing is
+  // fetched), exactly as before. The read, sizing and typing itself is
+  // the shared stored-images read (#994).
   for (const documentId of documentIds) {
     if (
       imageMimeTypeForDocumentId(documentId) === null ||
@@ -334,57 +300,45 @@ export async function loadTickedImageDataUrls(
           "One of the ticked images is not your own upload for this target.",
       };
     }
-    const response = await fetchStoredDocument(
-      context.env,
-      context.callerToken,
-      context.fetchImpl,
-      documentId,
-    );
-    if (!response) {
-      return {
-        ok: false,
-        reason: "unreadable",
-        message:
-          "One of the ticked images could not be read. Try uploading it again.",
-      };
-    }
-    let bytes: Uint8Array;
-    try {
-      bytes = new Uint8Array(await response.arrayBuffer());
-    } catch {
-      return {
-        ok: false,
-        reason: "unreadable",
-        message:
-          "One of the ticked images could not be read. Try uploading it again.",
-      };
-    }
-    totalBytes += bytes.length;
-    if (bytes.length > MAX_TICKED_IMAGE_BYTES) {
-      return {
-        ok: false,
-        reason: "too-large",
-        message: `One of the ticked images is over the ${PER_IMAGE_LIMIT_MB} MB limit for a single image.`,
-      };
-    }
-    if (totalBytes > MAX_TICKED_IMAGES_TOTAL_BYTES) {
-      return {
-        ok: false,
-        reason: "too-large",
-        message: `The ticked images together are over the ${TOTAL_IMAGES_LIMIT_MB} MB limit for one message.`,
-      };
-    }
-    const mimeType = sniffImageMimeType(bytes);
-    if (mimeType === null) {
-      return {
-        ok: false,
-        reason: "unreadable",
-        message: "One of the ticked images is not a PNG, JPEG or WebP image.",
-      };
-    }
-    urls.push(`data:${mimeType};base64,${bytesToBase64(bytes)}`);
   }
-  return { ok: true, urls };
+  const result = await loadStoredImageDataUrls(
+    {
+      supabaseUrl: context.env.supabaseUrl,
+      anonKey: context.env.anonKey,
+      callerToken: context.callerToken,
+      fetchImpl: context.fetchImpl,
+      bucket: BUILDER_DOCUMENTS_BUCKET,
+      // The builder serves PNG, JPEG and WebP only (#682), as it did
+      // before the shared read: GIF bytes in a PNG-named upload are
+      // refused here, never served as a type this caller does not take.
+      mimeTypes: ["image/png", "image/jpeg", "image/webp"],
+    },
+    documentIds,
+  );
+  if (result.ok) return result;
+  if (result.reason === "too-large") {
+    return {
+      ok: false,
+      reason: "too-large",
+      message:
+        result.limit === "total"
+          ? `The ticked images together are over the ${TOTAL_IMAGES_LIMIT_MB} MB limit for one message.`
+          : `One of the ticked images is over the ${PER_IMAGE_LIMIT_MB} MB limit for a single image.`,
+    };
+  }
+  if (result.reason === "not-image") {
+    return {
+      ok: false,
+      reason: "unreadable",
+      message: "One of the ticked images is not a PNG, JPEG or WebP image.",
+    };
+  }
+  return {
+    ok: false,
+    reason: "unreadable",
+    message:
+      "One of the ticked images could not be read. Try uploading it again.",
+  };
 }
 
 /** What one `read_document` call reads against, for one chat turn. */
