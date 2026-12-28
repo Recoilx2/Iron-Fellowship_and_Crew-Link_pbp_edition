@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
+import { MemoryRouter, useLocation } from "react-router-dom";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -169,11 +170,9 @@ describe("PlaysetPage", () => {
   let root: Root | undefined;
   let container: HTMLDivElement | undefined;
 
-  afterEach(() => {
-    act(() => root?.unmount());
-    container?.remove();
-    root = undefined;
-    container = undefined;
+  beforeEach(() => {
+    // Every test starts from these mocks: none relies on one an
+    // earlier test's cleanup left behind.
     vi.clearAllMocks();
     listPlaysetLocations.mockResolvedValue([]);
     listPlaysetNPCs.mockResolvedValue([]);
@@ -185,6 +184,29 @@ describe("PlaysetPage", () => {
     confirm.mockResolvedValue(undefined);
   });
 
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+  });
+
+  // The memory router's own address, so a test can prove a link moves
+  // within the app (this address changes) rather than loading a page
+  // (it would not).
+  function LocationProbe() {
+    const location = useLocation();
+    return <div data-testid="location">{location.pathname}</div>;
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  }
+
   async function renderPage() {
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -192,7 +214,10 @@ describe("PlaysetPage", () => {
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <PlaysetPage />
+          <MemoryRouter>
+            <PlaysetPage />
+            <LocationProbe />
+          </MemoryRouter>
         </ThemeProvider>
       );
     });
@@ -292,6 +317,79 @@ describe("PlaysetPage", () => {
       playsetId: "playset-1",
       description: "A new description.",
     });
+  });
+
+  it("shows the later save's row when two saves overlap", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    const firstSave = deferred<unknown>();
+    const secondSave = deferred<unknown>();
+    updatePlayset
+      .mockImplementationOnce(() => firstSave.promise)
+      .mockImplementationOnce(() => secondSave.promise);
+
+    const view = await renderPage();
+
+    // Two edits in quick succession, neither save answered yet.
+    const description = fieldByLabel(
+      view,
+      "Description"
+    ) as HTMLTextAreaElement | null;
+    expect(description).not.toBeNull();
+    await act(async () => {
+      setTextareaValue(description!, "A new description.");
+      description!.dispatchEvent(new Event("focusout", { bubbles: true }));
+    });
+    const name = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
+    expect(name).not.toBeNull();
+    await act(async () => {
+      setTextareaValue(name as unknown as HTMLTextAreaElement, "Renamed Playset");
+      name!.dispatchEvent(new Event("focusout", { bubbles: true }));
+    });
+    expect(updatePlayset).toHaveBeenCalledTimes(2);
+
+    // The later save (the name) answers first, then the earlier one
+    // (the description) arrives last.
+    await act(async () => {
+      secondSave.resolve(
+        playsetRow({
+          name: "Renamed Playset",
+          description: "A new description.",
+          updated_at: "2026-12-20T00:02:00.000Z",
+        })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      firstSave.resolve(
+        playsetRow({
+          description: "A new description.",
+          updated_at: "2026-12-20T00:01:00.000Z",
+        })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The page keeps the later save's row: the new name still shows.
+    const nameAfter = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
+    expect(nameAfter?.value).toBe("Renamed Playset");
+  });
+
+  it("restores the saved name when the name field is left blank, saving nothing", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const name = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
+    expect(name).not.toBeNull();
+    await act(async () => {
+      setTextareaValue(name as unknown as HTMLTextAreaElement, "   ");
+      name!.dispatchEvent(new Event("focusout", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(updatePlayset).not.toHaveBeenCalled();
+    const nameAfter = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
+    expect(nameAfter?.value).toBe("My Playset");
   });
 
   it("shows the saved values again when an edit fails to save", async () => {
@@ -418,6 +516,73 @@ describe("PlaysetPage", () => {
     expect(view.textContent).toContain("No locations yet.");
   });
 
+  it("labels a location's GM details the way the builder's proposal card does, with its own fields first", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetLocations.mockResolvedValue([
+      {
+        location: {
+          id: "location-1",
+          playset_id: "playset-1",
+          name: "Harbour Town",
+          shared_with_players: false,
+        },
+        gmDetails: {
+          location_id: "location-1",
+          fields: { danger: "low" },
+          descriptor: "A busy harbour",
+          trouble: "The tide floods the lower streets",
+          location_features: "Old lighthouse",
+          updated_at: "2026-12-20T00:00:00.000Z",
+        },
+        publicNote: undefined,
+        gmOnlyNote: undefined,
+      },
+    ]);
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain(
+      "danger: lowDescriptor: A busy harbourTrouble: The tide floods the lower streetsLocation features: Old lighthouse"
+    );
+  });
+
+  it("labels an NPC's GM details the way the builder's proposal card does, skipping empty ones", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetNPCs.mockResolvedValue([
+      {
+        npc: {
+          id: "npc-1",
+          playset_id: "playset-1",
+          name: "Miri",
+          shared_with_players: false,
+          voice: null,
+          image_filenames: [],
+        },
+        gmDetails: {
+          npc_id: "npc-1",
+          goal: "Keep the harbour lights lit",
+          role: null,
+          descriptor: "Salt-stained coat",
+          disposition: "Wary",
+          activity: "",
+          first_look: "A lantern over one shoulder",
+          revealed_aspect: "She was once a pirate",
+          updated_at: "2026-12-20T00:00:00.000Z",
+        },
+        publicNote: undefined,
+        gmOnlyNote: undefined,
+      },
+    ]);
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain(
+      "Goal: Keep the harbour lights litDescriptor: Salt-stained coatDisposition: WaryFirst look: A lantern over one shoulderRevealed aspect: She was once a pirate"
+    );
+    expect(view.textContent).not.toContain("Role:");
+    expect(view.textContent).not.toContain("Activity:");
+  });
+
   it("shows the creator the NPCs section with voice, GM details and notes as Markdown, and deletes an NPC from it", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow());
     listPlaysetNPCs.mockResolvedValue([
@@ -540,6 +705,46 @@ describe("PlaysetPage", () => {
     expect(view.textContent).toContain("No lore yet.");
   });
 
+  it("asks about a lore entry's notes and images, not GM details, when deleting it", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetLore.mockResolvedValue([
+      {
+        lore: {
+          id: "lore-1",
+          playset_id: "playset-1",
+          name: "The Sunken Vault",
+          shared_with_players: false,
+          tags: [],
+          image_filenames: [],
+        },
+        publicNote: undefined,
+        gmOnlyNote: undefined,
+      },
+    ]);
+    deletePlaysetLore.mockResolvedValue(undefined);
+
+    const view = await renderPage();
+
+    const deleteButton = [...view.querySelectorAll("button")].find(
+      (b) =>
+        b.getAttribute("aria-label") === "Delete lore entry The Sunken Vault"
+    );
+    expect(deleteButton).not.toBeUndefined();
+    await act(async () => {
+      deleteButton!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    const prompt = confirm.mock.calls[0][0] as { description?: string };
+    expect(typeof prompt.description).toBe("string");
+    // Lore has notes and images but no GM details, so the prompt must
+    // not warn about GM details it does not have.
+    expect(prompt.description).not.toContain("GM details");
+  });
+
   it("shows the creator the Random tables section with its ranges, and deletes a table from it", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow());
     listPlaysetRandomTables.mockResolvedValue([
@@ -567,8 +772,8 @@ describe("PlaysetPage", () => {
     expect(view.textContent).toContain("Random tables");
     expect(view.textContent).toContain("Weather");
     expect(view.textContent).toContain("Not shared with players");
-    expect(view.textContent).toContain("1-3: Calm");
-    expect(view.textContent).toContain("4-6: Storm");
+    expect(view.textContent).toContain("1 - 3: Calm");
+    expect(view.textContent).toContain("4 - 6: Storm");
 
     const deleteButton = [...view.querySelectorAll("button")].find(
       (b) => b.getAttribute("aria-label") === "Delete random table Weather"
@@ -586,6 +791,32 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).not.toContain("Weather");
     expect(view.textContent).toContain("No random tables yet.");
+  });
+
+  it("prints a single-face random-table range as one number, as the oracle dialog does (#683)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetRandomTables.mockResolvedValue([
+      {
+        id: "table-1",
+        playset_id: "playset-1",
+        name: "Weather",
+        shared_with_players: false,
+        die_size: 6,
+        rows: [
+          { low: 1, high: 5, result: "Calm" },
+          { low: 6, high: 6, result: "Storm" },
+        ],
+        created_at: "2026-12-20T00:00:00.000Z",
+        updated_at: "2026-12-20T00:00:00.000Z",
+      },
+    ]);
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("1 - 5: Calm");
+    expect(view.textContent).toContain("6: Storm");
+    expect(view.textContent).not.toContain("6 - 6");
+    expect(view.textContent).not.toContain("6-6");
   });
 
   it("shows the creator the Plot steps section in order, moves the third step to first, and deletes a step from it", async () => {
@@ -770,6 +1001,48 @@ describe("PlaysetPage", () => {
     expect(link).not.toBeUndefined();
     expect(link!.getAttribute("href")).toBe("/playsets/playset-1/builder");
     expect(link!.textContent?.trim()).toBe("Open builder");
+  });
+
+  it("opens the builder within the app, without a page load", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const link = [...view.querySelectorAll("a")].find(
+      (a) => a.getAttribute("aria-label") === "Open builder for My Playset"
+    );
+    expect(link).not.toBeUndefined();
+    await act(async () => {
+      link!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
+      "/playsets/playset-1/builder"
+    );
+  });
+
+  it("returns to the playsets list within the app from a missing playset's page", async () => {
+    getPlaysetRow.mockResolvedValue(undefined);
+
+    const view = await renderPage();
+
+    const link = [...view.querySelectorAll("a")].find(
+      (a) => a.textContent?.trim() === "Playsets"
+    );
+    expect(link).not.toBeUndefined();
+    await act(async () => {
+      link!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
+      "/playsets"
+    );
   });
 
   it("offers no Open builder to another signed-in user (#376)", async () => {

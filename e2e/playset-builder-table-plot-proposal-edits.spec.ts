@@ -381,9 +381,9 @@ test.describe("editing playset builder table, plot step and introduction proposa
     ).toBeVisible();
     await expect(page.getByText("Harbour weather")).toBeVisible();
     await expect(page.getByText("Die: d6")).toBeVisible();
-    await expect(page.getByText("1-3: Calm")).toBeVisible();
-    await expect(page.getByText("4-6: Tempest")).toBeVisible();
-    await expect(page.getByText("4-6: Storm")).toHaveCount(0);
+    await expect(page.getByText("1 - 3: Calm")).toBeVisible();
+    await expect(page.getByText("4 - 6: Tempest")).toBeVisible();
+    await expect(page.getByText("4 - 6: Storm")).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: "Plot steps", exact: true })
     ).toBeVisible();

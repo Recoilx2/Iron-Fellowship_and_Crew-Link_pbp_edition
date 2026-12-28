@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
 import { PlaysetProposalEditForm } from "../PlaysetProposalEditForm";
-import type { EditablePlaysetProposal } from "../PlaysetProposalEditForm";
+import type { PlaysetProposal } from "../../../../../supabase/functions/shared/playsetProposals";
 
 // Seam under test: the playset proposal edit form (#381, #489) at its
 // public boundary -- given a checked proposal, its fields, saving
@@ -35,7 +35,7 @@ describe("PlaysetProposalEditForm", () => {
   });
 
   function renderForm(
-    proposal: EditablePlaysetProposal,
+    proposal: PlaysetProposal,
     onSave = vi.fn(async () => undefined),
     onCancel = vi.fn()
   ) {
@@ -292,5 +292,172 @@ describe("PlaysetProposalEditForm", () => {
       kind: "introduction",
       introduction: "The tide towns settle their debts at dusk.",
     });
+  });
+
+  it("adds a row to a random table and saves the rows as edited (#683)", async () => {
+    const { view, onSave } = renderForm({
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [{ low: 1, high: 6, result: "Calm" }],
+    });
+
+    // Add a row, splitting the single range into two.
+    const addButton = [...view.querySelectorAll("button")].find(
+      (entry) => entry.getAttribute("aria-label") === "Add random table row"
+    );
+    expect(addButton).toBeDefined();
+    act(() => {
+      addButton!.click();
+    });
+
+    setFieldValue(fieldByLabel(view, "Row 1 high"), "3");
+    setFieldValue(fieldByLabel(view, "Row 2 low"), "4");
+    setFieldValue(fieldByLabel(view, "Row 2 high"), "6");
+    setFieldValue(fieldByLabel(view, "Row 2 result"), "Storm");
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onSave).toHaveBeenCalledWith({
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [
+        { low: 1, high: 3, result: "Calm" },
+        { low: 4, high: 6, result: "Storm" },
+      ],
+    });
+  });
+
+  it("removes a row from a random table and saves the rows as edited (#683)", async () => {
+    const { view, onSave } = renderForm({
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [
+        { low: 1, high: 3, result: "Calm" },
+        { low: 4, high: 6, result: "Storm" },
+      ],
+    });
+
+    const removeButton = [...view.querySelectorAll("button")].find(
+      (entry) => entry.getAttribute("aria-label") === "Remove row 2"
+    );
+    expect(removeButton).toBeDefined();
+    act(() => {
+      removeButton!.click();
+    });
+
+    // With row 2 gone, face 4-6 is uncovered: the save is refused.
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(view.textContent).toContain("Gap in ranges");
+
+    // Extend row 1 to cover the whole die, then save.
+    setFieldValue(fieldByLabel(view, "Row 1 high"), "6");
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onSave).toHaveBeenCalledWith({
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [{ low: 1, high: 6, result: "Calm" }],
+    });
+  });
+
+  it("leaves an unset die size unset when saving without entering one (#683)", async () => {
+    const onSave = vi.fn(async () => undefined);
+    const { view } = renderForm(
+      {
+        kind: "random-table",
+        name: "Harbour weather",
+        rows: [{ low: 1, high: 100, result: "Calm" }],
+      },
+      onSave
+    );
+
+    // The die size field starts empty (not pre-filled with 100).
+    const dieField = fieldByLabel(view, "Die size") as HTMLInputElement | null;
+    expect(dieField?.value).toBe("");
+
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // Saved without a dieSize key: the proposal leaves it unset.
+    expect(onSave).toHaveBeenCalledWith({
+      kind: "random-table",
+      name: "Harbour weather",
+      rows: [{ low: 1, high: 100, result: "Calm" }],
+    });
+    const saved = (onSave.mock.calls as unknown as Array<
+      [Record<string, unknown>]
+    >)[0][0];
+    expect("dieSize" in saved).toBe(false);
+  });
+
+  it("saves a die size the creator enters (#683)", async () => {
+    const { view, onSave } = renderForm({
+      kind: "random-table",
+      name: "Harbour weather",
+      rows: [{ low: 1, high: 6, result: "Calm" }],
+    });
+
+    setFieldValue(fieldByLabel(view, "Die size"), "6");
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onSave).toHaveBeenCalledWith({
+      kind: "random-table",
+      name: "Harbour weather",
+      dieSize: 6,
+      rows: [{ low: 1, high: 6, result: "Calm" }],
+    });
+  });
+
+  it("shows a database refusal's own message when the host's save rejects, and keeps the form open", async () => {
+    const { view, onSave } = renderForm(
+      { kind: "lore", name: "The Salt Tithe" },
+      vi.fn(async () => {
+        throw { message: "proposal is no longer pending", code: "P0001" };
+      })
+    );
+
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(view.textContent).toContain("proposal is no longer pending");
+    expect(fieldByLabel(view, "Name")).not.toBeNull();
+  });
+
+  it("shows the builder's fixed failure wording with a reference, not the thrown message, for any other save failure", async () => {
+    const { view } = renderForm(
+      { kind: "lore", name: "The Salt Tithe" },
+      vi.fn(async () => {
+        throw new Error("connection to db-internal-7 refused");
+      })
+    );
+
+    clickSave(view);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(view.textContent).toContain("The builder request failed. (ref: ");
+    expect(view.textContent).not.toContain("db-internal-7");
   });
 });

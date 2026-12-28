@@ -341,4 +341,13 @@ describe("filtered oracle selector (#392)", () => {
       oracleMaps,
     );
   });
+
+  it("changes nothing for a filter whose lines all malform", () => {
+    // Both selectors parse through the one parseCampaignFilter: lines
+    // that parse to no rules resolve to no filter, so the input maps are
+    // returned as-is, exactly as the asset selector does.
+    expect(
+      selectFilteredOracleMaps(oracleMaps, { lines: ["not a rule"] }),
+    ).toBe(oracleMaps);
+  });
 });

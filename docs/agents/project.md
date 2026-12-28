@@ -80,3 +80,19 @@ line per harness, what the setup session checked from inside the harness's shell
 
 <!-- Rules that apply only to this project, each naming the incident that
 caused it. General rules go to the master copy instead. -->
+
+- Probe paid runs preflight first (#674, #676): file a paid-run decision for the builder probe only after `node supabase/functions/builder/probe.ts --preflight` has passed on the same environment file the paid run will use, and put the command in a script file under `.work/`, not a pasted line. #674's pasted command broke across two lines and lost the endpoint settings, so the run never reached the model; #676 reached the provider only to be answered 429 (rate limited). The preflight's one minimal call proves both before an approval is spent.
+- Every spec that adds or changes screens ends with a journey ticket
+  (retro of #250, bug #699): a last ticket, before the ship PR, that
+  extends the journey spec in `e2e/` (`e2e/gm-journey.spec.ts`) through
+  the new screens as each role that uses them, and the reviewer of the
+  ship PR checks it. #250 ran 41 tickets with no hands-on test, and a
+  Playwright walkthrough of the shipped branch then found 19 problems,
+  two of them blockers the browser tests missed, because no test ever
+  followed a user's path through the slices.
+- A ticket whose design has a size or call limit (a cap, a piece size, a call budget) adds a stand-in test at the size the owner will really use, and its acceptance criteria say so (#250: the builder's only real-model probe read a 612-character document while the owner's real use is a book-sized one; ticket #703 added the book-sized stand-in test).
+- Testing by hand: see project.md, Hands-on test stack
+
+## Hands-on test stack
+
+- Hands-on test stack: the stack for testing the app by hand is `.work/teststack/stack.py`, on the main checkout only (machine-local and git-ignored: never commit it or copy from it). Run `python3 .work/teststack/stack.py up`, then `status` to see each service up or down, and `restart <service>` to bring one service back. After `up`, always run `status`. If a list page shows "realtime subscribe CHANNEL_ERROR", or `status` shows realtime down, run `python3 .work/teststack/stack.py restart realtime`: realtime can die at start with an epmd listen error (`Protocol 'inet_tcp': register/listen error: epmd_close`) and a restart clears it. The owner reaches the stack only through the SSH tunnel on localhost, never by the machine's own address (#250: realtime was dead after `up`, every list page showed the error, and the fix sat only in the audit's findings file).

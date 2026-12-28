@@ -136,6 +136,18 @@ export function PlaysetItemImages(props: {
   );
 }
 
+/** The shared-with-players line; nothing for a kind with no sharing flag. */
+function SharedWithPlayersLine(props: { shared: boolean | undefined }) {
+  if (props.shared === undefined) {
+    return null;
+  }
+  return (
+    <Typography variant={"body2"} color={"text.secondary"}>
+      {props.shared ? "Shared with players" : "Not shared with players"}
+    </Typography>
+  );
+}
+
 /**
  * A playset item kind's section: its heading, loading/failed/empty
  * lines, and one row per item (name, shared flag where the kind has
@@ -156,7 +168,9 @@ export function PlaysetItemSection<View>(props: {
   /** e.g. "location" / "NPC" — names the item in the delete prompt and button. */
   noun: string;
   logTag: string;
-  /** The delete prompt's words, when the kind has no GM details, notes or images to lose. */
+  /** The delete prompt's words, when the shared default would name
+   * what the kind does not have (lore has notes and images but no GM
+   * details). */
   deleteDescription?: string;
   listItems: (params: { playsetId: string }) => Promise<View[]>;
   deleteItem: (view: View) => Promise<void>;
@@ -179,7 +193,7 @@ export function PlaysetItemSection<View>(props: {
   moveItem?: (orderedViews: View[]) => Promise<View[] | void>;
   renderDetails: (view: View, views: View[]) => ReactNode;
 }) {
-  const { playsetId } = props;
+  const { playsetId, listItems, logTag } = props;
   const confirm = useConfirm();
   const [state, setState] = useState<ItemSectionState<View>>({
     status: "loading",
@@ -189,15 +203,14 @@ export function PlaysetItemSection<View>(props: {
 
   useEffect(() => {
     let cancelled = false;
-    props
-      .listItems({ playsetId })
+    listItems({ playsetId })
       .then((views) => {
         if (!cancelled) {
           setState({ status: "ready", views });
         }
       })
       .catch((e) => {
-        logError(props.logTag, e);
+        logError(logTag, e);
         if (!cancelled) {
           setState({ status: "failed" });
         }
@@ -205,9 +218,9 @@ export function PlaysetItemSection<View>(props: {
     return () => {
       cancelled = true;
     };
-    // listItems/logTag are the kind's stable module functions.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playsetId]);
+    // listItems and logTag are each kind's module-level function and
+    // constant, so naming them here never re-runs the effect.
+  }, [playsetId, listItems, logTag]);
 
   const handleDelete = useCallback(
     (view: View) => {
@@ -313,13 +326,9 @@ export function PlaysetItemSection<View>(props: {
                   {props.itemNameOf(view)}
                 </Typography>
                 {props.renderHeaderExtra?.(view)}
-                {props.sharedWithPlayersOf(view) !== undefined && (
-                  <Typography variant={"body2"} color={"text.secondary"}>
-                    {props.sharedWithPlayersOf(view)
-                      ? "Shared with players"
-                      : "Not shared with players"}
-                  </Typography>
-                )}
+                <SharedWithPlayersLine
+                  shared={props.sharedWithPlayersOf(view)}
+                />
                 {props.moveItem && (
                   <>
                     <IconButton

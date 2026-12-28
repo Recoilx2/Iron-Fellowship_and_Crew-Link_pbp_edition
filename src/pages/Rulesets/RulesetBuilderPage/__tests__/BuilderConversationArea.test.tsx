@@ -1672,6 +1672,32 @@ describe("BuilderConversationArea", () => {
     });
   });
 
+  it("shows the ticked-image refusal text with its reference, not the generic failure (#682)", async () => {
+    stubServerReads([conversationRow()]);
+    // What the client throws when the server refuses the turn's ticked
+    // images as too large or unreadable (#682): a 422 INVALID_IMAGES
+    // carrying the server log's reference. The screen shows the fixed
+    // text for the code, never the server's wording.
+    streamBuilderChat.mockRejectedValue(
+      new BuilderRequestError(
+        "INVALID_IMAGES",
+        "One of the ticked images is over the 10 MB limit for a single image.",
+        { status: 422, ref: "IMG682" }
+      )
+    );
+
+    const view = await renderArea();
+    typeMessage(view, "Summarise my rulebook");
+    click(view, "Send to builder");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain(
+        "The ticked images are too large or can't be read. Try smaller images or upload them again. (ref: IMG682)"
+      );
+    });
+    expect(view.textContent).not.toContain("The builder request failed.");
+  });
+
   it("hosts an invalid proposal as an error card with no Apply or Dismiss", async () => {
     serverMessages = [
       savedMessage({ id: "message-1", content: "Add an oracle." }),

@@ -4,6 +4,7 @@ import {
   SimpleTable,
   SimpleTableColumnDefinition,
 } from "components/shared/SimpleTable";
+import { formatRangeText } from "../../../../../../../supabase/functions/shared/playsetProposals";
 
 export interface OracleTableSharedResultsProps {
   oracle:
@@ -39,11 +40,7 @@ export function OracleTableSharedResults(props: OracleTableSharedResultsProps) {
       renderer: (_, index) => {
         const row = subOracle.rows[index];
 
-        return row.roll
-          ? row.roll.max - row.roll.min === 0
-            ? row.roll.min
-            : `${row.roll.min} - ${row.roll.max}`
-          : null;
+        return row.roll ? formatRangeText(row.roll.min, row.roll.max) : null;
       },
       textColor: "text.secondary",
     });
