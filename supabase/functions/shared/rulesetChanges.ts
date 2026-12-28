@@ -142,7 +142,8 @@ export type RulesetSettingName =
   | "momentumBurn"
   | "progressTracks"
   | "oracleThresholds"
-  | "journeyPrompt";
+  | "journeyPrompt"
+  | "retiredAssets";
 
 export interface RulesetSettingDefinition {
   name: RulesetSettingName;
@@ -218,6 +219,13 @@ export const RULESET_SETTINGS: readonly RulesetSettingDefinition[] = [
     description:
       "Every N hexes the party token travels, prompt the party to roll this move. Off until a ruleset sets both.",
     default: null,
+  },
+  {
+    name: "retiredAssets",
+    type: "array",
+    description:
+      "Datasworn ids of assets the ruleset's creator removed while someone held them: kept for their holders, offered by no picker.",
+    default: [],
   },
 ];
 

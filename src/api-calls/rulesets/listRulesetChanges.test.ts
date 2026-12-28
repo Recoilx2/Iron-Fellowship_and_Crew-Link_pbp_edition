@@ -73,6 +73,7 @@ describe("listRulesetChanges", () => {
           after_object: null,
           undone: true,
           undo_of: null,
+          applied_by: "user-1",
           created_at: "2026-12-15T14:00:00.000Z",
         },
         {
@@ -109,6 +110,7 @@ describe("listRulesetChanges", () => {
         after: null,
         undone: true,
         undoOf: null,
+        appliedBy: "user-1",
         createdAt: "2026-12-15T14:00:00.000Z",
       },
       {
@@ -123,6 +125,7 @@ describe("listRulesetChanges", () => {
         after: 8,
         undone: false,
         undoOf: "change-0",
+        appliedBy: null,
         createdAt: "2026-12-15T13:00:00.000Z",
       },
     ]);
@@ -130,7 +133,7 @@ describe("listRulesetChanges", () => {
       {
         table: "ruleset_changes",
         select:
-          "id,change,before_object,after_object,undone,undo_of,created_at",
+          "id,change,before_object,after_object,undone,undo_of,applied_by,created_at",
         eq: ["ruleset_id", "ruleset-1"],
         order: ["created_at", { ascending: false }],
       },

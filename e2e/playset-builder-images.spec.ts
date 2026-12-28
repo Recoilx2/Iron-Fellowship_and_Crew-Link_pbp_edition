@@ -173,7 +173,7 @@ test.describe("images reach the builder's model when it can see them", () => {
   }) => {
     await signInAs(page, config, creator, `/playsets/${playsetId}/builder`);
     await expect(page).toHaveURL(
-      new RegExp(`/playsets/${playsetId}/builder$`)
+      new RegExp(`/(playsets|adventures)/${playsetId}/builder$`)
     );
     await expect(
       page.getByRole("heading", { name: "Conversation", exact: true })

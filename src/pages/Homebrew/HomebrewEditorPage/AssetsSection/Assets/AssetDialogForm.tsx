@@ -6,141 +6,61 @@ import {
   Grid,
   Stack,
   TextField,
+  Typography,
 } from "@mui/material";
 import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithCloseButton";
 import { MarkdownEditor } from "components/shared/RichTextEditor/MarkdownEditor";
 import { convertIdPart } from "functions/dataswornIdEncoder";
 import { useState } from "react";
 import { Controller, SubmitHandler, useForm } from "react-hook-form";
-import { useStore } from "stores/store";
-import {
-  HomebrewAssetDocument,
-  HomebrewAssetAbility,
-  HomebrewAssetControl,
-  HomebrewAssetOption,
-} from "api-calls/homebrew/assets/assets/_homebrewAssets.type";
-// import { AssetAutocomplete } from "./AssetAutocomplete";
 import { Preview } from "../../Preview";
 import { AssetCardPreview } from "./AssetCardPreview";
 import { SectionHeading } from "components/shared/SectionHeading";
 import { AssetAbilities } from "./AssetAbilities";
 import { AssetOptions } from "./AssetOptions";
 import { AssetControls } from "./AssetControls";
+import type { AssetFormChoices, AssetFormDraft } from "./AssetFormTypes";
 
 export interface AssetDialogFormProps {
-  homebrewId: string;
-  categoryId: string;
-  existingAssetId?: string;
+  /** The asset being edited, or undefined to add a new one. */
+  draft?: AssetFormDraft;
+  /** The choices the form offers. */
+  choices: AssetFormChoices;
+  /** Resolves when the asset is stored, rejects with a refusal the form shows. */
+  onSave: (draft: AssetFormDraft) => Promise<void>;
   onClose: () => void;
 }
 
-export interface Form {
-  label: string;
-  requirement?: string;
-  // replacesId?: string;
-  abilities: HomebrewAssetAbility[];
-  options: HomebrewAssetOption[];
-  controls: HomebrewAssetControl[];
-}
-
 export function AssetDialogForm(props: AssetDialogFormProps) {
-  const { homebrewId, categoryId, existingAssetId, onClose } = props;
-
-  const assets = useStore(
-    (store) => store.homebrew.collections[homebrewId]?.assets?.data ?? {}
-  );
-
-  const existingAsset = existingAssetId ? assets[existingAssetId] : undefined;
+  const { draft, choices, onSave, onClose } = props;
 
   const [loading, setLoading] = useState(false);
+  const [refusal, setRefusal] = useState<string>();
 
-  const { register, handleSubmit, formState, control } = useForm<Form>({
+  const { register, handleSubmit, formState, control } = useForm<AssetFormDraft>({
     disabled: loading,
-    defaultValues: existingAsset
-      ? {
-          label: existingAsset.label,
-          requirement: existingAsset.requirement,
-          // replacesId: existingAsset.replacesId,
-          abilities: existingAsset.abilities,
-          options: existingAsset.options,
-          controls: existingAsset.controls,
-        }
-      : {},
+    defaultValues: draft ?? {},
   });
 
   const { errors, touchedFields, disabled } = formState;
 
-  const createAsset = useStore((store) => store.homebrew.createAsset);
-  const updateAsset = useStore((store) => store.homebrew.updateAsset);
-
-  const onSubmit: SubmitHandler<Form> = (values) => {
+  const onSubmit: SubmitHandler<AssetFormDraft> = async (values) => {
     setLoading(true);
-
-    const asset: HomebrewAssetDocument = {
-      collectionId: homebrewId,
-      categoryKey: categoryId,
-      label: values.label,
-      abilities: values.abilities,
-    };
-
-    if (values.requirement) {
-      asset.requirement = values.requirement;
-    }
-    if (values.options) {
-      asset.options = values.options;
-    }
-    if (values.controls) {
-      const controls: HomebrewAssetControl[] = [];
-
-      values.controls.forEach((control) => {
-        if (control.type === "checkbox") {
-          controls.push({
-            type: control.type,
-            label: control.label,
-          });
-        } else if (control.type === "select") {
-          controls.push({
-            type: control.type,
-            label: control.label,
-            options: control.options ?? [],
-          });
-        } else if (control.type === "conditionMeter") {
-          controls.push({
-            type: control.type,
-            label: control.label,
-            min: control.min ?? 0,
-            max: control.max ?? 5,
-          });
-        }
-      });
-      asset.controls = controls;
-    }
-
-    if (existingAssetId) {
-      updateAsset(existingAssetId, asset)
-        .then(() => {
-          setLoading(false);
-          onClose();
-        })
-        .catch(() => {
-          setLoading(false);
-        });
-    } else {
-      createAsset(asset)
-        .then(() => {
-          setLoading(false);
-          onClose();
-        })
-        .catch(() => {
-          setLoading(false);
-        });
+    setRefusal(undefined);
+    try {
+      await onSave(values);
+      onClose();
+    } catch (e) {
+      setRefusal(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
     <>
       <DialogTitleWithCloseButton onClose={onClose}>
-        {existingAsset ? `Edit ${existingAsset.label}` : "Create Asset"}
+        {draft ? `Edit ${draft.label}` : "Create Asset"}
       </DialogTitleWithCloseButton>
       <Box
         component={"form"}
@@ -189,10 +109,10 @@ export function AssetDialogForm(props: AssetDialogFormProps) {
                     ...register("label", {
                       required: "This field is required.",
                       validate: (value) => {
-                        if (!existingAssetId && value) {
+                        if (!draft && value) {
                           try {
                             const id = convertIdPart(value);
-                            if (assets[id]) {
+                            if (choices.existingAssetIds.includes(id)) {
                               return `You already have an asset with id ${id}. Please try a different label.`;
                             }
                           } catch (e) {
@@ -243,6 +163,11 @@ export function AssetDialogForm(props: AssetDialogFormProps) {
                   register={register}
                   formState={formState}
                 />
+                {refusal && (
+                  <Typography role="alert" color="error" variant="body2">
+                    {refusal}
+                  </Typography>
+                )}
               </Stack>
             </Grid>
             <Grid

@@ -13,6 +13,11 @@ import { AssetCollectionDialog } from "./AssetCollections/AssetCollectionDialog"
 import { useStore } from "stores/store";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { AssetDialog } from "./Assets/AssetDialog";
+import {
+  buildHomebrewAssetChoices,
+  homebrewAssetToDraft,
+  makeHomebrewAssetSaveCallback,
+} from "./Assets/homebrewAssetAdapter";
 import { useConfirm } from "material-ui-confirm";
 import { AssetPreviewCard } from "./AssetPreviewCard";
 import { MoveAssetDialog } from "./Assets/MoveAssetDialog";
@@ -82,6 +87,9 @@ export function AssetsSection(props: AssetsSectionProps) {
       .catch(() => {});
   };
   const deleteAsset = useStore((store) => store.homebrew.deleteAsset);
+  const rules = useStore((store) => store.rules);
+  const createAsset = useStore((store) => store.homebrew.createAsset);
+  const updateAsset = useStore((store) => store.homebrew.updateAsset);
   const handleDeleteAsset = (assetName: string, assetId: string) => {
     confirm({
       title: `Delete ${assetName}`,
@@ -238,9 +246,22 @@ export function AssetsSection(props: AssetsSectionProps) {
         <AssetDialog
           open={assetDialogState.open}
           onClose={() => setAssetDialogState({ open: false })}
-          homebrewId={homebrewId}
-          categoryId={openCollectionKey}
-          existingAssetId={assetDialogState.assetId}
+          draft={
+            assetDialogState.assetId && assets[assetDialogState.assetId]
+              ? homebrewAssetToDraft(assets[assetDialogState.assetId])
+              : undefined
+          }
+          choices={buildHomebrewAssetChoices({
+            assetMaps: rules.assetMaps,
+            assets,
+          })}
+          onSave={makeHomebrewAssetSaveCallback({
+            createAsset,
+            updateAsset,
+            homebrewId,
+            categoryId: openCollectionKey,
+            existingAssetId: assetDialogState.assetId,
+          })}
         />
       )}
       <MoveAssetDialog
