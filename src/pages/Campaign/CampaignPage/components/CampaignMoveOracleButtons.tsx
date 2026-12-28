@@ -4,7 +4,6 @@ import { OracleIcon } from "assets/OracleIcon";
 import { useCallback, useState } from "react";
 import { MoveDrawer } from "components/features/charactersAndCampaigns/MoveDrawer";
 import { OracleDrawer } from "components/features/charactersAndCampaigns/OracleDrawer";
-import { useFooterState } from "hooks/useFooterState";
 
 interface CampaignMoveOracleButtonsProps {
   showFabs: boolean;
@@ -26,8 +25,6 @@ export function CampaignMoveOracleButtons(
     setIsOracleSidebarOpen(false);
   }, []);
 
-  const { isFooterVisible, footerHeight } = useFooterState();
-
   if (!isSmall || !showFabs) {
     return null;
   }
@@ -42,9 +39,7 @@ export function CampaignMoveOracleButtons(
           borderRadius: 1,
           zIndex: "unset",
           position: "fixed",
-          bottom: `calc(${theme.spacing(9)} + ${
-            isFooterVisible ? footerHeight : 0
-          }px)`,
+          bottom: theme.spacing(9),
           transition: theme.transitions.create(["bottom", "transform"]),
           right: theme.spacing(2),
         }}
@@ -60,9 +55,7 @@ export function CampaignMoveOracleButtons(
           zIndex: "unset",
           position: "fixed",
           right: theme.spacing(2),
-          bottom: `calc(${theme.spacing(2)} + ${
-            isFooterVisible ? footerHeight : 0
-          }px)`,
+          bottom: theme.spacing(2),
           transition: theme.transitions.create(["bottom", "transform"]),
         })}
         onClick={() => setIsMoveSidebarOpen(true)}

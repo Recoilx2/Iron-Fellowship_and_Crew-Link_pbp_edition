@@ -4,13 +4,9 @@ import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
 
-// The phone-at-top-of-page state: the old footer offset logic reports a
-// visible 64 px footer. The campaign's Moves and Oracles floating
-// buttons must not sit above a bar that is no longer on the page, so
-// they keep their normal offsets from the bottom edge.
-vi.mock("hooks/useFooterState", () => ({
-  useFooterState: () => ({ isFooterVisible: true, footerHeight: 64 }),
-}));
+// The campaign's Moves and Oracles floating buttons must not sit
+// above a bottom bar that is no longer on the page, so they keep
+// their normal offsets from the bottom edge.
 vi.mock("components/features/charactersAndCampaigns/MoveDrawer", () => ({
   MoveDrawer: () => null,
 }));
