@@ -156,6 +156,19 @@ function dropFiles(view: HTMLDivElement, files: File[]): void {
   });
 }
 
+/** Drops these files on one element of the conversation, as the browser would. */
+function dropFilesOn(element: HTMLElement, files: File[]): void {
+  const drop = new Event("drop", { bubbles: true }) as Event & {
+    dataTransfer?: unknown;
+  };
+  Object.defineProperty(drop, "dataTransfer", {
+    value: { files, types: ["Files"] },
+  });
+  act(() => {
+    element.dispatchEvent(drop);
+  });
+}
+
 function buttonByLabel(view: HTMLDivElement, label: string): HTMLElement | null {
   return view.querySelector(`[aria-label="${label}"]`) as HTMLElement | null;
 }
@@ -287,5 +300,28 @@ describe("GM assistant panel images", () => {
         "gm-1/conversation-1/b.png",
       ],
     });
+  });
+
+  it("attaches an image dropped anywhere in the conversation, not only on the composer", async () => {
+    const view = await render();
+
+    // The no-conversation line sits in the message area, far from the
+    // composer strip: a drop there is still "into the conversation" (#991).
+    const messageArea = [...view.querySelectorAll("*")].find(
+      (element) =>
+        element.textContent ===
+        "Start a new conversation to think the story through."
+    ) as HTMLElement | undefined;
+    if (!messageArea) {
+      throw new Error("no message area");
+    }
+    dropFilesOn(messageArea, [imageFile("dropped.png")]);
+    await flush();
+
+    expect(vi.mocked(createConversation)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(uploadAssistantImage).mock.calls).toEqual([
+      ["gm-1", "conversation-1", expect.objectContaining({ name: "dropped.png" })],
+    ]);
+    expect(view.querySelectorAll("img[alt]").length).toBe(1);
   });
 });
