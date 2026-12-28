@@ -76,9 +76,23 @@ describe("save playset item migration (#771)", () => {
       assert.ok(sql.includes(`'${kind}'`), `the hand save does not write a ${kind}`);
     }
     assert.match(sql, /only an npc, location, lore or random-table/i);
-    assert.ok(
-      !/plot-step|introduction/i.test(sql),
-      "the hand save writes plot steps or the introduction"
+    // The hand save writes through the shared write (#725,
+    // recreated above with its hand-save mode), not a second
+    // writer of its own: the wrapper's only write is that call,
+    // and the shared write itself stays granted to nobody.
+    assert.match(
+      sql,
+      /private\.write_playset_item\(v_playset_id, p_item\)/i,
+      "the hand save does not run the shared item write"
+    );
+    assert.match(
+      sql,
+      /CREATE OR REPLACE FUNCTION private\.write_playset_item\(\s*p_playset_id text,\s*p_item jsonb\s*\)\s*RETURNS TABLE \(item_id uuid, item_kind text\)/i,
+      "the shared item write is not recreated with the hand-save mode"
+    );
+    assert.match(
+      sql,
+      /REVOKE EXECUTE ON FUNCTION private\.write_playset_item\(text, jsonb\) FROM PUBLIC, anon, authenticated/i
     );
   });
 

@@ -1,6 +1,9 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { createApiFunction } from "api-calls/createApiFunction";
-import { encodeMarkdownNoteContent } from "api-calls/notes/noteContent";
+import {
+  storedPlaysetProposalItem,
+  type PlaysetProposalApplyItem,
+} from "api-calls/builder/applyPlaysetProposal";
 import type {
   PlaysetLocationProposal,
   PlaysetLoreProposal,
@@ -32,54 +35,19 @@ export type PlaysetItemSaveItem =
     });
 
 /**
- * The item JSON `save_playset_item` writes: the item's own fields
- * under its given id and sharing flag, with its public and
- * GM-only Markdown notes converted to stored note contents by
- * the converter the builder's apply uses -- adventure notes have
- * no live session to save through. A random table carries no
- * notes, as its stored item has none.
+ * The item JSON `save_playset_item` writes: the shared stored
+ * item the builder's apply sends (`storedPlaysetProposalItem` --
+ * its Markdown notes converted by the same converter, as
+ * adventure notes have no live session to save through), with
+ * the hand fields -- the form-chosen id and the sharing flag --
+ * riding on it for every kind.
  */
 function storedSaveItemOf(item: PlaysetItemSaveItem): Record<string, unknown> {
-  const handFields = {
-    id: item.id,
-    sharedWithPlayers: item.sharedWithPlayers,
-  };
-  if (item.kind === "random-table") {
-    return {
-      ...handFields,
-      kind: item.kind,
-      name: item.name,
-      dieSize: item.dieSize ?? null,
-      rows: item.rows,
-    };
-  }
-  const notes = {
-    publicContent: encodeMarkdownNoteContent(item.notes?.public),
-    gmOnlyContent: encodeMarkdownNoteContent(item.notes?.gmOnly),
-  };
-  if (item.kind === "npc") {
-    return {
-      ...handFields,
-      kind: item.kind,
-      name: item.name,
-      voice: item.voice ?? null,
-      rank: item.rank ?? null,
-      gmDetails: item.gmDetails ?? null,
-      notes,
-    };
-  }
-  if (item.kind === "location") {
-    return {
-      ...handFields,
-      kind: item.kind,
-      name: item.name,
-      parentLocationId: item.parentLocationId ?? null,
-      mapBackgroundImageFilename: item.mapBackgroundImageFilename ?? null,
-      gmDetails: item.gmDetails ?? null,
-      notes,
-    };
-  }
-  return { ...handFields, kind: item.kind, name: item.name, notes };
+  const { id, sharedWithPlayers, ...proposalItem } = item;
+  return storedPlaysetProposalItem(
+    proposalItem as PlaysetProposalApplyItem,
+    { id, sharedWithPlayers }
+  );
 }
 
 /**

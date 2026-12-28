@@ -40,26 +40,29 @@ export type PlaysetProposalApplyItem =
   | PlaysetPlotStepProposal
   | PlaysetIntroductionProposal;
 
-/** One note's Markdown converted to its stored base64 Yjs content. */
-function noteContentOf(markdown: string | undefined): string {
-  return encodeMarkdownNoteContent(markdown);
-}
-
 /**
- * The item JSON `apply_playset_proposal` writes: the proposal's own
+ * The item JSON the shared item write stores: the proposal's own
  * fields, with its public and GM-only Markdown notes converted to
  * base64 Yjs note contents (#484; decision #388 -- one public and
  * one GM-only note per item, as on the world side). A side the
  * proposal carried no note for converts from empty Markdown, so
- * both notes always have content to hold.
+ * both notes always have content to hold. Shared by the builder's
+ * apply and the hand save (#771), which passes its hand fields
+ * (`id`, `sharedWithPlayers`) as `extraFields`: they ride on every
+ * branch, and on a location they win over the proposal's own
+ * client-generated `id`.
  */
-function itemOf(item: PlaysetProposalApplyItem): Record<string, unknown> {
+export function storedPlaysetProposalItem(
+  item: PlaysetProposalApplyItem,
+  extraFields: Record<string, unknown> = {}
+): Record<string, unknown> {
   if (item.kind === "random-table") {
     return {
       kind: item.kind,
       name: item.name,
       dieSize: item.dieSize ?? null,
       rows: item.rows,
+      ...extraFields,
     };
   }
   if (item.kind === "plot-step") {
@@ -68,14 +71,19 @@ function itemOf(item: PlaysetProposalApplyItem): Record<string, unknown> {
       title: item.title,
       summary: item.summary ?? null,
       details: item.details ?? null,
+      ...extraFields,
     };
   }
   if (item.kind === "introduction") {
-    return { kind: item.kind, introduction: item.introduction };
+    return {
+      kind: item.kind,
+      introduction: item.introduction,
+      ...extraFields,
+    };
   }
   const notes = {
-    publicContent: noteContentOf(item.notes?.public),
-    gmOnlyContent: noteContentOf(item.notes?.gmOnly),
+    publicContent: encodeMarkdownNoteContent(item.notes?.public),
+    gmOnlyContent: encodeMarkdownNoteContent(item.notes?.gmOnly),
   };
   if (item.kind === "npc") {
     return {
@@ -85,6 +93,7 @@ function itemOf(item: PlaysetProposalApplyItem): Record<string, unknown> {
       rank: item.rank ?? null,
       gmDetails: item.gmDetails ?? null,
       notes,
+      ...extraFields,
     };
   }
   if (item.kind === "location") {
@@ -96,9 +105,10 @@ function itemOf(item: PlaysetProposalApplyItem): Record<string, unknown> {
       mapBackgroundImageFilename: item.mapBackgroundImageFilename ?? null,
       gmDetails: item.gmDetails ?? null,
       notes,
+      ...extraFields,
     };
   }
-  return { kind: item.kind, name: item.name, notes };
+  return { kind: item.kind, name: item.name, notes, ...extraFields };
 }
 
 /**
@@ -142,7 +152,7 @@ export const applyPlaysetProposal = createApiFunction<
     "apply_playset_proposal",
     {
       p_proposal_message_id: params.proposalMessageId,
-      p_item: itemOf(params.item),
+      p_item: storedPlaysetProposalItem(params.item),
     }
   );
   if (error) {
