@@ -460,6 +460,7 @@ describe("PlaysetPage", () => {
           playset_id: "playset-1",
           name: "Harbour Town",
           shared_with_players: false,
+          image_filenames: [],
         },
         gmDetails: {
           location_id: "location-1",
@@ -525,6 +526,7 @@ describe("PlaysetPage", () => {
           playset_id: "playset-1",
           name: "Harbour Town",
           shared_with_players: false,
+          image_filenames: [],
         },
         gmDetails: {
           location_id: "location-1",
