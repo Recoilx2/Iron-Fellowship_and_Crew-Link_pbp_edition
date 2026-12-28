@@ -23,7 +23,7 @@ interface EmittedFile {
 /** Drives the plugin's generateBundle hook with a capturing emitFile. */
 async function collectEmitted(): Promise<EmittedFile[]> {
   const emitted: EmittedFile[] = [];
-  const plugin = emitBuiltinRulesetsPlugin({ writeFile: () => {} });
+  const plugin = emitBuiltinRulesetsPlugin();
   const hook = plugin.generateBundle as (
     this: { emitFile: (file: EmittedFile) => void },
   ) => Promise<void>;
@@ -42,7 +42,7 @@ describe("emitBuiltinRulesetsPlugin", () => {
   });
 
   it("emits in generateBundle, the hook that runs before files hit disk", () => {
-    const plugin = emitBuiltinRulesetsPlugin({ writeFile: () => {} });
+    const plugin = emitBuiltinRulesetsPlugin();
     expect(typeof plugin.generateBundle).toBe("function");
     expect(plugin.writeBundle).toBeUndefined();
   });
