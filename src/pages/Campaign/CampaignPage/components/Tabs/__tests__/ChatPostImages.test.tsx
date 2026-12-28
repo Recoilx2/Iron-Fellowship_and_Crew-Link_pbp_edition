@@ -8,6 +8,7 @@ const getChatImageUrl = vi.fn();
 
 vi.mock("api-calls/chat/chatImages", () => ({
   CHAT_IMAGE_RELOAD_SECONDS: 10 * 60,
+  CHAT_IMAGES_BUCKET: "chat-images",
   getChatImageUrl: (...args: unknown[]) => getChatImageUrl(...args),
 }));
 

@@ -313,17 +313,22 @@ const SERVER_OWNED_PAYLOAD_FIELDS: readonly string[] = [
 /**
  * The payload without the fields the server owns, so a checked proposal
  * never carries a mark no server wrote. A payload that names none of them
- * is returned as it came.
+ * is returned as it came. Exported for the server paths that keep a
+ * refused call's raw arguments as its invalid payload (#989): those drop
+ * a model's mark the same way, whatever the proposal's validity, so no
+ * saved row or streamed event carries one no server wrote.
  */
-function withoutServerOwnedFields<T>(value: Record<string, unknown>): T {
+export function withoutServerOwnedFields<T>(
+  value: Record<string, unknown>,
+): T {
   if (!SERVER_OWNED_PAYLOAD_FIELDS.some((field) => field in value)) {
-    return value as unknown as T;
+    return value as T;
   }
   const copy: Record<string, unknown> = { ...value };
   for (const field of SERVER_OWNED_PAYLOAD_FIELDS) {
     delete copy[field];
   }
-  return copy as unknown as T;
+  return copy as T;
 }
 
 /** The problem with one required text field, or null when it holds. */
@@ -361,7 +366,10 @@ function checkTextItemProposal(
   if (kind === "note" && "shared" in value && typeof value.shared !== "boolean") {
     return { problem: "a note proposal's shared must be a boolean" };
   }
-  return { ok: true, proposal: withoutServerOwnedFields<AssistantProposal>(value) };
+  return {
+    ok: true,
+    proposal: withoutServerOwnedFields<AssistantProposal>(value),
+  };
 }
 
 /**
@@ -487,7 +495,10 @@ function checkEditProposal(
       }
     }
   }
-  return { ok: true, proposal: withoutServerOwnedFields<AssistantProposal>(value) };
+  return {
+    ok: true,
+    proposal: withoutServerOwnedFields<AssistantProposal>(value),
+  };
 }
 
 /**
@@ -532,7 +543,10 @@ export function checkAssistantProposal(
   if (name) return { problem: name };
   const voice = requiredTextProblem(kind, "voice", value.voice);
   if (voice) return { problem: voice };
-  return { ok: true, proposal: withoutServerOwnedFields<AssistantProposal>(value) };
+  return {
+    ok: true,
+    proposal: withoutServerOwnedFields<AssistantProposal>(value),
+  };
 }
 
 // -- Post drafts (#409) ------------------------------------------------------

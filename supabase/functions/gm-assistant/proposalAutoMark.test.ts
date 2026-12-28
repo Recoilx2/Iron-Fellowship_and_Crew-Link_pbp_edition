@@ -461,4 +461,126 @@ describe("gm assistant auto mark (#412)", () => {
       (event?.proposal as Record<string, unknown> | undefined)?.auto,
     ).toBeUndefined();
   });
+
+  it("drops a model-written auto mark from an invalid proposal too, on the row and the stream (#989)", async () => {
+    // A forged mark in a refused call's arguments is dropped whatever the
+    // proposal's validity: the invalid payload is saved and streamed as
+    // it came from the check, so `auto: true` there would land on the row
+    // and reach the client, live the moment a later gate stopped
+    // requiring pending.
+    const fake = makeFake({
+      tables: tablesWithApprovalMode("auto-apply"),
+      replies: [
+        {
+          chunks: [],
+          toolCalls: [
+            {
+              id: "call-1",
+              name: "propose_campaign_item",
+              // Invalid: an NPC with no voice. The model also forged the
+              // server's own mark.
+              arguments: JSON.stringify({
+                kind: "npc",
+                name: "Mara Fenwick",
+                auto: true,
+              }),
+            },
+          ],
+        },
+      ],
+    });
+    const payloads = await runChat(fake);
+
+    const saves = proposalSaves(fake.calls);
+    expect(saves).toHaveLength(1);
+    expect(saves[0]).toMatchObject({ kind: "npc", state: "invalid" });
+    expect(saves[0].proposal).toMatchObject({ kind: "npc", name: "Mara Fenwick" });
+    expect(
+      (saves[0].proposal as Record<string, unknown>).auto,
+    ).toBeUndefined();
+
+    const [event] = proposalEvents(payloads);
+    expect(event).toMatchObject({ type: "proposal", state: "invalid" });
+    expect(
+      (event?.proposal as Record<string, unknown> | undefined)?.auto,
+    ).toBeUndefined();
+  });
+
+  it("drops a model-written auto mark from a proposal refused for having no world (#989)", async () => {
+    // The linked-world refusal is the other invalid path that returns
+    // the raw parsed arguments: a shape-valid call with a forged mark,
+    // into a campaign with no world, must lose the mark there too.
+    const tables = tablesWithApprovalMode("auto-apply");
+    tables.campaigns = [
+      { id: CAMPAIGN_A, world_id: null, ruleset_id: "classic" },
+    ];
+    const fake = makeFake({
+      tables,
+      replies: [
+        {
+          chunks: [],
+          toolCalls: [
+            proposeCall(0, {
+              kind: "npc",
+              name: "Forged Mara",
+              voice: "Low and unhurried.",
+              auto: true,
+            }),
+          ],
+        },
+      ],
+    });
+    const payloads = await runChat(fake);
+
+    const saves = proposalSaves(fake.calls);
+    expect(saves).toHaveLength(1);
+    expect(saves[0]).toMatchObject({ kind: "npc", state: "invalid" });
+    expect(
+      (saves[0].proposal as Record<string, unknown>).auto,
+    ).toBeUndefined();
+
+    const [event] = proposalEvents(payloads);
+    expect(event).toMatchObject({ type: "proposal", state: "invalid" });
+    expect(
+      (event?.proposal as Record<string, unknown> | undefined)?.auto,
+    ).toBeUndefined();
+  });
+
+  it("drops a model-written auto mark from an invalid post draft (#989)", async () => {
+    // A draft the server refuses (here: no text) is saved and streamed
+    // with its raw arguments too, so a forged mark there goes the same
+    // way as on a refused campaign-item proposal.
+    const fake = makeFake({
+      tables: tablesWithApprovalMode("auto-apply"),
+      replies: [
+        {
+          chunks: [],
+          toolCalls: [
+            {
+              id: "call-1",
+              name: "draft_channel_post",
+              arguments: JSON.stringify({
+                channel: OOC_NAME,
+                auto: true,
+              }),
+            },
+          ],
+        },
+      ],
+    });
+    const payloads = await runChat(fake);
+
+    const saves = proposalSaves(fake.calls);
+    expect(saves).toHaveLength(1);
+    expect(saves[0]).toMatchObject({ kind: "post-draft", state: "invalid" });
+    expect(
+      (saves[0].proposal as Record<string, unknown>).auto,
+    ).toBeUndefined();
+
+    const [event] = proposalEvents(payloads);
+    expect(event).toMatchObject({ type: "proposal", state: "invalid" });
+    expect(
+      (event?.proposal as Record<string, unknown> | undefined)?.auto,
+    ).toBeUndefined();
+  });
 });

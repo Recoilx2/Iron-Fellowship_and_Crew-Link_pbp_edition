@@ -145,6 +145,14 @@ async function flush() {
 
 /** Drops these files on the panel's composer, as the browser would. */
 function dropFiles(view: HTMLDivElement, files: File[]): void {
+  const composer = view.querySelector("textarea");
+  if (composer) {
+    dropFilesOn(composer, files);
+  }
+}
+
+/** Drops these files on one element of the conversation, as the browser would. */
+function dropFilesOn(element: HTMLElement, files: File[]): void {
   const drop = new Event("drop", { bubbles: true }) as Event & {
     dataTransfer?: unknown;
   };
@@ -152,7 +160,7 @@ function dropFiles(view: HTMLDivElement, files: File[]): void {
     value: { files, types: ["Files"] },
   });
   act(() => {
-    view.querySelector("textarea")?.dispatchEvent(drop);
+    element.dispatchEvent(drop);
   });
 }
 
@@ -380,5 +388,40 @@ describe("GM assistant panel images", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     await flush();
+  });
+
+  it("attaches an image dropped anywhere in the conversation, not only on the composer", async () => {
+    const view = await render();
+
+    // The no-conversation line sits in the message area, far from the
+    // composer strip: a drop there is still "into the conversation" (#991).
+    const messageArea = [...view.querySelectorAll("*")].find(
+      (element) =>
+        element.textContent ===
+        "Start a new conversation to think the story through."
+    ) as HTMLElement | undefined;
+    if (!messageArea) {
+      throw new Error("no message area");
+    }
+    // A real browser refuses the drop unless dragover is prevented, so the
+    // conversation must accept the drag before the drop lands.
+    const dragOver = new Event("dragover", { bubbles: true, cancelable: true }) as Event & {
+      dataTransfer?: unknown;
+    };
+    Object.defineProperty(dragOver, "dataTransfer", {
+      value: { files: [], types: ["Files"] },
+    });
+    act(() => {
+      messageArea.dispatchEvent(dragOver);
+    });
+    expect(dragOver.defaultPrevented).toBe(true);
+    dropFilesOn(messageArea, [imageFile("dropped.png")]);
+    await flush();
+
+    expect(vi.mocked(createConversation)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(uploadAssistantImage).mock.calls).toEqual([
+      ["gm-1", "conversation-1", expect.objectContaining({ name: "dropped.png" })],
+    ]);
+    expect(view.querySelectorAll("img[alt]").length).toBe(1);
   });
 });

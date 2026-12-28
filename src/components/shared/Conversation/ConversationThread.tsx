@@ -51,8 +51,9 @@ export interface ConversationThreadMessage {
  * Images on the composer (spec #251, #413): the attachments the next
  * message will carry, the refusal to show when one was not accepted, and
  * how a drop, a pick or a Remove reports itself. A surface that takes no
- * images passes none, and the composer shows no attach button, no drop
- * area and no thumbnails.
+ * images passes none, and the composer shows no attach button, the thread
+ * takes no drop and no thumbnails show. A drop anywhere in the thread —
+ * over the messages as much as over the composer — attaches (#991).
  */
 export interface ConversationThreadPendingImage {
   key: string;
@@ -234,8 +235,36 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     }
   };
 
+  // The whole thread takes a drop (#991): an image dropped anywhere in
+  // the conversation — over the messages, not only over the composer
+  // strip — attaches to the next message, as the spec's "drop into the
+  // conversation" promises. A surface without images takes no drop.
   return (
-    <>
+    <Box
+      sx={{
+        flexGrow: 1,
+        minHeight: 0,
+        display: "flex",
+        flexDirection: "column",
+      }}
+      onDragOver={(e) => {
+        if (images && e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          setDragging(true);
+        }
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        if (!images) {
+          return;
+        }
+        setDragging(false);
+        if (e.dataTransfer.files.length > 0) {
+          e.preventDefault();
+          images.onAttach(Array.from(e.dataTransfer.files));
+        }
+      }}
+    >
       <Stack
         direction={"row"}
         alignItems={"center"}
@@ -415,26 +444,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
           </Alert>
         </Box>
       )}
-      <Box
-        sx={{ borderTop: 1, borderColor: "divider", p: 1 }}
-        onDragOver={(e) => {
-          if (images && e.dataTransfer.types.includes("Files")) {
-            e.preventDefault();
-            setDragging(true);
-          }
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          if (!images) {
-            return;
-          }
-          setDragging(false);
-          if (e.dataTransfer.files.length > 0) {
-            e.preventDefault();
-            images.onAttach(Array.from(e.dataTransfer.files));
-          }
-        }}
-      >
+      <Box sx={{ borderTop: 1, borderColor: "divider", p: 1 }}>
         {images && images.pending.length > 0 && (
           <Stack
             direction={"row"}
@@ -568,6 +578,6 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
           </Typography>
         )}
       </Box>
-    </>
+    </Box>
   );
 }

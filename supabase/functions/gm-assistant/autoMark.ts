@@ -68,7 +68,7 @@ const AUTO_KINDS: readonly AssistantProposalKind[] = [
 
 /** True when this kind is a world kind auto-apply covers. */
 function isAutoKind(kind: string): boolean {
-  return (AUTO_KINDS as readonly string[]).includes(kind);
+  return AUTO_KINDS.some((autoKind) => autoKind === kind);
 }
 
 /**
