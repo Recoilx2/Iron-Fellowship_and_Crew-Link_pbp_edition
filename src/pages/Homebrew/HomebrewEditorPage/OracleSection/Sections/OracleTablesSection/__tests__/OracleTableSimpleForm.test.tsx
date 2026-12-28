@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
 import { OracleTableSimpleForm } from "../OracleTableSimpleForm";
+import { OracleTableDialog } from "../OracleTableDialog";
 import type {
   OracleTableFormChoices,
   OracleTableFormDraft,
@@ -14,6 +15,24 @@ import type {
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const theme = createTheme();
+
+// The form renders in the shared form frame's dialog (a portal on
+// document.body), whose phone check reads matchMedia: a desktop stub.
+Object.defineProperty(window, "matchMedia", {
+  writable: true,
+  configurable: true,
+  value: (query: string) => ({
+    matches: /min-width:\s*([\d.]+)px/.test(query)
+      ? 1200 >= parseFloat(query.match(/min-width:\s*([\d.]+)px/)![1])
+      : false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  }),
+});
 
 const choices: OracleTableFormChoices = {
   tables: {
@@ -53,7 +72,9 @@ function renderForm(props: {
       </ThemeProvider>
     );
   });
-  return { root, container };
+  // The form frame's dialog portals to document.body, outside the
+  // container div, so queries read from the body.
+  return { root, container: document.body as unknown as HTMLDivElement };
 }
 
 async function submit(container: HTMLElement) {
@@ -154,7 +175,7 @@ describe("OracleTableSimpleForm", () => {
     await submit(container);
 
     expect(onSave).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("Total roll chance must sum to 100%");
+    expect(container.textContent).toContain("Total roll chance must sum to 100");
 
     act(() => root.unmount());
   });
@@ -173,5 +194,120 @@ describe("OracleTableSimpleForm", () => {
     expect(onSave).not.toHaveBeenCalled();
 
     act(() => root.unmount());
+  });
+
+  it("opens on the new draft when an already-mounted dialog is given another table to edit", () => {
+    // The homebrew editor keeps the dialog mounted and swaps the draft:
+    // the form must show the table it was just handed, not the last one.
+    const containerEl = document.createElement("div");
+    document.body.appendChild(containerEl);
+    const root = createRoot(containerEl);
+    const render = (forDraft: OracleTableFormDraft) =>
+      act(() => {
+        root.render(
+          <ThemeProvider theme={theme}>
+            <OracleTableDialog
+              open
+              draft={forDraft}
+              choices={choices}
+              onSave={vi.fn(async () => {})}
+              onClose={vi.fn()}
+            />
+          </ThemeProvider>
+        );
+      });
+    render(draft);
+    const nameOf = () =>
+      (document.querySelector('input[name="name"]') as HTMLInputElement)
+        ?.value;
+    expect(nameOf()).toBe("Weather");
+
+    render({
+      ...draft,
+      name: "Storm",
+      columnValues: [{ rollChance: 100, result: "Rain" }],
+    });
+    expect(nameOf()).toBe("Storm");
+
+    act(() => root.unmount());
+  });
+
+  it("shows the notice first and a collection picker only when adding with collections given", () => {
+    // Adding, with collections offered: the notice stands above the
+    // fields and the picker is there.
+    const adding = renderForm({
+      onSave: vi.fn(async () => {}),
+      onClose: vi.fn(),
+    });
+    expect(adding.container.textContent).not.toContain("Oracle collection");
+    act(() => adding.root.unmount());
+
+    const withCollections = (() => {
+      const containerEl = document.createElement("div");
+      document.body.appendChild(containerEl);
+      const root = createRoot(containerEl);
+      act(() => {
+        root.render(
+          <ThemeProvider theme={theme}>
+            <OracleTableSimpleForm
+              title={"Add oracle table"}
+              notice={<p>2 campaigns use this ruleset.</p>}
+              choices={{
+                ...choices,
+                collections: [
+                  { id: "oracle_collection:classic/settlement", label: "Settlement" },
+                ],
+              }}
+              onSave={vi.fn(async () => {})}
+              onClose={vi.fn()}
+            />
+          </ThemeProvider>
+        );
+      });
+      return { root, container: document.body };
+    })();
+    expect(withCollections.container.textContent).toContain(
+      "2 campaigns use this ruleset."
+    );
+    expect(withCollections.container.textContent).toContain("Oracle collection");
+    const notice = Array.from(
+      withCollections.container.querySelectorAll("p")
+    ).find((p) => p.textContent?.includes("2 campaigns use this ruleset."));
+    const nameInput = withCollections.container.querySelector(
+      'input[name="name"]'
+    );
+    expect(notice).toBeTruthy();
+    expect(nameInput).toBeTruthy();
+    expect(
+      notice!.compareDocumentPosition(nameInput!) & 4
+    ).toBeTruthy();
+    act(() => withCollections.root.unmount());
+
+    // Editing: no collection picker, whatever the choices offer.
+    const editing = (() => {
+      const containerEl = document.createElement("div");
+      document.body.appendChild(containerEl);
+      const root = createRoot(containerEl);
+      act(() => {
+        root.render(
+          <ThemeProvider theme={theme}>
+            <OracleTableSimpleForm
+              draft={draft}
+              choices={{
+                ...choices,
+                collections: [
+                  { id: "oracle_collection:classic/settlement", label: "Settlement" },
+                ],
+              }}
+              onSave={vi.fn(async () => {})}
+              onClose={vi.fn()}
+            />
+          </ThemeProvider>
+        );
+      });
+      return { root, container: document.body };
+    })();
+    expect(editing.container.textContent).not.toContain("Oracle collection");
+    act(() => editing.root.unmount());
   });
 });
