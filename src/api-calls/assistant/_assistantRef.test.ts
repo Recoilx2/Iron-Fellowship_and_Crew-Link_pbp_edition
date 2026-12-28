@@ -122,6 +122,23 @@ describe("assistant refs", () => {
     });
   });
 
+  it("carries whether the model that wrote a reply takes tools (#977)", () => {
+    const row = messageRow({
+      role: "assistant",
+      model_takes_tools: false,
+    });
+    expect(messageRowToDocument(row)).toMatchObject({
+      role: "assistant",
+      modelTakesTools: false,
+    });
+    expect(
+      messageRowToDocument(messageRow({ model_takes_tools: true }))
+    ).toMatchObject({ modelTakesTools: true });
+    expect(
+      messageRowToDocument(messageRow({ model_takes_tools: null }))
+    ).toMatchObject({ modelTakesTools: null });
+  });
+
   it("carries the images a message holds, as stored paths (#413)", () => {
     // A message may be images only, so its text can be empty beside them.
     const row = messageRow({

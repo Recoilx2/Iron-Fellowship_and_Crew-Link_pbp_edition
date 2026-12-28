@@ -916,6 +916,61 @@ describe("GMAssistant chat thread", () => {
     expect(view.textContent).toContain("The bell rings twice.");
     expect(view.textContent).not.toContain("can't look things up");
   });
+
+  // The notice belongs to the reply that a no-tools model wrote (#977):
+  // switching the chosen model must not relabel replies another model
+  // wrote, whichever way the switch goes.
+  const mixedMarkMessages = [
+    threadMessages[0],
+    {
+      ...threadMessages[1],
+      id: "m-fallback",
+      content: "A reply from the plain model.",
+      modelTakesTools: false,
+    },
+    {
+      ...threadMessages[1],
+      id: "m-tools",
+      content: "A reply from the tool model.",
+      modelTakesTools: true,
+    },
+  ];
+
+  function expectNoticeOnlyOnThePlainReply(view: HTMLDivElement) {
+    const notice = "This model can't look things up or propose changes.";
+    const text = view.textContent ?? "";
+    expect(text).toContain("A reply from the plain model.");
+    expect(text).toContain("A reply from the tool model.");
+    expect(text.split(notice)).toHaveLength(2);
+    expect(text.indexOf(notice)).toBeLessThan(
+      text.indexOf("A reply from the plain model.")
+    );
+    expect(text.indexOf("A reply from the plain model.")).toBeLessThan(
+      text.indexOf("A reply from the tool model.")
+    );
+  }
+
+  it("keeps the notice on the plain model's reply after switching to a tool model (#977)", async () => {
+    messagesById["c-a"] = mixedMarkMessages;
+    vi.mocked(fetchAssistantModels).mockResolvedValue({
+      endpointHost: "llm.example:8443",
+      models: [{ id: "m1", contextTokens: 4096, supportsTools: true }],
+    });
+    const view = await renderAndOpen();
+
+    expectNoticeOnlyOnThePlainReply(view);
+  });
+
+  it("keeps the notice off the tool model's reply after switching to a plain model (#977)", async () => {
+    messagesById["c-a"] = mixedMarkMessages;
+    vi.mocked(fetchAssistantModels).mockResolvedValue({
+      endpointHost: "llm.example:8443",
+      models: [{ id: "m1", contextTokens: 4096, supportsTools: false }],
+    });
+    const view = await renderAndOpen();
+
+    expectNoticeOnlyOnThePlainReply(view);
+  });
 });
 
 // Seam under test: sending a message. Replies stream in with a Stop

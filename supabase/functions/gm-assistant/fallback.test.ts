@@ -168,13 +168,32 @@ describe("gm assistant no-tools fallback (#410)", () => {
       message.content.startsWith("Campaign context chosen by the GM"),
     );
     expect(pinned?.content).toContain("NPC: Mira Vale");
-    // The reply still streams and saves like any other.
+    // The reply still streams and saves like any other, carrying the
+    // mark of the model that wrote it (#977) so a later model switch
+    // cannot relabel it.
     expect(savedAssistantReplies(fake.calls)).toEqual([
       expect.objectContaining({
         conversation_id: CONVERSATION_ID,
         role: "assistant",
         content: "Hello",
         stopped_partway: false,
+        model_takes_tools: false,
+      }),
+    ]);
+  });
+
+  it("saves a tool model's reply as taking tools, so its notice stays off (#977)", async () => {
+    const tables = defaultTables();
+    tables.assistant_settings = [settingsRow(TOOL_MODEL)];
+    const fake = makeFake({ tables, replies: [{ chunks: ["Hello"] }] });
+    await runChat(envMarkingTools(), fake, "Who is Mira?");
+
+    expect(savedAssistantReplies(fake.calls)).toEqual([
+      expect.objectContaining({
+        conversation_id: CONVERSATION_ID,
+        role: "assistant",
+        content: "Hello",
+        model_takes_tools: true,
       }),
     ]);
   });
