@@ -49,6 +49,16 @@ export function useConversationStream(args: {
    * the conversation itself failed). `ok` is false when the send failed,
    * so a surface keeps the attachments it may retry. */
   onSendSettled?: (outcome: { ok: boolean }) => void;
+  /**
+   * Runs when a send is dispatched to the stream, with the image paths
+   * it captured (#1231): from that moment the send, not the composer,
+   * owns those attachments, so a surface hands them over here rather
+   * than at settle — a panel closed mid-stream must never delete a
+   * sent message's files. A failed settle (`onSendSettled` with
+   * `ok: false`) is where handed-over attachments come back for a
+   * retry. Never runs when creating the conversation itself failed.
+   */
+  onSendStarted?: (outcome: { imagePaths: string[] }) => void;
 }) {
   const {
     conversationId,
@@ -60,6 +70,7 @@ export function useConversationStream(args: {
     onTokenEstimate,
     attachedImages,
     onSendSettled,
+    onSendStarted,
   } = args;
   const [input, setInput] = useState("");
   const [streamingText, setStreamingText] = useState<string | null>(null);
@@ -104,6 +115,9 @@ export function useConversationStream(args: {
     setStreamingText("");
     setFailure(null);
     setInput("");
+    // The send owns its captured images from here (#1231): hand them
+    // over before the stream starts, not when it settles.
+    onSendStarted?.({ imagePaths });
     let ok = false;
     try {
       await streamReply({

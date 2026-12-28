@@ -531,7 +531,14 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
-                onSend();
+                // Enter sends exactly as the Send button does (#1231):
+                // while an image is still uploading, neither sends, so a
+                // message never goes without its picture.
+                if (
+                  !(images?.pending ?? []).some((image) => image.uploading)
+                ) {
+                  onSend();
+                }
               }
             }}
             onPaste={(event) => {
