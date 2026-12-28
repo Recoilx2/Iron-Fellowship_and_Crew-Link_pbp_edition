@@ -11,12 +11,20 @@ import {
   Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
+import CloseIcon from "@mui/icons-material/Close";
 import DeleteIcon from "@mui/icons-material/DeleteOutline";
 import HistoryIcon from "@mui/icons-material/History";
 import CopyIcon from "@mui/icons-material/ContentCopy";
+import ImageIcon from "@mui/icons-material/Image";
 import SendIcon from "@mui/icons-material/Send";
 import StopIcon from "@mui/icons-material/Stop";
 import type { ConversationFailure } from "./conversationFailure";
+import type { AssistantProposalDocument } from "api-calls/assistant/assistantProposals";
+import { ProposalCardSwitch } from "./ProposalCardSwitch";
+import {
+  ConversationMessageImages,
+  type ConversationImageLoader,
+} from "./ConversationMessageImages";
 
 /** One message in a conversation thread. Callers may add their own
  * fields (a campaign outline proposal, say) and read them in the
@@ -27,6 +35,62 @@ export interface ConversationThreadMessage {
   content: string;
   /** A reply stopped partway still keeps the text written so far. */
   stoppedPartway?: boolean;
+  /** The images the message carries, as stored paths (#413). */
+  imagePaths?: readonly string[];
+  /**
+   * This reply's own no-tools notice (#977): the words it alone
+   * carries, or null when the model that wrote it took tools, so a
+   * later change of the chosen model cannot relabel it. Absent means
+   * the reply carries no saved notice of its own, and the thread's
+   * `assistantReplyNotice` applies instead.
+   */
+  assistantReplyNotice?: string | null;
+}
+
+/**
+ * Images on the composer (spec #251, #413): the attachments the next
+ * message will carry, the refusal to show when one was not accepted, and
+ * how a drop, a pick or a Remove reports itself. A surface that takes no
+ * images passes none, and the composer shows no attach button, no drop
+ * area and no thumbnails.
+ */
+export interface ConversationThreadPendingImage {
+  key: string;
+  /** The filename, shown beside its thumbnail and in Remove's label. */
+  name: string;
+  /** A local object URL, shown while the upload runs. */
+  previewUrl: string;
+  /** The stored path, once the upload finished. */
+  path: string | null;
+  uploading?: boolean;
+}
+
+export interface ConversationThreadImages {
+  pending: readonly ConversationThreadPendingImage[];
+  /** The refusal to show above the composer (wrong type, too large). */
+  error?: string | null;
+  onAttach: (files: File[]) => void;
+  onRemove: (key: string) => void;
+  /** Dismisses the refusal once the GM has read it. */
+  onDismissError?: () => void;
+  /** The attach button's label; defaults to "Attach images". */
+  attachLabel?: string;
+}
+
+/**
+ * The proposal cards a thread renders under its replies (ticket #407):
+ * the proposals grouped by the reply that carries them, and the
+ * host's Apply and Dismiss. Rendered through the proposal card switch,
+ * so every proposal kind a caller saves shows its own card.
+ */
+export interface ConversationThreadProposalCards {
+  proposals: ReadonlyMap<string, readonly AssistantProposalDocument[]>;
+  onApply: (proposal: AssistantProposalDocument) => void;
+  onDismiss: (proposal: AssistantProposalDocument) => void;
+  /** The proposal whose Apply is running, if any. */
+  applyingId?: string | null;
+  /** Apply refusals by proposal id, shown while the proposal stays pending. */
+  problems?: ReadonlyMap<string, string>;
 }
 
 /** One entry in the history menu: a conversation the caller can open. */
@@ -71,8 +135,26 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     renderAssistantActions?: (message: Message) => ReactNode;
     /** Extra content under a message (a preview, say). */
     renderMessageExtra?: (message: Message) => ReactNode;
+    /** Proposal cards under the replies that carry them (#407). */
+    proposalCards?: ConversationThreadProposalCards;
     /** Extra controls in the composer row, beside send and stop. */
     composerExtra?: ReactNode;
+    /**
+     * A notice rendered at the start of every assistant reply that
+     * carries no notice of its own, and of the reply streaming now
+     * (#410): the words a surface shows when its model takes no tools,
+     * so the GM reads why a reply looked nothing up and proposed no
+     * changes. A saved reply's own `assistantReplyNotice` (#977) wins
+     * over this, null included. Absent means no notice.
+     */
+    assistantReplyNotice?: string;
+    /** Images on the composer (#413); absent means the surface takes none. */
+    images?: ConversationThreadImages;
+    /**
+     * How a message's images are loaded (#413): present only where messages
+     * carry them, so a thread without images renders exactly as before.
+     */
+    messageImages?: { loadUrl: ConversationImageLoader };
   }
 ) {
   const {
@@ -96,11 +178,17 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     emptyConversationMessage = "Ask a question to get started.",
     renderAssistantActions,
     renderMessageExtra,
+    proposalCards,
     composerExtra,
+    assistantReplyNotice,
+    images,
+    messageImages,
   } = props;
   const [historyAnchor, setHistoryAnchor] = useState<HTMLElement | null>(
     null
   );
+  const [dragging, setDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -108,6 +196,34 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
   }, [messages.length, streamingText]);
 
   const selected = conversations.find((entry) => entry.id === selectedId);
+
+  const noticeElement = (notice: string): ReactNode => (
+    <Typography
+      variant={"caption"}
+      display={"block"}
+      color={"text.secondary"}
+      sx={{ mb: 0.5 }}
+    >
+      {notice}
+    </Typography>
+  );
+
+  const replyNotice = assistantReplyNotice
+    ? noticeElement(assistantReplyNotice)
+    : null;
+
+  // A saved reply's own notice (#977) is what it carries: present it
+  // wins over the thread's notice, null included, so switching the
+  // chosen model never relabels it. Only a reply with no saved notice
+  // of its own falls back to the thread's.
+  const replyNoticeFor = (message: ConversationThreadMessage): ReactNode => {
+    if (message.assistantReplyNotice === undefined) {
+      return replyNotice;
+    }
+    return message.assistantReplyNotice
+      ? noticeElement(message.assistantReplyNotice)
+      : null;
+  };
 
   const copyReply = (text: string): void => {
     try {
@@ -213,6 +329,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                   fontSize: 14,
                 }}
               >
+                {message.role === "assistant" && replyNoticeFor(message)}
                 {message.content}
                 {message.stoppedPartway && (
                   <Typography
@@ -243,6 +360,27 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                 </Stack>
               )}
               {renderMessageExtra?.(message)}
+              {messageImages && (message.imagePaths ?? []).length > 0 && (
+                <ConversationMessageImages
+                  paths={message.imagePaths ?? []}
+                  loadUrl={messageImages.loadUrl}
+                />
+              )}
+              {proposalCards &&
+                (proposalCards.proposals.get(message.id) ?? []).map(
+                  (proposal) => (
+                    <ProposalCardSwitch
+                      key={proposal.id}
+                      proposal={proposal}
+                      onApply={proposalCards.onApply}
+                      onDismiss={proposalCards.onDismiss}
+                      applying={proposalCards.applyingId === proposal.id}
+                      applyProblem={
+                        proposalCards.problems?.get(proposal.id) ?? null
+                      }
+                    />
+                  )
+                )}
             </Box>
           ))}
           {streamingText !== null && (
@@ -257,6 +395,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                   fontSize: 14,
                 }}
               >
+                {replyNotice}
                 {streamingText}
                 <Box component={"span"} sx={{ opacity: 0.6 }}>
                   {" "}
@@ -276,8 +415,101 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
           </Alert>
         </Box>
       )}
-      <Box sx={{ borderTop: 1, borderColor: "divider", p: 1 }}>
+      <Box
+        sx={{ borderTop: 1, borderColor: "divider", p: 1 }}
+        onDragOver={(e) => {
+          if (images && e.dataTransfer.types.includes("Files")) {
+            e.preventDefault();
+            setDragging(true);
+          }
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          if (!images) {
+            return;
+          }
+          setDragging(false);
+          if (e.dataTransfer.files.length > 0) {
+            e.preventDefault();
+            images.onAttach(Array.from(e.dataTransfer.files));
+          }
+        }}
+      >
+        {images && images.pending.length > 0 && (
+          <Stack
+            direction={"row"}
+            spacing={1}
+            sx={{ px: 0.5, pb: 1, overflowX: "auto" }}
+            aria-label={"Attached images"}
+          >
+            {images.pending.map((image) => (
+              <Box key={image.key} sx={{ position: "relative", flexShrink: 0 }}>
+                <Box
+                  component={"img"}
+                  src={image.previewUrl}
+                  alt={image.name}
+                  sx={{
+                    width: 72,
+                    height: 72,
+                    objectFit: "cover",
+                    borderRadius: 1,
+                    display: "block",
+                    opacity: image.uploading ? 0.5 : 1,
+                  }}
+                />
+                <IconButton
+                  size={"small"}
+                  aria-label={`Remove ${image.name}`}
+                  onClick={() => images.onRemove(image.key)}
+                  sx={{
+                    position: "absolute",
+                    top: 0,
+                    right: 0,
+                    bgcolor: "background.paper",
+                  }}
+                >
+                  <CloseIcon fontSize={"small"} />
+                </IconButton>
+              </Box>
+            ))}
+          </Stack>
+        )}
+        {images && images.error && (
+          <Alert
+            severity={"error"}
+            onClose={images.onDismissError}
+            sx={{ mb: 1 }}
+          >
+            {images.error}
+          </Alert>
+        )}
         <Stack direction={"row"} spacing={1} alignItems={"flex-end"}>
+          {images && (
+            <>
+              <Tooltip title={images.attachLabel ?? "Attach images"}>
+                <IconButton
+                  color={"inherit"}
+                  aria-label={images.attachLabel ?? "Attach images"}
+                  disabled={streamingText !== null}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <ImageIcon />
+                </IconButton>
+              </Tooltip>
+              <input
+                ref={fileInputRef}
+                type={"file"}
+                accept={"image/png,image/jpeg,image/gif,image/webp"}
+                multiple
+                hidden
+                aria-label={images.attachLabel ?? "Attach images"}
+                onChange={(e) => {
+                  images.onAttach(Array.from(e.target.files ?? []));
+                  e.target.value = "";
+                }}
+              />
+            </>
+          )}
           <TextField
             multiline
             maxRows={6}
@@ -292,6 +524,23 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                 onSend();
               }
             }}
+            onPaste={(event) => {
+              if (!images) {
+                return;
+              }
+              const pasted = Array.from(event.clipboardData?.files ?? []).filter(
+                (file) => file.type.startsWith("image/")
+              );
+              if (pasted.length > 0) {
+                event.preventDefault();
+                images.onAttach(pasted);
+              }
+            }}
+            sx={
+              dragging
+                ? { "& .MuiOutlinedInput-root": { borderColor: "primary.main" } }
+                : undefined
+            }
           />
           {composerExtra}
           {streamingText !== null ? (
@@ -302,7 +551,11 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
             <IconButton
               color={"primary"}
               onClick={onSend}
-              disabled={input.trim().length === 0}
+              disabled={
+                (input.trim().length === 0 &&
+                  !(images?.pending ?? []).some((image) => image.path)) ||
+                (images?.pending ?? []).some((image) => image.uploading)
+              }
               aria-label={sendLabel}
             >
               <SendIcon />

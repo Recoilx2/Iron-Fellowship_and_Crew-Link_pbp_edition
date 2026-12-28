@@ -23,6 +23,7 @@
  */
 import type { BuilderEnv, UpstreamFetch } from "./env.ts";
 import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
+import { bytesToBase64 } from "../_shared/ai/base64.ts";
 import {
   DOCUMENT_PIECE_CHARS,
   imageMimeTypeForDocumentId,
@@ -132,22 +133,6 @@ export function sniffImageMimeType(bytes: Uint8Array): string | null {
  */
 export const MAX_TICKED_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_TICKED_IMAGES_TOTAL_BYTES = 25 * 1024 * 1024;
-
-/**
- * Base64 for stored bytes, built in chunks so a multi-megabyte image
- * never goes through one giant string spread: the Edge Runtime and
- * Node both offer `btoa` over Latin-1 strings, so each chunk converts
- * byte by byte.
- */
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunkSize = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    const chunk = bytes.subarray(offset, offset + chunkSize);
-    binary += String.fromCharCode(...chunk);
-  }
-  return btoa(binary);
-}
 
 /**
  * The file names of the images uploaded to one playset's builder

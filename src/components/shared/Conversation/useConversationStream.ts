@@ -10,6 +10,12 @@ import type { ConversationFailure } from "./conversationFailure";
 export type ConversationStreamReply = (args: {
   conversationId: string;
   message: string;
+  /**
+   * The images attached to this send (#413), as stored paths; empty when
+   * the surface takes none. A message may be images only, so the text can
+   * be empty beside them.
+   */
+  imagePaths: string[];
   signal: AbortSignal;
   onChunk: (chunk: string) => void;
 }) => Promise<unknown>;
@@ -34,9 +40,15 @@ export function useConversationStream(args: {
    * server agree on the formula. */
   estimateTokens: (chars: number) => number;
   onTokenEstimate?: (tokens: number) => void;
+  /**
+   * Reads the images attached to the next send (#413): its stored paths,
+   * empty when the surface takes none. A send with images needs no text.
+   */
+  attachedImages?: () => readonly string[];
   /** Runs when a send settles, streamed or failed (never when creating
-   * the conversation itself failed). */
-  onSendSettled?: () => void;
+   * the conversation itself failed). `ok` is false when the send failed,
+   * so a surface keeps the attachments it may retry. */
+  onSendSettled?: (outcome: { ok: boolean }) => void;
 }) {
   const {
     conversationId,
@@ -46,6 +58,7 @@ export function useConversationStream(args: {
     toFailure,
     estimateTokens,
     onTokenEstimate,
+    attachedImages,
     onSendSettled,
   } = args;
   const [input, setInput] = useState("");
@@ -65,7 +78,12 @@ export function useConversationStream(args: {
 
   const send = async (): Promise<void> => {
     const trimmed = input.trim();
-    if (trimmed.length === 0 || streamingText !== null) {
+    const imagePaths = [...(attachedImages?.() ?? [])];
+    // A message needs text, images, or both.
+    if (
+      (trimmed.length === 0 && imagePaths.length === 0) ||
+      streamingText !== null
+    ) {
       return;
     }
     let targetId = conversationId;
@@ -86,22 +104,25 @@ export function useConversationStream(args: {
     setStreamingText("");
     setFailure(null);
     setInput("");
+    let ok = false;
     try {
       await streamReply({
         conversationId: targetId,
         message: trimmed,
+        imagePaths,
         signal: controller.signal,
         onChunk: (chunk) =>
           setStreamingText((previous) => (previous ?? "") + chunk),
       });
       // The finished reply arrives through the caller's message
       // listener, which also carries any stopped marker.
+      ok = true;
     } catch (error) {
       setFailure(toFailure(error));
     } finally {
       abortRef.current = null;
       setStreamingText(null);
-      onSendSettled?.();
+      onSendSettled?.({ ok });
     }
   };
 
