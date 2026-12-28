@@ -435,4 +435,32 @@ describe("runToolLoop", () => {
     expect(observedCalls[1].step).toBe(2);
     expect(observedCalls[1].calls).toEqual([]);
   });
+
+  it("does not report calls naming no offered tool through onToolCalls (#1234)", async () => {
+    const model = makeStandInModel([
+      {
+        toolCalls: [
+          { name: "propose_change", arguments: "{\"a\":1}" },
+          { name: "unoffered_tool", arguments: "{\"b\":2}" },
+        ],
+      },
+    ]);
+    const initialUpstream = await model.fetchNext([]);
+    const { options, observedCalls } = makeOptions({
+      fetchNext: model.fetchNext,
+      initialUpstream,
+      tools: [
+        {
+          name: "propose_change",
+          continuesLoop: false,
+          run: async () => "ack",
+        },
+      ],
+    });
+    await runToolLoop(options);
+    expect(observedCalls).toHaveLength(1);
+    expect(observedCalls[0].calls.map((c) => c.name)).toEqual([
+      "propose_change",
+    ]);
+  });
 });
