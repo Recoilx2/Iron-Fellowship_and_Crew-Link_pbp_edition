@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Tooltip, Typography } from "@mui/material";
 import ComposerIcon from "@mui/icons-material/Reply";
 import {
@@ -6,6 +6,23 @@ import {
   extractOutlineProposal,
   streamAssistantChat,
 } from "api-calls/assistant/gmAssistantClient";
+import {
+  getAssistantImageUrl,
+  removeAssistantImage as removeAssistantImageFile,
+  uploadAssistantImage,
+  validateAssistantImageFile,
+} from "api-calls/assistant/assistantImages";
+import {
+  applyAssistantProposal,
+  listenToProposals,
+  proposalEventToDocument,
+  saveAssistantProposalState,
+  type AssistantProposalDocument,
+} from "api-calls/assistant/assistantProposals";
+import {
+  applyAutoProposals,
+  pendingAutoProposals,
+} from "api-calls/assistant/autoApplyProposals";
 import { listenToConversations } from "api-calls/assistant/listenToConversations";
 import { listenToMessages } from "api-calls/assistant/listenToMessages";
 import { createConversation } from "api-calls/assistant/createConversation";
@@ -21,6 +38,54 @@ import type {
 } from "api-calls/assistant/_assistant.type";
 import { ConversationThread as SharedConversationThread } from "components/shared/Conversation/ConversationThread";
 import { useConversationStream } from "components/shared/Conversation/useConversationStream";
+// The post-draft shape check is shared with the server function
+// (ticket #409): one source, so the card's reading and the server's
+// verdict cannot drift. The check is dependency-free on purpose.
+import { checkAssistantPostDraft } from "../../../../../../supabase/functions/shared/assistantProposals";
+// One source for how many images a message may carry (#413): the composer
+// refuses the extras with a message before the server has to.
+import { GM_ASSISTANT_MAX_MESSAGE_IMAGES } from "../../../../../../supabase/functions/gm-assistant/protocol";
+
+/** Groups proposals by the reply that carries them. */
+function groupByMessage(
+  proposals: readonly AssistantProposalDocument[]
+): ReadonlyMap<string, readonly AssistantProposalDocument[]> {
+  const grouped = new Map<string, AssistantProposalDocument[]>();
+  for (const proposal of proposals) {
+    const list = grouped.get(proposal.messageId) ?? [];
+    grouped.set(proposal.messageId, [...list, proposal]);
+  }
+  return grouped;
+}
+
+/** Inserts or replaces one proposal in a grouped map, by its id. */
+function upsertProposal(
+  grouped: ReadonlyMap<string, readonly AssistantProposalDocument[]>,
+  proposal: AssistantProposalDocument
+): ReadonlyMap<string, readonly AssistantProposalDocument[]> {
+  const next = new Map(grouped);
+  const list = next.get(proposal.messageId) ?? [];
+  const replaced = list.some((entry) => entry.id === proposal.id);
+  next.set(
+    proposal.messageId,
+    replaced
+      ? list.map((entry) => (entry.id === proposal.id ? proposal : entry))
+      : [...list, proposal]
+  );
+  return next;
+}
+
+/**
+ * One image attached to the next message (#413): its thumbnail while the
+ * upload runs, and the stored path once it lands, which the send carries.
+ */
+interface AssistantPendingImage {
+  key: string;
+  name: string;
+  previewUrl: string;
+  path: string | null;
+  uploading?: boolean;
+}
 
 /**
  * The Chat tab's conversation thread (spec #10, tickets #130-#133): the
@@ -35,8 +100,25 @@ import { useConversationStream } from "components/shared/Conversation/useConvers
  * a reply to the chat composer), and the shared thread owns the message
  * list, the send and streaming state, Stop, and the failure alert.
  */
-export function ConversationThread(props: { campaignId: string; currentModel: string; endpointHost: string | null; onTokenEstimate?: (tokens: number) => void }) {
-  const { campaignId, currentModel, endpointHost, onTokenEstimate } = props;
+export function ConversationThread(props: {  campaignId: string;
+  currentModel: string;
+  endpointHost: string | null;
+  onTokenEstimate?: (tokens: number) => void;
+  /**
+   * Whether the current model takes tools (#410). False means the
+   * server offered this turn no tools — the v1 fallback — so every
+   * reply starts with the notice that this model can't look things up
+   * or propose changes.
+   */
+  modelTakesTools?: boolean;
+}) {
+  const {
+    campaignId,
+    currentModel,
+    endpointHost,
+    onTokenEstimate,
+    modelTakesTools = true,
+  } = props;
   const [conversations, setConversations] = useState<
     AssistantConversationWithId[]
   >([]);
@@ -52,10 +134,179 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
   const [dismissedRevisions, setDismissedRevisions] = useState<
     Record<string, boolean>
   >({});
+  // The reply's proposals (ticket #407), grouped by the reply that
+  // carries them: streamed proposal events land here at once, and the
+  // listener keeps the saved rows (and their states) in step.
+  const [proposals, setProposals] = useState<
+    ReadonlyMap<string, readonly AssistantProposalDocument[]>
+  >(new Map());
+  const [applyingProposalId, setApplyingProposalId] = useState<string | null>(
+    null
+  );
+  const [proposalProblems, setProposalProblems] = useState<
+    ReadonlyMap<string, string>
+  >(new Map());
+  // Images attached to the next message (#413): each uploads to the GM's own
+  // folder of the conversation at attach time, so sending is instant, and a
+  // removed or unsent image is deleted with it.
+  const [pendingImages, setPendingImages] = useState<AssistantPendingImage[]>(
+    []
+  );
+  const [imageError, setImageError] = useState<string | null>(null);
+  const cancelledImageKeys = useRef<Set<string>>(new Set());
+  const pendingImagesRef = useRef<AssistantPendingImage[]>([]);
+  pendingImagesRef.current = pendingImages;
   const { outlineId, text: outlineText } = useOutlineDocument(campaignId);
+
+  useEffect(
+    () => () => {
+      // Closing the panel drops the message the GM never sent, and its
+      // uploads with it (#413).
+      for (const image of pendingImagesRef.current) {
+        URL.revokeObjectURL(image.previewUrl);
+        if (image.path) {
+          removeAssistantImageFile(image.path).catch(() => {});
+        }
+      }
+      pendingImagesRef.current = [];
+    },
+    []
+  );
 
   const openChannelId = useStore((store) => store.chat.openChannelId);
   const setDraft = useStore((store) => store.chat.setDraft);
+  const setOpenChannelId = useStore((store) => store.chat.setOpenChannelId);
+  const uid = useStore((store) => store.auth.uid);
+
+  /**
+   * The conversation a message lands in, created and opened when the GM
+   * has not started one: an image attaches to it at once, so the upload's
+   * folder names the conversation it will belong to (#413).
+   *
+   * One conversation for a whole drop (#990): several images dropped
+   * before the GM has a conversation all attach to the same one, in the
+   * order they were dropped, because the send then names one conversation
+   * — and the server refuses images from any other folder. The creation in
+   * flight is shared, so a second image in the same drop waits for it
+   * instead of starting a conversation of its own.
+   */
+  const creatingConversation = useRef<Promise<string> | null>(null);
+  useEffect(() => {
+    // Once the opened conversation is in the state, every later attach reads
+    // it from there; holding the promise past that would attach to a
+    // conversation the GM has since left.
+    creatingConversation.current = null;
+  }, [selectedId]);
+  const ensureConversationId = async (): Promise<string> => {
+    if (selectedId) {
+      return selectedId;
+    }
+    if (!creatingConversation.current) {
+      const created = createConversation({ campaignId }).then((id) => {
+        setSelectedId(id);
+        return id;
+      });
+      creatingConversation.current = created;
+      created.catch(() => {
+        // A creation that failed starts nothing: the next attach tries again.
+        if (creatingConversation.current === created) {
+          creatingConversation.current = null;
+        }
+      });
+    }
+    return creatingConversation.current;
+  };
+
+  /**
+   * Clears the attachments once a message carrying them was sent (#413):
+   * the message owns the stored images now, so only the local previews go,
+   * never the bytes.
+   */
+  const releasePendingImages = (): void => {
+    for (const image of pendingImagesRef.current) {
+      URL.revokeObjectURL(image.previewUrl);
+    }
+    setPendingImages([]);
+  };
+
+  /**
+   * Attaches the dropped or picked files to the next message (#413). Files
+   * outside the chat image types or over its cap are refused with a
+   * message; an accepted image uploads at once into the GM's own folder of
+   * the conversation, and shows its thumbnail meanwhile.
+   */
+  const attachImages = (files: File[]): void => {
+    if (files.length === 0) {
+      return;
+    }
+    setImageError(null);
+    // The server refuses more images than a message may carry, so the
+    // composer refuses them first, with the number named.
+    const room = Math.max(
+      GM_ASSISTANT_MAX_MESSAGE_IMAGES - pendingImagesRef.current.length,
+      0
+    );
+    const accepted = files.slice(0, room);
+    if (accepted.length < files.length) {
+      setImageError(
+        `A message can carry up to ${GM_ASSISTANT_MAX_MESSAGE_IMAGES} images.`
+      );
+    }
+    for (const file of accepted) {
+      const refusal = validateAssistantImageFile(file);
+      if (refusal) {
+        setImageError(refusal);
+        continue;
+      }
+      const key = crypto.randomUUID();
+      const previewUrl = URL.createObjectURL(file);
+      setPendingImages((current) => [
+        ...current,
+        { key, name: file.name, previewUrl, path: null, uploading: true },
+      ]);
+      const settle = (
+        update: (image: AssistantPendingImage) => AssistantPendingImage
+      ): void =>
+        setPendingImages((current) =>
+          current.map((image) => (image.key === key ? update(image) : image))
+        );
+      void (async () => {
+        try {
+          const conversationId = await ensureConversationId();
+          const path = await uploadAssistantImage(uid, conversationId, file);
+          if (cancelledImageKeys.current.has(key)) {
+            cancelledImageKeys.current.delete(key);
+            removeAssistantImageFile(path).catch(() => {});
+            return;
+          }
+          settle((image) => ({ ...image, path, uploading: false }));
+        } catch {
+          cancelledImageKeys.current.delete(key);
+          URL.revokeObjectURL(previewUrl);
+          setPendingImages((current) =>
+            current.filter((image) => image.key !== key)
+          );
+          // Size and type only: never the image's content or its name.
+          setImageError("Could not attach that image. Try again.");
+        }
+      })();
+    }
+  };
+
+  /** Removes an attachment before sending, discarding its upload. */
+  const removeImage = (key: string): void => {
+    const image = pendingImagesRef.current.find((entry) => entry.key === key);
+    if (!image) {
+      return;
+    }
+    if (image.uploading) {
+      cancelledImageKeys.current.add(key);
+    } else if (image.path) {
+      removeAssistantImageFile(image.path).catch(() => {});
+    }
+    URL.revokeObjectURL(image.previewUrl);
+    setPendingImages((current) => current.filter((entry) => entry.key !== key));
+  };
 
   useEffect(
     () =>
@@ -80,6 +331,7 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
   useEffect(() => {
     if (!selectedId) {
       setMessages([]);
+      setProposals(new Map());
       return;
     }
     return listenToMessages(
@@ -92,26 +344,81 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
     );
   }, [selectedId]);
 
+  useEffect(() => {
+    if (!selectedId) {
+      return;
+    }
+    return listenToProposals(
+      selectedId,
+      {
+        onProposals: (list) => setProposals(groupByMessage(list)),
+        onLoaded: () => {},
+      },
+      () => {}
+    );
+  }, [selectedId]);
+
+  // Auto-apply (#412): the server marks each world proposal auto when the
+  // GM's approval mode is on auto-apply, and the browser applies it here —
+  // on the event that streams it, and on opening the panel with one still
+  // pending (saved while the panel was closed) — through Apply's own
+  // calls, so the GM's own access rules stay the gate. A draft is never
+  // marked, so it still only reaches a composer. The ids already applied
+  // are kept, so a repeated row refresh never applies one twice.
+  const autoApplied = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const waiting = pendingAutoProposals(
+      [...proposals.values()].flat()
+    ).filter((proposal) => !autoApplied.current.has(proposal.id));
+    if (waiting.length === 0) {
+      return;
+    }
+    for (const proposal of waiting) {
+      autoApplied.current.add(proposal.id);
+    }
+    void applyAutoProposals({
+      campaignId,
+      proposals: waiting,
+      onResult: (applied) =>
+        setProposals((current) => upsertProposal(current, applied)),
+    });
+  }, [campaignId, proposals]);
+
   const stream = useConversationStream({
     conversationId: selectedId,
     messages,
-    streamReply: ({ conversationId, message, signal, onChunk }) =>
+    streamReply: ({ conversationId, message, imagePaths, signal, onChunk }) =>
       streamAssistantChat({
         conversationId,
         message,
+        imagePaths,
         ...(revisionMode ? { mode: "outline-revision" as const } : {}),
         signal,
         onChunk,
+        onEvent: (event) => {
+          // A streamed proposal event lands on its reply at once; the
+          // listener confirms the saved row (and its state) beside it.
+          const document = proposalEventToDocument(event);
+          if (document) {
+            setProposals((current) => upsertProposal(current, document));
+          }
+        },
       }),
-    ensureConversation: async () => {
-      const created = await createConversation({ campaignId });
-      setSelectedId(created);
-      return created;
-    },
+    ensureConversation: ensureConversationId,
+    // The images the next message carries (#413).
+    attachedImages: () =>
+      pendingImages.flatMap((image) => (image.path ? [image.path] : [])),
     toFailure: toAssistantFailure,
     estimateTokens: approximateTokensForChars,
     onTokenEstimate,
-    onSendSettled: () => setRevisionMode(false),
+    onSendSettled: ({ ok }) => {
+      setRevisionMode(false);
+      // A sent message owns its images; a failed send keeps them, so the
+      // GM can retry with the same pictures.
+      if (ok) {
+        releasePendingImages();
+      }
+    },
   });
 
   const startConversation = async (): Promise<void> => {
@@ -143,6 +450,114 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
   const sendToComposer = (text: string): void => {
     if (openChannelId) {
       setDraft(openChannelId, text);
+    }
+  };
+
+  /**
+   * Sends one post draft to its channel's composer (#409): the draft's
+   * channel opens and its composer holds the drafted text, unsent —
+   * the same composer prefill the reply's Send to composer uses, but
+   * for the channel the draft names rather than the open one. The
+   * assistant never posts: no chat post is written here or anywhere
+   * on the server, and the draft is marked sent on its proposal row so
+   * a reload shows the same card. A draft that cannot be read or names
+   * no resolved channel shows the problem and stays pending.
+   */
+  const sendDraftToComposer = async (
+    proposal: AssistantProposalDocument
+  ): Promise<void> => {
+    setApplyingProposalId(proposal.id);
+    setProposalProblems((current) => {
+      const next = new Map(current);
+      next.delete(proposal.id);
+      return next;
+    });
+    try {
+      const checked = checkAssistantPostDraft(proposal.proposal);
+      if ("problem" in checked) {
+        throw new Error(checked.problem);
+      }
+      const channelId = checked.proposal.channelId;
+      if (!channelId) {
+        throw new Error("This draft names no channel to send to.");
+      }
+      await saveAssistantProposalState({
+        proposalId: proposal.id,
+        state: "sent",
+      });
+      setOpenChannelId(channelId);
+      setDraft(channelId, checked.proposal.text);
+      setProposals((current) =>
+        upsertProposal(current, { ...proposal, state: "sent" })
+      );
+    } catch (error) {
+      setProposalProblems(
+        (current) =>
+          new Map(current).set(
+            proposal.id,
+            error instanceof Error ? error.message : "The send failed."
+          )
+      );
+    } finally {
+      setApplyingProposalId(null);
+    }
+  };
+
+  // A proposal card's primary action depends on its kind (#409): a
+  // post draft sends to its channel's composer and is marked sent,
+  // while a campaign-item proposal applies through the GM's own calls.
+  const activateProposal = (proposal: AssistantProposalDocument): void => {
+    if (proposal.kind === "post-draft") {
+      void sendDraftToComposer(proposal);
+    } else {
+      void applyProposal(proposal);
+    }
+  };
+
+  // Apply creates the proposed item through the GM's own world calls
+  // and marks the proposal applied; a refusal shows on the card while
+  // the proposal stays pending (#407).
+  const applyProposal = async (
+    proposal: AssistantProposalDocument
+  ): Promise<void> => {
+    setApplyingProposalId(proposal.id);
+    setProposalProblems((current) => {
+      const next = new Map(current);
+      next.delete(proposal.id);
+      return next;
+    });
+    try {
+      await applyAssistantProposal({ campaignId, proposal });
+      setProposals((current) =>
+        upsertProposal(current, { ...proposal, state: "applied" })
+      );
+    } catch (error) {
+      setProposalProblems(
+        (current) =>
+          new Map(current).set(
+            proposal.id,
+            error instanceof Error ? error.message : "The apply failed."
+          )
+      );
+    } finally {
+      setApplyingProposalId(null);
+    }
+  };
+
+  const dismissProposal = async (
+    proposal: AssistantProposalDocument
+  ): Promise<void> => {
+    try {
+      await saveAssistantProposalState({
+        proposalId: proposal.id,
+        state: "dismissed",
+      });
+      setProposals((current) =>
+        upsertProposal(current, { ...proposal, state: "dismissed" })
+      );
+    } catch {
+      // The listener keeps the saved state; a failed save leaves the
+      // card pending, as the outline revision's dismissal does.
     }
   };
 
@@ -249,6 +664,27 @@ export function ConversationThread(props: { campaignId: string; currentModel: st
       emptyConversationMessage={"Ask the assistant anything about your campaign."}
       renderAssistantActions={renderAssistantActions}
       renderMessageExtra={renderMessageExtra}
+      assistantReplyNotice={
+        modelTakesTools
+          ? undefined
+          : "This model can't look things up or propose changes."
+      }
+      images={{
+        pending: pendingImages,
+        error: imageError,
+        onAttach: attachImages,
+        onRemove: removeImage,
+        onDismissError: () => setImageError(null),
+        attachLabel: "Attach images",
+      }}
+      messageImages={{ loadUrl: getAssistantImageUrl }}
+      proposalCards={{
+        proposals,
+        onApply: activateProposal,
+        onDismiss: (proposal) => void dismissProposal(proposal),
+        applyingId: applyingProposalId,
+        problems: proposalProblems,
+      }}
       composerExtra={
         <Tooltip
           title={

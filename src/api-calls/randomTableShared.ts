@@ -3,7 +3,7 @@ import { isNumberOrNull } from "functions/isNumberOrNull";
 import { isRecord } from "functions/isRecord";
 import {
   checkRanges,
-  isRandomTableRows,
+  readRandomTableRows,
   type RandomTableRow,
 } from "../../supabase/functions/shared/randomTableRanges";
 
@@ -94,12 +94,13 @@ export function readRandomTableRowFields(
     created_at,
     updated_at,
   } = value;
+  const tableRows = readRandomTableRows(rows);
   if (
     typeof id !== "string" ||
     typeof name !== "string" ||
     typeof shared_with_players !== "boolean" ||
     !isNumberOrNull(die_size) ||
-    !isRandomTableRows(rows) ||
+    tableRows === null ||
     typeof created_at !== "string" ||
     typeof updated_at !== "string"
   ) {
@@ -110,7 +111,7 @@ export function readRandomTableRowFields(
     name,
     shared_with_players,
     die_size,
-    rows,
+    rows: tableRows,
     created_at,
     updated_at,
   };

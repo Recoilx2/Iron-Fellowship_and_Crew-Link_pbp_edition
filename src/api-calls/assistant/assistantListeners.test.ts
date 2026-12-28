@@ -163,6 +163,7 @@ describe("assistant listeners", () => {
         stopped_partway: false,
         proposal_state: null,
         applied_version_id: null,
+        image_paths: [],
         created_at: "2026-11-14T12:00:00.000Z",
         updated_at: "2026-11-14T12:00:00.000Z",
       },
@@ -174,6 +175,7 @@ describe("assistant listeners", () => {
         stopped_partway: true,
         proposal_state: null,
         applied_version_id: null,
+        image_paths: [],
         created_at: "2026-11-14T12:01:00.000Z",
         updated_at: "2026-11-14T12:01:00.000Z",
       },
@@ -209,6 +211,7 @@ describe("assistant listeners", () => {
         stoppedPartway: false,
         proposalState: null,
         appliedVersionId: null,
+        imagePaths: [],
         createdAt: "2026-11-14T12:00:00.000Z",
       },
       {
@@ -219,6 +222,7 @@ describe("assistant listeners", () => {
         stoppedPartway: true,
         proposalState: null,
         appliedVersionId: null,
+        imagePaths: [],
         createdAt: "2026-11-14T12:01:00.000Z",
       },
     ]);

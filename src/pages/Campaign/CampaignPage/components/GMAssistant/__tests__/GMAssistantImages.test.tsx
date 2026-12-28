@@ -1,0 +1,289 @@
+/** @vitest-environment jsdom */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { ThemeProvider, createTheme } from "@mui/material";
+
+const state = {
+  auth: { uid: "gm-1" },
+  chat: {
+    openChannelId: "ic" as string | undefined,
+    setDraft: vi.fn(),
+    setOpenChannelId: vi.fn(),
+  },
+};
+
+vi.mock("stores/store", () => ({
+  useStore: (selector: (store: typeof state) => unknown) => selector(state),
+}));
+
+vi.mock("api-calls/assistant/gmAssistantClient", () => ({
+  fetchAssistantModels: vi.fn(),
+  fetchAssistantContextSize: vi.fn(),
+  streamAssistantChat: vi.fn(),
+  extractOutlineProposal: () => null,
+  approximateTokensForChars: (chars: number) =>
+    !Number.isFinite(chars) || chars <= 0 ? 0 : Math.ceil(chars / 4),
+  AssistantRequestError: class extends Error {
+    code: string;
+    status: number;
+    ref: string | null;
+    constructor(
+      code: string,
+      message: string,
+      options: { status: number; ref?: string | null }
+    ) {
+      super(message);
+      this.code = code;
+      this.status = options.status;
+      this.ref = options.ref ?? null;
+    }
+  },
+}));
+vi.mock("api-calls/assistant/listenToConversations", () => ({
+  listenToConversations: vi.fn(),
+}));
+vi.mock("api-calls/assistant/listenToMessages", () => ({
+  listenToMessages: vi.fn(),
+}));
+vi.mock("api-calls/assistant/assistantSettings", () => ({
+  fetchAssistantSettings: vi.fn(),
+  saveAssistantSettings: vi.fn(),
+}));
+vi.mock("api-calls/assistant/assistantContextOptions", () => ({
+  fetchAssistantContextOptions: vi.fn(),
+}));
+vi.mock("api-calls/assistant/createConversation", () => ({
+  createConversation: vi.fn(),
+}));
+vi.mock("api-calls/assistant/deleteConversation", () => ({
+  deleteConversation: vi.fn(),
+}));
+vi.mock("../useOutlineDocument", () => ({
+  useOutlineDocument: vi.fn(() => ({
+    outlineId: null,
+    bytes: new Uint8Array(),
+    text: "",
+    loaded: false,
+    failed: false,
+    error: null,
+    reload: () => {},
+  })),
+}));
+vi.mock("api-calls/assistant/outlineVersions", () => {
+  class OutlineVersionGoneError extends Error {}
+  return {
+    applyOutlineRevision: vi.fn(),
+    undoOutlineRevision: vi.fn(),
+    OutlineVersionGoneError,
+  };
+});
+vi.mock("api-calls/assistant/saveProposalState", () => ({
+  saveProposalState: vi.fn(),
+}));
+vi.mock("api-calls/assistant/assistantProposals", () => ({
+  listenToProposals: vi.fn(() => () => {}),
+  saveAssistantProposalState: vi.fn(),
+  applyAssistantProposal: vi.fn(),
+  proposalEventToDocument: () => null,
+}));
+// The upload itself is the storage API's business (its own tests and live
+// tests); here it answers with the path the drop would store, so the panel's
+// own wiring — one conversation for a whole drop (#990), and the paths the
+// send carries (#413, #414) — is what this file drives.
+vi.mock("api-calls/assistant/assistantImages", () => ({
+  uploadAssistantImage: vi.fn(),
+  removeAssistantImage: vi.fn(async () => undefined),
+  getAssistantImageUrl: vi.fn(),
+  validateAssistantImageFile: () => null,
+}));
+
+import { GMAssistantPanel } from "../GMAssistantPanel";
+import {
+  fetchAssistantContextSize,
+  fetchAssistantModels,
+  streamAssistantChat,
+  type AssistantContextSize,
+} from "api-calls/assistant/gmAssistantClient";
+import { fetchAssistantSettings } from "api-calls/assistant/assistantSettings";
+import { listenToConversations } from "api-calls/assistant/listenToConversations";
+import { listenToMessages } from "api-calls/assistant/listenToMessages";
+import { createConversation } from "api-calls/assistant/createConversation";
+import { uploadAssistantImage } from "api-calls/assistant/assistantImages";
+import { emptyAssistantContextChoice } from "api-calls/assistant/_assistant.type";
+
+const theme = createTheme();
+
+(
+  globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+Object.defineProperty(window, "matchMedia", {
+  writable: true,
+  configurable: true,
+  value: (query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  }),
+});
+
+async function flush() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+/** Drops these files on the panel's composer, as the browser would. */
+function dropFiles(view: HTMLDivElement, files: File[]): void {
+  const drop = new Event("drop", { bubbles: true }) as Event & {
+    dataTransfer?: unknown;
+  };
+  Object.defineProperty(drop, "dataTransfer", {
+    value: { files, types: ["Files"] },
+  });
+  act(() => {
+    view.querySelector("textarea")?.dispatchEvent(drop);
+  });
+}
+
+function buttonByLabel(view: HTMLDivElement, label: string): HTMLElement | null {
+  return view.querySelector(`[aria-label="${label}"]`) as HTMLElement | null;
+}
+
+function imageFile(name: string): File {
+  return new File([new Uint8Array([1, 2, 3])], name, { type: "image/png" });
+}
+
+// Seam under test: the assistant panel a GM actually uses. Ticket #413's
+// attach path had no test here — only the shared thread's own — and this
+// file drives a whole drop and send through the panel, which is where the
+// images and the conversation they belong to meet (#990).
+describe("GM assistant panel images", () => {
+  let root: Root | undefined;
+  let container: HTMLDivElement | undefined;
+  let created = 0;
+
+  beforeEach(() => {
+    created = 0;
+    vi.mocked(fetchAssistantContextSize).mockResolvedValue({
+      items: [],
+      totalChars: 0,
+      totalTokens: 0,
+      instructionChars: 0,
+      instructionTokens: 0,
+      unavailable: [],
+    } as AssistantContextSize);
+    vi.mocked(fetchAssistantModels).mockResolvedValue({
+      endpointHost: "llm.example:8443",
+      models: [
+        { id: "chat-model", contextTokens: 4096 },
+        { id: "vision-model", contextTokens: 8192, supportsImages: true },
+      ],
+    });
+    vi.mocked(fetchAssistantSettings).mockResolvedValue({
+      model: "chat-model",
+      context: emptyAssistantContextChoice(),
+      approvalMode: "explicit",
+      visionModel: "vision-model",
+      updatedAt: "2026-12-27T00:00:00Z",
+    });
+    vi.mocked(listenToConversations).mockImplementation(
+      (_campaignId, handlers) => {
+        handlers.onConversations([]);
+        handlers.onLoaded();
+        return () => {};
+      }
+    );
+    vi.mocked(listenToMessages).mockImplementation(
+      (_conversationId, handlers) => {
+        handlers.onMessages([]);
+        handlers.onLoaded();
+        return () => {};
+      }
+    );
+    // A fresh id per call, so two conversations where there should be one
+    // shows up as two ids rather than passing by coincidence.
+    vi.mocked(createConversation).mockImplementation(async () => {
+      created += 1;
+      return `conversation-${created}`;
+    });
+    vi.mocked(uploadAssistantImage).mockImplementation(
+      async (uid, conversationId, file) =>
+        `${uid}/${conversationId}/${file.name}`
+    );
+    vi.mocked(streamAssistantChat).mockResolvedValue({
+      text: "",
+      aborted: false,
+    });
+    (
+      globalThis.URL as unknown as { createObjectURL: () => string }
+    ).createObjectURL = () => "blob:preview";
+    (
+      globalThis.URL as unknown as { revokeObjectURL: () => void }
+    ).revokeObjectURL = () => {};
+  });
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+    vi.clearAllMocks();
+  });
+
+  async function render() {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <GMAssistantPanel campaignId="campaign-1" onClose={() => {}} />
+        </ThemeProvider>
+      );
+    });
+    await flush();
+    return container as HTMLDivElement;
+  }
+
+  it("attaches every image of one drop to one new conversation, in order, and sends them together", async () => {
+    const view = await render();
+
+    dropFiles(view, [imageFile("a.png"), imageFile("b.png")]);
+    await flush();
+
+    // One conversation for the whole drop, however many images land at once.
+    expect(vi.mocked(createConversation)).toHaveBeenCalledTimes(1);
+    // Both uploads went to that conversation, in the order dropped.
+    expect(vi.mocked(uploadAssistantImage).mock.calls).toEqual([
+      ["gm-1", "conversation-1", expect.objectContaining({ name: "a.png" })],
+      ["gm-1", "conversation-1", expect.objectContaining({ name: "b.png" })],
+    ]);
+    expect(view.querySelectorAll("img[alt]").length).toBe(2);
+
+    // The send carries both paths, in the same order, in that conversation.
+    act(() => {
+      buttonByLabel(view, "Send to assistant")?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(vi.mocked(streamAssistantChat)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(streamAssistantChat).mock.calls[0][0]).toMatchObject({
+      conversationId: "conversation-1",
+      imagePaths: [
+        "gm-1/conversation-1/a.png",
+        "gm-1/conversation-1/b.png",
+      ],
+    });
+  });
+});

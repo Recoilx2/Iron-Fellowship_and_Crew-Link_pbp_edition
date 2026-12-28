@@ -2,7 +2,10 @@ export {
   ConversationThread,
   type ConversationThreadMessage,
   type ConversationThreadOption,
+  type ConversationThreadProposalCards,
 } from "./ConversationThread";
+export { ProposalCardSwitch } from "./ProposalCardSwitch";
+export { NPCProposalCard } from "./NPCProposalCard";
 export { ConversationModelPicker } from "./ConversationModelPicker";
 export {
   useConversationStream,

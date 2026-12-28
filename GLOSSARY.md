@@ -105,7 +105,7 @@ _Avoid_: Curse oracle
 ### GM tools
 
 **GM assistant**:
-An AI helper open only to GMs, shown as a pop-out sidebar. It reads campaign material the GM chooses, talks things through with the GM, and drafts text; it never posts or changes anything by itself.
+An AI helper open only to GMs, shown as a pop-out sidebar. It looks up the campaign's world, playset, ruleset and recent posts itself, talks things through with the GM, and proposes new or edited NPCs, locations, lore and notes as cards the GM applies or dismisses — or, with auto-apply on, saves them straight away — and drafts posts that only ever reach the GM's composer. It never posts by itself, and the GM's own access rules decide what it may write.
 _Avoid_: AI GM, bot, narrator
 
 **Campaign outline**:
