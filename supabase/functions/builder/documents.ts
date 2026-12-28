@@ -134,11 +134,6 @@ export function sniffImageMimeType(bytes: Uint8Array): string | null {
 export const MAX_TICKED_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_TICKED_IMAGES_TOTAL_BYTES = 25 * 1024 * 1024;
 
-/** The folder segment a playset's builder documents sit under (#359). */
-export function playsetDocumentFolder(playsetId: string): string {
-  return `playset-${playsetId}`;
-}
-
 /**
  * The file names of the images uploaded to one playset's builder
  * folder (#383), or null when the listing cannot be read as the
