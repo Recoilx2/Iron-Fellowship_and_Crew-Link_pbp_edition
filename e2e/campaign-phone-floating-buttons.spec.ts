@@ -60,8 +60,12 @@ test.describe("campaign phone floating buttons", () => {
       page.getByRole("heading", { name: campaignName })
     ).toBeVisible();
 
-    const moves = page.getByRole("button", { name: "Moves", exact: true });
-    const oracles = page.getByRole("button", {
+    // Scoped to #main-content, where PageContent renders the FABs:
+    // the sidebar's tab panel carries its own Oracles button, so an
+    // unscoped Oracles locator resolves to two elements.
+    const main = page.locator("#main-content");
+    const moves = main.getByRole("button", { name: "Moves", exact: true });
+    const oracles = main.getByRole("button", {
       name: "Oracles",
       exact: true,
     });
