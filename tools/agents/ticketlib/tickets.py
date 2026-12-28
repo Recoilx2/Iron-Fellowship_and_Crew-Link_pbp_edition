@@ -269,7 +269,7 @@ def new_clashes(ctx, n: int, body: str, new: str) -> list:
     if not parent:
         return []
     mine = {i["number"]: i["body"] for i in spec_children({"number": parent}, ctx.r.json(
-        ["gh", "issue", "list", "--state", "open", "--limit", "300", "--json", "number,body,labels"]) or [])}
+        ["gh", "issue", "list", "--state", "open", "--limit", "1000", "--json", "number,body,labels"]) or [])}
     before = {(a, b) for a, b, _ in touch_clashes({**mine, n: body})}
     return [c for c in touch_clashes({**mine, n: new}) if c[:2] not in before]
 
