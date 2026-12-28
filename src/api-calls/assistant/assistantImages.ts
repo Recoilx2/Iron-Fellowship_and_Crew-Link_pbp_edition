@@ -5,6 +5,9 @@ import {
   validateChatImageFile,
 } from "api-calls/chat/chatImageLimits";
 import { shrinkImageFile } from "api-calls/storage/shrinkImage";
+// One source for the bucket the server reads these images back from for the
+// vision model (#414), so the two sides cannot name different buckets.
+import { ASSISTANT_IMAGES_BUCKET } from "../../../supabase/functions/gm-assistant/protocol";
 
 /**
  * Images the GM drops into the assistant conversation (spec #251, ticket
@@ -23,7 +26,9 @@ import { shrinkImageFile } from "api-calls/storage/shrinkImage";
  * survive.
  */
 
-export const ASSISTANT_IMAGES_BUCKET = "assistant-images";
+// The bucket's name is the wire protocol's (#414): the server reads these
+// images back from exactly this bucket, so it is named once, there.
+export { ASSISTANT_IMAGES_BUCKET };
 
 /**
  * Images reload on this cadence (minutes): the bytes are fetched with the

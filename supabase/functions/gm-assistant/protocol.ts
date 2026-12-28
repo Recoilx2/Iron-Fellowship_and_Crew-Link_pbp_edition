@@ -67,6 +67,16 @@ export type AssistantRequestMode = "chat" | "outline-revision";
 // -- Images ------------------------------------------------------------------
 
 /**
+ * The private bucket a dropped image lands in (#413), one folder per owning
+ * GM and conversation: `<uid>/<conversationId>/<filename>`. Its rules let an
+ * image read and write exactly when its first folder is the caller and its
+ * second is a conversation the caller owns, and the server reads an image
+ * with the caller's own JWT so those rules stay the gate (#414). Shared
+ * here because both sides name the bucket.
+ */
+export const ASSISTANT_IMAGES_BUCKET = "assistant-images";
+
+/**
  * How many images one message may carry (#413). Each lands in the private
  * `assistant-images` bucket under the GM's own folder, and the message
  * carries their paths; a message may be images only, with no text.
@@ -74,10 +84,18 @@ export type AssistantRequestMode = "chat" | "outline-revision";
 export const GM_ASSISTANT_MAX_MESSAGE_IMAGES = 8;
 
 /**
- * What an image-only message reads as to the model (#413). The images
- * themselves reach a vision model in a later ticket (#414); until then the
- * turn still has to say something, because a model is never sent a blank
- * user turn.
+ * What the GM is told when a message carries images and no model is set up
+ * to see them (#414): the same words the panel shows for the server's
+ * `VISION_MODEL_REQUIRED` code, and the words the server refuses with, so
+ * the browser and the function cannot drift.
+ */
+export const GM_ASSISTANT_PICK_VISION_MODEL_MESSAGE =
+  "Pick a vision model in the assistant options, then send the image again.";
+
+/**
+ * What an image-only message reads as to the model (#413). A model is never
+ * sent a blank user turn, so the image parts travel beside this line
+ * (#414).
  */
 export function imageOnlyMessageNote(imageCount: number): string {
   return imageCount === 1

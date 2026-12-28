@@ -8,12 +8,15 @@
  *
  * Security: every read and write carries the caller's JWT; the API key is
  * only ever sent upstream; errors carry only a generic message plus a
- * correlation ID.
+ * correlation ID. Images the GM dropped are read back with their own JWT
+ * and go to the vision model they picked, never to a model the server does
+ * not mark as taking images (#414).
  */
 import {
   GM_ASSISTANT_CHAT_PATH,
   GM_ASSISTANT_MAX_MODEL_CALLS,
   GM_ASSISTANT_MAX_MESSAGE_IMAGES,
+  GM_ASSISTANT_PICK_VISION_MODEL_MESSAGE,
   GM_ASSISTANT_STOPPED_AFTER_STEPS_MESSAGE,
   OUTLINE_PROPOSAL_BEGIN,
   OUTLINE_PROPOSAL_END,
@@ -37,6 +40,10 @@ import { postgrest } from "../_shared/ai/postgrest.ts";
 import {
   fetchUpstreamChatCompletion,
   fetchUpstreamModels,
+  modelAllowed,
+  modelTakesImages,
+  modelTakesTools,
+  type UpstreamChatContentPart,
   type UpstreamChatMessage,
 } from "../_shared/ai/upstream.ts";
 import { sseChunk, sseEvent } from "../_shared/ai/streaming.ts";
@@ -61,6 +68,7 @@ import {
   type BuiltAssistantContext,
 } from "./context.ts";
 import type { GmAssistantHandlerOptions } from "./handlerOptions.ts";
+import { loadMessageImageDataUrls } from "./messageImages.ts";
 
 const DEFAULT_HEARTBEAT_MS = 3000;
 
@@ -112,8 +120,10 @@ async function readHistory(
   for (const row of [...rows].reverse()) {
     if (row.role !== "user" && row.role !== "assistant") continue;
     const content = typeof row.content === "string" ? row.content : "";
-    // An image-only turn says nothing in its text (#413): it reads as the
-    // note until the vision ticket sends the images themselves (#414).
+    // An image-only turn says nothing in its text (#413). Only the message
+    // being sent now carries its images to the model (#414); an earlier
+    // turn stands in as this note, so the model knows pictures came before
+    // without every image of the conversation being re-sent each turn.
     const imageCount = Array.isArray(row.image_paths)
       ? row.image_paths.length
       : 0;
@@ -141,6 +151,31 @@ async function readSavedModel(
   );
   if (status !== 200 || rows.length === 0) return null;
   const model = (rows[0] as { model?: unknown }).model;
+  return typeof model === "string" && model.trim() ? model.trim() : null;
+}
+
+/**
+ * The model the GM picked for images (#411's options screen, #414), read
+ * with the caller's own JWT from their own settings row: null when they
+ * have picked none, which reads as "ask them to pick one" rather than as a
+ * failure. This only reads the row; whether the model may be used at all
+ * (allowed, and marked as taking images) is the chat path's check.
+ */
+async function readSavedVisionModel(
+  env: GmAssistantEnv,
+  callerToken: string,
+  userId: string,
+  campaignId: string,
+  fetchImpl: UpstreamFetch,
+): Promise<string | null> {
+  const { status, rows } = await postgrest(
+    env,
+    callerToken,
+    `assistant_settings?campaign_id=eq.${encodeURIComponent(campaignId)}&gm_id=eq.${encodeURIComponent(userId)}&select=vision_model`,
+    fetchImpl,
+  );
+  if (status !== 200 || rows.length === 0) return null;
+  const model = (rows[0] as { vision_model?: unknown }).vision_model;
   return typeof model === "string" && model.trim() ? model.trim() : null;
 }
 
@@ -303,29 +338,82 @@ export async function handleChat(
     const ref = mintReference();
     return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The assistant request failed.", ref, "history read failed");
   }
-  const savedModel = await readSavedModel(
-    env,
-    callerToken,
-    caller.sub,
-    conversation.campaignId,
-    fetchImpl,
-  );
-  const modelsResult = await fetchUpstreamModels(env, fetchImpl);
-  if (!modelsResult.ok) {
-    const ref = mintReference();
-    return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The assistant request failed.", ref, modelsResult.detail);
+  // A message carrying images goes to the model the GM picked for images
+  // (#414), and only a model the server config marks as taking images may
+  // receive them. Without one — none picked, a row naming a model the
+  // config does not mark, or no marked model at all — the GM is asked to
+  // pick one in the options screen, and nothing is sent upstream and
+  // nothing is saved, so the images they dropped are still there to send
+  // once they have.
+  const carriesImages = chat.imagePaths.length > 0;
+  const visionModel = carriesImages
+    ? await readSavedVisionModel(
+        env,
+        callerToken,
+        caller.sub,
+        conversation.campaignId,
+        fetchImpl,
+      )
+    : null;
+  if (
+    carriesImages &&
+    (!visionModel ||
+      !modelAllowed(env, visionModel) ||
+      !modelTakesImages(env, visionModel))
+  ) {
+    return errorResponse(
+      req,
+      env,
+      400,
+      "VISION_MODEL_REQUIRED",
+      GM_ASSISTANT_PICK_VISION_MODEL_MESSAGE,
+      mintReference(),
+    );
   }
-  const available = modelsResult.models;
-  const chosen =
-    (savedModel && available.some((model) => model.id === savedModel)
-      ? savedModel
-      : null) ?? available[0]?.id;
-  if (!chosen) {
+  // The images themselves, read from private storage with the caller's own
+  // JWT before anything is saved: a set that cannot be read whole fails the
+  // turn rather than reaching the model half-seen.
+  const imageDataUrls = carriesImages
+    ? await loadMessageImageDataUrls(
+        { env, callerToken, fetchImpl, signal: req.signal },
+        chat.imagePaths,
+      )
+    : [];
+  if (!imageDataUrls) {
     const ref = mintReference();
-    return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The assistant request failed.", ref, "no usable model");
+    return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The assistant request failed.", ref, "image read failed");
   }
-  // `chosen` comes from `available`, so this find always hits.
-  const chosenModel = available.find((model) => model.id === chosen);
+  // Which model answers this turn, and whether it takes tools. An image
+  // turn's model and its marks come from the config, so the turn needs no
+  // model list of its own; a text turn picks the GM's saved chat model from
+  // the endpoint's allowed list, as before.
+  let chosen: string;
+  if (visionModel) {
+    chosen = visionModel;
+  } else {
+    const savedModel = await readSavedModel(
+      env,
+      callerToken,
+      caller.sub,
+      conversation.campaignId,
+      fetchImpl,
+    );
+    const modelsResult = await fetchUpstreamModels(env, fetchImpl);
+    if (!modelsResult.ok) {
+      const ref = mintReference();
+      return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The assistant request failed.", ref, modelsResult.detail);
+    }
+    const available = modelsResult.models;
+    chosen =
+      (savedModel && available.some((model) => model.id === savedModel)
+        ? savedModel
+        : null) ?? available[0]?.id ?? "";
+    if (!chosen) {
+      const ref = mintReference();
+      return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The assistant request failed.", ref, "no usable model");
+    }
+  }
+  const chosenTakesTools = modelTakesTools(env, chosen);
   const userSaved = await saveMessage(
     env,
     callerToken,
@@ -364,6 +452,24 @@ export async function handleChat(
     conversation.campaignId,
     fetchImpl,
   );
+  // The GM's own turn: their words, or the note that they sent images, and
+  // — when the message carries images — those images as image parts (#414),
+  // the same OpenAI-compatible shape the builder's ticked images use
+  // (#382). An image-only turn is never blank, so the note rides beside
+  // them.
+  const userParts: UpstreamChatContentPart[] =
+    imageDataUrls.length > 0
+      ? [
+          {
+            type: "text",
+            text: chat.message || imageOnlyMessageNote(chat.imagePaths.length),
+          },
+          ...imageDataUrls.map((url) => ({
+            type: "image_url" as const,
+            image_url: { url },
+          })),
+        ]
+      : [];
   const outgoing: UpstreamChatMessage[] = [
     { role: "system", content: systemPrompt(rulesetName) },
     ...(built.text
@@ -375,7 +481,10 @@ export async function handleChat(
     ...history.map((turn) => ({ role: turn.role, content: turn.content })),
     {
       role: "user",
-      content: chat.message || imageOnlyMessageNote(chat.imagePaths.length),
+      content:
+        userParts.length > 0
+          ? userParts
+          : chat.message || imageOnlyMessageNote(chat.imagePaths.length),
     },
   ];
 
@@ -387,9 +496,11 @@ export async function handleChat(
   // does not mark as taking tools (#410) is offered none either: the
   // turn falls back to v1 — the pinned context above is sent as
   // before, and the client shows the notice that this model can't
-  // look things up or propose changes.
+  // look things up or propose changes. An image turn's model is marked
+  // the same way (#414), so a vision model gets the same tools when the
+  // config marks it for them.
   const offeredTools =
-    chat.mode === "chat" && (chosenModel?.supportsTools ?? true)
+    chat.mode === "chat" && chosenTakesTools
       ? [...gmReadToolDefinitions(), PROPOSE_CAMPAIGN_ITEM_TOOL, DRAFT_CHANNEL_POST_TOOL]
       : [];
   const upstreamAbort = new AbortController();

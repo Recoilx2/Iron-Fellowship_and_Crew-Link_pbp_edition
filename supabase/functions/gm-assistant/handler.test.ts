@@ -63,6 +63,8 @@ interface FakeOptions {
   conversation?: { id: string; campaignId: string } | null;
   history?: Array<{ role: string; content: string }>;
   savedModel?: string | null;
+  /** The model the GM picked for images (#414), null when none. */
+  visionModel?: string | null;
   models?: Array<Record<string, unknown>>;
   modelsStatus?: number;
   chatStatus?: number;
@@ -181,10 +183,24 @@ function makeFake(options: FakeOptions = {}): {
         return Response.json([{ id: "new-message-id" }], { status: 201 });
       }
       if (url.includes("assistant_settings")) {
-        if (options.savedModel) return Response.json([{ model: options.savedModel }]);
+        // One row per GM: whichever columns the read asked for, the fake
+        // answers with both, so a read selecting only `model` or only
+        // `vision_model` (#414) still gets its value.
+        if (options.savedModel || options.visionModel) {
+          return Response.json([
+            { model: options.savedModel ?? null, vision_model: options.visionModel ?? null },
+          ]);
+        }
         return Response.json([]);
       }
       return Response.json([]);
+    }
+    // A stored assistant image read back for the vision model (#414).
+    if (url.includes("/storage/v1/object/assistant-images/")) {
+      return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), {
+        status: 200,
+        headers: { "Content-Type": "image/png" },
+      });
     }
     if (url.endsWith("/models")) {
       const status = options.modelsStatus ?? 200;
@@ -1443,9 +1459,21 @@ describe("gm assistant image messages", () => {
       .filter((body) => body.role === "user");
   }
 
+  /**
+   * An env with one model marked as taking images, and the fake's settings
+   * naming it (#414): an image message only reaches a model the server
+   * marks, so these cases configure one.
+   */
+  function imageEnv(): GmAssistantEnv {
+    return baseEnv({
+      imageModels: "test-chat-model",
+      toolModels: "",
+    });
+  }
+
   it("saves an image-only message with its images", async () => {
-    const { fetchImpl, calls } = makeFake();
-    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const { fetchImpl, calls } = makeFake({ visionModel: "test-chat-model" });
+    const handle = createGmAssistantHandler(imageEnv(), fetchImpl);
     const res = await handle(
       postChat({ conversationId: CONVERSATION_ID, message: "", imagePaths: [imagePath] }),
     );
@@ -1460,20 +1488,31 @@ describe("gm assistant image messages", () => {
       image_paths: [imagePath],
     });
 
-    // The model is never sent a blank user turn: an image-only message
-    // reads as a note until the vision ticket sends the images themselves
-    // (#414).
+    // The model is never sent a blank user turn: the note that the GM sent
+    // images rides beside the images themselves (#414).
     const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
     const outgoing = (
-      upstream?.body as { messages: Array<{ role: string; content: string }> }
+      upstream?.body as {
+        messages: Array<{
+          role: string;
+          content: string | Array<{ type: string; text?: string }>;
+        }>;
+      }
     ).messages;
-    expect(outgoing.at(-1)).toMatchObject({ role: "user" });
-    expect(outgoing.at(-1)?.content.trim().length).toBeGreaterThan(0);
+    const last = outgoing.at(-1);
+    expect(last?.role).toBe("user");
+    const text = Array.isArray(last?.content)
+      ? last.content
+          .filter((part) => part.type === "text")
+          .map((part) => part.text ?? "")
+          .join("")
+      : (last?.content ?? "");
+    expect(text.trim().length).toBeGreaterThan(0);
   });
 
   it("keeps the images beside the text when a message has both", async () => {
-    const { fetchImpl, calls } = makeFake();
-    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const { fetchImpl, calls } = makeFake({ visionModel: "test-chat-model" });
+    const handle = createGmAssistantHandler(imageEnv(), fetchImpl);
     const res = await handle(
       postChat({
         conversationId: CONVERSATION_ID,

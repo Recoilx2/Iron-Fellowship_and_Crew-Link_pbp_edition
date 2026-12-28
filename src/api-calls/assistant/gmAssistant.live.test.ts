@@ -30,6 +30,7 @@ import { CampaignType } from "api-calls/campaign/_campaign.type";
 import { ASSISTANT_MESSAGES_TABLE } from "api-calls/assistant/_getRef";
 import { createConversation } from "api-calls/assistant/createConversation";
 import { saveAssistantSettings } from "api-calls/assistant/assistantSettings";
+import { uploadAssistantImage } from "api-calls/assistant/assistantImages";
 import { approximateTokensForChars } from "api-calls/assistant/gmAssistantClient";
 import { createWorld } from "api-calls/world/createWorld";
 import { createLore } from "api-calls/world/lore/createLore";
@@ -83,6 +84,13 @@ async function signInAs(person: LivePerson): Promise<void> {
 
 async function signOut(): Promise<void> {
   await getSupabaseClient().auth.signOut();
+}
+
+/** A real (if tiny) PNG to upload for the vision-model case (#414). */
+function png(name = "map.png"): File {
+  return new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], name, {
+    type: "image/png",
+  });
 }
 
 describe.skipIf(!config)("gm assistant server function", () => {
@@ -243,6 +251,83 @@ describe.skipIf(!config)("gm assistant server function", () => {
       role: "user",
       content: "What happens next?",
     });
+  });
+
+  it("sends an image message to the GM's chosen vision model, and asks for one when none is set", { timeout: 180000 }, async () => {
+    // Live proof of the settings read this adds (#414): the deployed
+    // function reads `vision_model` off the GM's own row through PostgREST
+    // with the caller's JWT, routes the turn to that model, and refuses with
+    // nothing sent upstream once the pick is cleared.
+    await ensureConfigured();
+    const { gm, campaignId } = await setUpCampaign();
+    await signInAs(gm);
+    const conversationId = await createConversation({ campaignId, title: "Map talk" });
+    const imagePath = await uploadAssistantImage(gm.userId, conversationId, png());
+    await saveAssistantSettings({
+      campaignId,
+      model: null,
+      context: {
+        includeOutline: false,
+        lore: [],
+        npcs: [],
+        locations: [],
+        notes: [],
+        channels: [],
+      },
+      approvalMode: "explicit",
+      visionModel: FAKE_OTHER_MODEL,
+    });
+    await signOut();
+    const token = await personToken(gm);
+
+    const chatsBefore = fake?.receivedChats.length ?? 0;
+    const chat = await call("/gm-assistant/chat", {
+      token,
+      body: { conversationId, message: "What is on this map?", imagePaths: [imagePath] },
+    });
+    expect(chat.status).toBe(200);
+    // The fake answers a request carrying an image by saying it can see it.
+    expect(sseContents(chat.text)).toEqual(["I can see the image you sent."]);
+
+    const received = fake?.receivedChats.at(-1);
+    expect(received?.authorization).toBe(`Bearer ${TEST_API_KEY}`);
+    const body = received?.body as {
+      model?: string;
+      messages?: Array<{ role: string; content: string | Array<{ type: string; image_url?: { url: string } }> }>;
+    };
+    // The model the GM picked for images, not the chat model.
+    expect(body.model).toBe(FAKE_OTHER_MODEL);
+    const lastContent = body.messages?.at(-1)?.content;
+    const parts = Array.isArray(lastContent) ? lastContent : [];
+    const images = parts.filter((part) => part.type === "image_url");
+    expect(images).toHaveLength(1);
+    expect(images[0].image_url?.url).toMatch(/^data:image\/png;base64,/);
+
+    // Clearing the pick asks the GM to choose one, and sends nothing.
+    await signInAs(gm);
+    await saveAssistantSettings({
+      campaignId,
+      model: null,
+      context: {
+        includeOutline: false,
+        lore: [],
+        npcs: [],
+        locations: [],
+        notes: [],
+        channels: [],
+      },
+      approvalMode: "explicit",
+      visionModel: null,
+    });
+    await signOut();
+
+    const refused = await call("/gm-assistant/chat", {
+      token,
+      body: { conversationId, message: "And this one?", imagePaths: [imagePath] },
+    });
+    expect(refused.status).toBe(400);
+    expect(JSON.parse(refused.text)).toMatchObject({ code: "VISION_MODEL_REQUIRED" });
+    expect(fake?.receivedChats.length).toBe(chatsBefore + 1);
   });
 
   it("names the campaign's ruleset with no site-wide system setting", { timeout: 180000 }, async () => {
