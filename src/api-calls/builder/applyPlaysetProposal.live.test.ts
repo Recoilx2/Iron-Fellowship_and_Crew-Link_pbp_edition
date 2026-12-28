@@ -718,4 +718,102 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
     ]);
     expect(await readProposalState(introductionMessageId)).toBe("applied");
   });
+
+  it("an applied NPC starts hidden and writes its rank, and an NPC proposal with an unknown rank is refused writing nothing (#725)", { timeout: 120000 }, async () => {
+    const { creator } = await setUpPeople();
+    const playsetId = await insertPlaysetAs(
+      creator,
+      "Proposal Playset",
+      playsetIds
+    );
+
+    const rankedItem = { ...npcItem, rank: "formidable" as const };
+    const rankedMessageId = await insertProposal(
+      creator,
+      playsetId,
+      rankedItem
+    );
+    await signSingletonInAs(creator);
+    const result = await applyPlaysetProposal({
+      proposalMessageId: rankedMessageId,
+      item: rankedItem,
+    });
+    expect(result.itemKind).toBe("npc");
+    expect(
+      await readAsAdmin(cfg, "playset_npcs", "id", result.itemId)
+    ).toEqual([
+      expect.objectContaining({
+        id: result.itemId,
+        playset_id: playsetId,
+        name: "Miri Tidewalker",
+        rank: "formidable",
+        shared_with_players: false,
+      }),
+    ]);
+    expect(await readProposalState(rankedMessageId)).toBe("applied");
+
+    const invalidItem = {
+      ...npcItem,
+      name: "Bad Rank",
+      rank: "legendary" as never,
+    };
+    const invalidMessageId = await insertProposal(
+      creator,
+      playsetId,
+      invalidItem
+    );
+    await expectRefusal(
+      creator,
+      { proposalMessageId: invalidMessageId, item: invalidItem },
+      /rank/i
+    );
+    expect(
+      await readAsAdmin(cfg, "playset_npcs", "playset_id", playsetId)
+    ).toHaveLength(1);
+    expect(await readProposalState(invalidMessageId)).toBe("pending");
+  });
+
+  it("a new adventure item row inserted without a sharing value starts hidden, and one inserted shared stays shared (#725)", { timeout: 120000 }, async () => {
+    const { creator } = await setUpPeople();
+    const playsetId = await insertPlaysetAs(
+      creator,
+      "Proposal Playset",
+      playsetIds
+    );
+
+    const insertRow = async (
+      table: string,
+      row: Record<string, unknown>
+    ): Promise<string> => {
+      const { data, error } = await creator.client
+        .from(table)
+        .insert({ playset_id: playsetId, ...row })
+        .select("id")
+        .single();
+      if (error) throw error;
+      return data.id as string;
+    };
+
+    for (const [table, name] of [
+      ["playset_npcs", "Hidden NPC"],
+      ["playset_locations", "Hidden Location"],
+      ["playset_lore", "Hidden Lore"],
+      ["playset_random_tables", "Hidden Table"],
+    ] as const) {
+      const id = await insertRow(table, { name });
+      expect(await readAsAdmin(cfg, table, "id", id)).toEqual([
+        expect.objectContaining({ id, shared_with_players: false }),
+      ]);
+    }
+
+    const sharedId = await insertRow("playset_npcs", {
+      name: "Shared NPC",
+      shared_with_players: true,
+    });
+    expect(
+      await readAsAdmin(cfg, "playset_npcs", "id", sharedId)
+    ).toEqual([
+      expect.objectContaining({ id: sharedId, shared_with_players: true }),
+    ]);
+  });
 });
