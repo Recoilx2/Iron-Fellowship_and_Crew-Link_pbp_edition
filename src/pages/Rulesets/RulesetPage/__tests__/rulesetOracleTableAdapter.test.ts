@@ -12,6 +12,7 @@ import {
   makeRulesetOracleTableSaveCallback,
   rulesetOracleTableAddChange,
   rulesetOracleTableEditChange,
+  rulesetOracleTableRemoveChange,
   rulesetOracleTableToDraft,
 } from "../rulesetOracleTableAdapter";
 import type { OracleTableFormDraft } from "pages/Homebrew/HomebrewEditorPage/OracleSection/Sections/OracleTablesSection/OracleTableFormTypes";
@@ -259,6 +260,54 @@ describe("adding an oracle table by hand", () => {
     expect(built).toEqual({
       refused: expect.stringContaining("Gap in ranges"),
     });
+  });
+});
+
+describe("removing an oracle table by hand", () => {
+  it("builds a remove change naming the table and its collection", () => {
+    const data = clone(classic) as unknown as RulesetContent;
+    const built = rulesetOracleTableRemoveChange(
+      data,
+      "oracle_rollable:classic/action_and_theme/action",
+    );
+    if ("refused" in built) throw new Error(built.refused);
+    expect(built.change).toEqual({
+      kind: "oracle-table",
+      operation: "remove",
+      targetId: "oracle_rollable:classic/action_and_theme/action",
+      parentId: "oracle_collection:classic/action_and_theme",
+    });
+  });
+
+  it("keeps a surviving row's unshown fields when a row is added", () => {
+    const data = clone(starforged) as unknown as RulesetContent;
+    const factionType = allTables(data).find(
+      (table) => table._id === "oracle_rollable:starforged/faction/type",
+    );
+    if (!factionType) throw new Error("Faction Type not found in Starforged");
+    const storedRows = factionType.rows as Record<string, unknown>[];
+    const draft = rulesetOracleTableToDraft(factionType as never);
+    const wider: OracleTableFormDraft = {
+      ...draft,
+      dice: "1d110",
+      columnValues: [
+        ...(draft.columnValues as { rollChance: number; result: string; detail?: string }[]),
+        { rollChance: 10, result: "A new row" },
+      ],
+    };
+    const built = rulesetOracleTableEditChange(
+      data,
+      "oracle_rollable:starforged/faction/type",
+      wider,
+    );
+    if ("refused" in built) throw new Error(built.refused);
+    const rows = (built.change.object?.rows ?? []) as Record<string, unknown>[];
+    expect(rows).toHaveLength(storedRows.length + 1);
+    // The first row survives with its stored id, tags and attached rolls.
+    expect(rows[0]._id).toBe(storedRows[0]._id);
+    expect(rows[0].tags).toEqual(storedRows[0].tags);
+    expect(rows[0].oracle_rolls).toEqual(storedRows[0].oracle_rolls);
+    expect(rows[rows.length - 1].text).toBe("A new row");
   });
 });
 

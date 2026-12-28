@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
 import { OracleTableSimpleForm } from "../OracleTableSimpleForm";
+import { OracleTableDialog } from "../OracleTableDialog";
 import type {
   OracleTableFormChoices,
   OracleTableFormDraft,
@@ -191,6 +192,42 @@ describe("OracleTableSimpleForm", () => {
 
     expect(onClose).toHaveBeenCalled();
     expect(onSave).not.toHaveBeenCalled();
+
+    act(() => root.unmount());
+  });
+
+  it("opens on the new draft when an already-mounted dialog is given another table to edit", () => {
+    // The homebrew editor keeps the dialog mounted and swaps the draft:
+    // the form must show the table it was just handed, not the last one.
+    const containerEl = document.createElement("div");
+    document.body.appendChild(containerEl);
+    const root = createRoot(containerEl);
+    const render = (forDraft: OracleTableFormDraft) =>
+      act(() => {
+        root.render(
+          <ThemeProvider theme={theme}>
+            <OracleTableDialog
+              open
+              draft={forDraft}
+              choices={choices}
+              onSave={vi.fn(async () => {})}
+              onClose={vi.fn()}
+            />
+          </ThemeProvider>
+        );
+      });
+    render(draft);
+    const nameOf = () =>
+      (document.querySelector('input[name="name"]') as HTMLInputElement)
+        ?.value;
+    expect(nameOf()).toBe("Weather");
+
+    render({
+      ...draft,
+      name: "Storm",
+      columnValues: [{ rollChance: 100, result: "Rain" }],
+    });
+    expect(nameOf()).toBe("Storm");
 
     act(() => root.unmount());
   });

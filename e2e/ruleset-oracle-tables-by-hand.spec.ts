@@ -266,6 +266,59 @@ test.describe("a ruleset's creator adds, edits and removes oracle tables by hand
     ).toBeVisible();
   });
 
+  test("a campaign open on the ruleset shows the added table without a reload", async ({
+    browser,
+  }) => {
+    const creatorContext = await browser.newContext();
+    const viewerContext = await browser.newContext();
+    const creatorPage = await creatorContext.newPage();
+    const viewerPage = await viewerContext.newPage();
+    try {
+      const rulesetId = await openCopy(creatorPage, "Ironsworn");
+      const campaignId = await playBy(
+        `Live-harbour sessions ${stamp}`,
+        rulesetId,
+      );
+
+      // The campaign stands open in the second browser, without the table.
+      await signInAs(viewerPage, config, gm, campaignUrl(campaignId));
+      await expect(
+        viewerPage.getByRole("heading", {
+          name: `Live-harbour sessions ${stamp}`,
+        }),
+      ).toBeVisible();
+      await viewerPage.getByRole("button", { name: "Oracles", exact: true }).click();
+      const viewerDialog = viewerPage.getByRole("dialog");
+      await expect(viewerDialog).toBeVisible();
+      await viewerDialog.getByPlaceholder("Search oracles").fill(TABLE_NAME);
+      await expect(viewerDialog.getByText(TABLE_NAME)).toHaveCount(0);
+      await viewerPage.keyboard.press("Escape");
+      await expect(viewerDialog).toBeHidden();
+      // A reload would erase this marker; the table must arrive live.
+      await viewerPage.evaluate(() => {
+        (window as unknown as { e2eOraclesByHandMarker?: string }).e2eOraclesByHandMarker =
+          "still-here";
+      });
+
+      await addHarbourRumours(creatorPage);
+
+      await viewerPage.getByRole("button", { name: "Oracles", exact: true }).click();
+      const viewerDialogAfter = viewerPage.getByRole("dialog");
+      await expect(viewerDialogAfter).toBeVisible();
+      await viewerDialogAfter.getByPlaceholder("Search oracles").fill(TABLE_NAME);
+      await expect(viewerDialogAfter.getByText(TABLE_NAME)).toBeVisible();
+      const marker = await viewerPage.evaluate(
+        () =>
+          (window as unknown as { e2eOraclesByHandMarker?: string })
+            .e2eOraclesByHandMarker,
+      );
+      expect(marker).toBe("still-here");
+    } finally {
+      await creatorContext.close();
+      await viewerContext.close();
+    }
+  });
+
   test("removing an oracle table while a campaign plays by the ruleset names the campaign before confirming, and the table is gone afterwards", async ({
     page,
   }) => {

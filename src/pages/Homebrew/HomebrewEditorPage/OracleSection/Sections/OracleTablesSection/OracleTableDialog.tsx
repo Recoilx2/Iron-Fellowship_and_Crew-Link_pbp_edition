@@ -29,7 +29,12 @@ export function OracleTableDialog(props: OracleTableDialogProps) {
   const { open, onClose, title, notice, draft, choices, onSave } = props;
 
   return (
+    // A new draft remounts the form, whose fields are seeded once from
+    // it: the homebrew editor keeps this dialog mounted and only toggles
+    // `open` between tables, so without this an edit would open on the
+    // previous table's (or the blank add form's) fields (#738 review).
     <OracleTableSimpleForm
+      key={JSON.stringify(draft ?? null)}
       open={open}
       title={title}
       notice={notice}

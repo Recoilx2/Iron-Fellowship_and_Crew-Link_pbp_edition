@@ -57,6 +57,7 @@ export function OracleTableSimpleForm(props: OracleTableSimpleFormProps) {
     adding && choices.collections && choices.collections.length > 0
       ? choices.collections
       : undefined;
+  const showDice = choices.dice ?? draft?.dice !== undefined;
 
   const {
     register,
@@ -148,26 +149,28 @@ export function OracleTableSimpleForm(props: OracleTableSimpleFormProps) {
               }),
             }}
           />
-          <TextField
-            disabled={disabled}
-            label={"Dice"}
-            fullWidth
-            error={touchedFields.dice && !!errors.dice}
-            helperText={
-              touchedFields.dice && errors.dice
-                ? errors.dice.message
-                : "The die this table rolls on, like 1d100."
-            }
-            inputProps={{
-              defaultValue: "",
-              ...register("dice", {
-                validate: (value) =>
-                  !value || /^1d\d+$/.test(value.trim())
-                    ? true
-                    : "Dice must look like 1d100.",
-              }),
-            }}
-          />
+          {showDice ? (
+            <TextField
+              disabled={disabled}
+              label={"Dice"}
+              fullWidth
+              error={touchedFields.dice && !!errors.dice}
+              helperText={
+                touchedFields.dice && errors.dice
+                  ? errors.dice.message
+                  : "The die this table rolls on, like 1d100."
+              }
+              inputProps={{
+                defaultValue: "",
+                ...register("dice", {
+                  validate: (value) =>
+                    !value || /^1d\d+$/.test(value.trim())
+                      ? true
+                      : "Dice must look like 1d100.",
+                }),
+              }}
+            />
+          ) : null}
           <Controller
             name="description"
             control={control}

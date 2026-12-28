@@ -202,6 +202,7 @@ export function buildRulesetOracleTableChoices(
   return {
     tables: {},
     collections: listRulesetOracleCollections(content),
+    dice: true,
   };
 }
 
@@ -358,8 +359,25 @@ export function mergeDraftOntoTable(
     return record;
   }
 
+  // The row count changed: rows still standing at each position keep
+  // their stored record (id, tags, attached rolls, a third text column)
+  // with the draft's range and texts laid over it; only rows past the
+  // stored count are built fresh.
   const ranges = draftRanges(draft.columnValues);
   record.rows = draft.columnValues.map((draftRow, index) => {
+    const surviving = storedRows[index];
+    if (surviving) {
+      surviving.roll = { min: ranges[index].low, max: ranges[index].high };
+      surviving.text = draftRow.result;
+      if (draft.showDetails) {
+        surviving.text2 =
+          (draftRow as { detail?: string }).detail ?? surviving.text2 ?? null;
+      } else {
+        delete surviving.text2;
+        delete surviving.text3;
+      }
+      return surviving;
+    }
     const row: TableRecord = {
       _id: addedRowId(tableId, index),
       roll: { min: ranges[index].low, max: ranges[index].high },
@@ -483,25 +501,36 @@ export function rulesetOracleTableEditChange(
   if (!located) {
     return { refused: `oracle table ${tableId} was not found` };
   }
-  // Reworked ranges must cover the die (the range check's words); widths
-  // left as stored keep the stored ranges exactly, gaps and all, as they
-  // stood in the shipped table -- unless the die or the details column
-  // changed with them, which reworks the ranges too.
-  const storedRows = storedRowsOf(cloneTableJson(located.table));
-  const storedDice = String(located.table.dice ?? DEFAULT_DICE);
-  const storedShowDetails =
-    located.table.oracle_type === "table_text2" ||
-    located.table.oracle_type === "table_text3";
-  const rangesReworked =
-    !widthsUnchanged(storedRows, draft) ||
-    (draft.dice !== undefined && draft.dice !== storedDice) ||
-    draft.showDetails !== storedShowDetails;
-  if (rangesReworked) {
-    const problem = rangeProblem({
-      ...draft,
-      dice: draft.dice ?? String(located.table.dice ?? DEFAULT_DICE),
+  const merged = mergeDraftOntoTable(located.table, draft);
+  // The ranges the edit would leave must cover the die exactly once, in
+  // the shared range check's words -- a shipped table with a gap or an
+  // overlap is refused until its ranges are put right, never saved as
+  // it stands. Rows carrying no roll range (a shipped sub-table rolled
+  // from its parent) have no ranges to check and stand as stored.
+  const mergedRows = storedRowsOf(merged);
+  if (
+    mergedRows.length > 0 &&
+    mergedRows.every((row) => storedRoll(row) !== null)
+  ) {
+    const dice = draft.dice ?? String(located.table.dice ?? DEFAULT_DICE);
+    const faces = dieFaces(dice);
+    if (faces === null) {
+      return { refused: `Dice ${dice} is not a single die like 1d100.` };
+    }
+    const checked = checkRanges({
+      dieSize: faces,
+      rows: mergedRows.map((row) => {
+        const roll = storedRoll(row) as { min: number; max: number };
+        return {
+          low: roll.min,
+          high: roll.max,
+          result: typeof row.text === "string" ? row.text : "",
+        };
+      }),
     });
-    if (problem) return { refused: problem };
+    if ("problem" in checked) {
+      return { refused: checked.problem };
+    }
   }
   return {
     change: {
@@ -509,7 +538,7 @@ export function rulesetOracleTableEditChange(
       operation: "edit",
       targetId: tableId,
       parentId: located.collectionId,
-      object: mergeDraftOntoTable(located.table, draft),
+      object: merged,
     },
   };
 }

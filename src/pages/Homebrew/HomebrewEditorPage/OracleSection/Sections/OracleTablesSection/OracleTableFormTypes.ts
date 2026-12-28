@@ -42,4 +42,10 @@ export interface OracleTableFormChoices {
    * adding; absent or empty shows no collection picker.
    */
   collections?: { id: string; label: string }[];
+  /**
+   * Whether the form shows the dice field (#738): a ruleset draft carries
+   * its table's die, where the homebrew editor's stored tables roll on
+   * the form's longstanding d100 and never showed one.
+   */
+  dice?: boolean;
 }
