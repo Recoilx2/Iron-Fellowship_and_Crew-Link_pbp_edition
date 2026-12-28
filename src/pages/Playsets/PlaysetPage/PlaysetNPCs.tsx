@@ -47,7 +47,7 @@ export function PlaysetNPCs(props: { playsetId: string }) {
           <PlaysetItemImages
             playsetId={props.playsetId}
             itemId={view.npc.id}
-            filenames={view.npc.image_filenames ?? []}
+            filenames={view.npc.image_filenames}
             name={view.npc.name}
           />
           <PlaysetItemGMDetails lines={gmDetailLines(PLAYSET_NPC_GM_LABELS, view.gmDetails)} />

@@ -27,7 +27,7 @@ import { Difficulty } from "types/Track.type";
 import { GuideAndPlayerHeader, GuideOnlyHeader } from "../common";
 import {
   imageSizeError,
-  imageSizeRefusalMessage,
+  showImageSizeRefusal,
 } from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { mergeIcons } from "components/shared/GameIcons/mergeIcons";
@@ -197,10 +197,7 @@ export function OpenNPC(props: OpenNPCProps) {
         return;
       }
       uploadNPCImage(npcId, file).catch((uploadError) => {
-        const refusal = imageSizeRefusalMessage(uploadError);
-        if (refusal) {
-          error(refusal);
-        }
+        showImageSizeRefusal(error, uploadError);
       });
     }
   };
