@@ -79,7 +79,7 @@ test.describe("phone floating controls", () => {
     // its normal offset alone, with no bar under it to clear.
     await expect
       .poll(async () => {
-        const box = await fab.boundingBox();
+        const box = await fab.boundingBox(); // eslint-disable-line no-restricted-syntax -- polling read inside expect.poll here, not a one-shot
         return box ? PHONE_VIEWPORT.height - (box.y + box.height) : -1;
       })
       .toBeCloseTo(16, -1);
