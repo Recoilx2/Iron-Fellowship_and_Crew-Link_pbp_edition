@@ -19,7 +19,7 @@ describe("project rules briefing cap", () => {
       join(repoDir, "tools/agents/ticketlib/session.py"),
       "utf8",
     );
-    const capMatch = sessionPy.match(/RULES_CAP\s*=\s*(\d+)/);
+    const capMatch = sessionPy.match(/^RULES_CAP\s*=\s*(\d+)/m);
     assert.ok(
       capMatch,
       "could not find `RULES_CAP = <n>` in tools/agents/ticketlib/session.py; " +
@@ -27,10 +27,12 @@ describe("project rules briefing cap", () => {
     );
     const cap = Number(capMatch[1]);
 
+    // Python's read_text translates CRLF to LF; match it so a CRLF checkout
+    // measures the same length the briefing does.
     const projectMd = readFileSync(
       join(repoDir, "docs/agents/project.md"),
       "utf8",
-    ).replace(/<!--.*?-->/gs, "");
+    ).replace(/\r\n/g, "\n").replace(/<!--.*?-->/gs, "");
     const heading = projectMd.match(/^##\s+Project-specific rules\s*$/m);
     assert.ok(
       heading,
