@@ -207,6 +207,9 @@ export async function fetchAssistantContextSize(
 export async function streamAssistantChat(args: {
   conversationId: string;
   message: string;
+  /** The images attached to this message, as stored paths (#413). A
+   * message may be images only, so the text may be empty beside them. */
+  imagePaths?: readonly string[];
   /** Dedicated outline-revision mode: the server includes the current
    * outline and asks for a marked complete replacement. Defaults to chat. */
   mode?: AssistantRequestMode;
@@ -215,12 +218,21 @@ export async function streamAssistantChat(args: {
   /** Proposal events the server streams after the reply is saved (#407). */
   onEvent?: (event: GmAssistantProposalEvent) => void;
 }) {
-  const { conversationId, message, mode, signal, onChunk, onEvent } = args;
+  const {
+    conversationId,
+    message,
+    imagePaths,
+    mode,
+    signal,
+    onChunk,
+    onEvent,
+  } = args;
   return streamChatCompletion({
     path: CHAT_PATH,
     body: {
       conversationId,
       message,
+      ...(imagePaths && imagePaths.length > 0 ? { imagePaths } : {}),
       ...(mode === "outline-revision" ? { mode } : {}),
     },
     signal,

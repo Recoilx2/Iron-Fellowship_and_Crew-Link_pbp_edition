@@ -7,6 +7,12 @@ import {
   streamAssistantChat,
 } from "api-calls/assistant/gmAssistantClient";
 import {
+  getAssistantImageUrl,
+  removeAssistantImage as removeAssistantImageFile,
+  uploadAssistantImage,
+  validateAssistantImageFile,
+} from "api-calls/assistant/assistantImages";
+import {
   applyAssistantProposal,
   listenToProposals,
   proposalEventToDocument,
@@ -36,6 +42,9 @@ import { useConversationStream } from "components/shared/Conversation/useConvers
 // (ticket #409): one source, so the card's reading and the server's
 // verdict cannot drift. The check is dependency-free on purpose.
 import { checkAssistantPostDraft } from "../../../../../../supabase/functions/shared/assistantProposals";
+// One source for how many images a message may carry (#413): the composer
+// refuses the extras with a message before the server has to.
+import { GM_ASSISTANT_MAX_MESSAGE_IMAGES } from "../../../../../../supabase/functions/gm-assistant/protocol";
 
 /** Groups proposals by the reply that carries them. */
 function groupByMessage(
@@ -67,6 +76,18 @@ function upsertProposal(
 }
 
 /**
+ * One image attached to the next message (#413): its thumbnail while the
+ * upload runs, and the stored path once it lands, which the send carries.
+ */
+interface AssistantPendingImage {
+  key: string;
+  name: string;
+  previewUrl: string;
+  path: string | null;
+  uploading?: boolean;
+}
+
+/**
  * The Chat tab's conversation thread (spec #10, tickets #130-#133): the
  * conversation header with its history menu, the streamed replies with
  * Copy and Send-to-composer, outline-revision previews on marked replies,
@@ -79,8 +100,7 @@ function upsertProposal(
  * a reply to the chat composer), and the shared thread owns the message
  * list, the send and streaming state, Stop, and the failure alert.
  */
-export function ConversationThread(props: {
-  campaignId: string;
+export function ConversationThread(props: {  campaignId: string;
   currentModel: string;
   endpointHost: string | null;
   onTokenEstimate?: (tokens: number) => void;
@@ -126,11 +146,142 @@ export function ConversationThread(props: {
   const [proposalProblems, setProposalProblems] = useState<
     ReadonlyMap<string, string>
   >(new Map());
+  // Images attached to the next message (#413): each uploads to the GM's own
+  // folder of the conversation at attach time, so sending is instant, and a
+  // removed or unsent image is deleted with it.
+  const [pendingImages, setPendingImages] = useState<AssistantPendingImage[]>(
+    []
+  );
+  const [imageError, setImageError] = useState<string | null>(null);
+  const cancelledImageKeys = useRef<Set<string>>(new Set());
+  const pendingImagesRef = useRef<AssistantPendingImage[]>([]);
+  pendingImagesRef.current = pendingImages;
   const { outlineId, text: outlineText } = useOutlineDocument(campaignId);
+
+  useEffect(
+    () => () => {
+      // Closing the panel drops the message the GM never sent, and its
+      // uploads with it (#413).
+      for (const image of pendingImagesRef.current) {
+        URL.revokeObjectURL(image.previewUrl);
+        if (image.path) {
+          removeAssistantImageFile(image.path).catch(() => {});
+        }
+      }
+      pendingImagesRef.current = [];
+    },
+    []
+  );
 
   const openChannelId = useStore((store) => store.chat.openChannelId);
   const setDraft = useStore((store) => store.chat.setDraft);
   const setOpenChannelId = useStore((store) => store.chat.setOpenChannelId);
+  const uid = useStore((store) => store.auth.uid);
+
+  /**
+   * The conversation a message lands in, created and opened when the GM
+   * has not started one: an image attaches to it at once, so the upload's
+   * folder names the conversation it will belong to (#413).
+   */
+  const ensureConversationId = async (): Promise<string> => {
+    if (selectedId) {
+      return selectedId;
+    }
+    const created = await createConversation({ campaignId });
+    setSelectedId(created);
+    return created;
+  };
+
+  /**
+   * Clears the attachments once a message carrying them was sent (#413):
+   * the message owns the stored images now, so only the local previews go,
+   * never the bytes.
+   */
+  const releasePendingImages = (): void => {
+    for (const image of pendingImagesRef.current) {
+      URL.revokeObjectURL(image.previewUrl);
+    }
+    setPendingImages([]);
+  };
+
+  /**
+   * Attaches the dropped or picked files to the next message (#413). Files
+   * outside the chat image types or over its cap are refused with a
+   * message; an accepted image uploads at once into the GM's own folder of
+   * the conversation, and shows its thumbnail meanwhile.
+   */
+  const attachImages = (files: File[]): void => {
+    if (files.length === 0) {
+      return;
+    }
+    setImageError(null);
+    // The server refuses more images than a message may carry, so the
+    // composer refuses them first, with the number named.
+    const room = Math.max(
+      GM_ASSISTANT_MAX_MESSAGE_IMAGES - pendingImagesRef.current.length,
+      0
+    );
+    const accepted = files.slice(0, room);
+    if (accepted.length < files.length) {
+      setImageError(
+        `A message can carry up to ${GM_ASSISTANT_MAX_MESSAGE_IMAGES} images.`
+      );
+    }
+    for (const file of accepted) {
+      const refusal = validateAssistantImageFile(file);
+      if (refusal) {
+        setImageError(refusal);
+        continue;
+      }
+      const key = crypto.randomUUID();
+      const previewUrl = URL.createObjectURL(file);
+      setPendingImages((current) => [
+        ...current,
+        { key, name: file.name, previewUrl, path: null, uploading: true },
+      ]);
+      const settle = (
+        update: (image: AssistantPendingImage) => AssistantPendingImage
+      ): void =>
+        setPendingImages((current) =>
+          current.map((image) => (image.key === key ? update(image) : image))
+        );
+      void (async () => {
+        try {
+          const conversationId = await ensureConversationId();
+          const path = await uploadAssistantImage(uid, conversationId, file);
+          if (cancelledImageKeys.current.has(key)) {
+            cancelledImageKeys.current.delete(key);
+            removeAssistantImageFile(path).catch(() => {});
+            return;
+          }
+          settle((image) => ({ ...image, path, uploading: false }));
+        } catch {
+          cancelledImageKeys.current.delete(key);
+          URL.revokeObjectURL(previewUrl);
+          setPendingImages((current) =>
+            current.filter((image) => image.key !== key)
+          );
+          // Size and type only: never the image's content or its name.
+          setImageError("Could not attach that image. Try again.");
+        }
+      })();
+    }
+  };
+
+  /** Removes an attachment before sending, discarding its upload. */
+  const removeImage = (key: string): void => {
+    const image = pendingImagesRef.current.find((entry) => entry.key === key);
+    if (!image) {
+      return;
+    }
+    if (image.uploading) {
+      cancelledImageKeys.current.add(key);
+    } else if (image.path) {
+      removeAssistantImageFile(image.path).catch(() => {});
+    }
+    URL.revokeObjectURL(image.previewUrl);
+    setPendingImages((current) => current.filter((entry) => entry.key !== key));
+  };
 
   useEffect(
     () =>
@@ -211,10 +362,11 @@ export function ConversationThread(props: {
   const stream = useConversationStream({
     conversationId: selectedId,
     messages,
-    streamReply: ({ conversationId, message, signal, onChunk }) =>
+    streamReply: ({ conversationId, message, imagePaths, signal, onChunk }) =>
       streamAssistantChat({
         conversationId,
         message,
+        imagePaths,
         ...(revisionMode ? { mode: "outline-revision" as const } : {}),
         signal,
         onChunk,
@@ -227,15 +379,21 @@ export function ConversationThread(props: {
           }
         },
       }),
-    ensureConversation: async () => {
-      const created = await createConversation({ campaignId });
-      setSelectedId(created);
-      return created;
-    },
+    ensureConversation: ensureConversationId,
+    // The images the next message carries (#413).
+    attachedImages: () =>
+      pendingImages.flatMap((image) => (image.path ? [image.path] : [])),
     toFailure: toAssistantFailure,
     estimateTokens: approximateTokensForChars,
     onTokenEstimate,
-    onSendSettled: () => setRevisionMode(false),
+    onSendSettled: ({ ok }) => {
+      setRevisionMode(false);
+      // A sent message owns its images; a failed send keeps them, so the
+      // GM can retry with the same pictures.
+      if (ok) {
+        releasePendingImages();
+      }
+    },
   });
 
   const startConversation = async (): Promise<void> => {
@@ -486,6 +644,15 @@ export function ConversationThread(props: {
           ? undefined
           : "This model can't look things up or propose changes."
       }
+      images={{
+        pending: pendingImages,
+        error: imageError,
+        onAttach: attachImages,
+        onRemove: removeImage,
+        onDismissError: () => setImageError(null),
+        attachLabel: "Attach images",
+      }}
+      messageImages={{ loadUrl: getAssistantImageUrl }}
       proposalCards={{
         proposals,
         onApply: activateProposal,

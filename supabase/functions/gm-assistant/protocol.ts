@@ -64,6 +64,27 @@ export function extractOutlineProposal(reply: string): string | null {
 /** What the GM asked for: a normal chat turn or a dedicated outline revision. */
 export type AssistantRequestMode = "chat" | "outline-revision";
 
+// -- Images ------------------------------------------------------------------
+
+/**
+ * How many images one message may carry (#413). Each lands in the private
+ * `assistant-images` bucket under the GM's own folder, and the message
+ * carries their paths; a message may be images only, with no text.
+ */
+export const GM_ASSISTANT_MAX_MESSAGE_IMAGES = 8;
+
+/**
+ * What an image-only message reads as to the model (#413). The images
+ * themselves reach a vision model in a later ticket (#414); until then the
+ * turn still has to say something, because a model is never sent a blank
+ * user turn.
+ */
+export function imageOnlyMessageNote(imageCount: number): string {
+  return imageCount === 1
+    ? "The GM sent an image with no text."
+    : `The GM sent ${imageCount} images with no text.`;
+}
+
 // -- Tool loop ---------------------------------------------------------------
 
 /** Model calls one GM assistant reply may make before it stops (spec #251, #417). */

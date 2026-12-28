@@ -38,7 +38,9 @@ assistant_conversations        one row per GM-started assistant thread
                              (campaign, owning GM, title); only the owning
                              GM reads or writes it while still a GM
 assistant_messages             one row per turn in a conversation (user or
-                             assistant, text, stopped-partway flag, and for
+                             assistant, text, stopped-partway flag, the
+                             images the message carries as image_paths
+                             (#413: a message may be images only), and for
                              an outline proposal its outcome: proposal_state
                              applied/dismissed plus applied_version_id);
                              deleting the conversation removes its messages
@@ -112,6 +114,16 @@ and WebP through `allowed_mime_types`, and the `CHAT_IMAGE_MAX_MB`
 deployment setting through `file_size_limit`, re-applied on every start).
 Signed links stay short-lived on the client (minutes, re-signed when shown, see
 `src/api-calls/chat/chatImages.ts`).
+
+The GM assistant's images live in the private `assistant-images` bucket, one
+folder per owning GM and conversation
+(`assistant-images/<uid>/<conversationId>/<filename>`); an assistant message
+carries its attachments as `image_paths` and may be images only, with no text
+(#413, see `20270124000000_assistant_images.sql`). The rules are the owning
+GM's alone: the first path segment must be the caller and the second a
+conversation they own, so a player or a co-GM of the same campaign reads
+nothing (`src/api-calls/assistant/assistantImages.ts`). The bucket keeps the
+chat image types and the same `CHAT_IMAGE_MAX_MB` cap.
 
 ## Type Links
 

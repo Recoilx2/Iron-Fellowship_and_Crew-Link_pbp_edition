@@ -645,6 +645,7 @@ describe("GMAssistant chat thread", () => {
       stoppedPartway: false,
       proposalState: null,
       appliedVersionId: null,
+      imagePaths: [],
       createdAt: "2026-11-14T00:00:00Z",
     },
     {
@@ -655,6 +656,7 @@ describe("GMAssistant chat thread", () => {
       stoppedPartway: false,
       proposalState: null,
       appliedVersionId: null,
+      imagePaths: [],
       createdAt: "2026-11-14T00:00:01Z",
     },
   ];
@@ -942,6 +944,7 @@ describe("GMAssistant streaming", () => {
       stoppedPartway: false,
       proposalState: null,
       appliedVersionId: null,
+      imagePaths: [],
       createdAt: "2026-11-14T00:00:00Z",
     },
     {
@@ -952,6 +955,7 @@ describe("GMAssistant streaming", () => {
       stoppedPartway: false,
       proposalState: null,
       appliedVersionId: null,
+      imagePaths: [],
       createdAt: "2026-11-14T00:00:01Z",
     },
   ];
@@ -1382,6 +1386,7 @@ describe("GMAssistant outline revisions", () => {
       stoppedPartway: false,
       proposalState: null,
       appliedVersionId: null,
+      imagePaths: [],
       createdAt: "2026-11-14T00:00:00Z",
     },
     {
@@ -1392,6 +1397,7 @@ describe("GMAssistant outline revisions", () => {
       stoppedPartway: false,
       proposalState: null,
       appliedVersionId: null,
+      imagePaths: [],
       createdAt: "2026-11-14T00:00:01Z",
     },
   ];

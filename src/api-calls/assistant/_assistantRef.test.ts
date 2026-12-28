@@ -48,6 +48,7 @@ function messageRow(
     stopped_partway: false,
     proposal_state: null,
     applied_version_id: null,
+    image_paths: [],
     created_at: "2026-11-14T12:00:00.000Z",
     updated_at: "2026-11-14T12:00:00.000Z",
     ...overrides,
@@ -116,7 +117,20 @@ describe("assistant refs", () => {
       stoppedPartway: false,
       proposalState: null,
       appliedVersionId: null,
+      imagePaths: [],
       createdAt: "2026-11-14T12:00:00.000Z",
+    });
+  });
+
+  it("carries the images a message holds, as stored paths (#413)", () => {
+    // A message may be images only, so its text can be empty beside them.
+    const row = messageRow({
+      content: "",
+      image_paths: ["gm-1/conversation-1/map.png"],
+    });
+    expect(messageRowToDocument(row)).toMatchObject({
+      content: "",
+      imagePaths: ["gm-1/conversation-1/map.png"],
     });
   });
 

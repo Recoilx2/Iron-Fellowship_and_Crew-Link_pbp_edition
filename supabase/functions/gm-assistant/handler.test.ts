@@ -1417,3 +1417,110 @@ describe("gm assistant error logging (ticket #170)", () => {
     }
   });
 });
+
+describe("gm assistant image messages", () => {
+  /** An image path in the GM's own folder of this conversation (#413). */
+  const imagePath = `${GM_ID}/${CONVERSATION_ID}/map.png`;
+
+  function postChat(body: unknown): Request {
+    return new Request("http://x/gm-assistant/chat", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${gmToken()}`,
+        "Content-Type": "application/json",
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  }
+
+  function userSavings(calls: RecordedCall[]): Array<Record<string, unknown>> {
+    return restCalls(calls)
+      .filter(
+        (call) =>
+          call.url.includes("assistant_messages") && call.method === "POST",
+      )
+      .map((call) => call.body as Record<string, unknown>)
+      .filter((body) => body.role === "user");
+  }
+
+  it("saves an image-only message with its images", async () => {
+    const { fetchImpl, calls } = makeFake();
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      postChat({ conversationId: CONVERSATION_ID, message: "", imagePaths: [imagePath] }),
+    );
+    expect(res.status).toBe(200);
+    expect(await readSseContents(res)).toEqual(["Hello", " there"]);
+
+    const [saved] = userSavings(calls);
+    expect(saved).toMatchObject({
+      conversation_id: CONVERSATION_ID,
+      role: "user",
+      content: "",
+      image_paths: [imagePath],
+    });
+
+    // The model is never sent a blank user turn: an image-only message
+    // reads as a note until the vision ticket sends the images themselves
+    // (#414).
+    const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
+    const outgoing = (
+      upstream?.body as { messages: Array<{ role: string; content: string }> }
+    ).messages;
+    expect(outgoing.at(-1)).toMatchObject({ role: "user" });
+    expect(outgoing.at(-1)?.content.trim().length).toBeGreaterThan(0);
+  });
+
+  it("keeps the images beside the text when a message has both", async () => {
+    const { fetchImpl, calls } = makeFake();
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      postChat({
+        conversationId: CONVERSATION_ID,
+        message: "What is this map?",
+        imagePaths: [imagePath],
+      }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    expect(userSavings(calls)[0]).toMatchObject({
+      content: "What is this map?",
+      image_paths: [imagePath],
+    });
+  });
+
+  it("refuses an image outside the caller's own conversation folder", async () => {
+    const { fetchImpl, calls } = makeFake();
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      postChat({
+        conversationId: CONVERSATION_ID,
+        message: "Look at this",
+        // Another GM's folder, and another conversation's folder: neither
+        // is the caller's, so neither path may reach the message row.
+        imagePaths: [
+          `99999999-9999-4999-8999-999999999999/${CONVERSATION_ID}/map.png`,
+          `${GM_ID}/44444444-4444-4444-8444-444444444444/map.png`,
+        ],
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "INVALID_REQUEST" });
+    expect(userSavings(calls)).toEqual([]);
+  });
+
+  it("refuses a message with neither text nor images, and malformed image lists", async () => {
+    for (const body of [
+      { conversationId: CONVERSATION_ID, message: "   " },
+      { conversationId: CONVERSATION_ID, message: "", imagePaths: [] },
+      { conversationId: CONVERSATION_ID, message: "hi", imagePaths: "map.png" },
+      { conversationId: CONVERSATION_ID, message: "hi", imagePaths: [7] },
+    ]) {
+      const { fetchImpl, calls } = makeFake();
+      const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+      const res = await handle(postChat(body));
+      expect(res.status).toBe(400);
+      expect(userSavings(calls)).toEqual([]);
+    }
+  });
+});

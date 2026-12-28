@@ -39,6 +39,11 @@ export interface AssistantMessageDocument {
    * was kept, or once that version was undone or pruned.
    */
   appliedVersionId: string | null;
+  /**
+   * The images the message carries, as stored paths in the private
+   * assistant-images bucket (#413); empty for a message with none.
+   */
+  imagePaths: string[];
   createdAt: string;
 }
 
