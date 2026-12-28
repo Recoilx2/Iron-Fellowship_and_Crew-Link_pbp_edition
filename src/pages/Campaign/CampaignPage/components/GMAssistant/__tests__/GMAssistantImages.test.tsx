@@ -160,6 +160,24 @@ function buttonByLabel(view: HTMLDivElement, label: string): HTMLElement | null 
   return view.querySelector(`[aria-label="${label}"]`) as HTMLElement | null;
 }
 
+function typeMessage(view: HTMLDivElement, text: string): void {
+  const box = view.querySelector("textarea");
+  if (!box) {
+    throw new Error("no assistant input");
+  }
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    "value"
+  )?.set;
+  act(() => {
+    setter?.call(box, text);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+const NO_TOOLS_NOTICE =
+  "This model can't look things up or propose changes.";
+
 function imageFile(name: string): File {
   return new File([new Uint8Array([1, 2, 3])], name, { type: "image/png" });
 }
@@ -287,5 +305,80 @@ describe("GM assistant panel images", () => {
         "gm-1/conversation-1/b.png",
       ],
     });
+  });
+
+  it("starts an image reply with the no-tools notice when the vision model takes no tools, and not a text reply (#994)", async () => {
+    // The chat model takes tools; the vision model it would serve an
+    // image turn does not. The notice must follow the model that
+    // actually serves the reply that is streaming, as the saved
+    // reply's own mark (#977) already does once it lands.
+    vi.mocked(fetchAssistantModels).mockResolvedValue({
+      endpointHost: "llm.example:8443",
+      models: [
+        { id: "chat-model", contextTokens: 4096, supportsTools: true },
+        {
+          id: "vision-model",
+          contextTokens: 8192,
+          supportsImages: true,
+          supportsTools: false,
+        },
+      ],
+    });
+    let release: (result: { text: string; aborted: boolean }) => void =
+      () => {};
+    vi.mocked(streamAssistantChat).mockImplementation(
+      ({ onChunk }) =>
+        new Promise((resolve) => {
+          release = resolve;
+          onChunk("Seen. ");
+        })
+    );
+    const view = await render();
+
+    dropFiles(view, [imageFile("a.png")]);
+    await flush();
+    act(() => {
+      buttonByLabel(view, "Send to assistant")?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(view.textContent).toContain("Seen.");
+    expect(view.textContent).toContain(NO_TOOLS_NOTICE);
+
+    await act(async () => {
+      release({ text: "Seen.", aborted: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await flush();
+
+    // A text-only reply is served by the chat model, which takes
+    // tools: it streams with no notice.
+    let releaseText: (result: { text: string; aborted: boolean }) => void =
+      () => {};
+    vi.mocked(streamAssistantChat).mockImplementation(
+      ({ onChunk }) =>
+        new Promise((resolve) => {
+          releaseText = resolve;
+          onChunk("Just words.");
+        })
+    );
+    typeMessage(view, "Anything else?");
+    act(() => {
+      buttonByLabel(view, "Send to assistant")?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(view.textContent).toContain("Just words.");
+    expect(view.textContent).not.toContain(NO_TOOLS_NOTICE);
+
+    await act(async () => {
+      releaseText({ text: "Just words.", aborted: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await flush();
   });
 });
