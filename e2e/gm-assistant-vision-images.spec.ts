@@ -123,6 +123,10 @@ test.describe("gm assistant images reach the vision model", () => {
 
       // Pick the image-capable model in the options screen.
       await gmPage.getByRole("tab", { name: "Options" }).click();
+      const panel = gmPage.getByRole("complementary", {
+        name: "GM assistant",
+        exact: true,
+      });
       await gmPage
         .getByRole("combobox", { name: "Vision model" })
         .selectOption(FAKE_THIRD_MODEL);
@@ -159,7 +163,7 @@ test.describe("gm assistant images reach the vision model", () => {
         return transfer;
       }, tinyPng.toString("base64"));
       await composer.dispatchEvent("drop", { dataTransfer });
-      await expect(gmPage.getByRole("img", { name: "map.png" })).toBeVisible();
+      await expect(panel.getByRole("img", { name: "map.png" })).toBeVisible();
 
       await composer.fill("What is on this map?");
       await gmPage.getByRole("button", { name: "Send to assistant" }).click();

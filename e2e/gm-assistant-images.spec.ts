@@ -12,6 +12,7 @@ import {
   type StackConfig,
 } from "./fixtures";
 import {
+  FAKE_THIRD_MODEL,
   startFakeAssistantUpstream,
   type FakeAssistantUpstream,
 } from "../src/api-calls/testing/fakeAssistantUpstream";
@@ -72,13 +73,17 @@ test.describe("gm assistant images", () => {
     people = [gm];
     campaignId = await createCampaignAs(gm, campaignName, "co-op");
 
-    // Point the functions container at the fake model server on the host.
+    // Point the functions container at the fake model server on the host,
+    // with one allowed model marked as taking images (#382): since #414 an
+    // image message only goes out when the GM has picked a vision model, so
+    // this spec picks that one in the options screen below.
     target = detectComposeProject(envFile);
     fake = await startFakeAssistantUpstream(FAKE_PORT);
     recreateFunctionsContainer(target, {
       GM_ASSISTANT_ENDPOINT: fake.containerUrl,
       GM_ASSISTANT_API_KEY: TEST_API_KEY,
       GM_ASSISTANT_ALLOWED_MODELS: "",
+      GM_ASSISTANT_IMAGE_MODELS: FAKE_THIRD_MODEL,
     });
     await waitForFunctionsReady(functionsBase);
     configured = true;
@@ -122,6 +127,30 @@ test.describe("gm assistant images", () => {
         exact: true,
       });
 
+      // Pick the image-capable model in the options screen (#414): an image
+      // message is only sent once the GM has a vision model chosen.
+      await gmPage.getByRole("tab", { name: "Options" }).click();
+      await gmPage
+        .getByRole("combobox", { name: "Vision model" })
+        .selectOption(FAKE_THIRD_MODEL);
+      await expect
+        .poll(
+          async () => {
+            const { data, error } = await gm.client
+              .from("assistant_settings")
+              .select("vision_model")
+              .eq("campaign_id", campaignId);
+            if (error) throw error;
+            return (data ?? [])[0]?.vision_model ?? null;
+          },
+          { timeout: 15000 }
+        )
+        .toBe(FAKE_THIRD_MODEL);
+      await gmPage
+        .getByTestId("assistant-dock")
+        .getByRole("tab", { name: "Chat" })
+        .click();
+
       // A fresh conversation, where the drop lands.
       await gmPage.getByRole("button", { name: "New conversation" }).click();
       const composer = panel.getByPlaceholder(/Ask the assistant/);
@@ -140,11 +169,14 @@ test.describe("gm assistant images", () => {
       // The thumbnail shows on the message that will carry it.
       await expect(panel.getByRole("img", { name: "map.png" })).toBeVisible();
 
-      // Images need no words: Send alone sends the picture.
+      // Images need no words: Send alone sends the picture. The stand-in
+      // answers a request carrying an image by saying it can see it (#414).
       await gmPage
         .getByRole("button", { name: "Send to assistant" })
         .click();
-      await expect(gmPage.getByText("Hello traveller")).toBeVisible();
+      await expect(
+        gmPage.getByText("I can see the image you sent.")
+      ).toBeVisible();
 
       // The saved message carries the image, with no text beside it.
       await expect
