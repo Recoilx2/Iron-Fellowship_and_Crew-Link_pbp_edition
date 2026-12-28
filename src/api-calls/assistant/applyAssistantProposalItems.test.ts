@@ -70,12 +70,12 @@ beforeEach(() => {
     from: (table: string) => ({
       update: (columns: Record<string, unknown>) => {
         state.updated.push({ table, columns });
-        return {
-          eq: () => ({
-            select: () =>
-              Promise.resolve({ data: state.updateResult, error: null }),
-          }),
-        };
+        const builder = (): unknown => ({
+          eq: () => builder(),
+          select: () =>
+            Promise.resolve({ data: state.updateResult, error: null }),
+        });
+        return { eq: () => builder() };
       },
       select: (columns: string) => ({
         eq: () =>
@@ -190,7 +190,21 @@ describe("applyAssistantProposal location (#408)", () => {
       }),
     ).rejects.toThrow(/world/i);
     expect(mockedCreateLocation).not.toHaveBeenCalled();
-    expect(state.updated).toEqual([]);
+    // The claim landed first, then the refusal released it to pending.
+    expect(state.updated).toEqual([
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: { state: "applied", problem: null },
+      },
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "pending",
+          problem: null,
+          applied_automatically: false,
+        },
+      },
+    ]);
   });
 });
 
@@ -235,7 +249,21 @@ describe("applyAssistantProposal lore (#408)", () => {
       }),
     ).rejects.toThrow(/world/i);
     expect(mockedCreateLore).not.toHaveBeenCalled();
-    expect(state.updated).toEqual([]);
+    // The claim landed first, then the refusal released it to pending.
+    expect(state.updated).toEqual([
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: { state: "applied", problem: null },
+      },
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "pending",
+          problem: null,
+          applied_automatically: false,
+        },
+      },
+    ]);
   });
 });
 

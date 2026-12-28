@@ -31,15 +31,18 @@ beforeEach(() => {
     from: (table: string) => ({
       update: (columns: Record<string, unknown>) => {
         state.updated.push({ table, columns });
-        return {
+        const builder = (): unknown => ({
           eq: (column: string, value: unknown) => {
             state.filters.push({ column, value });
-            return {
-              select: () =>
-                Promise.resolve({ data: state.updateResult, error: null }),
-            };
+            return builder();
           },
-        };
+          select: () =>
+            Promise.resolve({ data: state.updateResult, error: null }),
+        });
+        return { eq: (column: string, value: unknown) => {
+          state.filters.push({ column, value });
+          return builder();
+        } };
       },
     }),
   } as unknown as ReturnType<typeof getSupabaseClient>);
@@ -173,6 +176,31 @@ describe("saveAssistantProposalState", () => {
     await expect(
       saveAssistantProposalState({ proposalId: "  ", state: "applied" })
     ).rejects.toThrow(/proposal/i);
+  });
+
+  it("writes only while the row is still in the expected state (#980)", async () => {
+    await saveAssistantProposalState({
+      proposalId: "proposal-1",
+      state: "applied",
+      appliedAutomatically: true,
+      expectedState: "pending",
+    });
+    expect(state.updated).toEqual([
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "applied",
+          problem: null,
+          applied_automatically: true,
+        },
+      },
+    ]);
+    // The claim's condition rides beside the id filter, so a row
+    // another tab already decided matches nothing.
+    expect(state.filters).toEqual([
+      { column: "id", value: "proposal-1" },
+      { column: "state", value: "pending" },
+    ]);
   });
 
   it("reads a matched-no-row update as not found", async () => {

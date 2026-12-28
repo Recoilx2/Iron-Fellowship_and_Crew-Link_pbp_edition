@@ -99,7 +99,9 @@ vi.mock("api-calls/assistant/saveProposalState", () => ({
   saveProposalState: vi.fn(),
 }));
 vi.mock("api-calls/assistant/assistantProposals", () => ({
-  listenToProposals: vi.fn(() => () => {}),
+  listenToCampaignProposals: vi.fn(() => () => {}),
+  proposalAlreadyApplied: (error: unknown) =>
+    error instanceof Error && /already been applied/i.test(error.message),
   saveAssistantProposalState: vi.fn(),
   applyAssistantProposal: vi.fn(),
   // Faithful copy of the event mapping: an event with both ids saved

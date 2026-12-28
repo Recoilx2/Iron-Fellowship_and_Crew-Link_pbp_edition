@@ -14,7 +14,8 @@ import {
 } from "api-calls/assistant/assistantImages";
 import {
   applyAssistantProposal,
-  listenToProposals,
+  listenToCampaignProposals,
+  proposalAlreadyApplied,
   proposalEventToDocument,
   saveAssistantProposalState,
   type AssistantProposalDocument,
@@ -344,19 +345,26 @@ export function ConversationThread(props: {  campaignId: string;
     );
   }, [selectedId]);
 
+  // Proposals are followed campaign-wide (#980), not only for the
+  // selected conversation: the auto-apply scan below then applies a
+  // marked proposal in a conversation the GM is not looking at, and
+  // opening that conversation finds its card already applied instead
+  // of a pending card for an item that exists. The thread renders by
+  // message id, so the other conversations' entries sit beside the
+  // selected one's without showing.
   useEffect(() => {
-    if (!selectedId) {
+    if (!campaignId) {
       return;
     }
-    return listenToProposals(
-      selectedId,
+    return listenToCampaignProposals(
+      campaignId,
       {
         onProposals: (list) => setProposals(groupByMessage(list)),
         onLoaded: () => {},
       },
       () => {}
     );
-  }, [selectedId]);
+  }, [campaignId]);
 
   // Auto-apply (#412): the server marks each world proposal auto when the
   // GM's approval mode is on auto-apply, and the browser applies it here —
@@ -532,13 +540,21 @@ export function ConversationThread(props: {  campaignId: string;
         upsertProposal(current, { ...proposal, state: "applied" })
       );
     } catch (error) {
-      setProposalProblems(
-        (current) =>
-          new Map(current).set(
-            proposal.id,
-            error instanceof Error ? error.message : "The apply failed."
-          )
-      );
+      if (proposalAlreadyApplied(error)) {
+        // Another tab applied it first (#980): this card settles on the
+        // applied state the listener is bringing, not on a problem.
+        setProposals((current) =>
+          upsertProposal(current, { ...proposal, state: "applied", problem: null })
+        );
+      } else {
+        setProposalProblems(
+          (current) =>
+            new Map(current).set(
+              proposal.id,
+              error instanceof Error ? error.message : "The apply failed."
+            )
+        );
+      }
     } finally {
       setApplyingProposalId(null);
     }

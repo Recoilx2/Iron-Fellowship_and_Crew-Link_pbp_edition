@@ -297,7 +297,25 @@ describe("applying auto proposals", () => {
     expect(results[0].problem).toMatch(/\(ref: [A-Z0-9]{6}\)/);
     expect(results[0].problem).not.toMatch(/row-level security/i);
 
+    // The claim landed, the refusal released it to pending, and the
+    // auto failure then saved over that pending row.
     expect(state.updated).toEqual([
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "applied",
+          problem: null,
+          applied_automatically: true,
+        },
+      },
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "pending",
+          problem: null,
+          applied_automatically: false,
+        },
+      },
       {
         table: ASSISTANT_PROPOSALS_TABLE,
         columns: {
@@ -621,7 +639,18 @@ describe("applying every world kind (#422)", () => {
     expect(results[0].problem).toMatch(/\(ref: [A-Z0-9]{6}\)/);
     expect(results[0].problem).not.toMatch(/row-level security/i);
     expect(mockedReplaceText).not.toHaveBeenCalled();
+    // The claim landed, the refusal released it to pending, and the
+    // auto failure then saved over that pending row.
     expect(state.updated).toEqual([
+      APPLIED_AUTOMATICALLY,
+      {
+        table: ASSISTANT_PROPOSALS_TABLE,
+        columns: {
+          state: "pending",
+          problem: null,
+          applied_automatically: false,
+        },
+      },
       {
         table: ASSISTANT_PROPOSALS_TABLE,
         columns: {
