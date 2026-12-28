@@ -51,7 +51,7 @@ vi.mock("stores/store", () => ({
   useStore: (selector: (store: typeof state) => unknown) => selector(state),
 }));
 vi.mock("hooks/useFooterState", () => ({
-  useFooterState: () => ({ isFooterVisible: false, footerHeight: 0 }),
+  useFooterState: () => ({ isFooterVisible: true, footerHeight: 64 }),
 }));
 vi.mock(
   "components/features/charactersAndCampaigns/RollDisplay/NormalRollActions",
@@ -119,6 +119,17 @@ describe("RollSnackbarSection", () => {
       "Dismiss 1d6 roll",
       "Dismiss Face Danger roll",
     ]);
+  });
+
+  it("sits its normal offset from the bottom edge, with no footer height added", () => {
+    const view = render();
+
+    expect(view.querySelector("section")).not.toBeNull();
+    const css = Array.from(document.querySelectorAll("style"))
+      .map((style) => style.textContent ?? "")
+      .join("\n");
+    expect(css).toContain("bottom:16px");
+    expect(css).not.toContain("64px");
   });
 
   it("dismisses only through the button and keeps focus on a card", () => {
