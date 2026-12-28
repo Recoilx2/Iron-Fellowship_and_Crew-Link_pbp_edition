@@ -116,7 +116,10 @@ import {
   removeAssistantImage,
   uploadAssistantImage,
 } from "api-calls/assistant/assistantImages";
-import { emptyAssistantContextChoice } from "api-calls/assistant/_assistant.type";
+import {
+  emptyAssistantContextChoice,
+  type AssistantMessageWithId,
+} from "api-calls/assistant/_assistant.type";
 
 const theme = createTheme();
 
@@ -205,7 +208,7 @@ describe("GM assistant panel images", () => {
   // The latest messages listener's handlers, so a test can deliver the
   // saved user message the way the listener would (#1231).
   let messagesHandler:
-    | { onMessages: (messages: unknown[]) => void }
+    | { onMessages: (messages: AssistantMessageWithId[]) => void }
     | undefined;
 
   beforeEach(() => {
@@ -512,9 +515,14 @@ describe("GM assistant panel images", () => {
       messagesHandler?.onMessages([
         {
           id: "m-user-1",
+          conversationId: "conversation-1",
           role: "user",
           content: "What is this?",
+          stoppedPartway: false,
+          proposalState: null,
+          appliedVersionId: null,
           imagePaths: ["gm-1/conversation-1/a.png"],
+          createdAt: "2026-12-28T00:00:00Z",
         },
       ]);
       throw new Error("upstream failed after the save");
