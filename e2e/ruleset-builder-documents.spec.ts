@@ -40,6 +40,21 @@ const SCANNED_PDF_MESSAGE =
   "This PDF has no text to read (scanned pages aren't supported)";
 
 test.describe("builder document upload", () => {
+  // Opening the builder loads its model list, which the pristine stack
+  // answers 503 (no model server is configured there); the browser logs
+  // the failed resource while the document upload under test passes.
+  // Declared here, for this spec only (#986).
+  test.use({
+    allowedConsoleStatuses: {
+      statuses: [
+        {
+          status: 503,
+          reason:
+            "opening the builder loads its model list, which the pristine stack answers 503 (no model server is configured there); the browser logs the failed resource while the document upload under test passes",
+        },
+      ],
+    },
+  });
   let config: StackConfig;
   let gm: E2EPerson;
   let copyId = "";
