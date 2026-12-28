@@ -83,6 +83,7 @@ function itemOf(item: PlaysetProposalApplyItem): Record<string, unknown> {
       kind: item.kind,
       name: item.name,
       voice: item.voice ?? null,
+      rank: item.rank ?? null,
       gmDetails: item.gmDetails ?? null,
       notes,
     };
