@@ -14,9 +14,11 @@
  * naming no offered tool gets an "Unknown tool" error result. The loop
  * calls the model again when any call's tool continues it, up to
  * `maxCalls` calls; an eighth call still needing a ninth appends
- * `stoppedMessage` to the reply and finishes. Tool calls are also
- * reported through `onToolCalls` after each step, so the caller can
- * collect calls it handles outside the loop (the builder's proposals).
+ * `stoppedMessage` to the reply and finishes. Tool calls naming an
+ * offered tool are also reported through `onToolCalls` after each
+ * step, so the caller can collect calls it handles outside the loop
+ * (the builder's proposals); a call naming no offered tool is never
+ * reported (#1234), so a caller that offers no tools collects none.
  */
 import {
   upstreamChatDeltaContent,
@@ -99,7 +101,11 @@ export interface ToolLoopOptions {
   isClientGone: () => boolean;
   /** Called for each content chunk streamed from the model. */
   onContent: (content: string) => void;
-  /** Called with each step's assembled tool calls after its stream ends. */
+  /**
+   * Called with each step's assembled tool calls naming an offered
+   * tool after its stream ends (#1234); calls naming no offered tool
+   * are not reported.
+   */
   onToolCalls: (calls: readonly AssembledToolCall[], step: number) => void;
   /**
    * Called with the current step's stream reader, or undefined between
@@ -186,7 +192,13 @@ export async function runToolLoop(
     if (isClientGone() || signal.aborted) break;
 
     const calls = assembleToolCalls(toolCallPieces);
-    onToolCalls(calls, step);
+    // Only a call naming an offered tool is reported (#1234): a model
+    // offered no tools (an empty list) reports none, so its caller
+    // collects no proposal or draft calls from its stream.
+    onToolCalls(
+      calls.filter((call) => toolByName.has(call.name)),
+      step,
+    );
 
     // Whether any call's tool continues the loop (makes the model call
     // again). A call naming no offered tool never continues it.
