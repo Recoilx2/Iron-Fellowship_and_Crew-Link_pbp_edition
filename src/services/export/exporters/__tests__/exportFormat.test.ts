@@ -6,9 +6,10 @@ import { collectAsyncIterable } from "../../__tests__/testUtils";
 // byte-identical to the previous format. These tests pin the
 // exact file bytes — path and contents — for one representative fixture per
 // exporter, using the real yjsToMarkdown so the embedded markdown is covered
-// too. The only accepted delta from the old format is world.json no longer
+// too. The accepted deltas from the old format are world.json no longer
 // carrying `campaignGuides` (that field no longer exists in the data model
-// after #21, decision #12).
+// after #21, decision #12) and world.json carrying the world's
+// `introduction` (#368).
 
 const mocks = vi.hoisted(() => ({
   getCharacterForExport: vi.fn(),

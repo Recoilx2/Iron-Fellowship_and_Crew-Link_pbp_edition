@@ -47,7 +47,12 @@ import {
   type VerifiedCaller,
 } from "../_shared/ai/caller.ts";
 import { endpointHostOf, fetchUpstreamModels } from "../_shared/ai/upstream.ts";
-import { readCreatorPlayset, readCreatorRuleset } from "./security.ts";
+import {
+  readCreatorPlayset,
+  readCreatorRuleset,
+  type BuilderPlaysetRow,
+  type BuilderRulesetRow,
+} from "./security.ts";
 import { handleChat } from "./chat.ts";
 import type { BuilderHandlerOptions } from "./handlerOptions.ts";
 
@@ -81,7 +86,7 @@ async function handleModels(
       mintReference(),
     );
   }
-  let creatorRow: unknown;
+  let creatorRow: BuilderRulesetRow | BuilderPlaysetRow | null;
   try {
     creatorRow = rulesetId
       ? await readCreatorRuleset(

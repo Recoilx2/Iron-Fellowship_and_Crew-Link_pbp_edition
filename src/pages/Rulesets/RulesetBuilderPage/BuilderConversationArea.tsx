@@ -570,10 +570,6 @@ export function BuilderConversationArea(props: {
     if (message.role !== "assistant" || message.proposalState === null) {
       return null;
     }
-    const saved = savedProposalOf(message);
-    if (!saved) {
-      return null;
-    }
     const pending = message.proposalState === "pending";
     if (targetKind === "playset") {
       // The playset target's cards (#379): one per NPC, location or
@@ -581,7 +577,10 @@ export function BuilderConversationArea(props: {
       // ruleset cards (#321), so the saved state survives a reload.
       // The card shows the creator's edited version when one is
       // saved (#381), and Edit is offered only while pending.
-      const effective = effectivePlaysetProposalOf(message) ?? saved;
+      const effective = effectivePlaysetProposalOf(message);
+      if (!effective) {
+        return null;
+      }
       const hostProblem = pending
         ? playsetProposalProblems[message.id]
         : undefined;
@@ -612,6 +611,10 @@ export function BuilderConversationArea(props: {
           playsetId={playsetId}
         />
       );
+    }
+    const saved = savedProposalOf(message);
+    if (!saved) {
+      return null;
     }
     const hostProblem = pending ? proposalProblems[message.id] : undefined;
     const problem = hostProblem ?? saved.problem;

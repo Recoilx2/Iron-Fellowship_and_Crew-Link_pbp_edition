@@ -2,39 +2,22 @@ import { useState, type ChangeEvent } from "react";
 import { Alert, Button, Stack, TextField } from "@mui/material";
 import {
   checkPlaysetProposal,
-  type PlaysetIntroductionProposal,
-  type PlaysetLocationProposal,
-  type PlaysetLoreProposal,
-  type PlaysetNPCProposal,
-  type PlaysetPlotStepProposal,
-  type PlaysetRandomTableProposal,
+  type PlaysetProposal,
 } from "../../../../supabase/functions/shared/playsetProposals";
+import { refusalText } from "pages/Rulesets/RulesetBuilderPage/useProposalActions";
 import {
   PLAYSET_LOCATION_GM_LABELS,
   PLAYSET_NPC_GM_LABELS,
 } from "./playsetProposalFieldLabels";
 
-/**
- * The playset proposals the GM may edit before applying (#381,
- * #489): an NPC, a location, a lore entry, a random table, a plot
- * step or an introduction.
- */
-export type EditablePlaysetProposal =
-  | PlaysetNPCProposal
-  | PlaysetLocationProposal
-  | PlaysetLoreProposal
-  | PlaysetRandomTableProposal
-  | PlaysetPlotStepProposal
-  | PlaysetIntroductionProposal;
-
 export interface PlaysetProposalEditFormProps {
   /** The checked proposal being edited, in its current saved form. */
-  proposal: EditablePlaysetProposal;
+  proposal: PlaysetProposal;
   /**
    * Saves the edited, checked proposal. A refusal rejects, so the
    * form stays open showing why; the host saves nothing then.
    */
-  onSave: (edited: EditablePlaysetProposal) => void | Promise<void>;
+  onSave: (edited: PlaysetProposal) => void | Promise<void>;
   onCancel: () => void;
 }
 
@@ -43,14 +26,13 @@ function textOrUndefined(value: string): string | undefined {
   return value.trim().length > 0 ? value : undefined;
 }
 
-function errorText(error: unknown): string {
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
-  }
-  const message = (error as { message?: unknown } | null)?.message;
-  return typeof message === "string" && message.trim().length > 0
-    ? message
-    : "The edited proposal couldn't be saved.";
+/** The GM details fields a proposal kind carries; none for the other kinds. */
+function gmLabelsOf(kind: PlaysetProposal["kind"]): Array<[string, string]> {
+  return kind === "npc"
+    ? PLAYSET_NPC_GM_LABELS
+    : kind === "location"
+      ? PLAYSET_LOCATION_GM_LABELS
+      : [];
 }
 
 /**
@@ -71,27 +53,32 @@ function errorText(error: unknown): string {
  */
 export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
   const { proposal, onSave, onCancel } = props;
-  const [name, setName] = useState(
+  // What each kind carries, read once here so the rest of the form
+  // asks these and never switches on the kind itself: `named` and
+  // `noted` are the proposal when it has a name or notes,
+  // `gmDetails` and `gmLabels` its GM details and their fields.
+  const named =
+    proposal.kind === "plot-step" || proposal.kind === "introduction"
+      ? undefined
+      : proposal;
+  const noted =
     proposal.kind === "npc" ||
-      proposal.kind === "location" ||
-      proposal.kind === "lore" ||
-      proposal.kind === "random-table"
-      ? proposal.name
-      : ""
-  );
+    proposal.kind === "location" ||
+    proposal.kind === "lore"
+      ? proposal
+      : undefined;
+  const gmDetails =
+    proposal.kind === "npc" || proposal.kind === "location"
+      ? proposal.gmDetails
+      : undefined;
+  const gmLabels = gmLabelsOf(proposal.kind);
+  const [name, setName] = useState(named?.name ?? "");
   const [voice, setVoice] = useState(
     proposal.kind === "npc" ? (proposal.voice ?? "") : ""
   );
   const [gmValues, setGmValues] = useState<Record<string, string>>(() => {
-    const gmDetails =
-      proposal.kind === "npc" || proposal.kind === "location"
-        ? proposal.gmDetails
-        : undefined;
     const values: Record<string, string> = {};
-    for (const [field] of [
-      ...(proposal.kind === "npc" ? PLAYSET_NPC_GM_LABELS : []),
-      ...(proposal.kind === "location" ? PLAYSET_LOCATION_GM_LABELS : []),
-    ]) {
+    for (const [field] of gmLabels) {
       const value = (gmDetails as Record<string, string> | undefined)?.[field];
       values[field] = value ?? "";
     }
@@ -107,23 +94,13 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
         }))
       : []
   );
-  const [notesPublic, setNotesPublic] = useState(
-    proposal.kind === "npc" ||
-      proposal.kind === "location" ||
-      proposal.kind === "lore"
-      ? (proposal.notes?.public ?? "")
-      : ""
-  );
-  const [notesGmOnly, setNotesGmOnly] = useState(
-    proposal.kind === "npc" ||
-      proposal.kind === "location" ||
-      proposal.kind === "lore"
-      ? (proposal.notes?.gmOnly ?? "")
-      : ""
-  );
+  const [notesPublic, setNotesPublic] = useState(noted?.notes?.public ?? "");
+  const [notesGmOnly, setNotesGmOnly] = useState(noted?.notes?.gmOnly ?? "");
   const [dieSizeText, setDieSizeText] = useState(
     proposal.kind === "random-table"
-      ? String(proposal.dieSize ?? 100)
+      ? proposal.dieSize != null
+        ? String(proposal.dieSize)
+        : ""
       : ""
   );
   const [tableRows, setTableRows] = useState<
@@ -158,25 +135,22 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const gmLabels =
-    proposal.kind === "npc"
-      ? PLAYSET_NPC_GM_LABELS
-      : proposal.kind === "location"
-        ? PLAYSET_LOCATION_GM_LABELS
-        : [];
-
   const editedProposal = (): Record<string, unknown> => {
     if (proposal.kind === "random-table") {
-      return {
+      const candidate: Record<string, unknown> = {
         kind: proposal.kind,
         name,
-        dieSize: Number(dieSizeText),
         rows: tableRows.map((row) => ({
           low: Number(row.low),
           high: Number(row.high),
           result: row.result,
         })),
       };
+      const dieSizeValue = dieSizeText.trim();
+      if (dieSizeValue.length > 0) {
+        candidate.dieSize = Number(dieSizeValue);
+      }
+      return candidate;
     }
     if (proposal.kind === "plot-step") {
       const candidate: Record<string, unknown> = {
@@ -209,7 +183,7 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
         candidate.mapBackgroundImageFilename = imageValue;
       }
     }
-    if (proposal.kind === "npc" || proposal.kind === "location") {
+    if (gmLabels.length > 0) {
       const gmDetails: Record<string, unknown> = {};
       for (const [field] of gmLabels) {
         const value = textOrUndefined(gmValues[field] ?? "");
@@ -258,9 +232,9 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
     }
     setSaving(true);
     try {
-      await onSave(checked.proposal as EditablePlaysetProposal);
+      await onSave(checked.proposal);
     } catch (error) {
-      setProblem(errorText(error));
+      setProblem(refusalText(error));
     } finally {
       setSaving(false);
     }
@@ -268,10 +242,7 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
 
   return (
     <Stack spacing={1} sx={{ mt: 1 }}>
-      {(proposal.kind === "npc" ||
-        proposal.kind === "location" ||
-        proposal.kind === "lore" ||
-        proposal.kind === "random-table") && (
+      {named && (
         <TextField
           label={"Name"}
           value={name}
@@ -310,8 +281,31 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
                 fullWidth
                 onChange={rowFieldChange(index, "result")}
               />
+              <Button
+                size={"small"}
+                onClick={() =>
+                  setTableRows((previous) =>
+                    previous.filter((_, itemIndex) => itemIndex !== index)
+                  )
+                }
+                aria-label={`Remove row ${index + 1}`}
+              >
+                Remove
+              </Button>
             </Stack>
           ))}
+          <Button
+            size={"small"}
+            onClick={() =>
+              setTableRows((previous) => [
+                ...previous,
+                { low: "", high: "", result: "" },
+              ])
+            }
+            aria-label={"Add random table row"}
+          >
+            Add row
+          </Button>
         </>
       )}
       {proposal.kind === "plot-step" && (
@@ -406,9 +400,7 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
           }}
         />
       ))}
-      {(proposal.kind === "npc" ||
-        proposal.kind === "location" ||
-        proposal.kind === "lore") && (
+      {noted && (
         <>
           <TextField
             label={"Public note"}

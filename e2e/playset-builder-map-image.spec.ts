@@ -49,9 +49,12 @@ const IMAGE_NAME = "harbour-map.png";
 const ADVENTURE_TEXT =
   "# Invented adventure\n\nWhen the lantern is lit, roll twice.\n";
 
-// A real 1x1 PNG: small enough to inline, real enough to upload.
+// A real 1x1 PNG, valid down to its checksums so the browser decodes it:
+// applying the map card runs it through the browser's image shrinking,
+// which logs an error for a source it cannot decode, and the e2e fixture
+// fails any test that logs one (#532).
 const TINY_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==",
   "base64"
 );
 

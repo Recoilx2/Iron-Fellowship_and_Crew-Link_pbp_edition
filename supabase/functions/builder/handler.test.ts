@@ -53,6 +53,17 @@ function creatorToken(): string {
 }
 
 /**
+ * PNG-magic bytes padded to `size`, so an image fixture is a real
+ * PNG by content, not just by name (#682): ticked images are typed
+ * by their bytes now.
+ */
+function pngBytes(size: number): Uint8Array {
+  const bytes = new Uint8Array(size);
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+  return bytes;
+}
+
+/**
  * An invented Datasworn-shaped ruleset whose body texts carry SECRET
  * markers: the summary may name these objects but must never send their
  * text (or rows, descriptions) to the model.
@@ -2349,7 +2360,7 @@ describe("builder chat playset proposals (#378)", () => {
     expect(storageCalls(calls)).toHaveLength(0);
   });
 
-  it("refuses a ticked image over the per-image size bound, sending nothing upstream (#382)", async () => {
+  it("refuses a ticked image over the per-image size bound with a clear 4xx (#682)", async () => {
     const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/huge.png`;
     const { fetchImpl, calls } = makeFake({
       conversation: playsetConversation,
@@ -2358,7 +2369,7 @@ describe("builder chat playset proposals (#378)", () => {
         { id: "vision-model", context_length: 8192 },
       ],
       imageDocuments: {
-        [imagePath]: new Uint8Array(10 * 1024 * 1024 + 1),
+        [imagePath]: pngBytes(10 * 1024 * 1024 + 1),
       },
     });
     const handle = createBuilderHandler(
@@ -2374,13 +2385,16 @@ describe("builder chat playset proposals (#378)", () => {
         documentIds: [imagePath],
       }),
     );
-    expect(res.status).toBe(502);
-    expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      code: "INVALID_IMAGES",
+      message: expect.stringContaining("10 MB"),
+    });
     expect(upstreamChatCall(calls)).toBeUndefined();
     expect(messageSaves(calls)).toHaveLength(0);
   });
 
-  it("refuses ticked images whose total size passes the turn bound (#382)", async () => {
+  it("refuses ticked images whose total size passes the turn bound with a clear 4xx (#682)", async () => {
     const imagePaths = ["a.png", "b.png", "c.png"].map(
       (name) => `${CREATOR_ID}/playset-${PLAYSET_ID}/${name}`,
     );
@@ -2391,7 +2405,7 @@ describe("builder chat playset proposals (#378)", () => {
         { id: "vision-model", context_length: 8192 },
       ],
       imageDocuments: Object.fromEntries(
-        imagePaths.map((path) => [path, new Uint8Array(9 * 1024 * 1024)]),
+        imagePaths.map((path) => [path, pngBytes(9 * 1024 * 1024)]),
       ),
     });
     const handle = createBuilderHandler(
@@ -2407,8 +2421,45 @@ describe("builder chat playset proposals (#378)", () => {
         documentIds: imagePaths,
       }),
     );
-    expect(res.status).toBe(502);
-    expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      code: "INVALID_IMAGES",
+      message: expect.stringContaining("25 MB"),
+    });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("refuses a ticked image whose bytes are not a known image type with a clear 4xx (#682)", async () => {
+    const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/map.png`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: {
+        [imagePath]: new TextEncoder().encode("this is not an image"),
+      },
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "What does my map show?",
+        targetKind: "playset",
+        model: "vision-model",
+        documentIds: [imagePath],
+      }),
+    );
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      code: "INVALID_IMAGES",
+      message: expect.stringContaining("PNG, JPEG or WebP"),
+    });
     expect(upstreamChatCall(calls)).toBeUndefined();
     expect(messageSaves(calls)).toHaveLength(0);
   });
@@ -2454,6 +2505,34 @@ describe("builder chat playset proposals (#378)", () => {
     );
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("answers a failed playset items read with a generic message and a reference, naming no detail", async () => {
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      playsetLocationsStatus: 503,
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Set up the vale.",
+        targetKind: "playset",
+      }),
+    );
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as {
+      code: string;
+      message: string;
+      ref: string;
+    };
+    expect(body.code).toBe("UPSTREAM_ERROR");
+    expect(body.message).toBe("The builder request failed.");
+    expect(body.ref).toMatch(/^[0-9A-Z]{6}$/);
+    expect(JSON.stringify(body)).not.toContain("playset_locations");
+    expect(JSON.stringify(body)).not.toContain("503");
     expect(upstreamChatCall(calls)).toBeUndefined();
     expect(messageSaves(calls)).toHaveLength(0);
   });
