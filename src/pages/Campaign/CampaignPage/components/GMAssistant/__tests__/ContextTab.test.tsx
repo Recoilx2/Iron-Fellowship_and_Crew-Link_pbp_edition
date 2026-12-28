@@ -321,7 +321,7 @@ describe("ContextTab", () => {
             ).map((input) => input.closest("div[class*='MuiBox']")?.textContent ?? "");
             expect(boxes.filter((text) => !text.includes("~7 tokens"))).toEqual([]);
           },
-          { timeout: 5000, interval: 10 }
+          { interval: 10 }
         );
         const calls = vi.mocked(fetchAssistantContextSize).mock.calls;
         expect(calls.map(([, o]) => o?.preview?.lore.length)).toEqual([100, 100, 5]);
@@ -374,7 +374,7 @@ describe("ContextTab", () => {
           }));
           expect(boxes.filter((box) => isSliceTwo(box.label) && !box.text.includes("~7 tokens"))).toEqual([]);
         },
-        { timeout: 5000, interval: 10 }
+        { interval: 10 }
       );
       const boxes = Array.from(
         view.querySelectorAll('input[aria-label^="Include Entry "]')

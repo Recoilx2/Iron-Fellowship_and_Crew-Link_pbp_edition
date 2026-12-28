@@ -86,6 +86,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
   let playsetIds: string[] = [];
   let campaignIds: string[] = [];
   let worldIds: string[] = [];
+  let copiedRulesetIds: string[] = [];
   let uploadedImagePaths: string[] = [];
 
   const track = (person: LivePerson) => {
@@ -142,32 +143,45 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
 
   afterEach(async () => {
     await signSingletonOut().catch(() => {});
+    // Every cleanup row delete's error is collected and asserted at the
+    // end (#987): unchecked, a failed delete (the copied ruleset row,
+    // deleted while its campaign still existed) leaked a row every run.
+    const cleanupErrors: string[] = [];
+    const deleteChecked = async (
+      table: "worlds" | "campaigns" | "playsets" | "rulesets",
+      ids: string[]
+    ) => {
+      if (ids.length === 0) return;
+      const { error } = await adminClient(cfg)
+        .from(table)
+        .delete()
+        .in("id", ids);
+      if (error) cleanupErrors.push(`${table}: ${error.message}`);
+    };
     if (uploadedImagePaths.length > 0) {
-      await adminClient(cfg)
+      const { error: storageError } = await adminClient(cfg)
         .storage.from(PLAYSET_IMAGES_BUCKET)
-        .remove(uploadedImagePaths)
-        .catch(() => {});
+        .remove(uploadedImagePaths);
+      if (storageError) {
+        cleanupErrors.push(`storage: ${storageError.message}`);
+      }
       uploadedImagePaths = [];
     }
-    if (worldIds.length > 0) {
-      await adminClient(cfg).from("worlds").delete().in("id", worldIds);
-      worldIds = [];
-    }
-    if (campaignIds.length > 0) {
-      await adminClient(cfg)
-        .from("campaigns")
-        .delete()
-        .in("id", campaignIds);
-      campaignIds = [];
-    }
-    if (playsetIds.length > 0) {
-      await adminClient(cfg).from("playsets").delete().in("id", playsetIds);
-      playsetIds = [];
-    }
+    await deleteChecked("worlds", worldIds);
+    worldIds = [];
+    await deleteChecked("campaigns", campaignIds);
+    campaignIds = [];
+    await deleteChecked("playsets", playsetIds);
+    playsetIds = [];
+    // The copied ruleset goes last: a campaign still referencing it
+    // blocks the delete (ON DELETE RESTRICT) (#987).
+    await deleteChecked("rulesets", copiedRulesetIds);
+    copiedRulesetIds = [];
     await Promise.all(
       people.map((person) => deletePerson(cfg, person.userId).catch(() => {}))
     );
     people = [];
+    expect(cleanupErrors).toEqual([]);
   });
 
   const encoded = (text: string) =>
@@ -1117,6 +1131,10 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     expect(copyError).toBeNull();
     if (!copyRow) throw new Error("ruleset copy returned no row");
     const copiedRulesetId = (copyRow as { id: string }).id;
+    // Tracked for cleanup: the afterEach deletes it only after the
+    // campaign referencing it is gone, and asserts the delete worked
+    // (#987) — deleting it here, unchecked, leaked the row every run.
+    copiedRulesetIds.push(copiedRulesetId);
 
     await signSingletonInAs(gm);
     const result = trackStart(
@@ -1142,8 +1160,5 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     );
     expect(campaigns).toHaveLength(1);
     expect(campaigns[0].ruleset_id).toBe(copiedRulesetId);
-
-    // Cleanup: the copied ruleset row.
-    await adminClient(cfg).from("rulesets").delete().eq("id", copiedRulesetId);
   });
 });
