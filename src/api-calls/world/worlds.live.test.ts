@@ -314,6 +314,62 @@ describe.skipIf(!config)("worlds end to end", () => {
     expect(outsiderNotes.data ?? []).toEqual([]);
   });
 
+  it("keeps both edits when two GMs save different GM details at the same time (#988)", { timeout: 90000 }, async () => {
+    const { owner, campaignGM, player } = await setUpQuartet();
+    const { worldId } = await setUpLinkedWorld({ owner, campaignGM, player });
+
+    await signInAs(owner);
+    const locationId = await createLocation({ worldId });
+    await updateLocationGMProperties({
+      worldId,
+      locationId,
+      locationGMProperties: { fields: { danger: "low" } },
+    });
+
+    // The owner and the campaign GM save different fields at the
+    // same moment, each through their own client: the merge in one
+    // database statement keeps both edits and the stored field.
+    const [ownerSave, gmSave] = await Promise.all([
+      owner.client.rpc("update_world_location_gm_details", {
+        p_location_id: locationId,
+        p_fields: { descriptor: "Owner descriptor" },
+        p_descriptor: null,
+        p_trouble: null,
+        p_location_features: null,
+      }),
+      campaignGM.client.rpc("update_world_location_gm_details", {
+        p_location_id: locationId,
+        p_fields: { trouble: "GM trouble" },
+        p_descriptor: null,
+        p_trouble: null,
+        p_location_features: null,
+      }),
+    ]);
+    expect(ownerSave.error).toBeNull();
+    expect(gmSave.error).toBeNull();
+
+    // A column save at the same time merges the same way.
+    await signInAs(campaignGM);
+    await updateLocationGMProperties({
+      worldId,
+      locationId,
+      locationGMProperties: { descriptor: "Column descriptor" },
+    });
+
+    const row = await owner.client
+      .from("world_location_gm_details")
+      .select("fields, descriptor, trouble")
+      .eq("location_id", locationId)
+      .single();
+    expect(row.error).toBeNull();
+    expect(row.data?.fields).toEqual({
+      danger: "low",
+      descriptor: "Owner descriptor",
+      trouble: "GM trouble",
+    });
+    expect(row.data?.descriptor).toBe("Column descriptor");
+  });
+
   it("keeps ownership with owners: campaign GMs cannot self-promote or delete", { timeout: 90000 }, async () => {
     const { owner, campaignGM, player } = await setUpQuartet();
     const { worldId } = await setUpLinkedWorld({ owner, campaignGM, player });

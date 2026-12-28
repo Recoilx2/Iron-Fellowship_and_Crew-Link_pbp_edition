@@ -185,4 +185,31 @@ describe.skipIf(!config)("playset plot steps table", () => {
       await readAsAdmin(cfg, "playset_plot_steps", "id", step.id)
     ).toEqual([]);
   });
+
+  it("accepts an empty reorder for a playset with no plot steps (#988)", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const playsetId = await insertPlaysetAs(
+      creator,
+      "Empty Steps Playset",
+      playsetIds
+    );
+
+    await signSingletonInAs(creator);
+    await expect(
+      reorderPlaysetPlotSteps({ playsetId, orderedPlotStepIds: [] })
+    ).resolves.toBeUndefined();
+
+    // An empty order on a playset holding a step still refuses.
+    const step = await createPlaysetPlotStep({
+      playsetId,
+      title: "The only step",
+      summary: "One step stands here.",
+    });
+    await expect(
+      reorderPlaysetPlotSteps({ playsetId, orderedPlotStepIds: [] })
+    ).rejects.toThrow();
+    await expect(
+      reorderPlaysetPlotSteps({ playsetId, orderedPlotStepIds: [step.id] })
+    ).resolves.toBeUndefined();
+  });
 });

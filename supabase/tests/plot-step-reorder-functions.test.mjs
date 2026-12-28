@@ -72,6 +72,46 @@ describe("plot step reorder functions migration (#684)", () => {
     );
   });
 
+  it("accepts an empty list on an empty table in the follow-up migration (#988)", () => {
+    // array_length('{}', 1) is NULL, so the first migration raised
+    // on an empty list even when nothing stood to reorder; the
+    // old browser code did nothing. The follow-up redefines both
+    // functions counting with cardinality, which is 0 for '{}'.
+    const files = readdirSync(dir).filter((f) =>
+      f.endsWith("_plot_step_reorder_empty.sql")
+    );
+    assert.equal(
+      files.length,
+      1,
+      "expected one *_plot_step_reorder_empty.sql migration (#988)"
+    );
+    assert.match(files[0], /^\d{14}_plot_step_reorder_empty\.sql$/);
+    assert.ok(
+      files[0].slice(0, 14) > reorderFile().slice(0, 14),
+      `${files[0]} would run before the reorder functions it redefines`
+    );
+    const sql = readFileSync(join(dir, files[0]), "utf8");
+    assert.match(
+      sql,
+      /CREATE OR REPLACE FUNCTION public\.reorder_world_plot_steps\s*\(/i,
+      "the follow-up does not redefine the world reorder"
+    );
+    assert.match(
+      sql,
+      /CREATE OR REPLACE FUNCTION public\.reorder_playset_plot_steps\s*\(/i,
+      "the follow-up does not redefine the playset reorder"
+    );
+    assert.equal(
+      sql.match(/cardinality\(p_ordered_ids\)/gi)?.length,
+      2,
+      "both reorders must count the list with cardinality"
+    );
+    assert.ok(
+      !/array_length\s*\(\s*p_ordered_ids/i.test(sql),
+      "the empty-list NULL trap is still counted with array_length"
+    );
+  });
+
   it("grants execute to signed-in callers only", () => {
     const sql = text();
     assert.match(
