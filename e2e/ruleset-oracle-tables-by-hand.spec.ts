@@ -166,7 +166,8 @@ test.describe("a ruleset's creator adds, edits and removes oracle tables by hand
     await page.getByRole("button", { name: "Add oracle table" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Name", { exact: true }).fill(TABLE_NAME);
+    // The textbox role: the collection picker's label also ends in "Name".
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill(TABLE_NAME);
     await dialog.getByLabel("Dice").fill("1d100");
 
     for (let i = 0; i < ROW_TEXTS.length; i++) {
@@ -292,8 +293,6 @@ test.describe("a ruleset's creator adds, edits and removes oracle tables by hand
       await expect(viewerDialog).toBeVisible();
       await viewerDialog.getByPlaceholder("Search oracles").fill(TABLE_NAME);
       await expect(viewerDialog.getByText(TABLE_NAME)).toHaveCount(0);
-      await viewerPage.keyboard.press("Escape");
-      await expect(viewerDialog).toBeHidden();
       // A reload would erase this marker; the table must arrive live.
       await viewerPage.evaluate(() => {
         (window as unknown as { e2eOraclesByHandMarker?: string }).e2eOraclesByHandMarker =
@@ -302,11 +301,9 @@ test.describe("a ruleset's creator adds, edits and removes oracle tables by hand
 
       await addHarbourRumours(creatorPage);
 
-      await viewerPage.getByRole("button", { name: "Oracles", exact: true }).click();
-      const viewerDialogAfter = viewerPage.getByRole("dialog");
-      await expect(viewerDialogAfter).toBeVisible();
-      await viewerDialogAfter.getByPlaceholder("Search oracles").fill(TABLE_NAME);
-      await expect(viewerDialogAfter.getByText(TABLE_NAME)).toBeVisible();
+      // The oracles dialog never closed: the table arrives in it live.
+      await viewerDialog.getByPlaceholder("Search oracles").fill(TABLE_NAME);
+      await expect(viewerDialog.getByText(TABLE_NAME)).toBeVisible();
       const marker = await viewerPage.evaluate(
         () =>
           (window as unknown as { e2eOraclesByHandMarker?: string })
@@ -394,6 +391,12 @@ test.describe("a ruleset's creator adds, edits and removes oracle tables by hand
     // scroll anywhere on the page.
     await dialog.getByRole("button", { name: "Add Row" }).click();
     await expect(dialog.getByPlaceholder("Roll")).toBeVisible();
+
+    // The description editor's skip link overlays only while focused (by
+    // design, like skip-to-content); no field has focus for this check.
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
 
     await layoutCheck(
       page,
