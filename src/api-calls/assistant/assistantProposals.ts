@@ -212,29 +212,21 @@ export function listenToCampaignProposals(
       if (conversationIds.length === 0) {
         return [];
       }
+      // Proposals ride embedded on their replies, so the only id list
+      // in a query is the campaign's conversations — a campaign's
+      // messages would outgrow a message-id list in the URL (#980).
       const { data: messages, error: messagesError } = await client
         .from(ASSISTANT_MESSAGES_TABLE)
-        .select("id")
+        .select("id, assistant_proposals(*)")
         .in("conversation_id", conversationIds)
         .order("created_at", { ascending: true });
       if (messagesError) {
         throw messagesError;
       }
-      const ids = ((messages ?? []) as Array<{ id: string }>).map(
-        (row) => row.id
-      );
-      if (ids.length === 0) {
-        return [];
-      }
-      const { data, error } = await client
-        .from(ASSISTANT_PROPOSALS_TABLE)
-        .select("*")
-        .in("message_id", ids)
-        .order("created_at", { ascending: true });
-      if (error) {
-        throw error;
-      }
-      return (data ?? []) as unknown as AssistantProposalRow[];
+      const withProposals = (messages ?? []) as unknown as Array<{
+        assistant_proposals?: AssistantProposalRow[] | null;
+      }>;
+      return withProposals.flatMap((row) => row.assistant_proposals ?? []);
     },
     getKey: (row: AssistantProposalRow) => row.id,
     getUpdatedAt: (row: AssistantProposalRow) => row.updated_at,
@@ -297,6 +289,24 @@ export const saveAssistantProposalState = createApiFunction<
   },
   void
 >(async (params) => {
+  await updateProposalStateRow(params);
+}, "Failed to save the proposal state.");
+
+/**
+ * The proposal state update itself, without the toast every other
+ * save carries: the apply's claim and release (#980) call it directly,
+ * because a claim another tab won is the expected race outcome, not a
+ * failure to announce — the card settles on the applied state itself.
+ * Throws "Proposal not found." when no row matched (another GM's
+ * proposal, or a state condition another decision beat).
+ */
+async function updateProposalStateRow(params: {
+  proposalId: string;
+  state: AssistantProposalState;
+  problem?: string | null;
+  appliedAutomatically?: boolean;
+  expectedState?: AssistantProposalState;
+}): Promise<void> {
   const {
     proposalId,
     state,
@@ -324,7 +334,7 @@ export const saveAssistantProposalState = createApiFunction<
   if (error || !data || data.length === 0) {
     throw error ?? new Error("Proposal not found.");
   }
-}, "Failed to save the proposal state.");
+}
 
 /**
  * Applies one pending proposal through the GM's own calls and marks it
@@ -403,7 +413,7 @@ async function claimProposalForApply(
   appliedAutomatically: boolean
 ): Promise<void> {
   try {
-    await saveAssistantProposalState({
+    await updateProposalStateRow({
       proposalId: proposal.id,
       state: "applied",
       ...(appliedAutomatically ? { appliedAutomatically: true } : {}),
@@ -419,23 +429,30 @@ async function claimProposalForApply(
 
 /**
  * Releases an apply's claim back to pending when writing the item was
- * refused (#980), so the card stays pending with its retry. Best
- * effort: the claim the release matches is this apply's own, and a
- * release that cannot land leaves the original refusal to report
- * rather than masking it with a second problem.
+ * refused (#980), so the card stays pending with its retry. Retried,
+ * because a claim left applied with no item behind it would read as
+ * applied and lose that retry; the claim the release matches is this
+ * apply's own, and a release that still cannot land leaves the
+ * original refusal to report rather than masking it.
  */
 async function releaseProposalClaim(proposalId: string): Promise<void> {
-  try {
-    await saveAssistantProposalState({
-      proposalId,
-      state: "pending",
-      problem: null,
-      appliedAutomatically: false,
-      expectedState: "applied",
-    });
-  } catch {
-    // The original refusal is the news; the listener keeps the saved
-    // state beside it.
+  // A claim left applied with no item behind it would read as applied
+  // and lose its retry, so a transient failure gets further attempts
+  // before giving up — the original refusal still reports either way.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await updateProposalStateRow({
+        proposalId,
+        state: "pending",
+        problem: null,
+        appliedAutomatically: false,
+        expectedState: "applied",
+      });
+      return;
+    } catch {
+      // Fall through to the next attempt; the listener keeps the
+      // saved state beside the original refusal.
+    }
   }
 }
 

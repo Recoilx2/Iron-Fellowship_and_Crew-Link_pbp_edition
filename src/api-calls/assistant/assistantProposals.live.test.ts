@@ -9,13 +9,16 @@ import { createConversation } from "api-calls/assistant/createConversation";
 import { addAssistantMessage } from "api-calls/assistant/addAssistantMessage";
 import {
   ASSISTANT_PROPOSALS_TABLE,
+  listenToCampaignProposals,
   saveAssistantProposalState,
+  type AssistantProposalDocument,
   type AssistantProposalRow,
 } from "api-calls/assistant/assistantProposals";
 import {
   createPerson,
   deletePerson,
   liveStackConfig,
+  waitFor,
   type LivePerson,
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
@@ -186,6 +189,131 @@ describe.skipIf(!config)("gm assistant proposals data layer", () => {
 
       // The owner's row is untouched by all of that.
       expect((await readProposalsAs(gm, replyId))[0].state).toBe("applied");
+    }
+  );
+
+  async function insertPendingProposal(
+    replyId: string,
+    name: string
+  ): Promise<string> {
+    const { data: inserted, error: insertError } = await getSupabaseClient()
+      .from(ASSISTANT_PROPOSALS_TABLE)
+      .insert({
+        message_id: replyId,
+        kind: "npc",
+        proposal: { kind: "npc", name, voice: "Low and unhurried." },
+        state: "pending",
+      })
+      .select("id")
+      .single();
+    expect(insertError).toBeNull();
+    return (inserted as { id: string }).id;
+  }
+
+  it(
+    "claims a pending proposal conditionally, and a second claim matches nothing (#980)",
+    { timeout: 120000 },
+    async () => {
+      const { gm, campaignId } = await setUpCampaign();
+      await signInAs(gm);
+      const conversationId = await createConversation({ campaignId });
+      const replyId = await addAssistantMessage({
+        conversationId,
+        role: "assistant",
+        content: "Proposed 1 change",
+      });
+      const proposalId = await insertPendingProposal(replyId, "Mara Fenwick");
+
+      // The claim the apply makes first: pending -> applied, only
+      // while the row is still pending, against the real database.
+      await saveAssistantProposalState({
+        proposalId,
+        state: "applied",
+        expectedState: "pending",
+      });
+      expect((await readProposalsAs(gm, replyId))[0].state).toBe("applied");
+
+      // A second tab's claim finds no pending row: it refuses and the
+      // settled row is untouched — the filter, not a client flag.
+      await expect(
+        saveAssistantProposalState({
+          proposalId,
+          state: "applied",
+          expectedState: "pending",
+        })
+      ).rejects.toThrow(/not found/i);
+      expect((await readProposalsAs(gm, replyId))[0].state).toBe("applied");
+
+      // The release a refused write makes: applied -> pending, only
+      // while the row is still in the claimed state.
+      await saveAssistantProposalState({
+        proposalId,
+        state: "pending",
+        expectedState: "applied",
+      });
+      expect((await readProposalsAs(gm, replyId))[0].state).toBe("pending");
+      await signOut();
+    }
+  );
+
+  it(
+    "follows proposals in every conversation of the campaign (#980)",
+    { timeout: 120000 },
+    async () => {
+      const { gm, campaignId } = await setUpCampaign();
+      await signInAs(gm);
+
+      const firstConversationId = await createConversation({ campaignId });
+      const firstReplyId = await addAssistantMessage({
+        conversationId: firstConversationId,
+        role: "assistant",
+        content: "Proposed 1 change",
+      });
+      const firstProposalId = await insertPendingProposal(
+        firstReplyId,
+        "Mara Fenwick"
+      );
+      const secondConversationId = await createConversation({ campaignId });
+      const secondReplyId = await addAssistantMessage({
+        conversationId: secondConversationId,
+        role: "assistant",
+        content: "Proposed 1 change",
+      });
+      const secondProposalId = await insertPendingProposal(
+        secondReplyId,
+        "Tomás Reed"
+      );
+
+      const seen: AssistantProposalDocument[][] = [];
+      let loaded = false;
+      const unsubscribe = listenToCampaignProposals(
+        campaignId,
+        {
+          onProposals: (proposals) => seen.push(proposals),
+          onLoaded: () => {
+            loaded = true;
+          },
+        },
+        (error) => {
+          throw error;
+        }
+      );
+      try {
+        const ids = await waitFor(() => {
+          const latest = seen.at(-1);
+          if (!loaded || !latest) return null;
+          const heard = latest.map((proposal) => proposal.id);
+          return heard.includes(firstProposalId) &&
+            heard.includes(secondProposalId)
+            ? heard
+            : null;
+        });
+        expect(ids).toContain(firstProposalId);
+        expect(ids).toContain(secondProposalId);
+      } finally {
+        unsubscribe();
+      }
+      await signOut();
     }
   );
 });

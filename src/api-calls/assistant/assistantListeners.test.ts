@@ -57,8 +57,13 @@ function setUpClient(): StubState {
           order: () =>
             Promise.resolve({
               data:
-                table === "assistant_proposals"
-                  ? state.proposalRows
+                table === "assistant_messages"
+                  ? state.messageRows.map((message) => ({
+                      ...message,
+                      assistant_proposals: state.proposalRows.filter(
+                        (proposal) => proposal.message_id === message.id
+                      ),
+                    }))
                   : state.messageRows,
               error: null,
             }),
@@ -87,8 +92,13 @@ function setUpClient(): StubState {
               order: () =>
                 Promise.resolve({
                   data:
-                    table === "assistant_proposals"
-                      ? state.proposalRows
+                    table === "assistant_messages"
+                      ? state.messageRows.map((message) => ({
+                          ...message,
+                          assistant_proposals: state.proposalRows.filter(
+                            (proposal) => proposal.message_id === message.id
+                          ),
+                        }))
                       : state.messageRows,
                   error: null,
                 }),
@@ -333,19 +343,19 @@ describe("assistant listeners", () => {
     // while the GM looks elsewhere.
     expect(client.seenFrom).toContain("assistant_conversations");
     expect(client.seenFrom).toContain("assistant_messages");
-    expect(client.seenFrom).toContain("assistant_proposals");
     expect(client.seenEq).toContainEqual({
       column: "campaign_id",
       value: "campaign-1",
     });
+    // Only the conversations are listed in a query; the proposals
+    // ride embedded on their replies, so no message-id list is built.
     expect(client.seenIn).toContainEqual({
       column: "conversation_id",
       values: ["conversation-1", "conversation-2"],
     });
-    expect(client.seenIn).toContainEqual({
-      column: "message_id",
-      values: ["message-2"],
-    });
+    expect(client.seenIn).not.toContainEqual(
+      expect.objectContaining({ column: "message_id" })
+    );
     expect(onProposals).toHaveBeenLastCalledWith([
       {
         id: "proposal-2",

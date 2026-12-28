@@ -781,6 +781,95 @@ describe("GMAssistant chat thread", () => {
     expect(view.textContent ?? "").not.toContain("The bell rings twice.");
   });
 
+  it("applies a marked proposal in the other conversation while this one is open (#980)", async () => {
+    const { listenToCampaignProposals, applyAssistantProposal } =
+      await import("api-calls/assistant/assistantProposals");
+    vi.mocked(applyAssistantProposal).mockResolvedValue(undefined);
+    messagesById["c-b"] = [
+      {
+        id: "m-b",
+        conversationId: "c-b",
+        role: "assistant" as const,
+        content: "Meet Mara Fenwick.",
+        stoppedPartway: false,
+        proposalState: null,
+        appliedVersionId: null,
+        imagePaths: [],
+        createdAt: "2026-11-14T00:02:00Z",
+      },
+    ];
+    let deliverProposals:
+      | ((proposals: unknown[]) => void)
+      | undefined;
+    vi.mocked(listenToCampaignProposals).mockImplementation(
+      (_campaignId, handlers) => {
+        deliverProposals = handlers.onProposals as unknown as (
+          proposals: unknown[]
+        ) => void;
+        handlers.onLoaded();
+        return () => {};
+      }
+    );
+    const view = await renderAndOpen();
+
+    // A marked proposal lands in the second conversation while the
+    // first is the one open: the campaign-wide follow applies it
+    // through Apply's own call without a click.
+    act(() => {
+      deliverProposals?.([
+        {
+          id: "p-b",
+          messageId: "m-b",
+          kind: "npc",
+          proposal: {
+            kind: "npc",
+            name: "Mara Fenwick",
+            voice: "Low and unhurried.",
+            auto: true,
+          },
+          state: "pending",
+          problem: null,
+          appliedAutomatically: false,
+          createdAt: "2026-11-14T00:02:00Z",
+        },
+      ]);
+    });
+    await flush();
+    expect(applyAssistantProposal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        campaignId: "campaign-1",
+        appliedAutomatically: true,
+        proposal: expect.objectContaining({ id: "p-b", state: "pending" }),
+      })
+    );
+
+    // Opening that conversation next reads the card as applied, never
+    // as a pending card for an item that already exists.
+    act(() => {
+      buttonByLabel(view, "Conversations").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    const second = Array.from(
+      view.querySelectorAll('[role="menuitem"]')
+    ).find((entry) => entry.textContent?.includes("Second plan"));
+    if (!second) {
+      throw new Error("no history entry for the second conversation");
+    }
+    act(() => {
+      second.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flush();
+
+    expect(view.textContent).toContain("Mara Fenwick");
+    expect(view.textContent).toContain("Applied");
+    expect(
+      Array.from(view.querySelectorAll("button")).find(
+        (entry) => entry.getAttribute("aria-label") === "Apply proposal"
+      )
+    ).toBeUndefined();
+  });
+
   it("starts a new conversation without posting anything", async () => {
     const view = await renderAndOpen();
 
