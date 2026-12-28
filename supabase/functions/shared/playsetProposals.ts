@@ -47,8 +47,20 @@
  */
 import {
   checkRanges,
+  isRandomTableRows,
   type RandomTableRow,
 } from "./randomTableRanges.ts";
+
+/**
+ * A roll range as every view prints it (#683): one number for a
+ * single face, otherwise low to high with spaces, as the oracle
+ * dialog prints a roll range. The proposal card, the playset page
+ * and the oracle dialog all read this so a range is printed one way
+ * everywhere.
+ */
+export function formatRangeText(low: number, high: number): string {
+  return low === high ? `${low}` : `${low} - ${high}`;
+}
 
 export type PlaysetProposalKind =
   | "npc"
@@ -263,6 +275,57 @@ function otherKindFieldProblem(
   return null;
 }
 
+/** The uuid pattern the apply function requires of a location id (#683). */
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The problem for a field the apply function refuses (#683): `id`,
+ * `parentLocationId` and `mapBackgroundImageFilename` belong to a
+ * location proposal alone, and a location's `id` and
+ * `parentLocationId` must be uuids, as the apply function refuses
+ * anything else rather than writing it. A JSON null counts as
+ * absent, as the apply function reads it. This runs for every kind
+ * before the kind-specific checks, so a plot step or introduction
+ * carrying these fields is refused here too.
+ */
+function applyRefusedFieldProblem(
+  kind: PlaysetProposalKind,
+  value: Record<string, unknown>,
+): string | null {
+  const article = kind === "introduction" ? "an" : "a";
+  if (value.id !== undefined && value.id !== null) {
+    if (kind !== "location") {
+      return `${article} ${kind} proposal has no id`;
+    }
+    if (!isText(value.id) || !UUID_PATTERN.test(value.id)) {
+      return "a location proposal's id must be a uuid";
+    }
+  }
+  if (
+    value.parentLocationId !== undefined &&
+    value.parentLocationId !== null
+  ) {
+    if (kind !== "location") {
+      return `${article} ${kind} proposal has no parentLocationId`;
+    }
+    if (
+      !isText(value.parentLocationId) ||
+      !UUID_PATTERN.test(value.parentLocationId)
+    ) {
+      return "a location proposal's parentLocationId must be a uuid";
+    }
+  }
+  if (
+    value.mapBackgroundImageFilename !== undefined &&
+    value.mapBackgroundImageFilename !== null &&
+    kind !== "location"
+  ) {
+    return `${article} ${kind} proposal has no mapBackgroundImageFilename`;
+  }
+  return null;
+}
+
 /** The problem for one plot step text field, or null when absent or text. */
 function plotStepTextProblem(
   field: "summary" | "details",
@@ -291,21 +354,12 @@ function randomTableProblem(value: Record<string, unknown>): string | null {
   if (rows === undefined) {
     return "a random-table proposal must have rows";
   }
-  if (
-    !Array.isArray(rows) ||
-    rows.some(
-      (row) =>
-        !isRecord(row) ||
-        typeof row.low !== "number" ||
-        typeof row.high !== "number" ||
-        typeof row.result !== "string",
-    )
-  ) {
+  if (!isRandomTableRows(rows)) {
     return "a random-table proposal's rows must each carry a low, a high and result text";
   }
   const ranges = checkRanges({
     dieSize: typeof dieSize === "number" ? dieSize : null,
-    rows: rows as unknown as RandomTableRow[],
+    rows,
   });
   return "problem" in ranges ? ranges.problem : null;
 }
@@ -334,6 +388,8 @@ export function checkPlaysetProposal(value: unknown): PlaysetProposalCheck {
   ) {
     return { problem: `unknown playset proposal kind ${String(kind)}` };
   }
+  const refusedField = applyRefusedFieldProblem(kind, value);
+  if (refusedField) return { problem: refusedField };
   if (kind === "introduction") {
     if (!isText(value.introduction) || !value.introduction.trim()) {
       return {
@@ -359,12 +415,11 @@ export function checkPlaysetProposal(value: unknown): PlaysetProposalCheck {
   if (!isText(value.name) || !value.name.trim()) {
     return { problem: `a ${kind} proposal must have a name` };
   }
-  if (value.mapBackgroundImageFilename !== undefined) {
-    if (kind !== "location") {
-      return {
-        problem: `a ${kind} proposal has no mapBackgroundImageFilename`,
-      };
-    }
+  if (
+    kind === "location" &&
+    value.mapBackgroundImageFilename !== undefined &&
+    value.mapBackgroundImageFilename !== null
+  ) {
     if (
       !isText(value.mapBackgroundImageFilename) ||
       !value.mapBackgroundImageFilename.trim()

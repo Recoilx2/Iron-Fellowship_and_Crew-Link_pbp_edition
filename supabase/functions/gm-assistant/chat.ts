@@ -212,6 +212,11 @@ async function saveMessage(
   stoppedPartway: boolean,
   fetchImpl: UpstreamFetch,
   imagePaths: readonly string[] = [],
+  // Whether the model writing an assistant reply takes tools (#977):
+  // saved beside the reply so its no-tools notice follows the model
+  // that wrote it, not the model chosen later. Null on the GM's own
+  // messages.
+  modelTakesTools: boolean | null = null,
 ): Promise<string | null> {
   const { status, rows } = await postgrest(
     env,
@@ -227,6 +232,7 @@ async function saveMessage(
         content,
         stopped_partway: stoppedPartway,
         image_paths: imagePaths,
+        model_takes_tools: role === "assistant" ? modelTakesTools : null,
       },
     },
   );
@@ -598,6 +604,8 @@ export async function handleChat(
       reply,
       stopped,
       fetchImpl,
+      [],
+      chosenTakesTools,
     ).then(
       (saved) => {
         if (!saved) {
@@ -807,6 +815,8 @@ export async function handleChat(
               proposalContent,
               false,
               fetchImpl,
+              [],
+              chosenTakesTools,
             );
           } catch {
             messageId = null;

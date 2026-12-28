@@ -107,9 +107,11 @@ export function ConversationThread(props: {  campaignId: string;
   onTokenEstimate?: (tokens: number) => void;
   /**
    * Whether the current model takes tools (#410). False means the
-   * server offered this turn no tools — the v1 fallback — so every
-   * reply starts with the notice that this model can't look things up
-   * or propose changes.
+   * server offers this turn no tools — the v1 fallback — so the reply
+   * streaming now starts with the notice that this model can't look
+   * things up or propose changes. Saved replies carry their own mark
+   * (#977) and keep their own notice; this still answers for a reply
+   * saved before that record existed.
    */
   modelTakesTools?: boolean;
 }) {
@@ -652,6 +654,26 @@ export function ConversationThread(props: {  campaignId: string;
     );
   };
 
+  // The words a reply from a model offered no tools starts with
+  // (#410), unchanged (#977): a saved reply carries it, or carries
+  // null, from the mark the server saved beside it — the model that
+  // wrote it, not the model chosen now.
+  const NO_TOOLS_NOTICE =
+    "This model can't look things up or propose changes.";
+  const threadMessages: Array<
+    AssistantMessageWithId & { assistantReplyNotice?: string | null }
+  > = messages.map((message) =>
+    message.role === "assistant" &&
+    typeof message.modelTakesTools === "boolean"
+      ? {
+          ...message,
+          assistantReplyNotice: message.modelTakesTools
+            ? null
+            : NO_TOOLS_NOTICE,
+        }
+      : message
+  );
+
   return (
     <SharedConversationThread
       conversations={conversations}
@@ -659,7 +681,7 @@ export function ConversationThread(props: {  campaignId: string;
       onSelectConversation={setSelectedId}
       onNewConversation={() => void startConversation()}
       onDeleteConversation={() => void removeConversation()}
-      messages={messages}
+      messages={threadMessages}
       input={stream.input}
       onInputChange={stream.setInput}
       streamingText={stream.streamingText}
@@ -681,9 +703,7 @@ export function ConversationThread(props: {  campaignId: string;
       renderAssistantActions={renderAssistantActions}
       renderMessageExtra={renderMessageExtra}
       assistantReplyNotice={
-        modelTakesTools
-          ? undefined
-          : "This model can't look things up or propose changes."
+        modelTakesTools ? undefined : NO_TOOLS_NOTICE
       }
       images={{
         pending: pendingImages,

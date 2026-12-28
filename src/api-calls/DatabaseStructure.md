@@ -40,9 +40,13 @@ assistant_conversations        one row per GM-started assistant thread
 assistant_messages             one row per turn in a conversation (user or
                              assistant, text, stopped-partway flag, the
                              images the message carries as image_paths
-                             (#413: a message may be images only), and for
-                             an outline proposal its outcome: proposal_state
-                             applied/dismissed plus applied_version_id);
+                             (#413: a message may be images only), whether
+                             the model that wrote a reply takes tools
+                             (model_takes_tools, #977; null on the GM's
+                             messages and on replies saved before it), and
+                             for an outline proposal its outcome:
+                             proposal_state applied/dismissed plus
+                             applied_version_id);
                              deleting the conversation removes its messages
 assistant_settings             one row per (campaign, GM) holding the GM's
                              model choice, saved context choice

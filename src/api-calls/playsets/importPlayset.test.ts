@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import JSZip from "jszip";
+import {
+  MAX_FILE_SIZE,
+  MAX_FILE_SIZE_LABEL,
+} from "api-calls/storage/imageLimits";
 
 const mocks = vi.hoisted(() => ({
   createPlayset: vi.fn(),
@@ -339,6 +343,49 @@ describe("importPlaysetZip", () => {
     await expect(
       importPlaysetZip({ zip: new TextEncoder().encode("not a zip") })
     ).rejects.toThrow("could not be read");
+    expect(mocks.createPlayset).not.toHaveBeenCalled();
+  });
+
+  it("rejects a zip over the 200 MB limit before creating anything", async () => {
+    // A stand-in input whose reported size is over the cap: the size
+    // check runs before the zip is read, so no real 200 MB file is
+    // needed to exercise it.
+    const huge = new Uint8Array(0);
+    Object.defineProperty(huge, "byteLength", {
+      value: 201 * 1024 * 1024,
+    });
+    await expect(importPlaysetZip({ zip: huge })).rejects.toThrow(
+      "200 MB"
+    );
+    expect(mocks.createPlayset).not.toHaveBeenCalled();
+  });
+
+  it("rejects a Blob over the 200 MB limit by its size before creating anything", async () => {
+    // The browser passes a File (a Blob) from the file picker, so the
+    // Blob.size branch is the one real uploads take (#682).
+    const huge = new Blob([new Uint8Array(0)]);
+    Object.defineProperty(huge, "size", { value: 201 * 1024 * 1024 });
+    await expect(importPlaysetZip({ zip: huge })).rejects.toThrow(
+      "200 MB"
+    );
+    expect(mocks.createPlayset).not.toHaveBeenCalled();
+  });
+
+  it("rejects an image entry over the 10 MB limit before creating anything", async () => {
+    const doc = exportDocument();
+    const locations = doc.locations as Array<Record<string, unknown>>;
+    // The child location lists one image whose uncompressed size in
+    // the zip directory is over the per-image cap.
+    locations[1].image_filenames = ["big.png"];
+    locations[1].images = ["images/locations/loc-2/big.png"];
+    const big = new Uint8Array(MAX_FILE_SIZE + 1);
+    await expect(
+      importPlaysetZip({
+        zip: await zipBytes(doc, {
+          "images/locations/loc-2/big.png": big,
+        }),
+      })
+    ).rejects.toThrow(`over the ${MAX_FILE_SIZE_LABEL} limit: big.png`);
     expect(mocks.createPlayset).not.toHaveBeenCalled();
   });
 

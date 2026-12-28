@@ -66,6 +66,12 @@ interface MessageRowWithAppliedVersion<ProposalState>
   applied_version_id: string | null;
   /** The images an assistant message carries (#413). */
   image_paths?: readonly string[];
+  /**
+   * Whether the model that wrote an assistant reply takes tools
+   * (#977); null on the GM's own messages and on replies saved before
+   * the column existed.
+   */
+  model_takes_tools?: boolean | null;
 }
 
 interface MessageRowWithProposal<ProposalState>
@@ -87,6 +93,12 @@ interface MessageDocumentWithAppliedVersion<ProposalState>
   appliedVersionId: string | null;
   /** The images the message carries, as stored paths (#413). */
   imagePaths: string[];
+  /**
+   * Whether the model that wrote an assistant reply takes tools
+   * (#977), so its no-tools notice follows that model; null when no
+   * model wrote the message or the reply predates the record.
+   */
+  modelTakesTools: boolean | null;
 }
 
 interface MessageDocumentWithProposal<ProposalState>
@@ -105,12 +117,14 @@ export function messageRowToDocument(
   row: ConversationMessageRowBase<unknown> & {
     applied_version_id?: string | null;
     image_paths?: readonly string[];
+    model_takes_tools?: boolean | null;
     proposal?: unknown;
     edited_proposal?: unknown;
   }
 ): ConversationMessageDocumentBase<unknown> & {
   appliedVersionId?: string | null;
   imagePaths?: string[];
+  modelTakesTools?: boolean | null;
   proposal?: unknown;
   editedProposal?: unknown;
 } {
@@ -122,6 +136,7 @@ export function messageRowToDocument(
       proposalState: row.proposal_state ?? null,
       appliedVersionId: row.applied_version_id ?? null,
       imagePaths: [...(row.image_paths ?? [])],
+      modelTakesTools: row.model_takes_tools ?? null,
       createdAt: row.created_at,
     };
   }

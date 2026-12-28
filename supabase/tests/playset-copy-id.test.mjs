@@ -37,6 +37,25 @@ const helperBody = (sql) => {
   return match[1];
 };
 
+// The kinds the copy derives ids for (#649): a location, an NPC, a lore
+// entry, a note, a random table and a plot step. A migration calling
+// private.playset_copy_id with any other kind would derive ids the
+// start-from-playset path never recomputes, silently breaking remaps.
+const ALLOWED_KINDS = new Set([
+  "location",
+  "npc",
+  "lore",
+  "note",
+  "random_table",
+  "plot_step",
+]);
+
+// Every migration file's text, for scanning playset_copy_id calls.
+const allMigrations = () =>
+  readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .map((f) => ({ file: f, sql: readFileSync(join(dir, f), "utf8") }));
+
 describe("playset copy id migration (#649)", () => {
   it("follows the <UTC timestamp>_<short-name>.sql convention after the start-from-playset migration", () => {
     assert.match(copyIdFile(), /^\d{14}_playset_copy_id_sha256\.sql$/);
@@ -60,8 +79,11 @@ describe("playset copy id migration (#649)", () => {
   it("derives the id from the first 128 bits of SHA-256 over (world, kind, old id), never a weaker hash", () => {
     const sql = text();
     const body = helperBody(sql);
+    // Whitespace-tolerant: the hash expression's exact spacing is an
+    // implementation detail, not a contract.
+    const normalized = body.replace(/\s+/g, " ");
     assert.ok(
-      body.includes(
+      normalized.includes(
         "sha256(convert_to(copy_world::text || ':' || item_kind || ':' || old_id::text, 'UTF8'))"
       ),
       "the helper does not hash world, kind and old id with sha256(convert_to(...))"
@@ -82,5 +104,28 @@ describe("playset copy id migration (#649)", () => {
       "the hex digest is not split 8-4-4-4-12, in order, into uuid groups"
     );
     assert.ok(!/md5|sha1|uuid_generate_v5/i.test(sql), "the migration still uses a forbidden hash");
+  });
+
+  it("every playset_copy_id call in the migrations passes a known item kind", () => {
+    // Match private.playset_copy_id(<world>, '<kind>', <id>) across all
+    // migrations, tolerating any whitespace. The kind is the second
+    // argument, a single-quoted string literal.
+    const callPattern =
+      /private\.playset_copy_id\s*\(\s*[^,]+,\s*'([^']+)'\s*,/gi;
+    const offenders = [];
+    for (const { file, sql } of allMigrations()) {
+      let match;
+      while ((match = callPattern.exec(sql)) !== null) {
+        const kind = match[1];
+        if (!ALLOWED_KINDS.has(kind)) {
+          offenders.push(`${file}: kind '${kind}'`);
+        }
+      }
+    }
+    assert.deepEqual(
+      offenders,
+      [],
+      `playset_copy_id called with an unknown kind: ${offenders.join("; ")}`
+    );
   });
 });

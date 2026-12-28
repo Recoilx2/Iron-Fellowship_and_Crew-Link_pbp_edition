@@ -49,6 +49,7 @@ function messageRow(
     proposal_state: null,
     applied_version_id: null,
     image_paths: [],
+    model_takes_tools: null,
     created_at: "2026-11-14T12:00:00.000Z",
     updated_at: "2026-11-14T12:00:00.000Z",
     ...overrides,
@@ -118,8 +119,26 @@ describe("assistant refs", () => {
       proposalState: null,
       appliedVersionId: null,
       imagePaths: [],
+      modelTakesTools: null,
       createdAt: "2026-11-14T12:00:00.000Z",
     });
+  });
+
+  it("carries whether the model that wrote a reply takes tools (#977)", () => {
+    const row = messageRow({
+      role: "assistant",
+      model_takes_tools: false,
+    });
+    expect(messageRowToDocument(row)).toMatchObject({
+      role: "assistant",
+      modelTakesTools: false,
+    });
+    expect(
+      messageRowToDocument(messageRow({ model_takes_tools: true }))
+    ).toMatchObject({ modelTakesTools: true });
+    expect(
+      messageRowToDocument(messageRow({ model_takes_tools: null }))
+    ).toMatchObject({ modelTakesTools: null });
   });
 
   it("carries the images a message holds, as stored paths (#413)", () => {

@@ -44,6 +44,14 @@ export interface AssistantMessageDocument {
    * assistant-images bucket (#413); empty for a message with none.
    */
   imagePaths: string[];
+  /**
+   * Whether the model that wrote this reply takes tools (#977), saved
+   * beside the reply when the server wrote it: false is a reply from a
+   * model offered no tools, true one from a model that takes them.
+   * Null on the GM's own messages and on replies saved before the
+   * record existed; absent only on documents built without the row.
+   */
+  modelTakesTools?: boolean | null;
   createdAt: string;
 }
 

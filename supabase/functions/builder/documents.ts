@@ -26,6 +26,9 @@ import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
 import { bytesToBase64 } from "../_shared/ai/base64.ts";
 import {
   DOCUMENT_PIECE_CHARS,
+  imageMimeTypeForDocumentId,
+  isImageDocumentId,
+  playsetDocumentFolder,
   READ_DOCUMENT_TOOL_NAME,
 } from "./protocol.ts";
 
@@ -85,31 +88,39 @@ function paragraphCutInLastTenth(
   return best.after <= limit ? best.after : best.start;
 }
 
-/** The MIME type each builder image extension names (#377, #382). */
-const IMAGE_MIME_TYPES: ReadonlyArray<readonly [string, string]> = [
-  [".png", "image/png"],
-  [".jpg", "image/jpeg"],
-  [".jpeg", "image/jpeg"],
-  [".webp", "image/webp"],
-];
+/** The magic bytes each supported image type starts with (#682). */
+const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+const JPEG_MAGIC_BYTES = [0xff, 0xd8, 0xff] as const;
+const RIFF_MAGIC_BYTES = [0x52, 0x49, 0x46, 0x46] as const; // "RIFF"
+const WEBP_MAGIC_BYTES = [0x57, 0x45, 0x42, 0x50] as const; // "WEBP"
 
-/**
- * The MIME type an image document's extension names, or null for none.
- * An image is not a text document piece, and `read_document` never
- * serves one as text — ticked images travel to the model as image
- * input instead (#382).
- */
-export function imageMimeTypeForDocumentId(documentId: string): string | null {
-  const lower = documentId.toLowerCase();
-  for (const [extension, mimeType] of IMAGE_MIME_TYPES) {
-    if (lower.endsWith(extension)) return mimeType;
-  }
-  return null;
+/** True when `bytes` carry `magic` at `offset`. */
+function hasMagicBytes(
+  bytes: Uint8Array,
+  magic: readonly number[],
+  offset: number = 0,
+): boolean {
+  if (bytes.length < offset + magic.length) return false;
+  return magic.every((byte, index) => bytes[offset + index] === byte);
 }
 
-/** True when a document id names an image file (PNG, JPEG or WebP). */
-export function isImageDocumentId(documentId: string): boolean {
-  return imageMimeTypeForDocumentId(documentId) !== null;
+/**
+ * The MIME type an image's bytes sniff as (#682), read from their
+ * magic bytes rather than their filename: PNG, JPEG or WebP, the
+ * types the builder takes. Null when the bytes match none — a file
+ * named `.png` holding something else is refused, never mislabelled
+ * as an image it is not.
+ */
+export function sniffImageMimeType(bytes: Uint8Array): string | null {
+  if (hasMagicBytes(bytes, PNG_MAGIC_BYTES)) return "image/png";
+  if (hasMagicBytes(bytes, JPEG_MAGIC_BYTES)) return "image/jpeg";
+  if (
+    hasMagicBytes(bytes, RIFF_MAGIC_BYTES) &&
+    hasMagicBytes(bytes, WEBP_MAGIC_BYTES, 8)
+  ) {
+    return "image/webp";
+  }
+  return null;
 }
 
 /**
@@ -122,11 +133,6 @@ export function isImageDocumentId(documentId: string): boolean {
  */
 export const MAX_TICKED_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_TICKED_IMAGES_TOTAL_BYTES = 25 * 1024 * 1024;
-
-/** The folder segment a playset's builder documents sit under (#359). */
-export function playsetDocumentFolder(playsetId: string): string {
-  return `playset-${playsetId}`;
-}
 
 /**
  * The file names of the images uploaded to one playset's builder
@@ -280,54 +286,105 @@ export interface TickedImageContext {
   userId: string;
   /** The target's folder segment, as for document reads. */
   documentFolder: string;
-  signal?: AbortSignal;
 }
 
 /**
- * The data URLs for ticked image ids (#382), in tick order, or null
- * when any of them is not the caller's own image for this target,
- * cannot be read as the caller, or the images together pass the size
- * bounds above — the turn is then refused whole, nothing partial
- * reaches the model, and no other folder is fetched.
+ * The result of loading one turn's ticked images (#682): the data
+ * URLs on success, or the reason the turn is refused together with a
+ * message that names the problem for the creator. These failures are
+ * the creator's own images to fix, so the caller answers them as a
+ * 4xx, never as an upstream (502) failure.
+ */
+export type TickedImageLoadResult =
+  | { ok: true; urls: string[] }
+  | {
+      ok: false;
+      reason: "not-own" | "unreadable" | "too-large";
+      message: string;
+    };
+
+/** The size bounds named in refusal messages, in whole MB (#682). */
+const PER_IMAGE_LIMIT_MB = MAX_TICKED_IMAGE_BYTES / (1024 * 1024);
+const TOTAL_IMAGES_LIMIT_MB = MAX_TICKED_IMAGES_TOTAL_BYTES / (1024 * 1024);
+
+/**
+ * The data URLs for ticked image ids (#382, #682), in tick order, or
+ * a refused result naming why: an id that is not the caller's own
+ * image for this target, an image that cannot be read as the caller
+ * or whose bytes are not a PNG, JPEG or WebP, or images past the size
+ * bounds above. The turn is then refused whole, nothing partial
+ * reaches the model, and no other folder is fetched. Each image's
+ * data URL is typed by its sniffed bytes, not its filename.
  */
 export async function loadTickedImageDataUrls(
   context: TickedImageContext,
   documentIds: readonly string[],
-): Promise<string[] | null> {
+): Promise<TickedImageLoadResult> {
   const urls: string[] = [];
   let totalBytes = 0;
   for (const documentId of documentIds) {
-    const mimeType = imageMimeTypeForDocumentId(documentId);
     if (
-      mimeType === null ||
+      imageMimeTypeForDocumentId(documentId) === null ||
       !isOwnBuilderDocumentId(documentId, context.userId, context.documentFolder)
     ) {
-      return null;
+      return {
+        ok: false,
+        reason: "not-own",
+        message:
+          "One of the ticked images is not your own upload for this target.",
+      };
     }
     const response = await fetchStoredDocument(
       context.env,
       context.callerToken,
       context.fetchImpl,
       documentId,
-      context.signal,
     );
-    if (!response) return null;
+    if (!response) {
+      return {
+        ok: false,
+        reason: "unreadable",
+        message:
+          "One of the ticked images could not be read. Try uploading it again.",
+      };
+    }
     let bytes: Uint8Array;
     try {
       bytes = new Uint8Array(await response.arrayBuffer());
     } catch {
-      return null;
+      return {
+        ok: false,
+        reason: "unreadable",
+        message:
+          "One of the ticked images could not be read. Try uploading it again.",
+      };
     }
     totalBytes += bytes.length;
-    if (
-      bytes.length > MAX_TICKED_IMAGE_BYTES ||
-      totalBytes > MAX_TICKED_IMAGES_TOTAL_BYTES
-    ) {
-      return null;
+    if (bytes.length > MAX_TICKED_IMAGE_BYTES) {
+      return {
+        ok: false,
+        reason: "too-large",
+        message: `One of the ticked images is over the ${PER_IMAGE_LIMIT_MB} MB limit for a single image.`,
+      };
+    }
+    if (totalBytes > MAX_TICKED_IMAGES_TOTAL_BYTES) {
+      return {
+        ok: false,
+        reason: "too-large",
+        message: `The ticked images together are over the ${TOTAL_IMAGES_LIMIT_MB} MB limit for one message.`,
+      };
+    }
+    const mimeType = sniffImageMimeType(bytes);
+    if (mimeType === null) {
+      return {
+        ok: false,
+        reason: "unreadable",
+        message: "One of the ticked images is not a PNG, JPEG or WebP image.",
+      };
     }
     urls.push(`data:${mimeType};base64,${bytesToBase64(bytes)}`);
   }
-  return urls;
+  return { ok: true, urls };
 }
 
 /** What one `read_document` call reads against, for one chat turn. */

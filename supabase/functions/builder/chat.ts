@@ -65,10 +65,9 @@ import {
 } from "./proposals.ts";
 import {
   READ_DOCUMENT_TOOL,
-  isImageDocumentId,
   loadTickedImageDataUrls,
-  playsetDocumentFolder,
   readDocumentPiece,
+  type TickedImageLoadResult,
 } from "./documents.ts";
 import {
   readCreatorPlayset,
@@ -90,6 +89,8 @@ import {
   READ_DOCUMENT_TOOL_NAME,
   approximateTokensForChars,
   isBuilderTargetKind,
+  isImageDocumentId,
+  playsetDocumentFolder,
   type BuilderSavedProposal,
   type BuilderStreamEvent,
   type BuilderTargetKind,
@@ -113,6 +114,19 @@ interface ConversationLookup {
   playsetId: string | null;
 }
 
+/**
+ * A saved target id as the builder reads it: null for no target (a
+ * null or missing column), the id for a non-blank string, and
+ * undefined for anything else, which no row of ours holds.
+ */
+function normaliseTargetId(value: unknown): string | null | undefined {
+  return value === null || value === undefined
+    ? null
+    : typeof value === "string" && value
+      ? value
+      : undefined;
+}
+
 async function lookupConversation(
   env: BuilderEnv,
   callerToken: string,
@@ -134,14 +148,8 @@ async function lookupConversation(
   if (typeof row.id !== "string") {
     return null;
   }
-  const targetId = (value: unknown): string | null | undefined =>
-    value === null || value === undefined
-      ? null
-      : typeof value === "string" && value
-        ? value
-        : undefined;
-  const rulesetId = targetId(row.ruleset_id);
-  const playsetId = targetId(row.playset_id);
+  const rulesetId = normaliseTargetId(row.ruleset_id);
+  const playsetId = normaliseTargetId(row.playset_id);
   if (rulesetId === undefined || playsetId === undefined) {
     return null;
   }
@@ -215,14 +223,8 @@ async function readSavedModel(
     ruleset_id?: unknown;
     playset_id?: unknown;
   };
-  const namedTarget = (value: unknown): string | null | undefined =>
-    value === null || value === undefined
-      ? null
-      : typeof value === "string" && value
-        ? value
-        : undefined;
-  const namedRuleset = namedTarget(row.ruleset_id);
-  const namedPlayset = namedTarget(row.playset_id);
+  const namedRuleset = normaliseTargetId(row.ruleset_id);
+  const namedPlayset = normaliseTargetId(row.playset_id);
   if (namedRuleset === undefined || namedPlayset === undefined) return null;
   if (
     (namedRuleset !== null && namedRuleset !== target.rulesetId) ||
@@ -402,7 +404,12 @@ export async function handleChat(
           fetchImpl,
         )
       : null;
-  if (!conversation || (!ruleset && !playset)) {
+  const target = ruleset
+    ? ({ kind: "ruleset", row: ruleset } as const)
+    : playset
+      ? ({ kind: "playset", row: playset } as const)
+      : null;
+  if (!conversation || !target) {
     return errorResponse(
       req,
       env,
@@ -492,35 +499,26 @@ export async function handleChat(
   // names and plot step titles (#378, #393), read here with the
   // caller's JWT; a failed read refuses the turn rather than
   // summarizing a playset the server could not read.
-  const instruction = ruleset
-    ? systemPrompt(ruleset.name)
-    : playsetSystemPrompt(playset?.name ?? "");
-  const playsetItems = playset
-    ? await readPlaysetItemNames(
-        env,
-        callerToken,
-        playset.id,
-        fetchImpl,
-        caller.sub,
-      )
-    : null;
-  if (playset && !playsetItems) {
-    const ref = mintReference();
-    return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, "playset items read failed");
+  let instruction: string;
+  let summary: string;
+  if (target.kind === "ruleset") {
+    instruction = systemPrompt(target.row.name);
+    summary = buildRulesetSummary(target.row);
+  } else {
+    instruction = playsetSystemPrompt(target.row.name);
+    const playsetItems = await readPlaysetItemNames(
+      env,
+      callerToken,
+      target.row.id,
+      fetchImpl,
+      caller.sub,
+    );
+    if (!playsetItems) {
+      const ref = mintReference();
+      return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, "playset items read failed");
+    }
+    summary = buildPlaysetSummary(target.row, playsetItems);
   }
-  const summary = ruleset
-    ? buildRulesetSummary(ruleset)
-    : buildPlaysetSummary(
-        playset ?? { id: "", name: "" },
-        playsetItems ?? {
-          locations: [],
-          npcs: [],
-          lore: [],
-          randomTables: [],
-          plotSteps: [],
-          uploadedImages: [],
-        },
-      );
   // The ticked documents (#326, #378): named by id here so the model
   // can address its read_document calls, but their text never enters
   // the prompt — pieces arrive only as tool results, bounded to these
@@ -530,14 +528,17 @@ export async function handleChat(
   // caller's own folder for this target, with the caller's JWT) and
   // ride this message as image input below. An image that cannot be
   // read as the caller's own refuses the turn before anything is saved
-  // or sent upstream.
+  // or sent upstream, answered as a 4xx naming the problem (#682):
+  // the ticked images are the creator's to fix, never an upstream
+  // failure.
   const readableDocumentIds = chat.documentIds.filter(
     (documentId) => !isImageDocumentId(documentId),
   );
-  const documentFolder = ruleset
-    ? ruleset.id
-    : playsetDocumentFolder(playset?.id ?? "");
-  const tickedImageDataUrls =
+  const documentFolder =
+    target.kind === "ruleset"
+      ? target.row.id
+      : playsetDocumentFolder(target.row.id);
+  const tickedImageResult: TickedImageLoadResult =
     tickedImageIds.length > 0
       ? await loadTickedImageDataUrls(
           {
@@ -549,11 +550,20 @@ export async function handleChat(
           },
           tickedImageIds,
         )
-      : [];
-  if (!tickedImageDataUrls) {
+      : { ok: true, urls: [] };
+  if (!tickedImageResult.ok) {
     const ref = mintReference();
-    return errorResponse(req, env, 502, "UPSTREAM_ERROR", "The builder request failed.", ref, "image read failed");
+    return errorResponse(
+      req,
+      env,
+      422,
+      "INVALID_IMAGES",
+      tickedImageResult.message,
+      ref,
+      `ticked image refused: ${tickedImageResult.reason}`,
+    );
   }
+  const tickedImageDataUrls = tickedImageResult.urls;
   const documentsPrompt =
     readableDocumentIds.length > 0
       ? `Documents the creator ticked for this conversation: ${readableDocumentIds.join(", ")}. ` +

@@ -143,4 +143,57 @@ describe("PlaysetLocationMapPreview", () => {
     // The path cell beside it joins up to the location cell.
     expect(preview?.querySelector("line.path-line")).not.toBeNull();
   });
+
+  it("labels an icon-only location cell with its name and draws no cell image", async () => {
+    const region = locationView({
+      map: { "0": { "0": { type: "location", locationIds: ["tower-1"] } } },
+      map_rows: 1,
+      map_cols: 1,
+      map_hex_size: 20,
+    });
+    const tower = locationView({
+      id: "tower-1",
+      name: "Signal Tower",
+      parent_location_id: "region-1",
+      icon: { key: "GiCompass", color: "white" },
+    });
+
+    const view = await renderPreview([region, tower]);
+
+    const preview = view.querySelector("svg[role='img']");
+    const labels = [...(preview?.querySelectorAll("text") ?? [])].map(
+      (text) => text.textContent
+    );
+    expect(labels).toEqual(["Signal Tower"]);
+    expect(preview?.querySelector("image")).toBeNull();
+  });
+
+  it("labels a cell holding several locations with their count instead of their names", async () => {
+    const region = locationView({
+      map: {
+        "0": { "0": { type: "location", locationIds: ["quay-1", "tower-1"] } },
+      },
+      map_rows: 1,
+      map_cols: 1,
+      map_hex_size: 20,
+    });
+    const quay = locationView({
+      id: "quay-1",
+      name: "Lantern Quay",
+      parent_location_id: "region-1",
+    });
+    const tower = locationView({
+      id: "tower-1",
+      name: "Signal Tower",
+      parent_location_id: "region-1",
+    });
+
+    const view = await renderPreview([region, quay, tower]);
+
+    const preview = view.querySelector("svg[role='img']");
+    const labels = [...(preview?.querySelectorAll("text") ?? [])].map(
+      (text) => text.textContent
+    );
+    expect(labels).toEqual(["2 Locations"]);
+  });
 });

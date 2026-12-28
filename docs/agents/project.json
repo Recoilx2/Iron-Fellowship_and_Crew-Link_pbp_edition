@@ -51,28 +51,34 @@
       "effort": "high"
     },
     "implementer": {
-      "harness": "Mistral Vibe",
-      "model": "deepseek-v4-1-flash-1017",
+      "harness": "OpenCode",
+      "model": "opencode-go/muse-ember-1.1",
       "effort": "high",
       "model_args": [
         "--model",
-        "deepseek-v4-1-flash-1017",
-        "--thinking",
-        "high"
+        "opencode-go/muse-ember-1.1#high"
       ],
-      "agent_file": ".vibe/agents/implementer.toml"
+      "agent_file": ".opencode/agents/implementer.md"
     },
     "reviewer": {
-      "harness": "Mistral Vibe",
-      "model": "mistral-5-0-flash",
+      "harness": "OpenCode",
+      "model": "opencode-go/deepseek-v4.1-flash",
       "effort": "high",
       "model_args": [
         "--model",
-        "mistral-5-0-flash",
-        "--thinking",
-        "high"
+        "opencode-go/deepseek-v4.1-flash#high"
       ],
-      "agent_file": ".vibe/agents/reviewer.toml"
+      "agent_file": ".opencode/agents/reviewer.md"
+    },
+    "reviewer2": {
+      "harness": "OpenCode",
+      "model": "opencode-go/hy4-flash",
+      "effort": "high",
+      "model_args": [
+        "--model",
+        "opencode-go/hy4-flash#high"
+      ],
+      "agent_file": ".opencode/agents/reviewer2.md"
     }
   },
   "extras": {

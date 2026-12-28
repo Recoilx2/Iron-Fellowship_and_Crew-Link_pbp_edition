@@ -114,6 +114,8 @@ export interface AssistantMessageRow {
   applied_version_id: string | null;
   /** The images this message carries, as stored paths (#413). */
   image_paths: string[];
+  /** Whether the writing model takes tools (#977); null as in the document. */
+  model_takes_tools: boolean | null;
   created_at: string;
   updated_at: string;
 }

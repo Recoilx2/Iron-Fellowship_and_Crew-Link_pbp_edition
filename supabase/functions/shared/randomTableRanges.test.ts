@@ -4,15 +4,20 @@
  *
  * Seam: `checkRanges` over invented tables — the table in, `{ ok: true }`
  * or `{ problem }` naming the first range problem out; `readRandomTableRows`
- * over invented stored `rows` values — the rows out, or null when misshapen.
- * What this catches: a full d100 and a full d6 accepted, a table with no die
- * size checked against a d100, and a gap, an overlap and a range past the die
- * size each named; well-shaped rows read and non-array or misshapen rows
- * refused. What it misses: anything about storing or rolling tables.
+ * and `isRandomTableRows` over invented stored `rows` values — the rows out,
+ * or null/false when misshapen. What this catches: a full d100 and a full d6
+ * accepted, a table with no die size checked against a d100, and a gap, an
+ * overlap and a range past the die size each named; well-shaped rows read,
+ * the shape guard accepts them, and non-array or misshapen rows are refused.
+ * What it misses: anything about storing or rolling tables.
  */
 import { describe, expect, it } from "vitest";
 
-import { checkRanges, readRandomTableRows } from "./randomTableRanges";
+import {
+  checkRanges,
+  isRandomTableRows,
+  readRandomTableRows,
+} from "./randomTableRanges";
 
 describe("checkRanges", () => {
   it("accepts a full d100 table", () => {
@@ -89,6 +94,27 @@ describe("checkRanges", () => {
       expect(result.problem).toMatch(/past/i);
       expect(result.problem).toContain("6");
     }
+  });
+});
+
+describe("isRandomTableRows", () => {
+  it("accepts rows of a low, a high and a result, and an empty list", () => {
+    expect(
+      isRandomTableRows([{ low: 1, high: 3, result: "Calm" }])
+    ).toBe(true);
+    expect(isRandomTableRows([])).toBe(true);
+  });
+
+  it("refuses a non-array and a row that is not a low, a high and a result", () => {
+    expect(isRandomTableRows(undefined)).toBe(false);
+    expect(isRandomTableRows({ low: 1, high: 3, result: "Calm" })).toBe(false);
+    expect(isRandomTableRows([null])).toBe(false);
+    expect(isRandomTableRows([[1, 3, "Calm"]])).toBe(false);
+    expect(isRandomTableRows([{ low: "1", high: 3, result: "Calm" }])).toBe(
+      false
+    );
+    expect(isRandomTableRows([{ low: 1, high: 3 }])).toBe(false);
+    expect(isRandomTableRows([{ low: 1, high: 3, result: 4 }])).toBe(false);
   });
 });
 

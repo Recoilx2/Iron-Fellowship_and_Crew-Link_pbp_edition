@@ -56,6 +56,23 @@ describe("toBuilderFailure", () => {
     });
   });
 
+  it("says the ticked images are too large or can't be read, not the generic failure (#682)", () => {
+    const failure = toBuilderFailure(
+      new BuilderRequestError("INVALID_IMAGES", "server wording", {
+        status: 422,
+        ref: "IMG682",
+      })
+    );
+
+    expect(failure).toEqual({
+      code: "INVALID_IMAGES",
+      message:
+        "The ticked images are too large or can't be read. Try smaller images or upload them again.",
+      ref: "IMG682",
+    });
+    expect(failure.message).not.toBe("The builder request failed.");
+  });
+
   it("never shows the raw error text", () => {
     const failure = toBuilderFailure(
       new BuilderRequestError("UPSTREAM_ERROR", "connect ECONNREFUSED secret-host", {
