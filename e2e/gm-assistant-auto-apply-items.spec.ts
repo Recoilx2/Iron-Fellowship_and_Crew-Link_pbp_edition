@@ -15,6 +15,12 @@ import {
   type StackConfig,
 } from "./fixtures";
 import {
+  askAssistant,
+  enableAutoApply,
+  openAssistantPanel,
+  savedProposals,
+} from "./gm-assistant-auto-apply-helpers";
+import {
   startFakeAssistantUpstream,
   type FakeAssistantUpstream,
 } from "../src/api-calls/testing/fakeAssistantUpstream";
@@ -176,100 +182,11 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
     }
   });
 
-  /** Opens the assistant panel on the campaign. */
-  async function openPanel(page: Page) {
-    await signInAs(page, config, gm, campaignUrl(campaignId));
-    await expect(
-      page.getByRole("button", { name: "Assistant", exact: true })
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Assistant", exact: true }).click();
-    await expect(page.getByText("GM assistant")).toBeVisible();
-  }
-
-  /** Sets the GM's approval mode to auto-apply on the options screen. */
-  async function setAutoApply(page: Page) {
-    await openPanel(page);
-    await page.getByRole("tab", { name: "Options" }).click();
-    await page.getByRole("radio", { name: "Auto-apply" }).click();
-    // Wait until the mode lands on the GM's own settings row, so the
-    // reply that follows is marked by a server that can read it.
-    await expect
-      .poll(
-        async () => {
-          const { data, error } = await gm.client
-            .from("assistant_settings")
-            .select("approval_mode")
-            .eq("campaign_id", campaignId);
-          if (error) throw error;
-          return ((data ?? [])[0] as { approval_mode?: string } | undefined)
-            ?.approval_mode;
-        },
-        { timeout: 15_000 }
-      )
-      .toBe("auto-apply");
-    // Back to the panel's own Chat tab (not the campaign screen's).
-    await page
-      .getByTestId("assistant-dock")
-      .getByRole("tab", { name: "Chat" })
-      .click();
-  }
-
-  /** Starts a new conversation and sends one message. */
-  async function askAssistant(page: Page, message: string) {
-    await page.getByRole("button", { name: "New conversation" }).click();
-    await page.getByPlaceholder(/Ask the assistant/).fill(message);
-    await page.getByRole("button", { name: "Send to assistant" }).click();
-  }
-
   /** One proposal card, by a piece of text its preview carries. */
   function cardWith(page: Page, text: string) {
     return page
       .getByRole("region", { name: "Assistant proposal" })
       .filter({ hasText: text });
-  }
-
-  /** The saved proposals on this campaign's conversations, as the GM reads them. */
-  async function savedProposals() {
-    const { data: conversations, error: conversationsError } = await gm.client
-      .from("assistant_conversations")
-      .select("id")
-      .eq("campaign_id", campaignId);
-    if (conversationsError) {
-      throw new Error(
-        `e2e: could not read conversations: ${conversationsError.message}`
-      );
-    }
-    const conversationIds = (conversations ?? []).map(
-      (row) => (row as { id: string }).id
-    );
-    if (conversationIds.length === 0) {
-      return [];
-    }
-    const { data: messages, error: messagesError } = await gm.client
-      .from("assistant_messages")
-      .select("id")
-      .in("conversation_id", conversationIds);
-    if (messagesError) {
-      throw new Error(`e2e: could not read messages: ${messagesError.message}`);
-    }
-    const messageIds = (messages ?? []).map((row) => (row as { id: string }).id);
-    if (messageIds.length === 0) {
-      return [];
-    }
-    const { data, error } = await gm.client
-      .from("assistant_proposals")
-      .select("kind,state,problem,proposal,applied_automatically")
-      .in("message_id", messageIds);
-    if (error) {
-      throw new Error(`e2e: could not read proposals: ${error.message}`);
-    }
-    return (data ?? []) as Array<{
-      kind: string;
-      state: string;
-      problem: string | null;
-      proposal: unknown;
-      applied_automatically: boolean;
-    }>;
   }
 
   /**
@@ -278,7 +195,7 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
    * and every earlier auto apply is still on its reply.
    */
   async function autoAppliedCount(text: string): Promise<number> {
-    return (await savedProposals()).filter(
+    return (await savedProposals(gm, campaignId)).filter(
       (row) =>
         row.state === "applied" &&
         row.applied_automatically === true &&
@@ -366,7 +283,7 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
       },
     ];
 
-    await setAutoApply(page);
+    await enableAutoApply(page, config, gm, campaignId);
     await askAssistant(page, "propose a location, a lore entry and a note");
 
     // Each card appears applied, and nobody clicked Apply: the cards say
@@ -432,7 +349,7 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
 
     // Every card still reads Applied automatically, with no buttons, and
     // nothing was applied a second time.
-    await openPanel(page);
+    await openAssistantPanel(page, config, gm, campaignId);
     for (const text of [locationName, loreName, newNoteTitle]) {
       const card = cardWith(page, text);
       await expect(card).toContainText("Applied automatically");
@@ -462,7 +379,7 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
     const secondContext = await browser.newContext();
     try {
       const page = await firstContext.newPage();
-      await setAutoApply(page);
+      await enableAutoApply(page, config, gm, campaignId);
 
       // The note, open in a second page before anything is proposed: its
       // editor holds the current body.
