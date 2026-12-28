@@ -37,6 +37,14 @@ export interface ConversationThreadMessage {
   stoppedPartway?: boolean;
   /** The images the message carries, as stored paths (#413). */
   imagePaths?: readonly string[];
+  /**
+   * This reply's own no-tools notice (#977): the words it alone
+   * carries, or null when the model that wrote it took tools, so a
+   * later change of the chosen model cannot relabel it. Absent means
+   * the reply carries no saved notice of its own, and the thread's
+   * `assistantReplyNotice` applies instead.
+   */
+  assistantReplyNotice?: string | null;
 }
 
 /**
@@ -132,10 +140,12 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     /** Extra controls in the composer row, beside send and stop. */
     composerExtra?: ReactNode;
     /**
-     * A notice rendered at the start of every assistant reply, saved and
-     * streaming (#410): the words a surface shows when its model takes no
-     * tools, so the GM reads why a reply looked nothing up and proposed
-     * no changes. Absent means no notice.
+     * A notice rendered at the start of every assistant reply that
+     * carries no notice of its own, and of the reply streaming now
+     * (#410): the words a surface shows when its model takes no tools,
+     * so the GM reads why a reply looked nothing up and proposed no
+     * changes. A saved reply's own `assistantReplyNotice` (#977) wins
+     * over this, null included. Absent means no notice.
      */
     assistantReplyNotice?: string;
     /** Images on the composer (#413); absent means the surface takes none. */
@@ -197,6 +207,26 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
       {assistantReplyNotice}
     </Typography>
   ) : null;
+
+  // A saved reply's own notice (#977) is what it carries: present it
+  // wins over the thread's notice, null included, so switching the
+  // chosen model never relabels it. Only a reply with no saved notice
+  // of its own falls back to the thread's.
+  const replyNoticeFor = (message: ConversationThreadMessage): ReactNode => {
+    if (message.assistantReplyNotice === undefined) {
+      return replyNotice;
+    }
+    return message.assistantReplyNotice ? (
+      <Typography
+        variant={"caption"}
+        display={"block"}
+        color={"text.secondary"}
+        sx={{ mb: 0.5 }}
+      >
+        {message.assistantReplyNotice}
+      </Typography>
+    ) : null;
+  };
 
   const copyReply = (text: string): void => {
     try {
@@ -302,7 +332,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                   fontSize: 14,
                 }}
               >
-                {message.role === "assistant" && replyNotice}
+                {message.role === "assistant" && replyNoticeFor(message)}
                 {message.content}
                 {message.stoppedPartway && (
                   <Typography

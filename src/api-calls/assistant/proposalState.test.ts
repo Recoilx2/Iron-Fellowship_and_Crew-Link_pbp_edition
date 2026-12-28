@@ -51,6 +51,7 @@ function row(overrides: Partial<AssistantMessageRow> = {}): AssistantMessageRow 
     proposal_state: null,
     applied_version_id: null,
     image_paths: [],
+    model_takes_tools: null,
     created_at: "2026-11-14T00:00:00Z",
     updated_at: "2026-11-14T00:00:00Z",
     ...overrides,

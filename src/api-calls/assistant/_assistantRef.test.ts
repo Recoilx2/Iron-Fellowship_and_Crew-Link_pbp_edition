@@ -49,6 +49,7 @@ function messageRow(
     proposal_state: null,
     applied_version_id: null,
     image_paths: [],
+    model_takes_tools: null,
     created_at: "2026-11-14T12:00:00.000Z",
     updated_at: "2026-11-14T12:00:00.000Z",
     ...overrides,
@@ -118,6 +119,7 @@ describe("assistant refs", () => {
       proposalState: null,
       appliedVersionId: null,
       imagePaths: [],
+      modelTakesTools: null,
       createdAt: "2026-11-14T12:00:00.000Z",
     });
   });
