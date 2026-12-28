@@ -43,8 +43,12 @@ export function listenToMessages(
       client,
       channelName: constructAssistantMessagesChannelName(conversationId),
       bindings: [
-        // Messages are GM-only: the campaign comes from the conversation
-        // row, and the trigger publishes on campaign-gm:assistant.
+        // Messages are GM-only and private to the conversation's
+        // owner: the campaign comes from the conversation row, and
+        // the trigger publishes a payload-free refresh on
+        // campaign-gm:assistant (#1233). refreshOnly keeps it that
+        // way on this side too — never apply broadcast row data,
+        // always re-read through the access rules.
         ...(await campaignIdsForConversation(client, conversationId)).map(
           (campaignId) =>
             broadcastRowsBinding<AssistantMessageRow>({
@@ -52,6 +56,7 @@ export function listenToMessages(
               optional: true,
               table: ASSISTANT_MESSAGES_TABLE,
               getKey: (row) => row.id,
+              refreshOnly: true,
             })
         ),
       ],
