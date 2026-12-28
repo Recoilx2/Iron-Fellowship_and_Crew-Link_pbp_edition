@@ -3,14 +3,18 @@ import { LocationHexagon } from "components/features/worlds/Locations/LocationMa
 import {
   DEFAULT_MAP_HEX_SIZE,
   MAX_MAP_DIMENSIONS_PX,
-  getColumnCountForRow,
   getMapLayout,
 } from "components/features/worlds/Locations/LocationMap/mapDimensions";
+import {
+  MapBackgroundImage,
+  MapCellLabel,
+} from "components/features/worlds/Locations/LocationMap/mapDrawing";
 import { useImageDimensions } from "components/features/worlds/Locations/LocationMap/useImageDimensions";
 import type { PlaysetLocationView } from "api-calls/playsets/_getRef";
 import { useResolvedPlaysetImageUrl } from "./useResolvedPlaysetImageUrl";
 import type { LocationWithGMProperties } from "stores/world/currentWorld/locations/locations.slice.type";
 import { getValidLocations } from "components/features/worlds/Locations/LocationMap/checkIsLocationCell";
+import { renderHexCells } from "components/features/worlds/Locations/LocationMap/hexGrid";
 import { getConnections } from "components/features/worlds/Locations/LocationMap/pathConnections";
 import {
   LocationMap as ILocationMap,
@@ -19,9 +23,6 @@ import {
   MapEntryType,
   MapStrokeColors,
 } from "types/Locations.type";
-
-const DEFAULT_LABEL_SIZE = (DEFAULT_MAP_HEX_SIZE * 3) / 4;
-const LABEL_SCALE_EXPONENT = 0.75;
 
 /**
  * One preview hex. A hex holding a child location resolves that child's
@@ -151,9 +152,7 @@ export function PlaysetLocationMapPreview(props: {
       mapRows: location.map_rows ?? undefined,
       mapCols: location.map_cols ?? undefined,
     });
-  const verticalSpacing = 1.5 * hexSize;
-  const horizontalSpacing = hexSize * Math.sqrt(3);
-  const offsetX = (hexSize * Math.sqrt(3)) / 2;
+  const gridLayout = { rows, cols, hexSize, firstColOffset, firstRowOffset };
 
   // The world map's location entries, from the playset rows: a hex
   // holding child locations is only recognised (and only joins a path)
@@ -170,7 +169,8 @@ export function PlaysetLocationMapPreview(props: {
         : {}),
       ...(sibling.location.icon
         ? {
-            icon: sibling.location.icon as unknown as LocationWithGMProperties["icon"],
+            icon: sibling.location
+              .icon as unknown as LocationWithGMProperties["icon"],
           }
         : {}),
       type: sibling.location.type ?? undefined,
@@ -185,13 +185,6 @@ export function PlaysetLocationMapPreview(props: {
       sibling.location.image_filenames[0];
   }
 
-  const labelScaleRatio = Math.pow(
-    hexSize / DEFAULT_MAP_HEX_SIZE,
-    LABEL_SCALE_EXPONENT
-  );
-  const labelSize = DEFAULT_LABEL_SIZE * labelScaleRatio;
-  const labelOutlineWidth = Math.max(1.5, labelSize / 9);
-
   return (
     <Box sx={{ mt: 1, overflowX: "auto" }}>
       <svg
@@ -202,97 +195,63 @@ export function PlaysetLocationMapPreview(props: {
         style={{ minWidth: width, minHeight: height }}
       >
         {backgroundUrl && (
-          <image
+          <MapBackgroundImage
+            url={backgroundUrl}
             width={width}
             height={height}
-            href={backgroundUrl}
-            preserveAspectRatio={"xMidYMid slice"}
-            style={{ background: "none", pointerEvents: "none" }}
-            x={0}
-            y={0}
           />
         )}
-        {new Array(rows).fill(0).map((_, row) =>
-          new Array(getColumnCountForRow(cols, row)).fill(0).map((_, col) => {
-            const x =
-              col * horizontalSpacing +
-              (row % 2 === 1 ? offsetX : 0) +
-              hexSize +
-              firstColOffset;
-            const y = row * verticalSpacing + hexSize + firstRowOffset;
-            const mapEntry = map[row]?.[col] ?? undefined;
-            return (
-              <PlaysetLocationMapPreviewHex
-                playsetId={playsetId}
-                locationId={location.id}
-                key={`${x}-${y}`}
-                x={x}
-                y={y}
-                hexSize={hexSize}
-                locationMap={locationMap}
-                imageFilenameByLocationId={imageFilenameByLocationId}
-                mapEntry={mapEntry}
-                pathConnections={
-                  mapEntry?.type === MapEntryType.Path
-                    ? getConnections(map, row, col, location.id, locationMap)
-                    : undefined
-                }
-                hasBackgroundImage={!!backgroundUrl}
-                mapStrokeColor={mapStrokeColor}
-              />
-            );
-          })
-        )}
-        {new Array(rows).fill(0).map((_, row) =>
-          new Array(getColumnCountForRow(cols, row)).fill(0).map((_, col) => {
-            const x =
-              col * horizontalSpacing +
-              (row % 2 === 1 ? offsetX : 0) +
-              hexSize +
-              firstColOffset;
-            const y = row * verticalSpacing + hexSize + firstRowOffset;
-            const cell = map[row]?.[col];
-            const locationIds =
-              cell?.type === MapEntryType.Location
-                ? getValidLocations(location.id, locationMap, cell.locationIds)
-                : [];
-            const name =
-              locationIds.length === 1
-                ? locationMap[locationIds[0]]?.name
-                : locationIds.length > 1
+        {renderHexCells(gridLayout, ({ row, col, x, y }) => {
+          const mapEntry = map[row]?.[col] ?? undefined;
+          return (
+            <PlaysetLocationMapPreviewHex
+              playsetId={playsetId}
+              locationId={location.id}
+              key={`${x}-${y}`}
+              x={x}
+              y={y}
+              hexSize={hexSize}
+              locationMap={locationMap}
+              imageFilenameByLocationId={imageFilenameByLocationId}
+              mapEntry={mapEntry}
+              pathConnections={
+                mapEntry?.type === MapEntryType.Path
+                  ? getConnections(map, row, col, location.id, locationMap)
+                  : undefined
+              }
+              hasBackgroundImage={!!backgroundUrl}
+              mapStrokeColor={mapStrokeColor}
+            />
+          );
+        })}
+        {renderHexCells(gridLayout, ({ row, col, x, y }) => {
+          const cell = map[row]?.[col];
+          const locationIds =
+            cell?.type === MapEntryType.Location
+              ? getValidLocations(location.id, locationMap, cell.locationIds)
+              : [];
+          const name =
+            locationIds.length === 1
+              ? locationMap[locationIds[0]]?.name
+              : locationIds.length > 1
                 ? `${locationIds.length} Locations`
                 : undefined;
 
-            if (!name) {
-              return null;
-            }
-            return (
-              <g key={`${x}-${y}-label`} aria-hidden={true}>
-                <text
-                  x={x}
-                  y={y - labelSize}
-                  fontSize={labelSize}
-                  textAnchor="middle"
-                  fill={"#fff"}
-                  style={{
-                    background: "none",
-                    pointerEvents: "none",
-                    paintOrder: "stroke",
-                    stroke: "#000000",
-                    strokeOpacity: backgroundUrl ? "100%" : "60%",
-                    strokeWidth: labelOutlineWidth,
-                    strokeLinecap: "butt",
-                    strokeLinejoin: "miter",
-                  }}
-                  strokeWidth={labelOutlineWidth}
-                  color={"#000"}
-                >
-                  {name}
-                </text>
-              </g>
-            );
-          })
-        )}
+          if (!name) {
+            return null;
+          }
+          return (
+            <MapCellLabel
+              key={`${x}-${y}-label`}
+              x={x}
+              y={y}
+              hexSize={hexSize}
+              name={name}
+              hasBackgroundImage={!!backgroundUrl}
+              ariaHidden={true}
+            />
+          );
+        })}
       </svg>
     </Box>
   );

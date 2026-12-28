@@ -1,4 +1,4 @@
-import { Box, Chip, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 import type { BuilderProposalState } from "api-calls/builder/_builder.type";
 
@@ -73,5 +73,65 @@ export function ProposalCardShell(props: {
       </Stack>
       {children}
     </Box>
+  );
+}
+
+/**
+ * The host's refusal from its latest Apply (or Dismiss) attempt,
+ * shown on a pending card while it stays pending (#321, #329); no
+ * alert on a card in any other state, or with no problem to show.
+ */
+export function ProposalCardProblem(props: { state: ProposalCardState }) {
+  const { state } = props;
+  if (state.status !== "pending" || !state.problem?.trim()) {
+    return null;
+  }
+  return (
+    <Alert severity={"error"} sx={{ mt: 1 }}>
+      {state.problem}
+    </Alert>
+  );
+}
+
+/**
+ * The row of actions a pending card offers: Apply (left out while
+ * `applyBlocked`), then any extra action the card passes as children
+ * (the playset card's Edit), then Dismiss. Each shows only when its
+ * callback is given; a card in any other state has no row.
+ */
+export function ProposalCardActions(props: {
+  state: ProposalCardState;
+  onApply?: () => void;
+  onDismiss?: () => void;
+  applyBlocked?: boolean;
+  children?: ReactNode;
+}) {
+  const { state, onApply, onDismiss, applyBlocked, children } = props;
+  if (state.status !== "pending" || !(onApply || onDismiss || children)) {
+    return null;
+  }
+  return (
+    <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
+      {onApply && !applyBlocked && (
+        <Button
+          size={"small"}
+          variant={"contained"}
+          onClick={onApply}
+          aria-label={"Apply proposal"}
+        >
+          Apply
+        </Button>
+      )}
+      {children}
+      {onDismiss && (
+        <Button
+          size={"small"}
+          onClick={onDismiss}
+          aria-label={"Dismiss proposal"}
+        >
+          Dismiss
+        </Button>
+      )}
+    </Stack>
   );
 }

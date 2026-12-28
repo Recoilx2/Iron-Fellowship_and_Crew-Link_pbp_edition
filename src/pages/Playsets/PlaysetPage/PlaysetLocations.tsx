@@ -4,6 +4,10 @@ import type {
   PlaysetLocationGMDetailsTableRow,
   PlaysetLocationView,
 } from "api-calls/playsets/_getRef";
+import {
+  PLAYSET_LOCATION_GM_LABELS,
+  gmDetailLines,
+} from "../PlaysetBuilderPage/playsetProposalFieldLabels";
 import { PlaysetLocationMapPreview } from "./PlaysetLocationMapPreview";
 import {
   PlaysetItemGMDetails,
@@ -25,11 +29,7 @@ function locationGMDetailLines(
     : [];
   return [
     ...fieldLines,
-    ...(gmDetails.descriptor ? [`Descriptor: ${gmDetails.descriptor}`] : []),
-    ...(gmDetails.trouble ? [`Trouble: ${gmDetails.trouble}`] : []),
-    ...(gmDetails.location_features
-      ? [`Location features: ${gmDetails.location_features}`]
-      : []),
+    ...gmDetailLines(PLAYSET_LOCATION_GM_LABELS, gmDetails),
   ];
 }
 
