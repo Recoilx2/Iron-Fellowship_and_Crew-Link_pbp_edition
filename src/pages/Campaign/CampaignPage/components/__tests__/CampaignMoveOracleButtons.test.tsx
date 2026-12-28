@@ -18,6 +18,15 @@ import { CampaignMoveOracleButtons } from "../CampaignMoveOracleButtons";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// jsdom has no IntersectionObserver; stub it so a restored footer
+// hook would render (and fail on the offset assertions) instead of
+// crashing before them.
+globalThis.IntersectionObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof IntersectionObserver;
+
 // Width-aware matchMedia stub (the ChatTab.test.tsx pattern): MUI
 // answers useMediaQuery from the query string, so parsing the
 // min/max width out of it simulates a 390 px phone viewport.

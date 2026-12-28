@@ -40,7 +40,7 @@ export function CampaignMoveOracleButtons(
           zIndex: "unset",
           position: "fixed",
           bottom: theme.spacing(9),
-          transition: theme.transitions.create(["bottom", "transform"]),
+          transition: theme.transitions.create(["transform"]),
           right: theme.spacing(2),
         }}
         onClick={() => setIsOracleSidebarOpen(true)}
@@ -56,7 +56,7 @@ export function CampaignMoveOracleButtons(
           position: "fixed",
           right: theme.spacing(2),
           bottom: theme.spacing(2),
-          transition: theme.transitions.create(["bottom", "transform"]),
+          transition: theme.transitions.create(["transform"]),
         })}
         onClick={() => setIsMoveSidebarOpen(true)}
       >
