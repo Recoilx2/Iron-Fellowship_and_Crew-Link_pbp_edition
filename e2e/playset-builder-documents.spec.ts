@@ -34,6 +34,21 @@ const TINY_PNG = Buffer.from(
 );
 
 test.describe("document and image upload to the builder for a playset", () => {
+  // Opening the builder loads its model list, which the pristine stack
+  // answers 503 (no model server is configured there); the browser logs
+  // the failed resource while the document upload under test passes.
+  // Declared here, for this spec only (#986).
+  test.use({
+    allowedConsoleStatuses: {
+      statuses: [
+        {
+          status: 503,
+          reason:
+            "opening the builder loads its model list, which the pristine stack answers 503 (no model server is configured there); the browser logs the failed resource while the document upload under test passes",
+        },
+      ],
+    },
+  });
   let config: StackConfig;
   let creator: E2EPerson;
   let playsetId = "";

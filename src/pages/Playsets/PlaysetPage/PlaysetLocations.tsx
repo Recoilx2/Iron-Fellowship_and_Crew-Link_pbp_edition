@@ -65,7 +65,7 @@ export function PlaysetLocations(props: { playsetId: string }) {
           <PlaysetItemImages
             playsetId={props.playsetId}
             itemId={view.location.id}
-            filenames={view.location.image_filenames ?? []}
+            filenames={view.location.image_filenames}
             name={view.location.name}
           />
           <PlaysetLocationMapPreview

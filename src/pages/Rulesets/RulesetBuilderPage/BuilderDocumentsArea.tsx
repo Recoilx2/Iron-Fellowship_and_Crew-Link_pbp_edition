@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BUILDER_DOCUMENT_TOO_LARGE_MESSAGE,
   getBuilderDocumentImageUrl,
-  isBuilderImageFilename,
   listBuilderDocuments,
   listPlaysetBuilderDocuments,
   removeBuilderDocument,
@@ -12,6 +11,7 @@ import {
   validateBuilderDocumentFile,
   type BuilderDocument,
 } from "api-calls/rulesets/builderDocuments";
+import { isImageDocumentId } from "../../../../supabase/functions/builder/protocol";
 import { PDF_NO_TEXT_MESSAGE } from "api-calls/rulesets/pdfText";
 import { logError } from "functions/errorReference";
 
@@ -307,7 +307,7 @@ export function BuilderDocumentsArea(props: BuilderDocumentsAreaProps) {
                   "aria-label": `Use ${document.name} in conversation`,
                 }}
               />
-              {allowImages && isBuilderImageFilename(document.name) && (
+              {allowImages && isImageDocumentId(document.name) && (
                 <BuilderDocumentThumbnail document={document} />
               )}
               <Stack sx={{ flexGrow: 1 }}>

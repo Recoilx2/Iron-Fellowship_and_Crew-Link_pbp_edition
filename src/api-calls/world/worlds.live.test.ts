@@ -314,6 +314,108 @@ describe.skipIf(!config)("worlds end to end", () => {
     expect(outsiderNotes.data ?? []).toEqual([]);
   });
 
+  it("keeps both edits when two GMs save different GM details at the same time (#988)", { timeout: 90000 }, async () => {
+    const { owner, campaignGM, player } = await setUpQuartet();
+    const { worldId } = await setUpLinkedWorld({ owner, campaignGM, player });
+
+    await signInAs(owner);
+    const locationId = await createLocation({ worldId });
+    await updateLocationGMProperties({
+      worldId,
+      locationId,
+      locationGMProperties: { fields: { danger: "low" } },
+    });
+
+    // The owner and the campaign GM save different fields at the
+    // same moment, each through their own client: the merge in one
+    // database statement keeps both edits and the stored field.
+    const [ownerSave, gmSave] = await Promise.all([
+      owner.client.rpc("update_world_location_gm_details", {
+        p_location_id: locationId,
+        p_fields: { descriptor: "Owner descriptor" },
+        p_descriptor: null,
+        p_trouble: null,
+        p_location_features: null,
+      }),
+      campaignGM.client.rpc("update_world_location_gm_details", {
+        p_location_id: locationId,
+        p_fields: { trouble: "GM trouble" },
+        p_descriptor: null,
+        p_trouble: null,
+        p_location_features: null,
+      }),
+    ]);
+    expect(ownerSave.error).toBeNull();
+    expect(gmSave.error).toBeNull();
+
+    // A column save at the same time merges the same way.
+    await signInAs(campaignGM);
+    await updateLocationGMProperties({
+      worldId,
+      locationId,
+      locationGMProperties: { descriptor: "Column descriptor" },
+    });
+
+    const row = await owner.client
+      .from("world_location_gm_details")
+      .select("fields, descriptor, trouble")
+      .eq("location_id", locationId)
+      .single();
+    expect(row.error).toBeNull();
+    expect(row.data?.fields).toEqual({
+      danger: "low",
+      descriptor: "Owner descriptor",
+      trouble: "GM trouble",
+    });
+    expect(row.data?.descriptor).toBe("Column descriptor");
+
+    // Clearing the column with an empty string wins over the
+    // stored value: only an unmentioned field keeps its value.
+    await updateLocationGMProperties({
+      worldId,
+      locationId,
+      locationGMProperties: { descriptor: "" },
+    });
+    const cleared = await owner.client
+      .from("world_location_gm_details")
+      .select("descriptor")
+      .eq("location_id", locationId)
+      .single();
+    expect(cleared.error).toBeNull();
+    expect(cleared.data?.descriptor).toBe("");
+
+    // Two saves racing to create the GM row for a location that
+    // has none yet keep both fields too.
+    await signInAs(owner);
+    const freshId = await createLocation({ worldId });
+    const [firstInsert, secondInsert] = await Promise.all([
+      owner.client.rpc("update_world_location_gm_details", {
+        p_location_id: freshId,
+        p_fields: { descriptor: "Owner first" },
+        p_descriptor: null,
+        p_trouble: null,
+        p_location_features: null,
+      }),
+      campaignGM.client.rpc("update_world_location_gm_details", {
+        p_location_id: freshId,
+        p_fields: null,
+        p_descriptor: null,
+        p_trouble: "GM trouble",
+        p_location_features: null,
+      }),
+    ]);
+    expect(firstInsert.error).toBeNull();
+    expect(secondInsert.error).toBeNull();
+    const freshRow = await owner.client
+      .from("world_location_gm_details")
+      .select("fields, trouble")
+      .eq("location_id", freshId)
+      .single();
+    expect(freshRow.error).toBeNull();
+    expect(freshRow.data?.fields).toEqual({ descriptor: "Owner first" });
+    expect(freshRow.data?.trouble).toBe("GM trouble");
+  });
+
   it("keeps ownership with owners: campaign GMs cannot self-promote or delete", { timeout: 90000 }, async () => {
     const { owner, campaignGM, player } = await setUpQuartet();
     const { worldId } = await setUpLinkedWorld({ owner, campaignGM, player });

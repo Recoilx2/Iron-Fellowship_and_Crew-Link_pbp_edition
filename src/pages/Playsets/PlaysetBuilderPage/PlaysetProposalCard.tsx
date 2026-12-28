@@ -20,10 +20,10 @@ import {
 import { PlaysetProposalEditForm } from "./PlaysetProposalEditForm";
 import {
   getBuilderDocumentImageUrl,
-  isBuilderImageFilename,
   listPlaysetBuilderDocuments,
   playsetBuilderDocumentPath,
 } from "api-calls/rulesets/builderDocuments";
+import { isImageDocumentId } from "../../../../supabase/functions/builder/protocol";
 import { PlaysetProposalMapPreview } from "./PlaysetProposalMapPreview";
 
 /**
@@ -241,7 +241,7 @@ export function PlaysetProposalCard(props: PlaysetProposalCardProps) {
         const found = documents.some(
           (document) =>
             document.name === namedImage &&
-            isBuilderImageFilename(document.name)
+            isImageDocumentId(document.name)
         );
         if (!found) {
           setImageCheck({ key: imageKey, status: "missing" });

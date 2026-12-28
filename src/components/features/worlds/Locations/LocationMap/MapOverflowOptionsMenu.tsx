@@ -7,7 +7,7 @@ import { useSnackbar } from "providers/SnackbarProvider";
 import { useConfirm } from "material-ui-confirm";
 import {
   imageSizeError,
-  imageSizeRefusalMessage,
+  showImageSizeRefusal,
 } from "api-calls/storage/imageLimits";
 import { ResizeMapDialog } from "./ResizeMapDialog";
 
@@ -56,10 +56,7 @@ export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
         return;
       }
       uploadBackgroundImage(locationId, file).catch((uploadError) => {
-        const refusal = imageSizeRefusalMessage(uploadError);
-        if (refusal) {
-          error(refusal);
-        }
+        showImageSizeRefusal(error, uploadError);
       });
     }
   };

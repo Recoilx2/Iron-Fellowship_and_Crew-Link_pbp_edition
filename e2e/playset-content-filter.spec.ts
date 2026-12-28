@@ -2,6 +2,7 @@ import { test, expect } from "./test";
 import {
   adminClient,
   createPerson,
+  createPlaysetThroughUi,
   deletePerson,
   signInAs,
   stackConfig,
@@ -44,20 +45,6 @@ async function expectStoredFilter(
       { timeout: 15_000 }
     )
     .toEqual(expected);
-}
-
-/** Creates a playset through the UI as the signed-in creator and returns its id. */
-async function createPlaysetThroughUi(
-  page: import("@playwright/test").Page,
-  playsetName: string
-): Promise<string> {
-  await page.getByLabel("Playset name").fill(playsetName);
-  await page.getByRole("button", { name: "Create playset" }).click();
-  await page.getByRole("link", { name: playsetName }).click();
-  await expect(page).toHaveURL(/\/playsets\/[^/]+$/);
-  const playsetId = page.url().split("/").pop() ?? "";
-  expect(playsetId.length).toBeGreaterThan(0);
-  return playsetId;
 }
 
 test.describe("playset content filters", () => {

@@ -24,6 +24,20 @@ import {
  */
 
 test.describe("world NPC voice", () => {
+  // The player's read of the shared NPC's notes has the GM-held part
+  // refused 403 while the voice under test reads fine; the browser logs
+  // the refused request. Declared here, for this spec only (#986).
+  test.use({
+    allowedConsoleStatuses: {
+      statuses: [
+        {
+          status: 403,
+          reason:
+            "the player's read of the shared NPC's notes has the GM-held part refused 403 while the voice under test reads fine; the browser logs the refused request",
+        },
+      ],
+    },
+  });
   let config: StackConfig;
   let campaignId: string;
   let worldId: string;

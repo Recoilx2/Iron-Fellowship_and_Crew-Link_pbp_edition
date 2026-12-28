@@ -5,61 +5,52 @@ import { getSupabaseClient } from "config/supabase.config";
 
 vi.mock("config/supabase.config");
 
-// Seam under test: the GM-details upsert. The location form saves one
-// field at a time as `fields: { <key>: value }`; saving one must keep the
-// location's other stored fields (#700).
+// Seam under test: the GM-details save passes one field at a time
+// to the database merge (#988, formerly the client read-merge of
+// #700). Unmentioned fields go as null so the database statement
+// keeps what is stored; the merge itself is proven live in
+// worlds.live.test.ts.
 const state = {
-  current: null as Record<string, unknown> | null,
-  upserted: null as Record<string, unknown> | null,
+  calls: [] as Array<[string, Record<string, unknown>]>,
 };
 
 beforeEach(() => {
-  state.current = null;
-  state.upserted = null;
+  state.calls = [];
   vi.mocked(getSupabaseClient).mockReturnValue({
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({ data: state.current, error: null }),
-        }),
-      }),
-      upsert: (row: Record<string, unknown>) => {
-        state.upserted = row;
-        return {
-          select: async () => ({
-            data: [{ location_id: "location-1" }],
-            error: null,
-          }),
-        };
-      },
-    }),
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      state.calls.push([fn, args]);
+      return { data: null, error: null };
+    },
   } as unknown as ReturnType<typeof getSupabaseClient>);
 });
 
 describe("updateLocationGMProperties field saves", () => {
-  it("keeps the other stored fields when one field is saved", async () => {
-    state.current = {
-      fields: { descriptor: "Kept", trouble: "Old trouble" },
-      descriptor: "Copied descriptor",
-    };
+  it("sends only the field being saved, leaving the rest to the stored row", async () => {
     await updateLocationGMProperties({
       worldId: "world-1",
       locationId: "location-1",
       locationGMProperties: { fields: { trouble: "New trouble" } },
     });
-    expect(state.upserted?.fields).toEqual({
-      descriptor: "Kept",
-      trouble: "New trouble",
-    });
-    expect(state.upserted?.descriptor).toBe("Copied descriptor");
+    expect(state.calls).toEqual([
+      [
+        "update_world_location_gm_details",
+        {
+          p_location_id: "location-1",
+          p_fields: { trouble: "New trouble" },
+          p_descriptor: null,
+          p_trouble: null,
+          p_location_features: null,
+        },
+      ],
+    ]);
   });
 
-  it("saves a field on a location with no GM details yet", async () => {
+  it("sends a cleared field as an empty string, not as absent", async () => {
     await updateLocationGMProperties({
       worldId: "world-1",
       locationId: "location-1",
-      locationGMProperties: { fields: { descriptor: "First" } },
+      locationGMProperties: { fields: { descriptor: "" } },
     });
-    expect(state.upserted?.fields).toEqual({ descriptor: "First" });
+    expect(state.calls[0][1].p_fields).toEqual({ descriptor: "" });
   });
 });

@@ -2,6 +2,7 @@ import { test, expect } from "./test";
 import {
   campaignUrl,
   createCampaignAs,
+  createCampaignCharacter,
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
@@ -39,14 +40,7 @@ test.describe("chat text posts", () => {
     campaignId = await createCampaignAs(gm, campaignName, "co-op");
     await joinCampaignAs(player, campaignId);
     // The player's one campaign character: the IC composer posts as them.
-    const { error } = await player.client.from("characters").insert({
-      owner_id: player.userId,
-      name: "E2E Kira",
-      campaign_id: campaignId,
-    });
-    if (error) {
-      throw new Error(`e2e: could not create player character: ${error.message}`);
-    }
+    await createCampaignCharacter(player, campaignId, "E2E Kira");
   });
 
   test.afterAll(async () => {

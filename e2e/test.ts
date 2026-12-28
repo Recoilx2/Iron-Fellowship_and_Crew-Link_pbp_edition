@@ -26,30 +26,26 @@ import {
  * allowedConsoleErrors: { errors: [...] } })` inside its own `test.describe`
  * (ticket #714): the same pattern plus reason, but it covers only
  * that block, so the guard stays strict for every other spec.
+ *
+ * A refused or failed request a spec provokes on purpose is declared
+ * the same scoped way, by status, with `test.use({
+ * allowedConsoleStatuses: { statuses: [{ status: 409, reason: "..." }] }
+ * })` (ticket #986): Chromium logs every non-2xx load as a console
+ * error, and a status allowed in one spec must not be able to hide
+ * the same status failing in another. No status is allowlisted
+ * site-wide any more.
  */
 interface AllowedConsoleError {
   pattern: RegExp;
   reason: string;
 }
 
+interface AllowedConsoleStatus {
+  status: number;
+  reason: string;
+}
+
 const ALLOWED_CONSOLE_ERRORS: AllowedConsoleError[] = [
-  {
-    // The browser's own network log, not an app logError line: Chromium
-    // reports every non-2xx load as a console error.
-    pattern: /^Failed to load resource: the server responded with a status of 409 \(/,
-    reason:
-      "the rulesets spec clicks Delete on an in-use ruleset and asserts the refusal the server answers 409; the browser logs that refused request",
-  },
-  {
-    pattern: /^Failed to load resource: the server responded with a status of 403 \(/,
-    reason:
-      "the world-item-notes spec's player-side read is refused 403 for the GM-held part of an NPC's notes while the public notes under test read fine; the browser logs the refused request",
-  },
-  {
-    pattern: /^Failed to load resource: the server responded with a status of 503 \(/,
-    reason:
-      "the campaign-outline spec opens the Outline tab in two browsers and the stack copy answers a load that screen makes with 503; the browser logs the failed resource while the outline sync under test passes",
-  },
   {
     pattern:
       /^useListenToCharacter \{[^}]*CHANNEL_ERROR: Unauthorized/,
@@ -62,15 +58,31 @@ function isAllowedConsoleError(text: string): boolean {
   return ALLOWED_CONSOLE_ERRORS.some(({ pattern }) => pattern.test(text));
 }
 
+function isAllowedConsoleStatus(
+  text: string,
+  statuses: AllowedConsoleStatus[]
+): boolean {
+  return statuses.some(({ status }) =>
+    text.startsWith(
+      `Failed to load resource: the server responded with a status of ${status} (`
+    )
+  );
+}
+
 export const test = base.extend<{
   allowedConsoleErrors: { errors: AllowedConsoleError[] };
+  allowedConsoleStatuses: { statuses: AllowedConsoleStatus[] };
   failOnConsoleErrors: void;
 }>({
   // An object, not a bare array: Playwright reads a two-element array
   // given to `test.use` as a [value, options] fixture tuple.
   allowedConsoleErrors: [{ errors: [] }, { option: true }],
+  allowedConsoleStatuses: [{ statuses: [] }, { option: true }],
   failOnConsoleErrors: [
-    async ({ browser, context, allowedConsoleErrors }, use) => {
+    async (
+      { browser, context, allowedConsoleErrors, allowedConsoleStatuses },
+      use
+    ) => {
       const collected: string[] = [];
 
       const watchPage = (page: Page): void => {
@@ -82,6 +94,9 @@ export const test = base.extend<{
           const text = message.text();
           if (isAllowedConsoleError(text)) return;
           if (allowedConsoleErrors.errors.some(({ pattern }) => pattern.test(text))) {
+            return;
+          }
+          if (isAllowedConsoleStatus(text, allowedConsoleStatuses.statuses)) {
             return;
           }
           collected.push(`console.error: ${text}`);
@@ -118,4 +133,4 @@ export const test = base.extend<{
   ],
 });
 
-export { expect, type AllowedConsoleError };
+export { expect, type AllowedConsoleError, type AllowedConsoleStatus };
