@@ -7,12 +7,13 @@ import {
 } from "./fixtures";
 
 /**
- * The steps the two GM assistant auto-apply specs share (#989, spec
- * #251): opening the assistant panel on a campaign, putting the GM's
- * approval mode on auto-apply, asking the assistant a question in a new
- * conversation, and reading the proposals saved on a campaign's
- * conversations. One copy here, so the specs cannot drift into two
- * versions of the same steps. Each caller passes its own GM and
+ * The steps the GM assistant auto-apply and proposal specs share
+ * (#989, spec #251): opening the assistant panel on a campaign,
+ * putting the GM's approval mode on auto-apply, asking the assistant a
+ * question in a new conversation, reading the proposals saved on a
+ * campaign's conversations, and proving a created item on the campaign
+ * screen that shows it. One copy here, so the specs cannot drift into
+ * two versions of the same steps. Each caller passes its own GM and
  * campaign, so one spec's world never stands in for another's.
  */
 
@@ -71,6 +72,26 @@ export async function enableAutoApply(
     .getByTestId("assistant-dock")
     .getByRole("tab", { name: "Chat" })
     .click();
+}
+
+/**
+ * Opens one of the campaign screen's section tabs as the GM and asserts
+ * `text` is visible on it. The page must be on the campaign screen with
+ * the assistant panel closed (after a reload). A created item is proved
+ * by the screen that shows it, not by reading its row back through the
+ * API (CODING_STANDARDS.md project rule; incidents #700/#678).
+ */
+export async function expectOnCampaignScreen(
+  page: Page,
+  tab: string,
+  text: string
+) {
+  const sections = page.getByRole("tablist", { name: "Campaign sections" });
+  await expect(
+    sections.getByRole("tab", { name: tab, exact: true })
+  ).toBeVisible();
+  await sections.getByRole("tab", { name: tab, exact: true }).click();
+  await expect(page.getByText(text).first()).toBeVisible();
 }
 
 /** Starts a new conversation and sends one message to the assistant. */

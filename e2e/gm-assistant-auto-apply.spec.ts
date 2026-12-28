@@ -12,6 +12,7 @@ import {
 import {
   askAssistant,
   enableAutoApply,
+  expectOnCampaignScreen,
   openAssistantPanel,
   savedProposals,
 } from "./gm-assistant-auto-apply-helpers";
@@ -303,6 +304,12 @@ test.describe("gm assistant auto-apply", () => {
       reloadedNpcCard.getByRole("button", { name: "Apply proposal" })
     ).toHaveCount(0);
     expect(await worldNpcCount(npcName)).toBe(1);
+
+    // The auto-applied NPC is on the GM's NPCs screen, not only in the
+    // world read back above: after a reload (panel closed) open the
+    // NPCs tab and see its name (CODING_STANDARDS.md project rule).
+    await page.reload();
+    await expectOnCampaignScreen(page, "NPCs", npcName);
   });
 
   test("an auto proposal left pending applies when the panel next opens", async ({
@@ -385,5 +392,11 @@ test.describe("gm assistant auto-apply", () => {
         { timeout: 30_000 }
       )
       .toBe(1);
+
+    // The pending proposal's NPC is on the GM's NPCs screen, not only
+    // in the world read back above: after a reload (panel closed) open
+    // the NPCs tab and see its name (CODING_STANDARDS.md project rule).
+    await page.reload();
+    await expectOnCampaignScreen(page, "NPCs", pendingNpcName);
   });
 });
