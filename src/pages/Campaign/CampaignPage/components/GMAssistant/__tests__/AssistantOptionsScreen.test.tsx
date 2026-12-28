@@ -95,6 +95,16 @@ vi.mock("api-calls/assistant/outlineVersions", () => {
 vi.mock("api-calls/assistant/saveProposalState", () => ({
   saveProposalState: vi.fn(),
 }));
+// The panel follows the campaign's proposals from mount (#980), so
+// the proposals client joins the other panel boundaries mocked here.
+vi.mock("api-calls/assistant/assistantProposals", () => ({
+  listenToCampaignProposals: vi.fn(() => () => {}),
+  proposalAlreadyApplied: (error: unknown) =>
+    error instanceof Error && /already been applied/i.test(error.message),
+  saveAssistantProposalState: vi.fn(),
+  applyAssistantProposal: vi.fn(),
+  proposalEventToDocument: () => null,
+}));
 
 import { GMAssistant } from "../GMAssistant";
 import {
