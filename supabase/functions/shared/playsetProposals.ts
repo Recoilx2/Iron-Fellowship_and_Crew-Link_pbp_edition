@@ -43,7 +43,8 @@
  * blank name (or title, or introduction text), and every field of
  * the wrong shape are refusals naming the problem, because the
  * server side checks a model's tool-call arguments, which are never
- * trusted.
+ * trusted. A JSON null for an optional field counts as absent
+ * (#984), as the apply function reads it.
  */
 import {
   checkRanges,
@@ -199,9 +200,9 @@ function isText(value: unknown): value is string {
   return typeof value === "string";
 }
 
-/** The `voice` problem, or null when it is absent or text. */
+/** The `voice` problem, or null when it is absent (or JSON null) or text. */
 function voiceProblem(value: unknown): string | null {
-  if (value === undefined || isText(value)) return null;
+  if (value === undefined || value === null || isText(value)) return null;
   return "an NPC proposal's voice must be text";
 }
 
@@ -210,9 +211,10 @@ function voiceProblem(value: unknown): string | null {
  * `public` and `gmOnly` members, when carried, are Markdown text.
  */
 function notesProblem(value: unknown): string | null {
-  if (value === undefined) return null;
+  if (value === undefined || value === null) return null;
   if (!isRecord(value)) return "a proposal's notes must be an object";
   for (const field of Object.keys(value)) {
+    if (value[field] === null) continue;
     if (field !== "public" && field !== "gmOnly") {
       return `a proposal's notes have no ${field} note`;
     }
@@ -228,7 +230,7 @@ function gmDetailsProblem(
   kind: PlaysetProposalKind,
   value: unknown,
 ): string | null {
-  if (value === undefined) return null;
+  if (value === undefined || value === null) return null;
   if (kind === "lore") {
     return "a lore proposal has no gmDetails";
   }
@@ -238,6 +240,7 @@ function gmDetailsProblem(
     location: PLAYSET_LOCATION_GM_DETAILS_FIELDS,
   };
   for (const [field, fieldValue] of Object.entries(value)) {
+    if (fieldValue === null) continue;
     if (!allowed[kind].includes(field)) {
       return `a ${kind} proposal's gmDetails have no ${field} field`;
     }
@@ -246,6 +249,7 @@ function gmDetailsProblem(
         return "a location proposal's gmDetails fields must be an object";
       }
       for (const [entryKey, entryValue] of Object.entries(fieldValue)) {
+        if (entryValue === null) continue;
         if (!isText(entryValue)) {
           return `a location proposal's gmDetails fields entry ${entryKey} must be text`;
         }
@@ -263,13 +267,13 @@ function otherKindFieldProblem(
   value: Record<string, unknown>,
 ): string | null {
   const article = kind === "introduction" ? "an" : "a";
-  if (value.voice !== undefined) {
+  if (value.voice !== undefined && value.voice !== null) {
     return `${article} ${kind} proposal has no voice`;
   }
-  if (value.gmDetails !== undefined) {
+  if (value.gmDetails !== undefined && value.gmDetails !== null) {
     return `${article} ${kind} proposal has no gmDetails`;
   }
-  if (value.notes !== undefined) {
+  if (value.notes !== undefined && value.notes !== null) {
     return `${article} ${kind} proposal has no notes`;
   }
   return null;
@@ -326,12 +330,12 @@ function applyRefusedFieldProblem(
   return null;
 }
 
-/** The problem for one plot step text field, or null when absent or text. */
+/** The problem for one plot step text field, or null when absent (or JSON null) or text. */
 function plotStepTextProblem(
   field: "summary" | "details",
   value: unknown,
 ): string | null {
-  if (value === undefined || isText(value)) return null;
+  if (value === undefined || value === null || isText(value)) return null;
   return `a plot-step proposal's ${field} must be text`;
 }
 
@@ -441,7 +445,7 @@ export function checkPlaysetProposal(value: unknown): PlaysetProposalCheck {
   if (kind === "npc") {
     const voice = voiceProblem(value.voice);
     if (voice) return { problem: voice };
-  } else if (value.voice !== undefined) {
+  } else if (value.voice !== undefined && value.voice !== null) {
     return { problem: `a ${kind} proposal has no voice` };
   }
   const gmDetails = gmDetailsProblem(kind, value.gmDetails);
