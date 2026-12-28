@@ -90,6 +90,23 @@ describe("image upload limits", () => {
     expect(imageSizeRefusalMessage(undefined)).toBeNull();
   });
 
+  it("shows an upload's size refusal through the caller's reporter, and nothing else", async () => {
+    const { imageSizeError, showImageSizeRefusal } = await loadWithEnv({});
+    const shown: string[] = [];
+    const showError = (message: string) => shown.push(message);
+
+    showImageSizeRefusal(
+      showError,
+      new Error(imageSizeError(11 * MB) as string)
+    );
+    expect(shown).toEqual(["Image must be smaller than 10 MB in size."]);
+
+    showImageSizeRefusal(showError, new Error("storage down"));
+    showImageSizeRefusal(showError, "Image must be smaller than 10 MB in size.");
+    showImageSizeRefusal(showError, undefined);
+    expect(shown).toEqual(["Image must be smaller than 10 MB in size."]);
+  });
+
   it("refuses a homebrew image over its own 5 MB limit whatever the deployment setting", async () => {
     const {
       homebrewImageSizeError,

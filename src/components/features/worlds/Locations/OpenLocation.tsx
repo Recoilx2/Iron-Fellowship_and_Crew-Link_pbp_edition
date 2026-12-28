@@ -27,7 +27,7 @@ import { LocationNPCs } from "./LocationNPCs";
 import { useWorldPermissions } from "../useWorldPermissions";
 import {
   imageSizeError,
-  imageSizeRefusalMessage,
+  showImageSizeRefusal,
 } from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { GuideAndPlayerHeader, GuideOnlyHeader } from "../common";
@@ -179,10 +179,7 @@ export function OpenLocation(props: OpenLocationProps) {
         return;
       }
       uploadLocationImage(locationId, file).catch((uploadError) => {
-        const refusal = imageSizeRefusalMessage(uploadError);
-        if (refusal) {
-          error(refusal);
-        }
+        showImageSizeRefusal(error, uploadError);
       });
     }
   };

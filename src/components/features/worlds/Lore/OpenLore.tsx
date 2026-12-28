@@ -17,7 +17,7 @@ import { useListenToCurrentLoreDocument } from "stores/world/currentWorld/lore/u
 import { useWorldPermissions } from "../useWorldPermissions";
 import {
   imageSizeError,
-  imageSizeRefusalMessage,
+  showImageSizeRefusal,
 } from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { GuideAndPlayerHeader, GuideOnlyHeader } from "../common";
@@ -89,10 +89,7 @@ export function OpenLore(props: OpenLoreProps) {
         return;
       }
       uploadLoreImage(loreId, file).catch((uploadError) => {
-        const refusal = imageSizeRefusalMessage(uploadError);
-        if (refusal) {
-          error(refusal);
-        }
+        showImageSizeRefusal(error, uploadError);
       });
     }
   };

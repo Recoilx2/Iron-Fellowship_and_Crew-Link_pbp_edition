@@ -1,6 +1,7 @@
 import { test, expect } from "./test";
 import {
   createCampaignAs,
+  createCampaignCharacter,
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
@@ -127,31 +128,8 @@ test.describe("gm journey", () => {
 
     // The GM's one campaign character, seeded the way the chat specs seed
     // a player's: the in-character composer posts as the active
-    // character. The insert names the campaign's ruleset, which the
-    // database refuses to mismatch (#285).
-    const { data: campaignRow, error: campaignError } = await gm.client
-      .from("campaigns")
-      .select("ruleset_id")
-      .eq("id", campaignId)
-      .single();
-    if (campaignError || !campaignRow) {
-      throw new Error(
-        `e2e: could not read the campaign: ${campaignError?.message}`
-      );
-    }
-    const { error: characterError } = await gm.client
-      .from("characters")
-      .insert({
-        owner_id: gm.userId,
-        name: characterName,
-        campaign_id: campaignId,
-        ruleset_id: (campaignRow as { ruleset_id: string }).ruleset_id,
-      });
-    if (characterError) {
-      throw new Error(
-        `e2e: could not create the GM's character: ${characterError.message}`
-      );
-    }
+    // character.
+    await createCampaignCharacter(gm, campaignId, characterName);
     await page.reload();
     await expect(
       page.getByRole("heading", { name: campaignName })
@@ -164,7 +142,14 @@ test.describe("gm journey", () => {
     await page.getByRole("textbox", { name: /Post in #/ }).fill(text);
     await page.getByRole("button", { name: "Send" }).click();
     await expect(page.getByText(text, { exact: true })).toBeVisible();
-    await expect(page.getByText(characterName).first()).toBeVisible();
+    // The speaker stands inside the post carrying this text, not just
+    // somewhere on the page (the composer or a roster could show the
+    // character's name without the post speaking as them).
+    const post = page
+      .locator('[aria-label="Posts in # In character"]')
+      .locator("> div")
+      .filter({ hasText: text });
+    await expect(post.getByText(characterName)).toBeVisible();
 
     // The whole journey raised no error toast.
     await expect(

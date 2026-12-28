@@ -2,6 +2,11 @@
 // part of the key name, so the filter matches no row (incident: PR #514).
 const quotedJsonPathKeyMessage =
   "Do not quote JSON path keys in database filters (e.g. \"content->>'_id'\"): PostgREST reads the quotes as part of the key name and matches no row; use the unquoted form (e.g. content->>_id) (incident: PR #514).";
+// A one-shot boundingBox() read can land mid re-render and return null
+// (the moved-token race behind #600); the polling helper in e2e/token-map.ts
+// is the only place a bare boundingBox() may live (ticket #986).
+const boundingBoxMessage =
+  "Do not use a one-shot boundingBox() read outside the polling helper: it can race a re-render and return null (#600). Use expectTokenInHex/expectTokenInHexSoon from e2e/token-map.ts, the only place a bare boundingBox() may live, or mark this line eslint-disable-line with why a single read is safe (e.g. the element is static).";
 const quotedJsonPathKeySyntax = [
   {
     selector: "Literal[value=/->>?'/]",
@@ -211,8 +216,21 @@ module.exports = {
           "error",
           {
             selector: "CallExpression[callee.property.name='boundingBox']",
-            message:
-              "Do not use a one-shot boundingBox() read outside the polling helper: it can race a re-render and return null (#600). Use expectTokenInHex/expectTokenInHexSoon from e2e/token-map.ts, the only place a bare boundingBox() may live, or mark this line eslint-disable-line with why a single read is safe (e.g. the element is static).",
+            message: boundingBoxMessage,
+          },
+          {
+            // The computed form too: locator["boundingBox"]() gets past a
+            // property-name match alone.
+            selector:
+              "CallExpression[callee.computed=true][callee.property.value='boundingBox']",
+            message: boundingBoxMessage,
+          },
+          {
+            // The template-literal computed form too:
+            // locator[`boundingBox`]() (ticket #986 review).
+            selector:
+              "CallExpression[callee.computed=true][callee.property.type='TemplateLiteral'] TemplateElement[value.cooked='boundingBox']",
+            message: boundingBoxMessage,
           },
         ],
       },
