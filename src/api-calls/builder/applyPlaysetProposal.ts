@@ -1,7 +1,6 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { createApiFunction } from "api-calls/createApiFunction";
-import { encodeNoteContent } from "api-calls/notes/noteContent";
-import { markdownToYjsUpdate } from "services/export/markdownToYjs";
+import { encodeMarkdownNoteContent } from "api-calls/notes/noteContent";
 import type {
   PlaysetIntroductionProposal,
   PlaysetLocationProposal,
@@ -43,7 +42,7 @@ export type PlaysetProposalApplyItem =
 
 /** One note's Markdown converted to its stored base64 Yjs content. */
 function noteContentOf(markdown: string | undefined): string {
-  return encodeNoteContent(markdownToYjsUpdate(markdown ?? ""));
+  return encodeMarkdownNoteContent(markdown);
 }
 
 /**
