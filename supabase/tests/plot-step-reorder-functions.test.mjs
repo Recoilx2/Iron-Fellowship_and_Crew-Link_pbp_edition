@@ -103,8 +103,8 @@ describe("plot step reorder functions migration (#684)", () => {
     );
     assert.equal(
       sql.match(/cardinality\(p_ordered_ids\)/gi)?.length,
-      2,
-      "both reorders must count the list with cardinality"
+      4,
+      "both reorders must count the list with cardinality (length and distinct count, per function)"
     );
     assert.ok(
       !/array_length\s*\(\s*p_ordered_ids/i.test(sql),

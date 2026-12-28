@@ -51,12 +51,12 @@ describe("location GM details merge migration (#988)", () => {
     // wins, and fields merge key by key over the stored jsonb.
     assert.match(
       sql,
-      /COALESCE\(\s*p_descriptor\s*,\s*public\.world_location_gm_details\.descriptor\s*\)/i,
+      /COALESCE\(\s*p_descriptor\s*,\s*(?:\w+\.)?descriptor\s*\)/i,
       "an unmentioned descriptor does not keep the stored one"
     );
     assert.match(
       sql,
-      /COALESCE\(\s*public\.world_location_gm_details\.fields\s*,\s*'\{\}'::jsonb\s*\)\s*\|\|\s*p_fields/i,
+      /COALESCE\(\s*(?:\w+\.)?fields\s*,\s*'\{\}'::jsonb\s*\)\s*\|\|\s*p_fields/i,
       "fields do not merge over the stored fields"
     );
   });

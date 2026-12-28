@@ -51,6 +51,15 @@ export function PlaysetPage() {
   // The newest save started: only its answer may replace the page's
   // row, so an earlier save answering late cannot undo a later one.
   const latestSave = useRef(0);
+  // The playset the page currently stands on, so a save may also
+  // check it still belongs here: one started on a playset the user
+  // has since left must not write its row into the new playset
+  // (#988), even when no newer save has started there yet.
+  const currentPlaysetId = useRef(playsetId);
+
+  useEffect(() => {
+    currentPlaysetId.current = playsetId;
+  }, [playsetId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,17 +100,26 @@ export function PlaysetPage() {
         return;
       }
       const save = ++latestSave.current;
+      const savePlaysetId = playsetId;
       updatePlayset({ playsetId, ...fields })
         .then((row) => {
-          if (save === latestSave.current) {
+          if (
+            save === latestSave.current &&
+            currentPlaysetId.current === savePlaysetId &&
+            row.id === savePlaysetId
+          ) {
             setPageState({ status: "ready", playset: row });
           }
         })
         .catch(() => {
           // updatePlayset already showed the generic failure message;
           // reset the editors to the row as it stands. A save that has
-          // been overtaken by a newer one resets nothing.
-          if (save === latestSave.current) {
+          // been overtaken by a newer one, or belongs to a playset
+          // the page has moved away from, resets nothing.
+          if (
+            save === latestSave.current &&
+            currentPlaysetId.current === savePlaysetId
+          ) {
             setSaveRevision((revision) => revision + 1);
           }
         });
