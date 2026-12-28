@@ -72,7 +72,9 @@ test.describe("phone floating controls", () => {
       page.getByRole("heading", { name: "Your Characters" })
     ).toBeVisible();
 
-    const fab = page.getByRole("button", { name: "Create a Character" });
+    // FooterFab renders as a link here: CharacterSelectPage passes it
+    // LinkComponent with an href, so MUI's Fab is an anchor, not a button.
+    const fab = page.getByRole("link", { name: "Create a Character" });
     await expect(fab).toBeVisible();
 
     // Unscrolled, at the top of the page: the gap under the button is
