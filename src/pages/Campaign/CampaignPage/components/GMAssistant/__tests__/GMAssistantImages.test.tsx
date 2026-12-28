@@ -112,6 +112,7 @@ import { listenToConversations } from "api-calls/assistant/listenToConversations
 import { listenToMessages } from "api-calls/assistant/listenToMessages";
 import { createConversation } from "api-calls/assistant/createConversation";
 import {
+  getAssistantImageUrl,
   removeAssistantImage,
   uploadAssistantImage,
 } from "api-calls/assistant/assistantImages";
@@ -201,9 +202,15 @@ describe("GM assistant panel images", () => {
   let root: Root | undefined;
   let container: HTMLDivElement | undefined;
   let created = 0;
+  // The latest messages listener's handlers, so a test can deliver the
+  // saved user message the way the listener would (#1231).
+  let messagesHandler:
+    | { onMessages: (messages: unknown[]) => void }
+    | undefined;
 
   beforeEach(() => {
     created = 0;
+    messagesHandler = undefined;
     vi.mocked(fetchAssistantContextSize).mockResolvedValue({
       items: [],
       totalChars: 0,
@@ -235,6 +242,7 @@ describe("GM assistant panel images", () => {
     );
     vi.mocked(listenToMessages).mockImplementation(
       (_conversationId, handlers) => {
+        messagesHandler = handlers;
         handlers.onMessages([]);
         handlers.onLoaded();
         return () => {};
@@ -491,6 +499,46 @@ describe("GM assistant panel images", () => {
     expect(vi.mocked(removeAssistantImage)).toHaveBeenCalledWith(
       "gm-1/conversation-1/a.png"
     );
+  });
+
+  it("does not restore a picture whose send failed after the server saved it (#1231)", async () => {
+    // The server saves the user message with its pictures before the
+    // work that can still fail (context, upstream): the listener
+    // delivers that saved message, then the stream fails. The picture
+    // is the saved message's — restoring it for a "retry" would
+    // duplicate the message, and closing the panel must not delete it.
+    vi.mocked(getAssistantImageUrl).mockResolvedValue("blob:saved");
+    vi.mocked(streamAssistantChat).mockImplementation(async () => {
+      messagesHandler?.onMessages([
+        {
+          id: "m-user-1",
+          role: "user",
+          content: "What is this?",
+          imagePaths: ["gm-1/conversation-1/a.png"],
+        },
+      ]);
+      throw new Error("upstream failed after the save");
+    });
+    const view = await render();
+
+    dropFiles(view, [imageFile("a.png")]);
+    await flush();
+    typeMessage(view, "What is this?");
+    act(() => {
+      buttonByLabel(view, "Send to assistant")?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    // Not restored to the composer, and nothing deleted.
+    expect(view.querySelector('img[alt="a.png"]')).toBeNull();
+    expect(vi.mocked(removeAssistantImage)).not.toHaveBeenCalled();
+
+    act(() => root?.unmount());
+    root = undefined;
+
+    expect(vi.mocked(removeAssistantImage)).not.toHaveBeenCalled();
   });
 
   it("removes a picture that was attached but never sent when the panel closes (#1231)", async () => {

@@ -198,6 +198,13 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
 
   const selected = conversations.find((entry) => entry.id === selectedId);
 
+  // An upload still running holds every send back (#1231): the Send
+  // button is disabled for it and Enter refuses outright, from this
+  // one reading, so the two paths cannot drift apart.
+  const imageUploading = (images?.pending ?? []).some(
+    (image) => image.uploading
+  );
+
   const noticeElement = (notice: string): ReactNode => (
     <Typography
       variant={"caption"}
@@ -534,9 +541,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                 // Enter sends exactly as the Send button does (#1231):
                 // while an image is still uploading, neither sends, so a
                 // message never goes without its picture.
-                if (
-                  !(images?.pending ?? []).some((image) => image.uploading)
-                ) {
+                if (!imageUploading) {
                   onSend();
                 }
               }
@@ -571,7 +576,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
               disabled={
                 (input.trim().length === 0 &&
                   !(images?.pending ?? []).some((image) => image.path)) ||
-                (images?.pending ?? []).some((image) => image.uploading)
+                imageUploading
               }
               aria-label={sendLabel}
             >

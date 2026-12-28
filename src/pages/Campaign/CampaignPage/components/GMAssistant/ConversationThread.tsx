@@ -202,6 +202,46 @@ export function ConversationThread(props: {  campaignId: string;
     []
   );
 
+  // A saved user message owns its pictures (#1231): when the messages
+  // listener delivers one carrying a handed-over (or restored) image's
+  // path, that image is the message's for good. A send that fails
+  // after the server saved — context or upstream work after the save
+  // can still fail — must not restore such an image for a "retry" that
+  // would duplicate the message, nor may closing the panel delete it.
+  // Ownership is by path, as the saved message names them.
+  useEffect(() => {
+    const savedPaths = new Set(
+      messages.flatMap((message) =>
+        message.role === "user" ? (message.imagePaths ?? []) : []
+      )
+    );
+    if (savedPaths.size === 0) {
+      return;
+    }
+    const owned = (image: AssistantPendingImage): boolean =>
+      image.path !== null && savedPaths.has(image.path);
+    const handedOver = handedOverImagesRef.current;
+    const ownedHandedOver = handedOver.filter(owned);
+    if (ownedHandedOver.length > 0) {
+      for (const image of ownedHandedOver) {
+        URL.revokeObjectURL(image.previewUrl);
+      }
+      handedOverImagesRef.current = handedOver.filter(
+        (image) => !owned(image)
+      );
+    }
+    const ownedPending = pendingImagesRef.current.filter(owned);
+    if (ownedPending.length > 0) {
+      for (const image of ownedPending) {
+        URL.revokeObjectURL(image.previewUrl);
+      }
+      const ownedKeys = new Set(ownedPending.map((image) => image.key));
+      setPendingImages((current) =>
+        current.filter((image) => !ownedKeys.has(image.key))
+      );
+    }
+  }, [messages]);
+
   const openChannelId = useStore((store) => store.chat.openChannelId);
   const setDraft = useStore((store) => store.chat.setDraft);
   const setOpenChannelId = useStore((store) => store.chat.setOpenChannelId);
