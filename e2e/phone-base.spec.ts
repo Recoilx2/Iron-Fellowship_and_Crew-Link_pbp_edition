@@ -153,9 +153,9 @@ test.describe("the shared layout check", () => {
     const covered = await mainAction(
       page,
       `${clean}
-       <button id="under-dialog" style="position:absolute;top:120px;left:0;min-height:44px;min-width:44px">Menu</button>
-       <div role="dialog" style="position:absolute;top:0;left:0;right:0;height:300px">
-         <h2 id="dialog-title" style="position:absolute;top:120px;left:0;margin:0">Add move</h2>
+       <button id="under-dialog" style="position:absolute;top:600px;left:0;min-height:44px;min-width:44px">Menu</button>
+       <div role="dialog" style="position:absolute;top:0;left:0;right:0;height:700px">
+         <h2 id="dialog-title" style="position:absolute;top:600px;left:0;margin:0">Add move</h2>
        </div>`
     );
     await layoutCheck(page, covered);
@@ -163,9 +163,9 @@ test.describe("the shared layout check", () => {
     const overlapped = await mainAction(
       page,
       `${clean}
-       <div role="dialog" style="position:absolute;top:0;left:0;right:0;height:300px">
-         <h2 id="dialog-title" style="position:absolute;top:120px;left:0;margin:0">Add move</h2>
-         <button id="over-title" style="position:absolute;top:120px;left:0;min-height:44px;min-width:44px">Over</button>
+       <div role="dialog" style="position:absolute;top:0;left:0;right:0;height:700px">
+         <h2 id="dialog-title" style="position:absolute;top:600px;left:0;margin:0">Add move</h2>
+         <button id="over-title" style="position:absolute;top:600px;left:0;min-height:44px;min-width:44px">Over</button>
        </div>`
     );
     await expect(layoutCheck(page, overlapped)).rejects.toThrow(
