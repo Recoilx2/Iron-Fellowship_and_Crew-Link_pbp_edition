@@ -466,6 +466,87 @@ describe("checkPlaysetProposal (#378)", () => {
     });
   });
 
+  it("treats JSON null optional fields as absent on a lore proposal (#984)", () => {
+    const loreWithNulls = {
+      kind: "lore",
+      name: "The Drowning",
+      voice: null,
+      notes: null,
+      gmDetails: null,
+    };
+    expect(checkPlaysetProposal(loreWithNulls)).toEqual({
+      ok: true,
+      proposal: loreWithNulls,
+    });
+  });
+
+  it("treats JSON null voice, GM details and notes fields as absent (#984)", () => {
+    const npcWithNulls = {
+      kind: "npc",
+      name: "Mara Fenwick",
+      voice: null,
+      gmDetails: { goal: null, role: "Harbour guide" },
+      notes: { public: null, gmOnly: "She guides ships in at dusk." },
+    };
+    expect(checkPlaysetProposal(npcWithNulls)).toEqual({
+      ok: true,
+      proposal: npcWithNulls,
+    });
+
+    const locationWithNulls = {
+      kind: "location",
+      name: "Lantern Market",
+      gmDetails: {
+        descriptor: null,
+        fields: { entrance: null },
+      },
+      notes: null,
+    };
+    expect(checkPlaysetProposal(locationWithNulls)).toEqual({
+      ok: true,
+      proposal: locationWithNulls,
+    });
+  });
+
+  it("treats JSON null voice, GM details and notes as absent on kinds that do not carry them (#984)", () => {
+    const plotStepWithNulls = {
+      kind: "plot-step",
+      title: "Find the drowned bell",
+      summary: null,
+      details: null,
+      voice: null,
+      gmDetails: null,
+      notes: null,
+    };
+    expect(checkPlaysetProposal(plotStepWithNulls)).toEqual({
+      ok: true,
+      proposal: plotStepWithNulls,
+    });
+
+    const introWithNulls = {
+      kind: "introduction",
+      introduction: "Welcome.",
+      voice: null,
+      gmDetails: null,
+      notes: null,
+    };
+    expect(checkPlaysetProposal(introWithNulls)).toEqual({
+      ok: true,
+      proposal: introWithNulls,
+    });
+
+    const tableWithNulls = {
+      ...randomTableProposal,
+      voice: null,
+      gmDetails: null,
+      notes: null,
+    };
+    expect(checkPlaysetProposal(tableWithNulls)).toEqual({
+      ok: true,
+      proposal: tableWithNulls,
+    });
+  });
+
   it("treats a JSON null id, parentLocationId or mapBackgroundImageFilename as absent (#683)", () => {
     const nullId = checkPlaysetProposal({
       kind: "npc",
