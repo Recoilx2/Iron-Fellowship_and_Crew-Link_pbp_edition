@@ -116,11 +116,28 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     uploadedImagePaths.push(path);
   };
 
+  // Whether the person can download the object. A storage policy that
+  // hides an object answers like a missing one (400 with statusCode
+  // "404", code NoSuchKey), so a refusal is told from a genuinely
+  // missing object by reading the same path as the service role: an
+  // object only the admin can read was refused, and anything else
+  // (network, server, an object that was never uploaded) throws.
   const canReadPlaysetImage = async (person: LivePerson, path: string) => {
     const { data, error } = await person.client.storage
       .from(PLAYSET_IMAGES_BUCKET)
       .download(path);
-    return !error && data !== null;
+    if (!error) return data !== null;
+    const statusCode = Number(
+      (error as { statusCode?: string }).statusCode
+    );
+    if (statusCode !== 400 && statusCode !== 403 && statusCode !== 404) {
+      throw error;
+    }
+    const { data: asAdmin, error: adminError } = await adminClient(cfg)
+      .storage.from(PLAYSET_IMAGES_BUCKET)
+      .download(path);
+    if (adminError || !asAdmin) throw error;
+    return false;
   };
 
   afterEach(async () => {
@@ -380,7 +397,8 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       created_by: gm.userId,
     });
     // The campaign came through the create-campaign path (#284): its
-    // founder membership and starting channels bootstrapped with it.
+    // founder membership (a GM, as for every guided campaign, #699) and
+    // starting channels bootstrapped with it.
     const members = await readAsAdmin(
       cfg,
       "campaign_members",
@@ -388,7 +406,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       result.campaignId
     );
     expect(members).toEqual([
-      expect.objectContaining({ user_id: gm.userId, role: "player" }),
+      expect.objectContaining({ user_id: gm.userId, role: "gm" }),
     ]);
     const channels = await readAsAdmin(
       cfg,
@@ -814,7 +832,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
         campaignName: "Doomed Campaign",
         campaignType: CampaignType.Guided,
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "P0002" }));
     await expect(
       startFromPlayset({
         playsetId: seeded.playsetId,
@@ -822,7 +840,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
         campaignType: CampaignType.Guided,
         rulesetId: "no-such-ruleset",
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "23503" }));
 
     // A failure mid-copy (after the campaign and world rows exist)
     // rolls both back: a malformed hex map makes the location copy
@@ -838,7 +856,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
         campaignName: "Doomed Midcopy",
         campaignType: CampaignType.Guided,
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "22023" }));
 
     expect(await scopedCounts()).toEqual(before);
   });
@@ -996,7 +1014,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       completePlaysetImageCopy({
         playsetStartId: result.playsetStartId,
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow(expect.objectContaining({ code: "42501" }));
     const stillIncomplete = await readAsAdmin(
       cfg,
       "playset_starts",
@@ -1072,5 +1090,60 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     );
     expect(playsets).toHaveLength(1);
     expect(playsets[0].content_filter).toEqual(filter);
+  });
+
+  it("starts a campaign on a user copy of Starforged in the Forge, not the Ironlands (#684)", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const gm = track(await createPerson(cfg, "starting-gm"));
+    const seeded = await seedPlayset(creator);
+
+    // A user copy of Starforged: a rulesets row with a generated id,
+    // the source Datasworn package in content (its _id still names
+    // starforged), and copied_from pointing at the built-in row
+    // (#314). The start function must read the package id, not the
+    // catalogue row id, to pick the setting (#524, #684).
+    const { data: copyRow, error: copyError } = await adminClient(cfg)
+      .from("rulesets")
+      .insert({
+        name: "Copy of Starforged",
+        creator: creator.userId,
+        source: "user",
+        content: { _id: "starforged", title: "Starforged" },
+        settings: {},
+        copied_from: "starforged",
+      })
+      .select("id")
+      .single();
+    expect(copyError).toBeNull();
+    if (!copyRow) throw new Error("ruleset copy returned no row");
+    const copiedRulesetId = (copyRow as { id: string }).id;
+
+    await signSingletonInAs(gm);
+    const result = trackStart(
+      await startFromPlayset({
+        playsetId: seeded.playsetId,
+        campaignName: "Copied Starforged Harbour",
+        campaignType: CampaignType.Guided,
+        rulesetId: copiedRulesetId,
+      })
+    );
+
+    const worlds = await readAsAdmin(cfg, "worlds", "id", result.worldId);
+    expect(worlds).toHaveLength(1);
+    // The world takes the Forge setting from the copied package's
+    // Datasworn id, as the app's own world creation does (#524).
+    expect(worlds[0].setting_key).toBe("the_forge");
+
+    const campaigns = await readAsAdmin(
+      cfg,
+      "campaigns",
+      "id",
+      result.campaignId
+    );
+    expect(campaigns).toHaveLength(1);
+    expect(campaigns[0].ruleset_id).toBe(copiedRulesetId);
+
+    // Cleanup: the copied ruleset row.
+    await adminClient(cfg).from("rulesets").delete().eq("id", copiedRulesetId);
   });
 });

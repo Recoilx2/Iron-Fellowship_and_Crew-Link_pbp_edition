@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  builtInPresetCatalogue,
   isShown,
   parseFilter,
   presetsFor,
@@ -214,6 +215,39 @@ describe("content filter presets", () => {
     expect(presetsFor(declaredOnly)).toEqual([]);
   });
 
+  it("ignores the package's own rules.tags declarations, even true-valued ones", () => {
+    // rules.tags declares the tags a package uses; the declarations are
+    // not content. A true-valued declaration must not offer the preset
+    // its tag names: with the `rules` skip removed, the scanner reads
+    // the declaration as marked content and offers the preset, so this
+    // case fails without the skip.
+    const declaredTrue = {
+      _id: "invented",
+      rules: { tags: { _core: { supernatural: true } } },
+      assets: { collection: { contents: { asset: plainAsset } } },
+    };
+    expect(presetsFor(declaredTrue)).toEqual([]);
+  });
+
+  it("ignores a nested package's rules.tags declarations too (#681 review)", () => {
+    // contentFilterPresetSource merges enabled expansions under a
+    // synthetic `expansions` key, so an expansion package sits nested
+    // in the scanned object. Its own rules.tags declarations are not
+    // content either: a true-valued declaration alone must not offer
+    // the preset. The skip formerly covered only the depth-0 package,
+    // so a nested declaration offered a preset its content lacks.
+    const base = {
+      _id: "invented",
+      assets: { collection: { contents: { asset: plainAsset } } },
+    };
+    const expansion = {
+      _id: "invented-expansion",
+      rules: { tags: { sundered_isles: { recommended: true } } },
+      assets: { collection: { contents: { asset: plainAsset } } },
+    };
+    expect(presetsFor({ ...base, expansions: [expansion] })).toEqual([]);
+  });
+
   it("offers the presets whose tags the ruleset's content carries", () => {
     const withModes = {
       _id: "invented",
@@ -242,6 +276,29 @@ describe("content filter presets", () => {
     expect(presetsFor(withRecommended).map((preset) => preset.id)).toEqual([
       "recommended-for-sundered-isles",
     ]);
+  });
+
+  it("offers recommended-for-sundered-isles only where its lines' tag is marked", () => {
+    // The preset's lines test sundered_isles.recommended alone (#681):
+    // content carrying only starforged.recommended must not offer it,
+    // or the preset would be offered where it changes nothing.
+    const starforgedRecommendedOnly = {
+      _id: "invented",
+      assets: {
+        collection: {
+          contents: {
+            asset: {
+              _id: "asset:sundered_isles/path/shipwright",
+              type: "asset",
+              tags: { starforged: { recommended: true } },
+            } as ContentFilterItem,
+          },
+        },
+      },
+    };
+    expect(
+      presetsFor(starforgedRecommendedOnly).map((preset) => preset.id),
+    ).toEqual([]);
   });
 
   it("lets supplied untagged content override a known package id", () => {
@@ -337,5 +394,29 @@ describe("content filter presets", () => {
     expect(isShown(filter, supernaturalAsset)).toBe(true);
     // The override names assets only; supernatural rows stay hidden.
     expect(isShown(filter, supernaturalRow)).toBe(false);
+  });
+});
+
+describe("the built-in preset catalogue", () => {
+  it("groups every built-in preset once by its ruleset, with the group names", () => {
+    // The catalogue the playset page's Content filters section renders:
+    // every built-in ruleset and expansion asked through presetsFor, each
+    // preset listed once under the ruleset it belongs to — however many
+    // package ids offer it — and every group heading named.
+    const { groups, names } = builtInPresetCatalogue();
+
+    expect(
+      groups.map(([rulesetId, presets]) => [
+        rulesetId,
+        presets.map((preset) => preset.id),
+      ]),
+    ).toEqual([
+      ["sundered_isles", ["recommended-for-sundered-isles"]],
+      ["starforged", ["no-supernatural", "no-technological"]],
+    ]);
+
+    for (const [rulesetId] of groups) {
+      expect(names.get(rulesetId)).toBeTruthy();
+    }
   });
 });

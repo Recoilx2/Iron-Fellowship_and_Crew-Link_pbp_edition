@@ -1,0 +1,32 @@
+[
+  {
+    "name": "throwIfAborted",
+    "reason": "Four copies of the export abort check (services/export/zipBundle.ts and the three exporters); to review for one shared helper (incident: spec #247, #525).",
+    "review": true
+  },
+  {
+    "name": "useSyncStore",
+    "reason": "Three near-copies, one per page (Campaign, CharacterSheet and WorldSheet hooks), wiring the page's store to sync; to review for one shared hook (incident: spec #247, #525).",
+    "review": true
+  },
+  {
+    "name": "withGMNotes",
+    "reason": "Two copies (world locations and npcs slices) attaching gmProperties; to review for one shared helper (incident: spec #247, #525).",
+    "review": true
+  },
+  {
+    "name": "getTrackTypeLabel",
+    "reason": "Two different helpers share the name (ProgressTrack/trackTypeLabels.ts and RollDisplay/clipboardFormatter.ts, with different signatures); to review for a rename or one shared helper (incident: spec #247, #525).",
+    "review": true
+  },
+  {
+    "name": "getRollResultLabel",
+    "reason": "The shared function in RollDisplay/getRollResultLabel.ts copied as a const arrow in TrackProgressRollCard.tsx; to review for importing the shared helper (incident: spec #247, #525).",
+    "review": true
+  },
+  {
+    "name": "checkIfMatch",
+    "reason": "Two copies (RollDisplay.tsx and stores/appState/useRoller.ts) deciding a roll match; to review for one shared helper (incident: spec #247, #525).",
+    "review": true
+  }
+]

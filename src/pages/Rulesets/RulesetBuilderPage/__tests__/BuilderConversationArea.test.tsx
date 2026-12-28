@@ -31,6 +31,7 @@ const saveBuilderSettings = vi.hoisted(() => vi.fn());
 const applyRulesetChange = vi.hoisted(() => vi.fn());
 const applyPlaysetProposal = vi.hoisted(() => vi.fn());
 const saveBuilderProposalState = vi.hoisted(() => vi.fn());
+const logError = vi.hoisted(() => vi.fn());
 
 // The builder data calls are the boundary this suite mocks; the shared
 // conversation thread and stream hook stay real, as do the builder
@@ -69,6 +70,11 @@ vi.mock("api-calls/builder/applyPlaysetProposal", () => ({
 vi.mock("api-calls/builder/saveBuilderProposalState", () => ({
   saveBuilderProposalState,
 }));
+vi.mock("functions/errorReference", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("functions/errorReference")>();
+  return { ...actual, logError };
+});
 
 import {
   BuilderConversationArea,
@@ -853,9 +859,12 @@ describe("BuilderConversationArea", () => {
     stubServerReads([
       conversationRow({ rulesetId: null, playsetId: "playset-1" }),
     ]);
-    applyPlaysetProposal.mockRejectedValue(
-      new Error("only a pending proposal can be applied")
-    );
+    // The shape the database error arrives in: a plain object carrying
+    // the refusal message and its SQLSTATE code.
+    applyPlaysetProposal.mockRejectedValue({
+      message: "only a pending proposal can be applied",
+      code: "23514",
+    });
 
     const view = await renderArea({ target: { playsetId: "playset-1" } });
     click(view, "Apply proposal");
@@ -1019,6 +1028,27 @@ describe("BuilderConversationArea", () => {
 
     expect(modelPicker(view)).toBeNull();
     expect(view.textContent).toContain("Add a move.");
+    expect(logError).toHaveBeenCalledWith(
+      "BuilderConversationArea",
+      expect.any(Error)
+    );
+  });
+
+  it("logs nothing but still keeps the conversation when the builder is not set up", async () => {
+    stubServerReads([conversationRow()]);
+    fetchBuilderModels.mockRejectedValue(
+      new BuilderRequestError("NOT_SET_UP", "The builder request failed.", {
+        status: 503,
+        ref: "srv-ref-1",
+      })
+    );
+    serverMessages = [savedMessage({ content: "Add a move." })];
+
+    const view = await renderArea();
+
+    expect(modelPicker(view)).toBeNull();
+    expect(view.textContent).toContain("Add a move.");
+    expect(logError).not.toHaveBeenCalled();
   });
 
   it("hosts a pending proposal card and applies it through the apply function", async () => {
@@ -1148,6 +1178,81 @@ describe("BuilderConversationArea", () => {
     });
   });
 
+  it("previews the removed move on an applied remove card re-rendered from saved state (#593)", async () => {
+    const fixture = proposalFixture();
+    // The first action-roll move in the fixture, as the remove
+    // proposal targets it, with the object it removes.
+    let removeChange: RulesetChange | undefined;
+    let removedObject: Rec | undefined;
+    for (const node of Object.values(
+      asRec(fixture.content.moves) ?? {}
+    )) {
+      const nodeRec = asRec(node);
+      const contents = asRec(nodeRec?.contents);
+      const parentId = nodeRec?._id;
+      if (!contents || typeof parentId !== "string") continue;
+      for (const entry of Object.values(contents)) {
+        const object = asRec(entry);
+        if (!object || object.type !== "move") continue;
+        if (object.roll_type !== "action_roll") continue;
+        removeChange = {
+          kind: "move",
+          operation: "remove",
+          targetId: String(object._id),
+          parentId,
+        };
+        removedObject = cloneJson(object);
+        break;
+      }
+      if (removeChange) break;
+    }
+    if (!removeChange || !removedObject) {
+      throw new Error("fixture move not found");
+    }
+    // The ruleset as it stands after the removal landed: the move is
+    // gone, so the card cannot recompute the change against it.
+    const appliedContent = cloneJson(fixture.content) as Rec;
+    for (const node of Object.values(asRec(appliedContent.moves) ?? {})) {
+      const nodeRec = asRec(node);
+      if (!nodeRec || nodeRec._id !== removeChange.parentId) continue;
+      const contents = asRec(nodeRec.contents);
+      if (!contents) continue;
+      for (const [key, entry] of Object.entries(contents)) {
+        if (asRec(entry)?._id === removeChange.targetId) {
+          delete contents[key];
+        }
+      }
+    }
+    // The saved state a reload reads back: the applied remove's
+    // proposal carries the change beside the object it removed.
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Remove a move." }),
+      proposalMessage(
+        { change: removeChange, before: removedObject },
+        "applied"
+      ),
+    ];
+    stubServerReads([conversationRow()]);
+
+    const view = await renderArea({
+      content: appliedContent as RulesetContent,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+    });
+
+    expect(view.textContent).toContain("Applied");
+    expect(view.textContent).toContain(String(removedObject.name));
+    const strongHit = asRec(
+      asRec(removedObject.outcomes)?.strong_hit
+    )?.text;
+    if (typeof strongHit === "string" && strongHit.length > 0) {
+      expect(view.textContent).toContain(strongHit);
+    }
+    expect(
+      view.querySelectorAll('button[aria-label="Apply proposal"]')
+    ).toHaveLength(0);
+  });
+
   it("shows a stale-ruleset refusal on the card and keeps the proposal pending", async () => {
     const fixture = proposalFixture();
     serverMessages = [
@@ -1156,9 +1261,10 @@ describe("BuilderConversationArea", () => {
     ];
     stubServerReads([conversationRow()]);
     // The shape the database error arrives in (#320): a plain object
-    // carrying the refusal message.
+    // carrying the refusal message and its SQLSTATE code.
     applyRulesetChange.mockRejectedValue({
       message: "the ruleset changed; try again",
+      code: "P0001",
     });
     const onRulesetApplied = vi.fn();
 
@@ -1191,7 +1297,10 @@ describe("BuilderConversationArea", () => {
     ];
     stubServerReads([conversationRow()]);
     applyRulesetChange
-      .mockRejectedValueOnce({ message: "the ruleset changed; try again" })
+      .mockRejectedValueOnce({
+        message: "the ruleset changed; try again",
+        code: "P0001",
+      })
       .mockResolvedValueOnce({
         changeId: "change-retry",
         updatedAt: "2026-12-15T14:00:00.000Z",
@@ -1342,6 +1451,42 @@ describe("BuilderConversationArea", () => {
     expect(applyRulesetChange).not.toHaveBeenCalled();
   });
 
+  it("shows the fixed failure text with a reference when applying fails to reach the server", async () => {
+    const fixture = proposalFixture();
+    serverMessages = [
+      savedMessage({ id: "message-1", content: "Add a move." }),
+      proposalMessage({ change: fixture.change }, "pending"),
+    ];
+    stubServerReads([conversationRow()]);
+    // A network failure arrives the way postgrest-js builds it: a
+    // plain object in the database error's shape but with an empty
+    // code, carrying the browser's own wording ("Failed to fetch").
+    // It must never reach the card (#592).
+    applyRulesetChange.mockRejectedValue({
+      message: "TypeError: Failed to fetch",
+      details: "",
+      hint: "",
+      code: "",
+    });
+
+    const view = await renderArea({
+      content: fixture.content,
+      settings: {},
+      updatedAt: "2026-12-15T12:00:00.000Z",
+    });
+
+    click(view, "Apply proposal");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toMatch(
+        /The builder request failed\. \(ref: [A-Z0-9]{6}\)/
+      );
+    });
+    expect(view.textContent).not.toContain("Failed to fetch");
+    expect(view.textContent).not.toContain("Applied");
+    expect(buttonByLabel(view, "Apply proposal")).toBeTruthy();
+  });
+
   it("applies a second proposal against the snapshot the first apply handed back, clearing the first card's old refusal", async () => {
     const first = proposalFixture("First builder move", "first321");
     const second = proposalFixture("Second builder move", "second321");
@@ -1362,7 +1507,10 @@ describe("BuilderConversationArea", () => {
     // second card applies, and the first card's retry then applies
     // against the snapshot that apply handed back.
     applyRulesetChange
-      .mockRejectedValueOnce({ message: "the ruleset changed; try again" })
+      .mockRejectedValueOnce({
+        message: "the ruleset changed; try again",
+        code: "P0001",
+      })
       .mockResolvedValueOnce({
         changeId: "change-second",
         updatedAt: "2026-12-15T13:00:00.000Z",
@@ -1522,6 +1670,32 @@ describe("BuilderConversationArea", () => {
         "The builder request failed. (ref: XYZ789)"
       );
     });
+  });
+
+  it("shows the ticked-image refusal text with its reference, not the generic failure (#682)", async () => {
+    stubServerReads([conversationRow()]);
+    // What the client throws when the server refuses the turn's ticked
+    // images as too large or unreadable (#682): a 422 INVALID_IMAGES
+    // carrying the server log's reference. The screen shows the fixed
+    // text for the code, never the server's wording.
+    streamBuilderChat.mockRejectedValue(
+      new BuilderRequestError(
+        "INVALID_IMAGES",
+        "One of the ticked images is over the 10 MB limit for a single image.",
+        { status: 422, ref: "IMG682" }
+      )
+    );
+
+    const view = await renderArea();
+    typeMessage(view, "Summarise my rulebook");
+    click(view, "Send to builder");
+
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain(
+        "The ticked images are too large or can't be read. Try smaller images or upload them again. (ref: IMG682)"
+      );
+    });
+    expect(view.textContent).not.toContain("The builder request failed.");
   });
 
   it("hosts an invalid proposal as an error card with no Apply or Dismiss", async () => {

@@ -4,8 +4,8 @@ import { useStore } from "stores/store";
 import { License } from "types/Datasworn";
 import { useAnnounceSearchResults } from "hooks/useAnnounceSearchResults";
 import { useReferenceMode } from "hooks/useReferenceMode";
-import { contentFilterPresetSource } from "stores/rules/helpers/filteredAssetCollections";
 import { selectFilteredOracleMaps } from "stores/rules/helpers/filteredOracles";
+import { useCampaignContentFilter } from "stores/appState/useCampaignContentFilter";
 
 export enum CATEGORY_VISIBILITY {
   HIDDEN,
@@ -114,14 +114,7 @@ export function useFilterOracles() {
   const hiddenOracleIds = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign?.hiddenOracleIds
   );
-  const contentFilter = useStore(
-    (store) => store.campaigns.currentCampaign.currentCampaign?.contentFilter
-  );
-  const campaignRulesetId = useStore(
-    (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
-  );
-  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
-  const baseRuleset = useStore((store) => store.rules.baseRuleset);
+  const { contentFilter, presetSource } = useCampaignContentFilter();
   const isReferenceMode = useReferenceMode();
 
   // The campaign's content filter hides its tables on top of the
@@ -144,20 +137,14 @@ export function useFilterOracles() {
               oracleRollableMap: allOracles,
             },
             contentFilter,
-            contentFilterPresetSource(
-              campaignRulesetId,
-              activeRulesetId,
-              baseRuleset,
-            ),
+            presetSource,
           ),
     [
       isReferenceMode,
       allOracleCollections,
       allOracles,
       contentFilter,
-      campaignRulesetId,
-      activeRulesetId,
-      baseRuleset,
+      presetSource,
     ],
   );
 

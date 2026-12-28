@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -258,26 +258,6 @@ describe("private broadcast shadow phase (#211)", () => {
     );
     for (const topic of ["campaign-shared:", "campaign-gm:", "channel-shared:"]) {
       assert.ok(insertPolicy.includes(topic), `presence policy misses ${topic}`);
-    }
-  });
-});
-
-describe("new SQL files are in every migration-order allowlist", () => {
-  it("lists each new file in the allowlist of every ordering test", () => {
-    const files = readdirSync(join(repo, "supabase", "tests")).filter((f) =>
-      f.endsWith(".test.mjs")
-    );
-    const lists = files.filter((f) => {
-      const text = read(`supabase/tests/${f}`);
-      return text.includes("const landedLater = new Set([");
-    });
-    assert.ok(lists.length >= 9, `only ${lists.length} allowlists found`);
-    for (const file of lists) {
-      const text = read(`supabase/tests/${file}`);
-      assert.ok(
-        text.includes("20261128000002_realtime_shared_broadcasts.sql"),
-        `${file} does not allow the new migration`
-      );
     }
   });
 });

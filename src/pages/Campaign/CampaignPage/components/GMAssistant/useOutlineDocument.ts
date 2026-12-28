@@ -6,7 +6,7 @@ import {
   campaignNoteRef,
   noteDocumentStore,
 } from "api-calls/notes/noteDocument";
-import { decodeOutlineBytes } from "api-calls/assistant/outlineText";
+import { decodeNoteBytes } from "api-calls/notes/noteText";
 
 /**
  * The campaign's outline document for revision previews and Undo (ticket
@@ -74,7 +74,7 @@ export function useOutlineDocument(campaignId: string) {
   return {
     outlineId,
     bytes,
-    text: bytes ? decodeOutlineBytes(bytes) : "",
+    text: bytes ? decodeNoteBytes(bytes) : "",
     loaded: outlineId !== null && bytes !== undefined,
     failed,
     error,

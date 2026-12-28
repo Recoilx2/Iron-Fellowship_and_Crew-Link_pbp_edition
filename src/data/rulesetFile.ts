@@ -1,4 +1,5 @@
 import type { Datasworn } from "@datasworn-community/core";
+import { isRecord } from "functions/isRecord";
 import { slugifyExportName } from "services/export/exportFilename";
 import { dataswornPackageProblem, readMechanicsSettings } from "./mountedRulesets";
 
@@ -27,10 +28,6 @@ export interface RulesetFileContents {
   name: string;
   package: Datasworn.Ruleset;
   settings: Record<string, unknown>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The download name for a ruleset's file, from its name. */

@@ -7,16 +7,31 @@
  * calls a real model. What this catches: the probe drives the builder
  * handler end to end (ticked document read in pieces, a checked
  * `propose_change` oracle-table proposal back), and the real endpoint
- * is touched only when `PAID_RUN` is set.
+ * is touched only when `PAID_RUN` is set. The preflight tests (#704)
+ * sit at the same fetch boundary — the stand-in endpoint injected as
+ * `realFetch` — plus the plain-node CLI for the exit code.
  */
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { runBuilderProbe, runPlaysetProbe } from "./probe";
+import {
+  runBookSizedProbe,
+  runBuilderProbe,
+  runPlaysetProbe,
+  runPreflight,
+} from "./probe";
 import { checkPlaysetProposalArguments } from "./proposals";
+import { generateBookSizedDocument } from "./probe-fixtures/playset/bookSizedDocument";
+import { splitDocumentIntoPieces } from "./documents";
+import {
+  BUILDER_MAX_MODEL_CALLS,
+  BUILDER_STOPPED_AFTER_STEPS_MESSAGE,
+} from "./protocol";
 
 const EXPECTED_WEATHER_ROWS = [
   "Clear skies and a light breeze",
@@ -430,6 +445,11 @@ describe("builder playset probe stand-in run (#384)", () => {
     expect(Array.from(image.subarray(0, 8))).toEqual([
       137, 80, 78, 71, 13, 10, 26, 10,
     ]);
+    // The header chunk follows the signature: a 13-byte IHDR, so the
+    // file is a PNG that starts as one, not only a file that begins
+    // with the right eight bytes.
+    expect(image.readUInt32BE(8)).toBe(13);
+    expect(image.subarray(12, 16).toString("latin1")).toBe("IHDR");
     expect(image.length).toBeGreaterThan(0);
   });
 });
@@ -528,5 +548,265 @@ describe("paid run #693's real-model playset proposals (#694)", () => {
     ).toEqual(
       ["Mooring Rings", "The Lamp", "Tide-Flags", "Waterline"].sort(),
     );
+  });
+});
+
+/** Runs the probe CLI once as a plain node script, capturing its exit. */
+function runProbeCli(
+  args: string[],
+  env: NodeJS.ProcessEnv,
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [fileURLToPath(new URL("./probe.ts", import.meta.url)), ...args],
+      { env, timeout: 20000 },
+      (error, stdout, stderr) => {
+        if (error && typeof error.code === "string") {
+          reject(error);
+          return;
+        }
+        resolve({
+          status: error
+            ? typeof error.code === "number"
+              ? error.code
+              : null
+            : 0,
+          stdout,
+          stderr,
+        });
+      },
+    );
+  });
+}
+
+/**
+ * A local stand-in endpoint for the CLI tests: answers `status` with
+ * `body` on POST /chat/completions, 404 anywhere else, so a CLI that
+ * called the wrong path fails its test.
+ */
+async function withStandInEndpoint(
+  status: number,
+  body: unknown,
+  run: (endpoint: string) => Promise<void>,
+): Promise<void> {
+  const server = createServer((req, res) => {
+    if (req.method === "POST" && req.url === "/chat/completions") {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(body));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) =>
+    server.listen(0, "127.0.0.1", resolve),
+  );
+  try {
+    const { port } = server.address() as AddressInfo;
+    await run(`http://127.0.0.1:${port}`);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+/** The env a CLI preflight run gets: the stand-in settings, no PAID_RUN. */
+function standInCliEnv(endpoint: string | null): NodeJS.ProcessEnv {
+  const env = {
+    ...process.env,
+    GM_ASSISTANT_API_KEY: "stand-in-key",
+    GM_ASSISTANT_ALLOWED_MODELS: "stand-in-model",
+  };
+  if (endpoint === null) {
+    delete env.GM_ASSISTANT_ENDPOINT;
+  } else {
+    env.GM_ASSISTANT_ENDPOINT = endpoint;
+  }
+  delete env.PAID_RUN;
+  return env;
+}
+
+describe("builder probe preflight (#704)", () => {
+  const standInSettings = {
+    endpoint: "https://stand-in.test",
+    apiKey: "stand-in-key",
+    allowedModels: "stand-in-model",
+  };
+
+  it("fails naming the missing setting when the endpoint is not configured", async () => {
+    // Every setting missing: the endpoint is checked first, so its name
+    // is the one reported.
+    await expect(
+      runPreflight({
+        env: { endpoint: "", apiKey: "", allowedModels: "" },
+      }),
+    ).rejects.toThrow(/GM_ASSISTANT_ENDPOINT/);
+  });
+
+  it("fails saying rate limited when the stand-in answers 429", async () => {
+    const realFetch = vi.fn(
+      async () => new Response("slow down", { status: 429 }),
+    );
+
+    await expect(
+      runPreflight({ env: standInSettings, realFetch }),
+    ).rejects.toThrow(/rate limited/);
+    // One minimal call, no more.
+    expect(realFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes when the stand-in answers, reporting the host and model name and never the key", async () => {
+    // The preflight never reads the paid switch: the same call passes
+    // with PAID_RUN set, still against the injected stand-in.
+    vi.stubEnv("PAID_RUN", "1");
+    const calls: string[] = [];
+    const realFetch = vi.fn(async (input: string | URL | Request) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      calls.push(url);
+      return Response.json({
+        choices: [{ message: { role: "assistant", content: "OK" } }],
+      });
+    });
+
+    const result = await runPreflight({ env: standInSettings, realFetch });
+
+    expect(result).toEqual({
+      host: "stand-in.test",
+      model: "stand-in-model",
+    });
+    expect(calls).toEqual(["https://stand-in.test/chat/completions"]);
+    // The key travels upstream as the bearer token only; what the
+    // preflight reports never carries it.
+    expect(JSON.stringify(result)).not.toContain("stand-in-key");
+  });
+
+  it("exits 1 naming the missing setting as a plain node script, without PAID_RUN", async () => {
+    const result = await runProbeCli(["--preflight"], standInCliEnv(null));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("GM_ASSISTANT_ENDPOINT");
+  }, 30000);
+
+  it("exits 1 saying rate limited as a plain node script when the stand-in answers 429", async () => {
+    await withStandInEndpoint(429, { error: "rate limited" }, async (endpoint) => {
+      const result = await runProbeCli(["--preflight"], standInCliEnv(endpoint));
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/rate limited/);
+    });
+  }, 30000);
+
+  it("exits 0 as a plain node script when the stand-in answers, printing the host and model name and never the key", async () => {
+    await withStandInEndpoint(
+      200,
+      { choices: [{ message: { role: "assistant", content: "OK" } }] },
+      async (endpoint) => {
+        const result = await runProbeCli(["--preflight"], standInCliEnv(endpoint));
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain("Builder probe preflight: PASS");
+        expect(result.stdout).toContain(`Endpoint host: ${new URL(endpoint).host}`);
+        expect(result.stdout).toContain("Model: stand-in-model");
+        // The key travels upstream as the bearer token only; nothing the
+        // CLI prints carries it.
+        expect(result.stdout + result.stderr).not.toContain("stand-in-key");
+      },
+    );
+  }, 30000);
+});
+
+/**
+ * Book-sized document probe (ticket #703, retro of #250): the owner's
+ * real use is a book-sized document (a 100,000-word adventure), but
+ * the only real-model probe read a 612-character document. The
+ * builder reads a document in 12,000-character pieces with at most 8
+ * model calls per reply, so a book cannot be read in one pass. These
+ * tests tick a generated book-sized document (at least 600,000
+ * characters of invented CC0 text, built at run time) and record what
+ * the builder actually does at that scale.
+ */
+describe("builder probe with a book-sized document (#703, retro of #250)", () => {
+  it("generates a fixture of at least 600,000 characters of invented CC0 text", () => {
+    const document = generateBookSizedDocument();
+    expect(document.length).toBeGreaterThanOrEqual(600_000);
+    expect(document).toMatch(/licence/i);
+    expect(document).toMatch(/CC0/);
+    // Paragraph breaks let the piece splitter cut at paragraph
+    // boundaries, and chapter headings let a reader name what it saw.
+    expect(document).toContain("\n\n");
+    expect(document).toMatch(/^# Chapter 1:/m);
+  });
+
+  it("splits the book-sized document into far more pieces than the call budget allows reads", () => {
+    const document = generateBookSizedDocument();
+    const pieces = splitDocumentIntoPieces(document);
+    // 600,000 chars / 12,000 per piece = at least 50 pieces; the
+    // budget allows at most 8 model calls, so at most 7 piece reads.
+    expect(pieces.length).toBeGreaterThan(BUILDER_MAX_MODEL_CALLS);
+  });
+
+  it("stops at the call budget with a note to continue, and the reply never claims the whole book was read", async () => {
+    vi.stubEnv("PAID_RUN", "");
+    const result = await runBookSizedProbe();
+
+    // The document is book-sized: many more pieces than the budget
+    // allows the model to read in one reply.
+    expect(result.documentChars).toBeGreaterThanOrEqual(600_000);
+    expect(result.pieceCount).toBeGreaterThan(BUILDER_MAX_MODEL_CALLS);
+
+    // The call budget held: no more model calls than the cap.
+    expect(result.usageReports.length).toBeLessThanOrEqual(
+      BUILDER_MAX_MODEL_CALLS,
+    );
+    expect(result.usageReports.length).toBeGreaterThan(0);
+
+    // The reply tells the user the reading stopped and they should
+    // ask to continue — it does not claim the whole book was read.
+    expect(result.replyText).toContain(BUILDER_STOPPED_AFTER_STEPS_MESSAGE);
+
+    // The reply never claims the whole document was read. It cannot:
+    // the stand-in only names pieces it has actually seen, and the
+    // budget stopped it long before the last piece.
+    expect(result.replyText).not.toMatch(/all \d+ pieces/i);
+    expect(result.replyText).not.toMatch(/entire document/i);
+    expect(result.replyText).not.toMatch(/whole (book|document)/i);
+    expect(result.replyText).not.toMatch(/every piece/i);
+    expect(result.replyText).not.toMatch(/fully read/i);
+    expect(result.replyText).not.toMatch(/complete document/i);
+  });
+
+  it("records in the reply what was read: status lines naming the piece and count, then the stop note", async () => {
+    vi.stubEnv("PAID_RUN", "");
+    const result = await runBookSizedProbe();
+
+    // The stand-in streamed a status line with each read, naming the
+    // piece just read and the total piece count, so the reply records
+    // what was read before the budget stopped the loop.
+    expect(result.replyText).toMatch(/piece \d+ of \d+/i);
+
+    // The stop note follows the status lines.
+    const stopIndex = result.replyText.indexOf(
+      BUILDER_STOPPED_AFTER_STEPS_MESSAGE,
+    );
+    expect(stopIndex).toBeGreaterThan(0);
+  });
+
+  it("never calls the real endpoint without the paid switch", async () => {
+    vi.stubEnv("PAID_RUN", "");
+    const realFetch = vi.fn(async () => {
+      throw new Error("the real endpoint must not be called");
+    });
+
+    const result = await runBookSizedProbe({
+      realFetch,
+      env: {
+        endpoint: "https://real.example",
+        apiKey: "probe-test-key",
+      },
+    });
+
+    expect(result.mode).toBe("stand-in");
+    expect(realFetch).not.toHaveBeenCalled();
   });
 });

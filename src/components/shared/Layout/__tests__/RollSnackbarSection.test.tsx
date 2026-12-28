@@ -136,10 +136,6 @@ describe("RollSnackbarSection", () => {
     expect(document.activeElement).toBe(olderButton);
   });
 
-  // Seam: the real `RollDisplay` through `RollSnackbarSection`. It reads the
-  // mocked cap-12 ruleset from the store and passes it to `RollValues` and to
-  // `getRollDescription`; deleting `ruleset={ruleset}` from `RollDisplay`
-  // would cap this card at the default 10 instead.
   it("caps the expanded card and its description at the ruleset's actionTotalCap", () => {
     const view = render();
 

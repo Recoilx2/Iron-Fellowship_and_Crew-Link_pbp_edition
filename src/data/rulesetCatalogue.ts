@@ -1,5 +1,6 @@
 import { Datasworn } from "@datasworn-community/core";
 import type { RulesetTableRow } from "api-calls/rulesets/_getRef";
+import { isRecord } from "functions/isRecord";
 import { createDefaultRulesetLoader } from "./rulesetCatalogueLoader";
 import type { RulesetLoader } from "./rulesetCatalogueLoader";
 
@@ -54,10 +55,6 @@ const BUILT_IN_RULESETS: RulesetCatalogueEntry[] = [
     creator: null,
   },
 ];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** The catalogue entry a table row lists as; the database calls it `builtin`. */
 function entryFromRow(row: RulesetTableRow): RulesetCatalogueEntry {

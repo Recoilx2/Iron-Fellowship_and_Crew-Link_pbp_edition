@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Unsubscribe } from "api-calls/helpers.type";
 
+import { isRecord } from "functions/isRecord";
 import { subscribeBroadcast } from "api-calls/realtime/sharedBroadcastChannel";
 import type { BroadcastMessage } from "api-calls/realtime/sharedBroadcastChannel";
 export type { BroadcastMessage } from "api-calls/realtime/sharedBroadcastChannel";
@@ -68,10 +69,6 @@ export interface BroadcastBinding<T> {
 }
 
 export type RowBinding<T> = PostgresChangesBinding<T> | BroadcastBinding<T>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /**
  * Reads a `realtime.broadcast_changes()` message (or the key-only DELETE and

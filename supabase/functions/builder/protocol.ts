@@ -39,7 +39,7 @@ export function isBuilderPath(pathname: string): boolean {
  * does not match the conversation's own target, exactly as it refuses
  * a conversation the caller cannot read.
  */
-export type BuilderTargetKind = "ruleset" | "playset";
+export type BuilderTargetKind = (typeof BUILDER_TARGET_KINDS)[number];
 
 /** Every target kind a chat request may name. */
 export const BUILDER_TARGET_KINDS = ["ruleset", "playset"] as const;
@@ -48,9 +48,45 @@ export const BUILDER_TARGET_KINDS = ["ruleset", "playset"] as const;
 export function isBuilderTargetKind(
   value: unknown,
 ): value is BuilderTargetKind {
-  return (
-    value === "ruleset" || value === "playset"
-  );
+  return (BUILDER_TARGET_KINDS as readonly unknown[]).includes(value);
+}
+
+// -- Builder documents (#359, #377, #382) -----------------------------------
+//
+// The storage shape of a builder document, which the browser's uploads
+// and the server's reads must agree on: the folder a playset's files sit
+// under, and which file extensions name an image and its type.
+
+/** The folder segment a playset's builder files sit under (decision #359). */
+export function playsetDocumentFolder(playsetId: string): string {
+  return `playset-${playsetId}`;
+}
+
+/** The MIME type each builder image extension names (#377, #382). */
+const IMAGE_MIME_TYPES: ReadonlyArray<readonly [string, string]> = [
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".webp", "image/webp"],
+];
+
+/**
+ * The MIME type an image document's extension names, or null for none.
+ * An image is not a text document piece, and `read_document` never
+ * serves one as text — ticked images travel to the model as image
+ * input instead (#382).
+ */
+export function imageMimeTypeForDocumentId(documentId: string): string | null {
+  const lower = documentId.toLowerCase();
+  for (const [extension, mimeType] of IMAGE_MIME_TYPES) {
+    if (lower.endsWith(extension)) return mimeType;
+  }
+  return null;
+}
+
+/** True when a document id names an image file (PNG, JPEG or WebP). */
+export function isImageDocumentId(documentId: string): boolean {
+  return imageMimeTypeForDocumentId(documentId) !== null;
 }
 
 // -- Proposals (ticket #319, decision #309) ---------------------------------
@@ -91,6 +127,10 @@ export interface BuilderSavedProposal {
   // `PlaysetProposal`; an invalid one's is whatever the tool call carried.
   change: unknown;
   problem?: string;
+  // What the change replaced, recorded beside the change by the
+  // apply function when the proposal is marked applied (#593), so
+  // an applied remove's card still previews what it removed.
+  before?: unknown;
 }
 
 /**

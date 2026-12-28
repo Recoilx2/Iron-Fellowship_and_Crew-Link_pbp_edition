@@ -2,12 +2,10 @@ import { Datasworn } from "@datasworn-community/core";
 import type { CampaignContentFilter } from "api-calls/campaign/_campaign.type";
 import {
   isShown,
-  parseFilter,
   type ContentFilterItem,
   type ContentFilterRulesetSource,
-  type ParsedContentFilter,
 } from "functions/contentFilter";
-import { contentFilterLines } from "./filteredAssetCollections";
+import { parseCampaignFilter } from "./filteredAssetCollections";
 
 /**
  * The two oracle maps an oracles list reads: the collections it walks
@@ -16,18 +14,6 @@ import { contentFilterLines } from "./filteredAssetCollections";
 export interface FilteredOracleMaps {
   oracleCollectionMap: Record<string, Datasworn.OracleCollection>;
   oracleRollableMap: Record<string, Datasworn.OracleRollable>;
-}
-
-function parseCampaignFilter(
-  filter: CampaignContentFilter | undefined,
-  ruleset?: ContentFilterRulesetSource,
-): ParsedContentFilter | undefined {
-  const lines = contentFilterLines(filter, ruleset);
-  if (lines.length === 0) {
-    return undefined;
-  }
-  const parsed = parseFilter(lines);
-  return parsed.rules.length > 0 ? parsed : undefined;
 }
 
 /**
@@ -107,7 +93,20 @@ export function selectFilteredOracleMaps(
       const shownRows = rollable.rows.filter((row) =>
         shown(row as ContentFilterItem),
       );
+      // A row is rollable only with a valid roll range; a table whose
+      // shown rows all lack one can never give a result, so it is
+      // hidden like a table whose rows are all hidden (#681). A table
+      // that never had a rollable row (table_shared_text and kin) is
+      // left alone: it was never rollable through this path.
+      const hadRollableRows = rollable.rows.some(
+        (row) => row.roll && row.roll.max >= row.roll.min,
+      );
+      const shownRollableRows = shownRows.filter(
+        (row) => row.roll && row.roll.max >= row.roll.min,
+      );
       if (shownRows.length === 0) {
+        result = undefined;
+      } else if (hadRollableRows && shownRollableRows.length === 0) {
         result = undefined;
       } else if (shownRows.length === rollable.rows.length) {
         result = rollable;

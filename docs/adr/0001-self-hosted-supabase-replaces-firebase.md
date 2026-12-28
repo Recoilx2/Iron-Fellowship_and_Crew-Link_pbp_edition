@@ -11,5 +11,5 @@ Firebase is removed entirely, not wrapped or kept alongside: it's a Google servi
 
 - The fork no longer syncs with upstream (scottbenton/Iron-Fellowship_and_Crew-Link). Changes from upstream have to be ported by hand, if at all.
 - Firebase Hosting and its GitHub deploy workflows go too; the site ships in the Docker deployment.
-- One stack serves every game system; each campaign picks its ruleset. See the ADR "One server; each campaign picks its own ruleset", which replaced the original one-stack-per-game-system plan.
+- One stack serving every game system, with each campaign picking its ruleset, is the decided direction, being built in spec #247 — not current behaviour. See the ADR "One server; each campaign picks its own ruleset", which replaced the original one-stack-per-game-system plan.
 - Only features of the self-hosted Supabase are allowed, never ones exclusive to Supabase's hosted service.

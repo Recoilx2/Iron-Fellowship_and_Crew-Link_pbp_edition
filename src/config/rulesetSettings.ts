@@ -1,4 +1,5 @@
 import { AskTheOracle } from "config/system.config";
+import { isRecord } from "functions/isRecord";
 // The settings' definitions (names, types, defaults, descriptions) live
 // in the shared ruleset-change module (#311), so the functions server
 // reads the same registry the browser does; this file keeps the accessor
@@ -81,10 +82,6 @@ type AnyRulesetSettingDefinition = {
     RulesetSettingsValues[Name]
   >;
 }[RulesetSettingName];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function normalizeMomentumBurn(
   stored: unknown,
@@ -187,15 +184,6 @@ const normalizeByName: {
 };
 
 /**
- * The registry of ruleset settings (#274): today's `x-mechanics` knobs as
- * named settings with defaults. A stored ruleset's `settings` (a database
- * row's, or a config file's `x-mechanics`) hold only values that differ;
- * everything else reads its default. Later specs add their settings here.
- * The definitions themselves (names, types, defaults, descriptions) live
- * in the shared ruleset-change module (#311) so the server reads the same
- * registry; this re-export adds each setting's normalizer to them.
- */
-/**
  * One registry entry: the shared definition for a setting, plus its
  * normalizer. A setting renamed or dropped in the shared module fails
  * here at load instead of silently losing its normalizer, and the count
@@ -221,6 +209,15 @@ function definitionFor<Name extends RulesetSettingName>(
   } as RulesetSettingDefinition<Name>;
 }
 
+/**
+ * The registry of ruleset settings (#274): today's `x-mechanics` knobs as
+ * named settings with defaults. A stored ruleset's `settings` (a database
+ * row's, or a config file's `x-mechanics`) hold only values that differ;
+ * everything else reads its default. Later specs add their settings here.
+ * The definitions themselves (names, types, defaults, descriptions) live
+ * in the shared ruleset-change module (#311) so the server reads the same
+ * registry; this re-export adds each setting's normalizer to them.
+ */
 export const RULESET_SETTINGS: readonly AnyRulesetSettingDefinition[] = [
   definitionFor("actionTotalCap"),
   definitionFor("momentumBurn"),
@@ -316,12 +313,12 @@ export function getCurrentRuleset(): RulesetSettingsSource | undefined {
  * is handed its inputs rather than the slice, passes the same trio.
  */
 export function rulesetSourceFromRules(rules: {
-  activeRulesetId?: string;
+  loadedRulesetId?: string;
   baseRuleset?: RulesetSettingsSource["package"];
   rulesetSettings?: Record<string, unknown> | null;
 }): RulesetSettingsSource {
   return {
-    id: rules.activeRulesetId,
+    id: rules.loadedRulesetId,
     package: rules.baseRuleset,
     settings: rules.rulesetSettings,
   };

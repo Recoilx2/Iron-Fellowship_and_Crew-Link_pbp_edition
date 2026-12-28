@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./test";
 import { readFileSync } from "node:fs";
 import {
   campaignUrl,
@@ -15,12 +15,15 @@ import {
  * A setting truth's sub-option (ticket #254): with the mounted Frontier
  * ruleset served through a route intercept, a GM selecting a truth option
  * sees its sub-table rows as choices, picks one, and the choice survives a
- * reload. The shipped Ironsworn copy carries no truth sub-tables, so the
- * test mounts the example config-file ruleset fixture, extended with two
- * truths -- one with a table, one without, so the chooser stays open after
- * the first choice. The campaign is created with Frontier as its ruleset
- * (#284, #291): a campaign plays by its own ruleset, and Frontier's
- * catalogue row is written at stack start by the migrate service.
+ * reload. Completing every truth then switches the World tab from the
+ * chooser to the read-only truths view, where the chosen sub-option shows
+ * as plain text on its card (#266). The shipped Ironsworn copy carries no
+ * truth sub-tables, so the test mounts the example config-file ruleset
+ * fixture, extended with two truths -- one with a table, one without, so
+ * the chooser stays open after the first choice. The campaign is created
+ * with Frontier as its ruleset (#284, #291): a campaign plays by its own
+ * ruleset, and Frontier's catalogue row is written at stack start by the
+ * migrate service.
  *
  * Nothing here may skip: setup throws without a running stack.
  */
@@ -29,6 +32,7 @@ const fixture = (name: string) =>
 
 const TRUTH_SUMMARY = "The first light on the ridge marks the way.";
 const SUB_OPTION = "A smouldering signal fire";
+const SECOND_TRUTH_DESCRIPTION = "A second wind carries the weary home.";
 
 test.describe("world truth sub-options", () => {
   let config: StackConfig;
@@ -102,7 +106,7 @@ test.describe("world truth sub-options", () => {
     }
   });
 
-  test("a GM picks a truth sub-option and it survives a reload", async ({
+  test("a GM picks a truth sub-option and sees it on the read-only truths view after a reload", async ({
     page,
   }) => {
     await page.route("**/config/rulesets/manifest.json", (route) =>
@@ -158,5 +162,34 @@ test.describe("world truth sub-options", () => {
     await expect(
       reloadedCard.getByRole("radio", { name: SUB_OPTION })
     ).toBeChecked();
+
+    // Completing the remaining truth switches the World tab from the
+    // chooser to the read-only truths view: truth cards with the chosen
+    // sub-option as plain text, no radio choices. Waiting for the radio
+    // to go also waits for the pick to reach the store.
+    const secondCard = page
+      .locator(".MuiCard-root", { hasText: SECOND_TRUTH_DESCRIPTION })
+      .first();
+    await secondCard.getByText(SECOND_TRUTH_DESCRIPTION).click();
+
+    const readOnlyCard = page
+      .locator(".MuiCard-root", { hasText: TRUTH_SUMMARY })
+      .first();
+    await expect(readOnlyCard.getByText(SUB_OPTION)).toBeVisible();
+    await expect(
+      readOnlyCard.getByRole("radio", { name: SUB_OPTION })
+    ).toHaveCount(0);
+
+    await page.reload();
+    await sections.getByRole("tab", { name: "World", exact: true }).click();
+
+    const reloadedReadOnlyCard = page
+      .locator(".MuiCard-root", { hasText: TRUTH_SUMMARY })
+      .first();
+    await expect(reloadedReadOnlyCard.getByText(SUB_OPTION)).toBeVisible();
+    await expect(
+      reloadedReadOnlyCard.getByRole("radio", { name: SUB_OPTION })
+    ).toHaveCount(0);
+    await expect(page.getByText(SECOND_TRUTH_DESCRIPTION)).toBeVisible();
   });
 });

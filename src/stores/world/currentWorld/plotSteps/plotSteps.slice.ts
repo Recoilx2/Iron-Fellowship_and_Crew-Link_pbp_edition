@@ -42,6 +42,14 @@ export const createPlotStepsSlice: CreateSliceType<PlotStepsSlice> = (
           store.worlds.currentWorld.currentWorldPlotSteps.error =
             error instanceof Error ? error.message : String(error);
         });
+      },
+      // A later successful read clears a stale load error (#685): the
+      // section stops showing "could not be loaded" once the steps load
+      // again, even when the world has no steps to list.
+      () => {
+        set((store) => {
+          store.worlds.currentWorld.currentWorldPlotSteps.error = undefined;
+        });
       }
     );
   },

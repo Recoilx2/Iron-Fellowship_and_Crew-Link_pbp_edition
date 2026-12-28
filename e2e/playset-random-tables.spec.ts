@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./test";
 import {
   adminClient,
   createPerson,
@@ -98,8 +98,8 @@ test.describe("playset random tables", () => {
     await expect(page.getByText(tableName)).toBeVisible();
     await expect(page.getByText("Not shared with players")).toBeVisible();
     await expect(page.getByText("Die: d6")).toBeVisible();
-    await expect(page.getByText(`1-3: ${calmResult}`)).toBeVisible();
-    await expect(page.getByText(`4-6: ${stormResult}`)).toBeVisible();
+    await expect(page.getByText(`1 - 3: ${calmResult}`)).toBeVisible();
+    await expect(page.getByText(`4 - 6: ${stormResult}`)).toBeVisible();
   });
 
   test("another signed-in user's view has no Random tables section", async ({
@@ -114,7 +114,7 @@ test.describe("playset random tables", () => {
       page.getByRole("heading", { name: "Random tables", exact: true })
     ).toHaveCount(0);
     await expect(page.getByText(tableName)).toHaveCount(0);
-    await expect(page.getByText(`1-3: ${calmResult}`)).toHaveCount(0);
+    await expect(page.getByText(`1 - 3: ${calmResult}`)).toHaveCount(0);
   });
 
   test("the creator deletes the random table and it leaves the section", async ({

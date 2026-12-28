@@ -2,33 +2,35 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
 import { encodeNoteContent } from "api-calls/notes/noteContent";
-import {
-  createInMemoryNoteDocumentStore,
-  worldDescriptionRef,
-} from "api-calls/notes/noteDocument";
 import { replaceNoteTextInDoc, decodeNoteBytes } from "api-calls/notes/noteText";
 import { getWorldForExport } from "api-calls/world/getWorldForExport";
 
-// Seam under test: the world exporter's description read (ticket #429),
-// through the Note document module's interface run against its in-memory
-// document. The world row itself sits behind a stubbed Supabase client;
-// the module bytes are seeded only in the in-memory Note document, so
-// text arriving via the module proves the exporter reads its
-// description through the module rather than the row mapping alone.
+// Seam under test: the world exporter's world read (ticket #474). The
+// world row already carries the description's saved copy, decoded by the
+// row mapping, so the export read must fetch the row once and take the
+// description from that one read — not fetch the row again through the
+// Note document module's bulk saved-copy read. The Supabase client is
+// the system boundary here; the worlds-table calls it receives are the
+// observable read count.
 const fake = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
+  fromCalls: [] as string[],
 }));
 
 vi.mock("config/supabase.config", () => ({
   getSupabaseClient: () => ({
     from: (table: string) => {
+      fake.fromCalls.push(table);
       if (table !== "worlds") {
         throw new Error(`unexpected table ${table}`);
       }
       const builder = {
         select: () => builder,
         eq: () => builder,
+        in: () => builder,
         maybeSingle: async () => ({ data: fake.row, error: null }),
+        then: (resolve: (value: unknown) => unknown) =>
+          Promise.resolve({ data: [], error: null }).then(resolve),
       };
       return builder;
     },
@@ -65,36 +67,36 @@ function textOf(bytes: Uint8Array | undefined): string {
 
 beforeEach(() => {
   fake.row = null;
+  fake.fromCalls.length = 0;
 });
 
-describe("world description reads for export (#429)", () => {
-  it("reads the description through the Note document module", async () => {
+describe("world description reads for export (#474)", () => {
+  it("reads the world row once, description from that read", async () => {
     fake.row = worldRow(savedDescription("Row copy description."));
-    const store = createInMemoryNoteDocumentStore([
-      { ref: worldDescriptionRef("world-1"), text: "Module description." },
-    ]);
 
-    const doc = await getWorldForExport("world-1", store);
+    const doc = await getWorldForExport("world-1");
 
     expect(doc?.name).toBe("Ironlands");
-    expect(textOf(doc?.worldDescription)).toBe("Module description.");
-  });
-
-  it("falls back to the row-mapped description when the module has no saved bytes", async () => {
-    fake.row = worldRow(savedDescription("Row copy description."));
-    const store = createInMemoryNoteDocumentStore();
-
-    const doc = await getWorldForExport("world-1", store);
-
     expect(textOf(doc?.worldDescription)).toBe("Row copy description.");
+    expect(fake.fromCalls.filter((table) => table === "worlds")).toHaveLength(
+      1
+    );
   });
 
-  it("exports no description when neither the row nor the module has one", async () => {
+  it("exports no description when the row has none", async () => {
     fake.row = worldRow(null);
-    const store = createInMemoryNoteDocumentStore();
 
-    const doc = await getWorldForExport("world-1", store);
+    const doc = await getWorldForExport("world-1");
 
     expect(doc?.worldDescription).toBeUndefined();
+    expect(fake.fromCalls.filter((table) => table === "worlds")).toHaveLength(
+      1
+    );
+  });
+
+  it("returns null when there is no world row", async () => {
+    fake.row = null;
+
+    await expect(getWorldForExport("world-1")).resolves.toBeNull();
   });
 });

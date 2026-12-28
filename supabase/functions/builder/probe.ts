@@ -10,7 +10,7 @@
  *
  * Run it with plain Node (Node 24 strips the types):
  *
- *   node supabase/functions/builder/probe.ts [--playset]
+ *   node supabase/functions/builder/probe.ts [--playset] [--preflight]
  *
  * By default the model is the stand-in below and nothing leaves the
  * process. The real model is called only when `PAID_RUN` is set to
@@ -40,6 +40,14 @@
  * model to be one the server config marks as taking images
  * (`GM_ASSISTANT_IMAGE_MODELS`), as a ticked image only ever travels
  * to such a model (#382).
+ *
+ * `--preflight` (ticket #704, retro of #674 and #676) is the free check
+ * to run before a paid run is approved: with the same environment a
+ * paid run reads (`GM_ASSISTANT_ENDPOINT` and its siblings), it checks
+ * the endpoint, key and model settings are present — printing the
+ * endpoint's host and the model name, never the key — then makes one
+ * minimal call to the model and exits 0 only when it answers (a 429
+ * answer says rate limited). It never sets or needs `PAID_RUN`.
  */
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -47,8 +55,18 @@ import { pathToFileURL } from "node:url";
 import { createBuilderHandler } from "./handler.ts";
 import type { BuilderEnv, UpstreamFetch } from "./env.ts";
 import type { RulesetChange } from "../shared/rulesetChanges.ts";
-import type { PlaysetProposal } from "../shared/playsetProposals.ts";
+import {
+  checkPlaysetProposal,
+  type PlaysetProposal,
+} from "../shared/playsetProposals.ts";
 import { mintRs256, testJwks } from "../gm-assistant/testTokens.ts";
+import { errorName } from "../_shared/ai/http.ts";
+import {
+  endpointHostOf,
+  parseAllowedModels,
+} from "../_shared/ai/upstream.ts";
+import { DOCUMENT_PIECE_CHARS, type BuilderTargetKind } from "./protocol.ts";
+import { generateBookSizedDocument } from "./probe-fixtures/playset/bookSizedDocument.ts";
 
 const CREATOR_ID = "11111111-1111-4111-8111-111111111111";
 const CONVERSATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -137,6 +155,33 @@ export interface PlaysetProbeOptions {
   documentText?: string;
   /** The ticked image's bytes; defaults to the checked-in fixture. */
   imageBytes?: Uint8Array;
+  /** Builder env overrides (the configured endpoint in a paid run). */
+  env?: Partial<BuilderEnv>;
+  /** The fetch a paid run's model calls go through (tests inject). */
+  realFetch?: UpstreamFetch;
+}
+
+/** What one book-sized probe run came back with (ticket #703). */
+export interface BookSizedProbeResult {
+  /** `stand-in` unless the paid switch selected the real endpoint. */
+  mode: "stand-in" | "real";
+  /** The model the handler chose, as sent upstream. */
+  model: string | null;
+  /** The reply text streamed beside any proposals. */
+  replyText: string;
+  /** Every usage object the endpoint reported, one per model call. */
+  usageReports: unknown[];
+  /** Token counts summed across `usageReports` where reported. */
+  usageTotals: Record<string, number>;
+  /** The number of pieces the ticked document was split into. */
+  pieceCount: number;
+  /** The generated book-sized document's length in characters. */
+  documentChars: number;
+}
+
+export interface BookSizedProbeOptions {
+  /** The ticked document's text; defaults to a generated book. */
+  documentText?: string;
   /** Builder env overrides (the configured endpoint in a paid run). */
   env?: Partial<BuilderEnv>;
   /** The fetch a paid run's model calls go through (tests inject). */
@@ -550,9 +595,75 @@ function playsetStandInChatResponse(messages: unknown[]): Response {
   ]);
 }
 
+/**
+ * The book-sized stand-in model's chat answer (ticket #703, retro of
+ * #250): reads the ticked book-sized document one piece at a time,
+ * asking for the next piece on every call until the builder's call
+ * budget (`BUILDER_MAX_MODEL_CALLS`) stops the loop. Each call streams
+ * a short status line naming the piece just read and the piece count,
+ * so the reply records what was read; the builder appends its own
+ * stopped-after-steps note when the budget runs out. The stand-in
+ * never claims the whole document was read — it can only name the
+ * pieces it has actually seen in tool results.
+ */
+function bookSizedStandInChatResponse(messages: unknown[]): Response {
+  let highestPieceRead = -1;
+  let pieceCount = 0;
+  if (Array.isArray(messages)) {
+    for (const message of messages) {
+      if (!isRecord(message) || message.role !== "tool") continue;
+      if (typeof message.content !== "string") continue;
+      try {
+        const parsed: unknown = JSON.parse(message.content);
+        if (
+          isRecord(parsed) &&
+          typeof parsed.piece === "number" &&
+          typeof parsed.pieceCount === "number" &&
+          typeof parsed.text === "string"
+        ) {
+          highestPieceRead = Math.max(highestPieceRead, parsed.piece);
+          pieceCount = parsed.pieceCount;
+        }
+      } catch {
+        // Not a JSON tool result; not a document piece read.
+      }
+    }
+  }
+  const nextPiece = highestPieceRead + 1;
+  if (pieceCount > 0 && nextPiece >= pieceCount) {
+    // Every piece read: say so plainly, with the count to prove it.
+    return sseStream([
+      textChunk(
+        `I have now read all ${pieceCount} pieces of the document.`,
+      ),
+      usageChunk({
+        prompt_tokens: 200,
+        completion_tokens: 30,
+        total_tokens: 230,
+      }),
+    ]);
+  }
+  const status =
+    highestPieceRead < 0
+      ? "I will read this document one piece at a time. "
+      : `I have read piece ${highestPieceRead} of ${pieceCount}. `;
+  return sseStream([
+    textChunk(status),
+    ...toolCallChunks({
+      id: `call-stand-in-read-${nextPiece}`,
+      name: "read_document",
+      arguments: JSON.stringify({
+        documentId: PLAYSET_DOCUMENT_PATH,
+        piece: nextPiece,
+      }),
+    }),
+    usageChunk({ prompt_tokens: 120, completion_tokens: 20, total_tokens: 140 }),
+  ]);
+}
+
 /** What the probe's fake database holds for one target (ruleset or playset). */
 interface ProbeTarget {
-  kind: "ruleset" | "playset";
+  kind: BuilderTargetKind;
   documentPath: string;
   documentText: string;
   /** The stand-in model's chat answer for this target. */
@@ -789,7 +900,6 @@ interface ProbeTurnOutcome {
   proposals: unknown[];
   /** The problem named by every invalid proposal that came back. */
   problems: string[];
-  capture: UsageCapture;
 }
 
 /**
@@ -853,7 +963,7 @@ async function runProbeTurn(args: {
       );
     }
   }
-  return { replyText, proposals, problems, capture: args.capture };
+  return { replyText, proposals, problems };
 }
 
 /**
@@ -979,9 +1089,10 @@ export async function runPlaysetProbe(
     },
     capture,
   });
-  const proposals = outcome.proposals.filter(
-    (change): change is PlaysetProposal => isRecord(change),
-  );
+  const proposals = outcome.proposals.flatMap((change) => {
+    const checked = checkPlaysetProposal(change);
+    return "proposal" in checked ? [checked.proposal] : [];
+  });
   const npcProposal = proposals.find(
     (proposal): proposal is Extract<PlaysetProposal, { kind: "npc" }> =>
       proposal.kind === "npc",
@@ -1027,31 +1138,183 @@ export async function runPlaysetProbe(
   };
 }
 
-function formatResult(result: BuilderProbeResult): string {
-  const lines = [
-    `Builder probe (${result.mode}): PASS`,
-    `Model: ${result.model ?? "unknown"}`,
-    `Reply: ${result.replyText}`,
-    `Proposal: ${JSON.stringify(result.proposal)}`,
-  ];
-  if (result.usageReports.length > 0) {
-    lines.push(
-      `Token use reported by the endpoint: ${JSON.stringify(result.usageTotals)}`,
-      `Per model call: ${JSON.stringify(result.usageReports)}`,
-    );
-  } else {
-    lines.push("Token use reported by the endpoint: not reported");
-  }
-  return lines.join("\n");
+/** What the preflight checked and called (#704): host and model, never the key. */
+export interface PreflightResult {
+  /** The endpoint's host, as printed; never userinfo, path, query or key. */
+  host: string;
+  /** The model the one minimal call went to. */
+  model: string;
 }
 
-function formatPlaysetResult(result: PlaysetProbeResult): string {
+export interface PreflightOptions {
+  /**
+   * Settings overrides (tests inject the stand-in's); defaults to the
+   * same environment a paid run reads.
+   */
+  env?: Partial<BuilderEnv>;
+  /** The fetch the one model call goes through (tests inject a stand-in). */
+  realFetch?: UpstreamFetch;
+}
+
+/**
+ * The free preflight (#704, retro of #674 and #676): with the same
+ * environment a paid run reads, checks the endpoint, key and model
+ * settings are present, then makes one minimal call to the model and
+ * resolves only when it answers. It never reads or needs `PAID_RUN` —
+ * the one tiny call proves a paid run's wiring and rate limit hold, so
+ * an approval is asked for only after this passes. Throws naming the
+ * missing setting, or the answer that refused the call (a 429 says rate
+ * limited), when the preflight fails.
+ */
+export async function runPreflight(
+  options: PreflightOptions = {},
+): Promise<PreflightResult> {
+  // The same environment assembly a paid run uses (probeEnv's paid
+  // branch, overrides last); the preflight reads only its upstream
+  // settings and never the paid switch itself.
+  const env = probeEnv(true, "", options.env);
+  const endpoint = (env.endpoint ?? "").trim();
+  const apiKey = (env.apiKey ?? "").trim();
+  const allowedModels = env.allowedModels ?? "";
+  if (!endpoint) {
+    throw new Error(
+      "probe preflight failed: GM_ASSISTANT_ENDPOINT is not set",
+    );
+  }
+  if (!apiKey) {
+    throw new Error("probe preflight failed: GM_ASSISTANT_API_KEY is not set");
+  }
+  const model = parseAllowedModels(allowedModels)?.[0];
+  if (!model) {
+    throw new Error(
+      "probe preflight failed: GM_ASSISTANT_ALLOWED_MODELS is not set",
+    );
+  }
+  const host = endpointHostOf(endpoint);
+  if (!host) {
+    throw new Error(
+      "probe preflight failed: GM_ASSISTANT_ENDPOINT is not a valid URL",
+    );
+  }
+  let response: Response;
+  try {
+    response = await (options.realFetch ?? fetch)(
+      `${endpoint.replace(/\/+$/, "")}/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "user", content: "Reply with the single word OK." },
+          ],
+          max_tokens: 8,
+          stream: false,
+        }),
+      },
+    );
+  } catch (error) {
+    throw new Error(
+      `probe preflight failed: the call to ${host} failed (${errorName(error)})`,
+    );
+  }
+  if (response.status === 429) {
+    throw new Error(
+      `probe preflight failed: rate limited: ${host} answered 429 for model ${model}`,
+    );
+  }
+  if (!response.ok) {
+    throw new Error(
+      `probe preflight failed: ${host} answered status ${response.status} for model ${model}`,
+    );
+  }
+  return { host, model };
+}
+
+/**
+ * Runs the book-sized probe (ticket #703, retro of #250): one turn
+ * through the builder handler for a playset conversation holding a
+ * generated book-sized document (at least 600,000 characters of
+ * invented CC0 text, built at run time, never checked in). The
+ * stand-in model reads the document one piece at a time; the
+ * builder's loop caps the reply at `BUILDER_MAX_MODEL_CALLS` model
+ * calls, so a book-sized document cannot be read in one pass. The
+ * result carries the reply text and the per-call usage reports so the
+ * test can assert what the reply told the user and that the call
+ * budget held. Throws with the reason named when the handler refuses.
+ */
+export async function runBookSizedProbe(
+  options: BookSizedProbeOptions = {},
+): Promise<BookSizedProbeResult> {
+  const paidRun = isPaidRun();
+  const documentText = options.documentText ?? generateBookSizedDocument();
+  requirePaidEndpoint(paidRun, options.env);
+  const capture: UsageCapture = { model: null, reports: [], drains: [] };
+  const outcome = await runProbeTurn({
+    env: probeEnv(paidRun, "stand-in-model", options.env),
+    fetchImpl: makeProbeFetch({
+      paidRun,
+      realFetch: options.realFetch ?? fetch,
+      target: {
+        kind: "playset",
+        documentPath: PLAYSET_DOCUMENT_PATH,
+        documentText,
+        standInChat: bookSizedStandInChatResponse,
+        playset: {
+          id: PLAYSET_ID,
+          name: "Probe Vale",
+          imagePath: PLAYSET_IMAGE_PATH,
+          imageBytes: new Uint8Array(0),
+          imageFilename: PLAYSET_IMAGE_FILENAME,
+        },
+      },
+      capture,
+    }),
+    body: {
+      conversationId: CONVERSATION_ID,
+      message:
+        "Read the ticked document and tell me what it contains. " +
+        "Read every piece you can.",
+      targetKind: "playset",
+      documentIds: [PLAYSET_DOCUMENT_PATH],
+    },
+    capture,
+  });
+  // The piece count the document was split into, for the test to
+  // compare against what the reply claims was read.
+  const pieceCount = Math.ceil(documentText.length / DOCUMENT_PIECE_CHARS);
+  return {
+    mode: paidRun ? "real" : "stand-in",
+    model: capture.model,
+    replyText: outcome.replyText,
+    usageReports: capture.reports,
+    usageTotals: sumUsage(capture.reports),
+    pieceCount,
+    documentChars: documentText.length,
+  };
+}
+
+/**
+ * One probe result as the command line prints it: the pass line named
+ * by its `label`, the model, the reply, the proposal lines the caller
+ * adds, and the endpoint's reported token use.
+ */
+function formatProbeResult(
+  label: string,
+  result: Pick<
+    BuilderProbeResult,
+    "model" | "replyText" | "usageReports" | "usageTotals"
+  >,
+  proposalLines: string[],
+): string {
   const lines = [
-    `Builder probe (playset, ${result.mode}): PASS`,
+    `Builder probe (${label}): PASS`,
     `Model: ${result.model ?? "unknown"}`,
     `Reply: ${result.replyText}`,
-    `NPC proposal: ${JSON.stringify(result.npcProposal)}`,
-    `Location proposal: ${JSON.stringify(result.locationProposal)}`,
+    ...proposalLines,
   ];
   if (result.usageReports.length > 0) {
     lines.push(
@@ -1065,7 +1328,8 @@ function formatPlaysetResult(result: PlaysetProbeResult): string {
 }
 
 // The command-line entry: `node supabase/functions/builder/probe.ts
-// [--playset]`. Importing the module (the test suite) runs nothing.
+// [--playset] [--preflight]`. Importing the module (the test suite) runs
+// nothing.
 const invokedDirectly = ((): boolean => {
   const entry = process.argv[1];
   if (!entry) return false;
@@ -1077,16 +1341,41 @@ const invokedDirectly = ((): boolean => {
 })();
 
 if (invokedDirectly) {
-  const run = process.argv.includes("--playset")
-    ? runPlaysetProbe().then((result) => formatPlaysetResult(result))
-    : runBuilderProbe().then((result) => formatResult(result));
-  run
-    .then((text) => {
-      process.stdout.write(`${text}\n`);
-    })
-    .catch((error: unknown) => {
-      const detail = error instanceof Error ? error.message : String(error);
-      process.stderr.write(`Builder probe: FAIL ${detail}\n`);
-      process.exitCode = 1;
-    });
+  if (process.argv.includes("--preflight")) {
+    runPreflight()
+      .then((result) => {
+        process.stdout.write(
+          `Builder probe preflight: PASS\n` +
+            `Endpoint host: ${result.host}\n` +
+            `Model: ${result.model}\n`,
+        );
+      })
+      .catch((error: unknown) => {
+        const detail = error instanceof Error ? error.message : String(error);
+        process.stderr.write(`Builder probe preflight: FAIL ${detail}\n`);
+        process.exitCode = 1;
+      });
+  } else {
+    const run = process.argv.includes("--playset")
+      ? runPlaysetProbe().then((result) =>
+          formatProbeResult(`playset, ${result.mode}`, result, [
+            `NPC proposal: ${JSON.stringify(result.npcProposal)}`,
+            `Location proposal: ${JSON.stringify(result.locationProposal)}`,
+          ]),
+        )
+      : runBuilderProbe().then((result) =>
+          formatProbeResult(result.mode, result, [
+            `Proposal: ${JSON.stringify(result.proposal)}`,
+          ]),
+        );
+    run
+      .then((text) => {
+        process.stdout.write(`${text}\n`);
+      })
+      .catch((error: unknown) => {
+        const detail = error instanceof Error ? error.message : String(error);
+        process.stderr.write(`Builder probe: FAIL ${detail}\n`);
+        process.exitCode = 1;
+      });
+  }
 }

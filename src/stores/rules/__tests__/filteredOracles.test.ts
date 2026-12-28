@@ -86,6 +86,46 @@ const plainTable = {
   ],
 } as unknown as Datasworn.OracleRollable;
 
+// A table whose only shown rows carry no roll range: listed but
+// unrollable, so the filter hides it like an all-hidden-rows table (#681).
+// Its rolled rows are hidden by the filter; its shown rows have no roll
+// range, so the table can never give a result.
+const noRollRangeTable = {
+  _id: "oracle_rollable:invented/tables/desert/settlements",
+  name: "Desert Settlements",
+  type: "oracle_rollable",
+  oracle_type: "table_text",
+  dice: "1d100",
+  rows: [
+    {
+      _id: "oracle_rollable.row:invented/tables/desert/settlements.1",
+      roll: { min: 1, max: 33 },
+      text: "Expanse",
+      tags: { sundered_isles: { supernatural: true } },
+    },
+    {
+      _id: "oracle_rollable.row:invented/tables/desert/settlements.2",
+      roll: { min: 34, max: 66 },
+      text: "Outpost",
+      tags: { sundered_isles: { supernatural: true } },
+    },
+    {
+      _id: "oracle_rollable.row:invented/tables/desert/settlements.3",
+      roll: { min: 67, max: 100 },
+      text: "Ruins",
+      tags: { sundered_isles: { supernatural: true } },
+    },
+    {
+      _id: "oracle_rollable.row:invented/tables/desert/settlements.4",
+      text: "Buried city",
+    },
+    {
+      _id: "oracle_rollable.row:invented/tables/desert/settlements.5",
+      text: "Oasis",
+    },
+  ],
+} as unknown as Datasworn.OracleRollable;
+
 const tablesCollection = {
   _id: "oracle_collection:invented/tables",
   name: "Invented Oracles",
@@ -96,6 +136,7 @@ const tablesCollection = {
     [personaTable._id]: personaTable,
     [allHiddenRowsTable._id]: allHiddenRowsTable,
     [plainTable._id]: plainTable,
+    [noRollRangeTable._id]: noRollRangeTable,
   },
   collections: {},
 } as unknown as Datasworn.OracleTablesCollection;
@@ -214,11 +255,99 @@ describe("filtered oracle selector (#392)", () => {
     );
   });
 
+  it("hides a table whose shown rows all lack a roll range (#681)", () => {
+    // The desert settlements table: its rolled rows are hidden by the
+    // filter, and its only shown rows carry no roll range, so the table
+    // can never give a result. It is hidden like an all-hidden-rows
+    // table, and a nested collection holding only it disappears too.
+    const rolledRowHidden = {
+      _id: "oracle_rollable:invented/tables/desert/rolled",
+      name: "Desert Rolled",
+      type: "oracle_rollable",
+      oracle_type: "table_text",
+      dice: "1d100",
+      rows: [
+        {
+          _id: "oracle_rollable.row:invented/tables/desert/rolled.1",
+          roll: { min: 1, max: 50 },
+          text: "Expanse",
+          tags: { sundered_isles: { supernatural: true } },
+        },
+        {
+          _id: "oracle_rollable.row:invented/tables/desert/rolled.2",
+          roll: { min: 51, max: 100 },
+          text: "Outpost",
+          tags: { sundered_isles: { supernatural: true } },
+        },
+        {
+          _id: "oracle_rollable.row:invented/tables/desert/rolled.3",
+          text: "Ruins",
+        },
+      ],
+    } as unknown as Datasworn.OracleRollable;
+
+    const nestedCollection = {
+      _id: "oracle_collection:invented/tables/desert",
+      name: "Desert",
+      type: "oracle_collection",
+      oracle_type: "tables",
+      contents: {
+        [rolledRowHidden._id]: rolledRowHidden,
+        [noRollRangeTable._id]: noRollRangeTable,
+      },
+      collections: {},
+    } as unknown as Datasworn.OracleTablesCollection;
+
+    const rootCollection = {
+      _id: "oracle_collection:invented/root",
+      name: "Root",
+      type: "oracle_collection",
+      oracle_type: "tables",
+      contents: {},
+      collections: {
+        [nestedCollection._id]: nestedCollection,
+      },
+    } as unknown as Datasworn.OracleTablesCollection;
+
+    const maps = parseOraclesIntoMaps({
+      [rootCollection._id]: rootCollection,
+    });
+
+    const filtered = selectFilteredOracleMaps(maps, {
+      lines: ["!oracle_rollable.row:** [sundered_isles.supernatural=true]"],
+    });
+
+    // Both tables are hidden: the rolled one because its rolled rows
+    // are all hidden, the no-roll-range one because its shown rows
+    // cannot be rolled.
+    expect(
+      filtered.oracleRollableMap[rolledRowHidden._id],
+    ).toBeUndefined();
+    expect(
+      filtered.oracleRollableMap[noRollRangeTable._id],
+    ).toBeUndefined();
+
+    // The nested collection that held only hidden tables is gone too.
+    const filteredRoot = filtered.oracleCollectionMap[rootCollection._id];
+    expect(
+      (filteredRoot as Datasworn.OracleTablesCollection).collections,
+    ).toEqual({});
+  });
+
   it("changes nothing for an empty or missing filter", () => {
     expect(selectFilteredOracleMaps(oracleMaps, undefined)).toBe(oracleMaps);
     expect(selectFilteredOracleMaps(oracleMaps, {})).toBe(oracleMaps);
     expect(selectFilteredOracleMaps(oracleMaps, { lines: [] })).toBe(
       oracleMaps,
     );
+  });
+
+  it("changes nothing for a filter whose lines all malform", () => {
+    // Both selectors parse through the one parseCampaignFilter: lines
+    // that parse to no rules resolve to no filter, so the input maps are
+    // returned as-is, exactly as the asset selector does.
+    expect(
+      selectFilteredOracleMaps(oracleMaps, { lines: ["not a rule"] }),
+    ).toBe(oracleMaps);
   });
 });

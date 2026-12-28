@@ -59,6 +59,10 @@ function setUpSlice() {
   const draft: {
     tokens: TokensSliceData;
     rules: { moveMaps: { moveMap: Record<string, { name: string }> } };
+    auth?: { uid: string };
+    campaigns?: {
+      currentCampaign: { currentCampaign: { gmIds: string[] } };
+    };
   } = {
     tokens: { ...defaultTokensSlice, tokensByCampaignLocation: {} },
     rules: { moveMaps: { moveMap: {} } },
@@ -407,6 +411,100 @@ describe("tokens slice", () => {
         "token-1"
       ]
     ).toBe(placed);
+  });
+
+  it("refuses a party-token move without calling the API when the holder changed since this slice last saw it", async () => {
+    const { draft, slice } = setUpSlice();
+    draft.auth = { uid: "player-1" };
+    const placed = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      holderId: "player-1",
+    });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "party-1": placed } },
+    };
+    // This slice still shows player-1 as holder; the database (read
+    // fresh) has handed the token to player-2.
+    mockedGetPartyToken.mockResolvedValue(
+      token({ ...placed, holderId: "player-2" })
+    );
+    mockedMoveToken.mockResolvedValue(token({ ...placed, row: 4, col: 5 }));
+
+    await expect(
+      slice.moveToken("campaign-1", "location-1", "party-1", 4, 5)
+    ).rejects.toThrow("Party token holder changed.");
+    expect(mockedMoveToken).not.toHaveBeenCalled();
+    expect(
+      draft.tokens.tokensByCampaignLocation["campaign-1"]?.["location-1"]?.[
+        "party-1"
+      ]
+    ).toBe(placed);
+  });
+
+  it("moves the party token for a player the database still names as holder", async () => {
+    const { draft, slice } = setUpSlice();
+    draft.auth = { uid: "player-1" };
+    const placed = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      holderId: "player-1",
+    });
+    const moved = token({ ...placed, row: 4, col: 5 });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "party-1": placed } },
+    };
+    mockedGetPartyToken.mockResolvedValue(placed);
+    mockedMoveToken.mockResolvedValue(moved);
+
+    const result = await slice.moveToken(
+      "campaign-1",
+      "location-1",
+      "party-1",
+      4,
+      5
+    );
+
+    expect(result).toBe(moved);
+    expect(mockedMoveToken).toHaveBeenCalledWith({
+      tokenId: "party-1",
+      row: 4,
+      col: 5,
+    });
+  });
+
+  it("lets a GM move the party token whatever the database holder is", async () => {
+    const { draft, slice } = setUpSlice();
+    draft.auth = { uid: "gm-1" };
+    draft.campaigns = {
+      currentCampaign: { currentCampaign: { gmIds: ["gm-1"] } },
+    };
+    const placed = token({
+      id: "party-1",
+      kind: TokenKind.Party,
+      characterId: undefined,
+      holderId: "player-1",
+    });
+    const moved = token({ ...placed, row: 4, col: 5 });
+    draft.tokens.tokensByCampaignLocation = {
+      "campaign-1": { "location-1": { "party-1": placed } },
+    };
+    mockedGetPartyToken.mockResolvedValue(
+      token({ ...placed, holderId: "player-2" })
+    );
+    mockedMoveToken.mockResolvedValue(moved);
+
+    const result = await slice.moveToken(
+      "campaign-1",
+      "location-1",
+      "party-1",
+      4,
+      5
+    );
+
+    expect(result).toBe(moved);
   });
 
   it("removes a token from the slice after the API removes it", async () => {

@@ -1,5 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
-import { decodeNoteText } from "../src/api-calls/notes/noteText";
+import { test, expect } from "./test";
+import type { Page } from "@playwright/test";
 import {
   campaignUrl,
   createCampaignAs,
@@ -9,6 +9,7 @@ import {
   joinCampaignAs,
   signInAs,
   stackConfig,
+  waitForSavedNoteText,
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
@@ -42,8 +43,9 @@ test.describe("world item notes", () => {
     gm = await createPerson(config, "e2e-world-notes-gm");
     player = await createPerson(config, "e2e-world-notes-player");
     people = [gm, player];
-    // Guided by default: the GM is the world owner and writes the NPC's
-    // public notes; the joined player reads those same notes.
+    // Guided by default: the founder is the campaign's GM (#699) and the
+    // world owner, and writes the NPC's public notes; the joined player
+    // reads those same notes.
     campaignId = await createCampaignAs(gm, campaignName);
     await joinCampaignAs(player, campaignId);
 
@@ -94,7 +96,7 @@ test.describe("world item notes", () => {
     people = [];
   });
 
-  async function openNPCNotes(page: Page) {
+  async function openNPCNotes(page: Page, editorCount: number) {
     const sections = page.getByRole("tablist", {
       name: "Campaign sections",
     });
@@ -104,39 +106,28 @@ test.describe("world item notes", () => {
     await sections.getByRole("tab", { name: "NPCs", exact: true }).click();
     await expect(page.getByText(npcName)).toBeVisible();
     await page.getByText(npcName).first().click();
-    const editor = page.getByRole("textbox", { name: "Note text" });
+    // A GM sees two note editors, both labelled "Note text": the GM-only
+    // notes first, the public notes last. A player sees only the public
+    // notes. The GM-only editor can render before the public one, so wait
+    // for the full set before picking the last one, which is always the
+    // public notes.
+    const editors = page.getByRole("textbox", { name: "Note text" });
+    await expect(editors).toHaveCount(editorCount);
+    const editor = editors.last();
     await expect(editor).toBeVisible();
     return editor;
   }
 
-  // The note server persists its copy with a delay of up to 10
-  // seconds, so a reload right after typing can re-seed the old text.
-  // Poll the saved copy first, as the outline second-page spec does,
-  // so the reload below is deterministic (ticket #469).
-  async function savedNotesText(): Promise<string> {
-    const { data: noteRows, error: noteError } = await gm.client
+  async function publicNpcNoteId(): Promise<string> {
+    const { data, error } = await gm.client
       .from("world_notes")
       .select("id")
       .eq("npc_id", npcId)
       .eq("gm_only", false);
-    expect(noteError).toBeNull();
-    const noteId = (noteRows?.[0] as { id?: unknown } | undefined)?.id;
-    if (typeof noteId !== "string") {
-      return "";
-    }
-    const { data, error } = await gm.client
-      .from("world_note_contents")
-      .select("content")
-      .eq("note_id", noteId);
     expect(error).toBeNull();
-    const content = (data?.[0] as { content?: unknown } | undefined)?.content;
-    if (typeof content !== "string") {
-      return "";
-    }
-    return decodeNoteText(content)
-      .split("\n")
-      .filter((line) => line.trim().length > 0)
-      .join("\n");
+    const id = (data?.[0] as { id?: unknown } | undefined)?.id;
+    expect(typeof id).toBe("string");
+    return id as string;
   }
 
   test("the GM writes an NPC's notes and reloads to see them; a player reads the public notes", async ({
@@ -146,16 +137,18 @@ test.describe("world item notes", () => {
     await signInAs(page, config, gm, campaignUrl(campaignId));
     await expect(page.getByRole("tab", { name: "Chat" })).toBeVisible();
 
-    const editor = await openNPCNotes(page);
+    const editor = await openNPCNotes(page, 2);
     await editor.click();
     await page.keyboard.type(notesText);
     await expect(editor).toContainText(notesText);
-    await expect
-      .poll(() => savedNotesText(), { timeout: 30000 })
-      .toBe(notesText);
+    await waitForSavedNoteText(
+      gm.client,
+      { kind: "world", id: await publicNpcNoteId() },
+      notesText
+    );
 
     await page.reload();
-    const reloadedEditor = await openNPCNotes(page);
+    const reloadedEditor = await openNPCNotes(page, 2);
     await expect(reloadedEditor).toContainText(notesText);
 
     const playerContext = await browser.newContext();
@@ -164,7 +157,7 @@ test.describe("world item notes", () => {
       await signInAs(playerPage, config, player, campaignUrl(campaignId));
       await expect(playerPage.getByRole("tab", { name: "Chat" })).toBeVisible();
 
-      const playerEditor = await openNPCNotes(playerPage);
+      const playerEditor = await openNPCNotes(playerPage, 1);
       await expect(playerEditor).toContainText(notesText);
     } finally {
       await playerContext.close().catch(() => undefined);

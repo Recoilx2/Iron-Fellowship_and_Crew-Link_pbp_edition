@@ -1,6 +1,8 @@
-import { Alert, Box, Button, Stack, Typography } from "@mui/material";
+import { Alert, Box, Stack, Typography } from "@mui/material";
 import {
+  ProposalCardActions,
   ProposalCardField,
+  ProposalCardProblem,
   ProposalCardShell,
   type ProposalCardState,
 } from "./ProposalCardShell";
@@ -38,6 +40,14 @@ export interface ProposalCardProps {
    * cannot read rather than throwing.
    */
   change: unknown;
+  /**
+   * What the change replaced, recorded beside the change when the
+   * proposal was applied (#593). A re-rendered applied card falls
+   * back to it when recomputing the change against the current
+   * content refuses — an applied remove's object is already gone —
+   * so the card still previews what it removed.
+   */
+  before?: unknown;
   /** The ruleset's current content the change is computed against. */
   content: RulesetContent;
   /** The ruleset's current settings, beside the content. */
@@ -263,7 +273,15 @@ function ObjectPreview(props: {
 }
 
 export function ProposalCard(props: ProposalCardProps) {
-  const { change, content, settings, state, onApply, onDismiss } = props;
+  const {
+    change,
+    before: recordedBefore,
+    content,
+    settings,
+    state,
+    onApply,
+    onDismiss,
+  } = props;
   const parsed = parseChange(change);
   const kindLabel = parsed.kind ? KIND_LABELS[parsed.kind] : "Proposal";
   const eyebrow =
@@ -306,17 +324,7 @@ export function ProposalCard(props: ProposalCardProps) {
               {state.problem}
             </Alert>
           )}
-          {onDismiss && (
-            <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
-              <Button
-                size={"small"}
-                onClick={onDismiss}
-                aria-label={"Dismiss proposal"}
-              >
-                Dismiss
-              </Button>
-            </Stack>
-          )}
+          <ProposalCardActions state={state} onDismiss={onDismiss} />
         </>
       </ProposalCardShell>
     );
@@ -324,18 +332,21 @@ export function ProposalCard(props: ProposalCardProps) {
 
   // Applied and dismissed cards preview from the computed result when
   // it still computes; otherwise (an applied add is already there, an
-  // applied remove already gone) from the change itself.
+  // applied remove already gone) from the change itself — and, for
+  // what the change replaced, from the before recorded when it was
+  // applied (#593).
   let before: unknown = null;
   let after: unknown = null;
   if (!("refused" in result)) {
     before = result.before;
     after = result.after;
   } else if (parsed.kind === "setting") {
-    before = parsed.targetId
-      ? (settings?.[parsed.targetId] ?? null)
-      : null;
+    before =
+      recordedBefore ??
+      (parsed.targetId ? (settings?.[parsed.targetId] ?? null) : null);
     after = parsed.hasValue ? parsed.value : null;
   } else {
+    before = recordedBefore ?? null;
     after = parsed.object ?? null;
   }
 
@@ -372,11 +383,7 @@ export function ProposalCard(props: ProposalCardProps) {
         <Typography variant={"subtitle1"} sx={{ mt: 0.5 }}>
           {objectName(parsed.kind, afterObject ?? beforeObject, parsed.targetId)}
         </Typography>
-        {state.status === "pending" && state.problem?.trim() && (
-          <Alert severity={"error"} sx={{ mt: 1 }}>
-            {state.problem}
-          </Alert>
-        )}
+        <ProposalCardProblem state={state} />
         <Stack
           direction={"row"}
           spacing={2}
@@ -395,29 +402,11 @@ export function ProposalCard(props: ProposalCardProps) {
               afterObject,
             )}
         </Stack>
-        {state.status === "pending" && (onApply || onDismiss) && (
-          <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
-            {onApply && (
-              <Button
-                size={"small"}
-                variant={"contained"}
-                onClick={onApply}
-                aria-label={"Apply proposal"}
-              >
-                Apply
-              </Button>
-            )}
-            {onDismiss && (
-              <Button
-                size={"small"}
-                onClick={onDismiss}
-                aria-label={"Dismiss proposal"}
-              >
-                Dismiss
-              </Button>
-            )}
-          </Stack>
-        )}
+        <ProposalCardActions
+          state={state}
+          onApply={onApply}
+          onDismiss={onDismiss}
+        />
       </>
     </ProposalCardShell>
   );

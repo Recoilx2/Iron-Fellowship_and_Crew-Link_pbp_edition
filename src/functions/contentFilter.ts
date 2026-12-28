@@ -14,6 +14,8 @@
 // are read as Datasworn has them (`_core`, `sundered_isles`,
 // `starforged`, ...); `core` is accepted as an alias of `_core`, the
 // spelling other playset formats use.
+import { isRecord } from "functions/isRecord";
+import { includedExpansions, includedRulesets } from "data/rulesets";
 
 export interface ContentFilterTagCondition {
   namespace: string;
@@ -118,36 +120,50 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Splits `a & b` apart, ignoring `&` inside quoted values. */
-function splitConditions(text: string): string[] | null {
-  const parts: string[] = [];
-  let current = "";
+/**
+ * The one quote and escape scanner: the indexes of every `target`
+ * character outside any quoted value, and whether the text ends inside
+ * an unterminated quote. A backslash escapes only inside a quote, so a
+ * quoted value reads to its closing quote whatever it carries.
+ */
+function scanUnquoted(
+  text: string,
+  target: string,
+  from = 0,
+): { indexes: number[]; unterminated: boolean } {
+  const indexes: number[] = [];
   let quote: string | null = null;
   let escaped = false;
-  for (const char of text) {
+  for (let index = from; index < text.length; index += 1) {
+    const char = text[index];
     if (escaped) {
-      current += char;
       escaped = false;
     } else if (char === "\\" && quote !== null) {
-      current += char;
       escaped = true;
     } else if (quote !== null && char === quote) {
-      current += char;
       quote = null;
     } else if (quote === null && (char === '"' || char === "'")) {
-      current += char;
       quote = char;
-    } else if (quote === null && char === "&") {
-      parts.push(current);
-      current = "";
-    } else {
-      current += char;
+    } else if (quote === null && char === target) {
+      indexes.push(index);
     }
   }
-  if (quote !== null) {
+  return { indexes, unterminated: quote !== null };
+}
+
+/** Splits `a & b` apart, ignoring `&` inside quoted values. */
+function splitConditions(text: string): string[] | null {
+  const { indexes, unterminated } = scanUnquoted(text, "&");
+  if (unterminated) {
     return null;
   }
-  parts.push(current);
+  const parts: string[] = [];
+  let start = 0;
+  for (const index of indexes) {
+    parts.push(text.slice(start, index));
+    start = index + 1;
+  }
+  parts.push(text.slice(start));
   return parts;
 }
 
@@ -225,24 +241,8 @@ function parseLine(raw: string, line: number): ParsedLine | null {
   if (bracketStart >= 0) {
     head = body.slice(0, bracketStart).trim();
     const rest = body.slice(bracketStart);
-    let quote: string | null = null;
-    let escaped = false;
-    let close = -1;
-    for (let index = 1; index < rest.length; index += 1) {
-      const char = rest[index];
-      if (escaped) {
-        escaped = false;
-      } else if (char === "\\" && quote !== null) {
-        escaped = true;
-      } else if (quote !== null && char === quote) {
-        quote = null;
-      } else if (quote === null && (char === '"' || char === "'")) {
-        quote = char;
-      } else if (quote === null && char === "]") {
-        close = index;
-        break;
-      }
-    }
+    const { indexes: bracketCloses } = scanUnquoted(rest, "]", 1);
+    const close = bracketCloses.length > 0 ? bracketCloses[0] : -1;
     if (close < 0) {
       return { reason: "missing closing ] for the tag conditions" };
     }
@@ -492,10 +492,6 @@ const CONTENT_KEYS = [
   "contents",
 ] as const;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function normalizeNamespace(namespace: string): string {
   return namespace === "core" ? "_core" : namespace;
 }
@@ -503,13 +499,14 @@ function normalizeNamespace(namespace: string): string {
 /**
  * Collects the `ns.tag` pairs some content carries as true, anywhere
  * in the object, so a package's collections or a store's maps both
- * count. The package's own `rules.tags` declarations are not content
- * and never count.
+ * count. A package's own `rules.tags` declarations are not content and
+ * never count, at any depth: an expansion package merged under a
+ * synthetic key sits nested, and its declarations must not count either.
  */
-function collectMarkedTags(node: unknown, found: Set<string>, depth = 0): void {
+function collectMarkedTags(node: unknown, found: Set<string>): void {
   if (Array.isArray(node)) {
     for (const entry of node) {
-      collectMarkedTags(entry, found, depth + 1);
+      collectMarkedTags(entry, found);
     }
     return;
   }
@@ -517,7 +514,7 @@ function collectMarkedTags(node: unknown, found: Set<string>, depth = 0): void {
     return;
   }
   for (const [key, value] of Object.entries(node)) {
-    if (key === "rules" && depth === 0) {
+    if (key === "rules") {
       continue;
     }
     if (key === "tags" && isRecord(value)) {
@@ -535,7 +532,7 @@ function collectMarkedTags(node: unknown, found: Set<string>, depth = 0): void {
         }
       }
     } else {
-      collectMarkedTags(value, found, depth + 1);
+      collectMarkedTags(value, found);
     }
   }
 }
@@ -551,7 +548,7 @@ function presetsByIds(ids: readonly string[]): ContentFilterPreset[] {
  * the presets rest on offers none: content supplied with the ruleset
  * is scanned for marked tags (both the `_core` and family namespaces),
  * and a bare id falls back to what the known Starforged-family
- * packages carry. At most one preset is chosen by the caller.
+ * packages carry.
  */
 export function presetsFor(
   ruleset: ContentFilterRulesetSource,
@@ -578,10 +575,7 @@ export function presetsFor(
   const found = new Set<string>();
   collectMarkedTags(ruleset, found);
   const offered: string[] = [];
-  if (
-    found.has("sundered_isles.recommended") ||
-    found.has("starforged.recommended")
-  ) {
+  if (found.has("sundered_isles.recommended")) {
     offered.push("recommended-for-sundered-isles");
   }
   if (
@@ -597,4 +591,38 @@ export function presetsFor(
     offered.push("no-technological");
   }
   return presetsByIds(offered);
+}
+
+/**
+ * Every built-in preset, asked of every built-in ruleset and
+ * expansion through presetsFor (#361), grouped by the ruleset each
+ * preset belongs to, with the name that ruleset goes by for its
+ * group heading. A preset offered by several package ids is listed
+ * once, under its own ruleset.
+ */
+export function builtInPresetCatalogue(): {
+  groups: Array<[string, ContentFilterPreset[]]>;
+  names: Map<string, string>;
+} {
+  const configs = [
+    ...Object.values(includedRulesets),
+    ...Object.values(includedExpansions).flatMap((group) =>
+      Object.values(group),
+    ),
+  ];
+  const names = new Map(configs.map((config) => [config.id, config.name]));
+  const groups = new Map<string, ContentFilterPreset[]>();
+  const seen = new Set<string>();
+  for (const config of configs) {
+    for (const preset of presetsFor(config.id)) {
+      if (seen.has(preset.id)) {
+        continue;
+      }
+      seen.add(preset.id);
+      const group = groups.get(preset.rulesetId) ?? [];
+      group.push(preset);
+      groups.set(preset.rulesetId, group);
+    }
+  }
+  return { groups: [...groups.entries()], names };
 }

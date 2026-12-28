@@ -168,6 +168,15 @@ describe("filtered asset selector (#374)", () => {
       lines: ["!asset:** [_core.supernatural=true]"],
     });
 
+    // The selector's own map answers by exact id: the hidden asset is
+    // absent under its expected id, and the shown asset resolves to
+    // itself under its own.
+    expect(
+      filtered[pathCollection._id].contents?.[supernaturalAsset._id],
+    ).toBeUndefined();
+    expect(filtered[pathCollection._id].contents?.[plainAsset._id]).toBe(
+      plainAsset,
+    );
     expect(listedAssetIds(filtered)).not.toContain(supernaturalAsset._id);
     // Id lookups stay unfiltered (#374): a character who already holds
     // the asset keeps it on their sheet.
@@ -175,6 +184,56 @@ describe("filtered asset selector (#374)", () => {
     expect(listedAssetIds(assetCollectionMap)).toContain(
       supernaturalAsset._id,
     );
+  });
+
+  it("offers presets from the base ruleset and its enabled expansions together (#681)", () => {
+    // A tag that only an enabled expansion carries must still offer the
+    // preset whose lines test it (#681): the preset source is the base
+    // package merged with the expansions' content, not the base alone.
+    const basePackage = {
+      _id: "starforged",
+      assets: {
+        collection: { contents: { asset: plainAsset } },
+      },
+    } as unknown as Datasworn.Ruleset;
+
+    const expansionWithSupernatural = {
+      _id: "test-expansion",
+      assets: {
+        collection: {
+          contents: { [supernaturalAsset._id]: supernaturalAsset },
+        },
+      },
+    } as unknown as Datasworn.Expansion;
+
+    // Without the expansion, the base package carries no supernatural tag.
+    const withoutExpansion = contentFilterPresetSource(
+      "starforged",
+      "starforged",
+      basePackage,
+    );
+    const filteredWithout = selectFilteredAssetCollectionMap(
+      assetCollectionMap,
+      { presetId: "no-supernatural" },
+      withoutExpansion,
+    );
+    // The preset is not offered (no supernatural tag in the base alone),
+    // so the supernatural asset stays.
+    expect(listedAssetIds(filteredWithout)).toContain(supernaturalAsset._id);
+
+    // With the expansion enabled, its supernatural tag offers the preset.
+    const withExpansion = contentFilterPresetSource(
+      "starforged",
+      "starforged",
+      basePackage,
+      [expansionWithSupernatural],
+    );
+    const filteredWith = selectFilteredAssetCollectionMap(
+      assetCollectionMap,
+      { presetId: "no-supernatural" },
+      withExpansion,
+    );
+    expect(listedAssetIds(filteredWith)).toEqual([plainAsset._id]);
   });
 
   it("changes nothing for an empty or missing filter", () => {
@@ -186,6 +245,17 @@ describe("filtered asset selector (#374)", () => {
     );
     expect(
       selectFilteredAssetCollectionMap(assetCollectionMap, { lines: [] }),
+    ).toBe(assetCollectionMap);
+  });
+
+  it("changes nothing for a filter whose lines all malform", () => {
+    // Both selectors parse through the one parseCampaignFilter: lines
+    // that parse to no rules resolve to no filter, so the input map is
+    // returned as-is, exactly as the oracle selector does.
+    expect(
+      selectFilteredAssetCollectionMap(assetCollectionMap, {
+        lines: ["not a rule"],
+      }),
     ).toBe(assetCollectionMap);
   });
 });

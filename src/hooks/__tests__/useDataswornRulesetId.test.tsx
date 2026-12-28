@@ -27,7 +27,7 @@ describe("useDataswornRulesetId", () => {
     root = undefined;
     container = undefined;
     useStore.setState((store) => {
-      store.rules.activeRulesetId = "";
+      store.rules.loadedRulesetId = "";
       store.rules.baseRuleset = undefined;
     });
   });
@@ -46,7 +46,7 @@ describe("useDataswornRulesetId", () => {
     // A copy of classic has its own catalogue id but keeps classic's
     // Datasworn content id (#272), so its expansions are classic's.
     useStore.setState((store) => {
-      store.rules.activeRulesetId = "user-copy-1";
+      store.rules.loadedRulesetId = "user-copy-1";
       store.rules.baseRuleset = {
         _id: "classic",
         title: "Ironsworn",
@@ -58,7 +58,7 @@ describe("useDataswornRulesetId", () => {
 
   it("offers nothing while another ruleset is the loaded one", () => {
     useStore.setState((store) => {
-      store.rules.activeRulesetId = "classic";
+      store.rules.loadedRulesetId = "classic";
       store.rules.baseRuleset = {
         _id: "classic",
         title: "Ironsworn",
@@ -70,7 +70,7 @@ describe("useDataswornRulesetId", () => {
 
   it("offers nothing with no catalogue id", () => {
     useStore.setState((store) => {
-      store.rules.activeRulesetId = "classic";
+      store.rules.loadedRulesetId = "classic";
       store.rules.baseRuleset = {
         _id: "classic",
         title: "Ironsworn",

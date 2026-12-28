@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./test";
 import {
   adminClient,
   createPerson,
@@ -19,21 +19,53 @@ import {
  * Nothing here may skip: setup throws without a running stack copy.
  */
 
+const ruleLines = [
+  "!asset:** [sundered_isles.supernatural=true]",
+  "oracle_rollable:** [_core.technological=true]",
+];
+
+/** Polls the stored content_filter row until it matches, proving a save landed. */
+async function expectStoredFilter(
+  config: StackConfig,
+  playsetId: string,
+  expected: unknown
+) {
+  await expect
+    .poll(
+      async () => {
+        const { data, error } = await adminClient(config)
+          .from("playsets")
+          .select("content_filter")
+          .eq("id", playsetId)
+          .maybeSingle();
+        if (error) throw error;
+        return data?.content_filter;
+      },
+      { timeout: 15_000 }
+    )
+    .toEqual(expected);
+}
+
+/** Creates a playset through the UI as the signed-in creator and returns its id. */
+async function createPlaysetThroughUi(
+  page: import("@playwright/test").Page,
+  playsetName: string
+): Promise<string> {
+  await page.getByLabel("Playset name").fill(playsetName);
+  await page.getByRole("button", { name: "Create playset" }).click();
+  await page.getByRole("link", { name: playsetName }).click();
+  await expect(page).toHaveURL(/\/playsets\/[^/]+$/);
+  const playsetId = page.url().split("/").pop() ?? "";
+  expect(playsetId.length).toBeGreaterThan(0);
+  return playsetId;
+}
+
 test.describe("playset content filters", () => {
   let config: StackConfig;
   let creator: E2EPerson;
   let otherPerson: E2EPerson;
-  let playsetId: string;
   const stamp = Date.now();
-  const playsetName = `E2E Playset Filter ${stamp}`;
-  const ruleLines = [
-    "!asset:** [sundered_isles.supernatural=true]",
-    "oracle_rollable:** [_core.technological=true]",
-  ];
-  const expectedFilter = {
-    presetId: "no-supernatural",
-    lines: ruleLines,
-  };
+  const createdPlaysetNames: string[] = [];
 
   test.beforeAll(async () => {
     config = stackConfig();
@@ -43,10 +75,12 @@ test.describe("playset content filters", () => {
 
   test.afterAll(async () => {
     if (config) {
-      await adminClient(config)
-        .from("playsets")
-        .delete()
-        .eq("name", playsetName);
+      for (const name of createdPlaysetNames) {
+        await adminClient(config)
+          .from("playsets")
+          .delete()
+          .eq("name", name);
+      }
     }
     if (creator) {
       await deletePerson(config, creator.userId).catch(() => {});
@@ -59,15 +93,10 @@ test.describe("playset content filters", () => {
   test("the creator saves a preset and two rule lines, and they survive a reload", async ({
     page,
   }) => {
+    const playsetName = `E2E Playset Filter Save ${stamp}`;
+    createdPlaysetNames.push(playsetName);
     await signInAs(page, config, creator, "/playsets");
-
-    await page.getByLabel("Playset name").fill(playsetName);
-    await page.getByRole("button", { name: "Create playset" }).click();
-
-    await page.getByRole("link", { name: playsetName }).click();
-    await expect(page).toHaveURL(/\/playsets\/[^/]+$/);
-    playsetId = page.url().split("/").pop() ?? "";
-    expect(playsetId.length).toBeGreaterThan(0);
+    const playsetId = await createPlaysetThroughUi(page, playsetName);
 
     await expect(
       page.getByRole("heading", { name: "Content filters" })
@@ -92,19 +121,10 @@ test.describe("playset content filters", () => {
       .click();
 
     // Saving takes a moment; the stored row proves it landed.
-    await expect
-      .poll(
-        async () => {
-          const { data } = await adminClient(config)
-            .from("playsets")
-            .select("content_filter")
-            .eq("id", playsetId)
-            .maybeSingle();
-          return data?.content_filter;
-        },
-        { timeout: 15_000 }
-      )
-      .toEqual(expectedFilter);
+    await expectStoredFilter(config, playsetId, {
+      presetId: "no-supernatural",
+      lines: ruleLines,
+    });
 
     await page.reload();
     await expect(
@@ -120,19 +140,7 @@ test.describe("playset content filters", () => {
     await page
       .getByRole("button", { name: "Save content filters" })
       .click();
-    await expect
-      .poll(
-        async () => {
-          const { data } = await adminClient(config)
-            .from("playsets")
-            .select("content_filter")
-            .eq("id", playsetId)
-            .maybeSingle();
-          return data?.content_filter;
-        },
-        { timeout: 15_000 }
-      )
-      .toEqual({ lines: ruleLines });
+    await expectStoredFilter(config, playsetId, { lines: ruleLines });
 
     await page.reload();
     await expect(page.getByRole("radio", { name: "No preset" })).toBeChecked();
@@ -144,7 +152,11 @@ test.describe("playset content filters", () => {
   test("a malformed rule line is flagged with its line number before saving", async ({
     page,
   }) => {
-    await signInAs(page, config, creator, `/playsets/${playsetId}`);
+    const playsetName = `E2E Playset Filter Malformed ${stamp}`;
+    createdPlaysetNames.push(playsetName);
+    await signInAs(page, config, creator, "/playsets");
+    await createPlaysetThroughUi(page, playsetName);
+
     await expect(
       page.getByRole("heading", { name: "Content filters" })
     ).toBeVisible();
@@ -159,6 +171,11 @@ test.describe("playset content filters", () => {
   test("another signed-in user sees no Content filters section", async ({
     page,
   }) => {
+    const playsetName = `E2E Playset Filter Outsider ${stamp}`;
+    createdPlaysetNames.push(playsetName);
+    await signInAs(page, config, creator, "/playsets");
+    const playsetId = await createPlaysetThroughUi(page, playsetName);
+
     await signInAs(page, config, otherPerson, `/playsets/${playsetId}`);
 
     await expect(

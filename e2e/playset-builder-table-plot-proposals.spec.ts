@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { test, expect } from "./test";
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   adminClient,
@@ -263,8 +264,8 @@ test.describe("playset builder table, plot step and introduction proposal cards"
     ).toBeVisible();
     await expect(page.getByText("Harbour weather")).toBeVisible();
     await expect(page.getByText("Die: d6")).toBeVisible();
-    await expect(page.getByText("1-3: Calm")).toBeVisible();
-    await expect(page.getByText("4-6: Storm")).toBeVisible();
+    await expect(page.getByText("1 - 3: Calm")).toBeVisible();
+    await expect(page.getByText("4 - 6: Storm")).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Plot steps", exact: true })
     ).toBeVisible();

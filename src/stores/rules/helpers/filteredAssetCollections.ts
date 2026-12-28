@@ -5,6 +5,7 @@ import {
   parseFilter,
   presetsFor,
   type ContentFilterRulesetSource,
+  type ParsedContentFilter,
 } from "functions/contentFilter";
 
 /**
@@ -15,17 +16,30 @@ import {
  * vanish. When the campaign's ruleset is the one loaded in the store,
  * the loaded package decides instead — presetsFor scans its content,
  * so a copy (or a mounted ruleset) offers the presets its tagged
- * content carries. While another ruleset is loaded (or none is), there
- * is no package to scan and the campaign's ruleset id decides on its
- * own, as it did before.
+ * content carries. Enabled expansions join the scan (#681): a tag that
+ * only an expansion carries still offers the preset whose lines test
+ * it. While another ruleset is loaded (or none is), there is no package
+ * to scan and the campaign's ruleset id decides on its own, as it did
+ * before.
  */
 export function contentFilterPresetSource(
   campaignRulesetId: string | undefined,
-  activeRulesetId: string,
+  loadedRulesetId: string,
   baseRuleset: Datasworn.Ruleset | undefined,
+  expansionPackages: readonly Datasworn.Expansion[] = [],
 ): ContentFilterRulesetSource {
-  const rulesetId = campaignRulesetId ?? activeRulesetId;
-  if (baseRuleset && rulesetId === activeRulesetId) {
+  const rulesetId = campaignRulesetId ?? loadedRulesetId;
+  if (baseRuleset && rulesetId === loadedRulesetId) {
+    if (expansionPackages.length > 0) {
+      // Merge the base package with the expansions' content so presetsFor
+      // scans every enabled package's tags, not the base alone (#681).
+      // The synthetic `expansions` key is scanned recursively by
+      // collectMarkedTags alongside the base package's own content keys.
+      return {
+        ...baseRuleset,
+        expansions: [...expansionPackages],
+      } as unknown as ContentFilterRulesetSource;
+    }
     return baseRuleset as unknown as ContentFilterRulesetSource;
   }
   return rulesetId;
@@ -61,6 +75,24 @@ export function contentFilterLines(
 }
 
 /**
+ * The campaign's filter parsed, or undefined when it resolves to no
+ * rules and changes nothing: no lines, or lines that parse to no
+ * rules. The oracle filter and the asset selector both parse through
+ * this one function, so a filter behaves the same in both.
+ */
+export function parseCampaignFilter(
+  filter: CampaignContentFilter | undefined,
+  ruleset?: ContentFilterRulesetSource,
+): ParsedContentFilter | undefined {
+  const lines = contentFilterLines(filter, ruleset);
+  if (lines.length === 0) {
+    return undefined;
+  }
+  const parsed = parseFilter(lines);
+  return parsed.rules.length > 0 ? parsed : undefined;
+}
+
+/**
  * The filtered asset collections a picker offers: every collection of
  * the rules store's asset map, with the assets the campaign's content
  * filter hides removed (#374). Id lookups stay unfiltered — the rules
@@ -73,12 +105,8 @@ export function selectFilteredAssetCollectionMap(
   filter: CampaignContentFilter | undefined,
   ruleset?: ContentFilterRulesetSource,
 ): Record<string, Datasworn.AssetCollection> {
-  const lines = contentFilterLines(filter, ruleset);
-  if (lines.length === 0) {
-    return assetCollectionMap;
-  }
-  const parsed = parseFilter(lines);
-  if (parsed.rules.length === 0) {
+  const parsed = parseCampaignFilter(filter, ruleset);
+  if (!parsed) {
     return assetCollectionMap;
   }
 

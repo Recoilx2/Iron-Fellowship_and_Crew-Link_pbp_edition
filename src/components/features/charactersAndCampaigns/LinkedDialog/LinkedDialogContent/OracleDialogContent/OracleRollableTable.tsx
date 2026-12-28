@@ -4,6 +4,7 @@ import {
   SimpleTable,
   SimpleTableColumnDefinition,
 } from "components/shared/SimpleTable";
+import { formatRangeText } from "../../../../../../../supabase/functions/shared/playsetProposals";
 
 export interface OracleRollableTableProps {
   // Moves and asset abilities embed table oracles too. Those carry the same
@@ -22,11 +23,7 @@ export function OracleRollableTable(props: OracleRollableTableProps) {
     {
       label: oracle.column_labels.roll,
       renderer: (row) =>
-        row.roll
-          ? row.roll.max - row.roll.min === 0
-            ? row.roll.min
-            : `${row.roll.min} - ${row.roll.max}`
-          : null,
+        row.roll ? formatRangeText(row.roll.min, row.roll.max) : null,
       textColor: "text.secondary",
     },
     {

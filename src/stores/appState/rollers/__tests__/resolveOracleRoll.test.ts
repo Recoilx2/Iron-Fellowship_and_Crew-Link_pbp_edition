@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Datasworn } from "@datasworn-community/core";
+import { IdParser, type Datasworn } from "@datasworn-community/core";
+import { classic } from "@datasworn-community/ironsworn-classic";
 import { ROLL_TYPE } from "types/DieRolls.type";
 import {
   lookupRollableOracle,
@@ -8,6 +9,9 @@ import {
   type OracleDieRoller,
 } from "../resolveOracleRoll";
 import { contentFilterPredicate } from "stores/rules/helpers/filteredOracles";
+
+const { logError } = vi.hoisted(() => ({ logError: vi.fn() }));
+vi.mock("functions/errorReference", () => ({ logError }));
 
 // The app's oracle resolution, worked out once here and reused by the
 // character-sheet roller and the chat composer: one column at a time, shared
@@ -251,6 +255,52 @@ describe("resolveOracleRoll", () => {
     });
   });
 
+  it("marks a hidden column in a shared-rolls result (#681)", () => {
+    const shared = smallTable({
+      oracle_type: "table_shared_rolls",
+      contents: {
+        given: {
+          _id: "oracle_rollable:test/given",
+          type: "oracle_rollable",
+          name: "Given",
+          dice: "1d6",
+          rows: [
+            {
+              _id: "oracle_rollable.row:test/given.1",
+              roll: { min: 1, max: 6 },
+              text: "Aye",
+            },
+          ],
+        },
+        callsign: {
+          _id: "oracle_rollable:test/callsign",
+          type: "oracle_rollable",
+          name: "Callsign",
+          dice: "1d6",
+          rows: [
+            {
+              _id: "oracle_rollable.row:test/callsign.1",
+              roll: { min: 1, max: 6 },
+              text: "Zed",
+            },
+          ],
+        },
+      },
+    });
+    const isContentShown = contentFilterPredicate({
+      lines: ["!oracle_rollable:test/callsign"],
+    });
+    return resolveOracleRoll(
+      shared,
+      rollerFor({ "1d6": 2 }),
+      { ...meta, isContentShown }
+    ).then((roll) => {
+      expect(roll?.result).toBe(
+        "* Callsign: hidden by the content filter\n* Given: Aye"
+      );
+    });
+  });
+
   it("keeps the shown rows' relative chances when rows are filtered (#673)", async () => {
     const table = smallTable({
       rows: [
@@ -452,7 +502,37 @@ describe("resolveOracleRoll", () => {
 });
 
 describe("lookupRollableOracle", () => {
-  it("rolls nothing for an unknown table", () => {
+  beforeEach(() => {
+    logError.mockClear();
+    IdParser.tree = { [classic._id]: classic };
+  });
+
+  afterEach(() => {
+    IdParser.tree = {};
+    IdParser.datasworn = null;
+  });
+
+  it("rolls nothing for an unknown table, without logging", () => {
+    // A known table resolves against the loaded tree, so the unknown one
+    // below is a miss in a consulted tree, not a missing tree.
+    expect(
+      lookupRollableOracle("oracle_rollable:classic/action_and_theme/action"),
+    ).toBeDefined();
     expect(lookupRollableOracle("oracle_rollable:no/such_table")).toBeUndefined();
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("logs through logError and rolls nothing when no ruleset tree is loaded", () => {
+    IdParser.tree = null;
+    IdParser.datasworn = null;
+    expect(
+      lookupRollableOracle("oracle_rollable:classic/action_and_theme/action"),
+    ).toBeUndefined();
+    expect(logError).toHaveBeenCalledOnce();
+    expect(logError).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "oracle_rollable:classic/action_and_theme/action"
+      )
+    );
   });
 });

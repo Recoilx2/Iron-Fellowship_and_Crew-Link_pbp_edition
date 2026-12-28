@@ -25,8 +25,8 @@ import SearchIcon from "@mui/icons-material/Search";
 import OpenIcon from "@mui/icons-material/ChevronRight";
 import type { Datasworn } from "@datasworn-community/core";
 import { useStore } from "stores/store";
-import { contentFilterPresetSource } from "stores/rules/helpers/filteredAssetCollections";
 import { selectFilteredOracleMaps } from "stores/rules/helpers/filteredOracles";
+import { useCampaignContentFilter } from "stores/appState/useCampaignContentFilter";
 import { useSystemOracles } from "hooks/useSystemOracle";
 import { AskTheOracle } from "config/system.config";
 import { MoveContent } from "components/features/datasworn/MoveContent";
@@ -711,14 +711,11 @@ function ChatOraclePicker(
   const rollableMap = useStore(
     (store) => store.rules.oracleMaps.oracleRollableMap
   );
-  const contentFilter = useStore(
-    (store) => store.campaigns.currentCampaign.currentCampaign?.contentFilter
-  );
-  const campaignRulesetId = useStore(
-    (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
-  );
-  const activeRulesetId = useStore((store) => store.rules.activeRulesetId);
-  const baseRuleset = useStore((store) => store.rules.baseRuleset);
+  const { contentFilter, presetSource } = useCampaignContentFilter({
+    includeExpansionPackages: true,
+  });
+  const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
+  const rulesetLoadError = useStore((store) => store.rules.rulesetLoadError);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
@@ -732,11 +729,7 @@ function ChatOraclePicker(
         oracleRollableMap: rollableMap,
       },
       contentFilter,
-      contentFilterPresetSource(
-        campaignRulesetId,
-        activeRulesetId,
-        baseRuleset,
-      ),
+      presetSource,
     ).oracleCollectionMap;
     const out: { id: string; name: string; tables: FlatOracleTable[] }[] = [];
     for (const rootId of rootIds) {
@@ -758,9 +751,7 @@ function ChatOraclePicker(
     collectionMap,
     rollableMap,
     contentFilter,
-    campaignRulesetId,
-    activeRulesetId,
-    baseRuleset,
+    presetSource,
   ]);
 
   const q = search.trim().toLowerCase();
@@ -785,7 +776,11 @@ function ChatOraclePicker(
       </Box>
       {groups.length === 0 && (
         <Typography sx={{ p: 2 }} color={"text.secondary"}>
-          Loading oracles…
+          {rulesetLoadError
+            ? "Could not load the ruleset's oracles."
+            : loadedRulesetId === ""
+              ? "Loading oracles…"
+              : "No oracle table is shown under this campaign's content filter."}
         </Typography>
       )}
       {groups.map((group) => {

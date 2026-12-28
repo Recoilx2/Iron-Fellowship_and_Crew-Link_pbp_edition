@@ -53,6 +53,17 @@ function creatorToken(): string {
 }
 
 /**
+ * PNG-magic bytes padded to `size`, so an image fixture is a real
+ * PNG by content, not just by name (#682): ticked images are typed
+ * by their bytes now.
+ */
+function pngBytes(size: number): Uint8Array {
+  const bytes = new Uint8Array(size);
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+  return bytes;
+}
+
+/**
  * An invented Datasworn-shaped ruleset whose body texts carry SECRET
  * markers: the summary may name these objects but must never send their
  * text (or rows, descriptions) to the model.
@@ -229,6 +240,8 @@ interface FakeOptions {
   /** Builder-image storage bytes by path (#382), read with the caller's JWT. */
   imageDocuments?: Record<string, Uint8Array>;
   chatDelayBetweenChunksMs?: number;
+  /** Assistant message saves (a reply or a proposal) fail with a 500 (#592). */
+  failAssistantMessageSaves?: boolean;
 }
 
 function makeFake(options: FakeOptions = {}): {
@@ -344,6 +357,12 @@ function makeFake(options: FakeOptions = {}): {
         );
       }
       if (url.includes("builder_messages") && call.method === "POST") {
+        if (
+          options.failAssistantMessageSaves &&
+          (body as { role?: unknown } | undefined)?.role === "assistant"
+        ) {
+          return Response.json({ message: "save failed" }, { status: 500 });
+        }
         savedMessageCount += 1;
         return Response.json([{ id: `saved-message-${savedMessageCount}` }], {
           status: 201,
@@ -2341,7 +2360,7 @@ describe("builder chat playset proposals (#378)", () => {
     expect(storageCalls(calls)).toHaveLength(0);
   });
 
-  it("refuses a ticked image over the per-image size bound, sending nothing upstream (#382)", async () => {
+  it("refuses a ticked image over the per-image size bound with a clear 4xx (#682)", async () => {
     const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/huge.png`;
     const { fetchImpl, calls } = makeFake({
       conversation: playsetConversation,
@@ -2350,7 +2369,7 @@ describe("builder chat playset proposals (#378)", () => {
         { id: "vision-model", context_length: 8192 },
       ],
       imageDocuments: {
-        [imagePath]: new Uint8Array(10 * 1024 * 1024 + 1),
+        [imagePath]: pngBytes(10 * 1024 * 1024 + 1),
       },
     });
     const handle = createBuilderHandler(
@@ -2366,13 +2385,16 @@ describe("builder chat playset proposals (#378)", () => {
         documentIds: [imagePath],
       }),
     );
-    expect(res.status).toBe(502);
-    expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      code: "INVALID_IMAGES",
+      message: expect.stringContaining("10 MB"),
+    });
     expect(upstreamChatCall(calls)).toBeUndefined();
     expect(messageSaves(calls)).toHaveLength(0);
   });
 
-  it("refuses ticked images whose total size passes the turn bound (#382)", async () => {
+  it("refuses ticked images whose total size passes the turn bound with a clear 4xx (#682)", async () => {
     const imagePaths = ["a.png", "b.png", "c.png"].map(
       (name) => `${CREATOR_ID}/playset-${PLAYSET_ID}/${name}`,
     );
@@ -2383,7 +2405,7 @@ describe("builder chat playset proposals (#378)", () => {
         { id: "vision-model", context_length: 8192 },
       ],
       imageDocuments: Object.fromEntries(
-        imagePaths.map((path) => [path, new Uint8Array(9 * 1024 * 1024)]),
+        imagePaths.map((path) => [path, pngBytes(9 * 1024 * 1024)]),
       ),
     });
     const handle = createBuilderHandler(
@@ -2399,8 +2421,45 @@ describe("builder chat playset proposals (#378)", () => {
         documentIds: imagePaths,
       }),
     );
-    expect(res.status).toBe(502);
-    expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      code: "INVALID_IMAGES",
+      message: expect.stringContaining("25 MB"),
+    });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("refuses a ticked image whose bytes are not a known image type with a clear 4xx (#682)", async () => {
+    const imagePath = `${CREATOR_ID}/playset-${PLAYSET_ID}/map.png`;
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      models: [
+        { id: "test-chat-model", context_length: 4096 },
+        { id: "vision-model", context_length: 8192 },
+      ],
+      imageDocuments: {
+        [imagePath]: new TextEncoder().encode("this is not an image"),
+      },
+    });
+    const handle = createBuilderHandler(
+      baseEnv({ imageModels: "vision-model" }),
+      fetchImpl,
+    );
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "What does my map show?",
+        targetKind: "playset",
+        model: "vision-model",
+        documentIds: [imagePath],
+      }),
+    );
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      code: "INVALID_IMAGES",
+      message: expect.stringContaining("PNG, JPEG or WebP"),
+    });
     expect(upstreamChatCall(calls)).toBeUndefined();
     expect(messageSaves(calls)).toHaveLength(0);
   });
@@ -2446,6 +2505,34 @@ describe("builder chat playset proposals (#378)", () => {
     );
     expect(res.status).toBe(502);
     expect(await res.json()).toMatchObject({ code: "UPSTREAM_ERROR" });
+    expect(upstreamChatCall(calls)).toBeUndefined();
+    expect(messageSaves(calls)).toHaveLength(0);
+  });
+
+  it("answers a failed playset items read with a generic message and a reference, naming no detail", async () => {
+    const { fetchImpl, calls } = makeFake({
+      conversation: playsetConversation,
+      playsetLocationsStatus: 503,
+    });
+    const handle = createBuilderHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({
+        conversationId: CONVERSATION_ID,
+        message: "Set up the vale.",
+        targetKind: "playset",
+      }),
+    );
+    expect(res.status).toBe(502);
+    const body = (await res.json()) as {
+      code: string;
+      message: string;
+      ref: string;
+    };
+    expect(body.code).toBe("UPSTREAM_ERROR");
+    expect(body.message).toBe("The builder request failed.");
+    expect(body.ref).toMatch(/^[0-9A-Z]{6}$/);
+    expect(JSON.stringify(body)).not.toContain("playset_locations");
+    expect(JSON.stringify(body)).not.toContain("503");
     expect(upstreamChatCall(calls)).toBeUndefined();
     expect(messageSaves(calls)).toHaveLength(0);
   });
@@ -2733,6 +2820,7 @@ describe("builder chat document-loop failure (#591)", () => {
       expect(
         logged.some(
           (line) =>
+            line.startsWith("[builder] ") &&
             line.includes(`ref=${String(ref)}`) &&
             line.includes("code=UPSTREAM_ERROR"),
         ),
@@ -2776,6 +2864,7 @@ describe("builder chat broken model stream (#599)", () => {
       expect(
         logged.some(
           (line) =>
+            line.startsWith("[builder] ") &&
             line.includes(`ref=${String(ref)}`) &&
             line.includes("code=UPSTREAM_ERROR"),
         ),
@@ -2833,6 +2922,7 @@ describe("builder chat broken model stream (#599)", () => {
       expect(
         logged.some(
           (line) =>
+            line.startsWith("[builder] ") &&
             line.includes(`ref=${String(ref)}`) &&
             line.includes("code=UPSTREAM_ERROR"),
         ),
@@ -2843,6 +2933,118 @@ describe("builder chat broken model stream (#599)", () => {
       expect(saves[0]?.body).toMatchObject({ role: "user" });
     } finally {
       errorSpy.mockRestore();
+    }
+  });
+});
+
+describe("builder failures log under the builder's name (#592)", () => {
+  function capturedLines(): { logged: string[]; restore: () => void } {
+    const logged: string[] = [];
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    return { logged, restore: () => errorSpy.mockRestore() };
+  }
+
+  it("logs a builder error response under [builder], through the handler", async () => {
+    const { logged, restore } = capturedLines();
+    try {
+      const { fetchImpl } = makeFake();
+      const handle = createBuilderHandler(baseEnv(), fetchImpl);
+      const res = await handle(
+        chatRequest({ conversationId: CONVERSATION_ID, message: "hi" }, null),
+      );
+      expect(res.status).toBe(401);
+      const body = (await res.json()) as { code: string; ref: string };
+      expect(
+        logged.some(
+          (line) =>
+            line.startsWith("[builder] ") &&
+            line.includes(`ref=${body.ref}`) &&
+            line.includes("code=UNAUTHORIZED") &&
+            line.includes("route=POST /builder/chat"),
+        ),
+      ).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it("logs a failed reply save under [builder], through the chat route", async () => {
+    const { logged, restore } = capturedLines();
+    try {
+      const { fetchImpl } = makeFake({ failAssistantMessageSaves: true });
+      const handle = createBuilderHandler(baseEnv(), fetchImpl);
+      const res = await handle(
+        chatRequest({
+          conversationId: CONVERSATION_ID,
+          message: "Summarise my rulebook",
+        }),
+      );
+      expect(res.status).toBe(200);
+      await readSseEvents(res);
+      // The reply save finishes after the stream closes, so wait for
+      // its log line rather than racing it.
+      await vi.waitFor(() => {
+        expect(
+          logged.some(
+            (line) =>
+              line.startsWith("[builder] ") &&
+              line.includes("code=REPLY_SAVE_FAILED") &&
+              line.includes("route=POST /builder/chat") &&
+              line.includes("detail=builder reply save failed"),
+          ),
+        ).toBe(true);
+      });
+    } finally {
+      restore();
+    }
+  });
+
+  it("logs a failed proposal save under [builder], through the chat route", async () => {
+    const { logged, restore } = capturedLines();
+    try {
+      const addSneakChange = {
+        kind: "move",
+        operation: "add",
+        targetId: "move:invented/combat/sneak",
+        parentId: "move_category:invented/combat",
+        object: {
+          _id: "move:invented/combat/sneak",
+          type: "move",
+          name: "Sneak",
+          text: "Avoid it.",
+        },
+      };
+      const { fetchImpl } = makeFake({
+        failAssistantMessageSaves: true,
+        chatChunks: ["Adding a move."],
+        chatToolCalls: [{ arguments: JSON.stringify(addSneakChange) }],
+      });
+      const handle = createBuilderHandler(baseEnv(), fetchImpl);
+      const res = await handle(
+        chatRequest({
+          conversationId: CONVERSATION_ID,
+          message: "Add a sneak move",
+        }),
+      );
+      expect(res.status).toBe(200);
+      const events = await readSseEvents(res);
+      // The proposal still goes out, with no saved row to apply from.
+      expect(events[1]).toMatchObject({ type: "proposal", messageId: null });
+      expect(
+        logged.some(
+          (line) =>
+            line.startsWith("[builder] ") &&
+            line.includes("code=REPLY_SAVE_FAILED") &&
+            line.includes("route=POST /builder/chat") &&
+            line.includes("detail=builder proposal save failed"),
+        ),
+      ).toBe(true);
+    } finally {
+      restore();
     }
   });
 });

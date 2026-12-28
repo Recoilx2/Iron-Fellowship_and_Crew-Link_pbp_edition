@@ -27,6 +27,11 @@ export function PlaysetLore(props: { playsetId: string }) {
       emptyText={"No lore yet."}
       noun={"lore entry"}
       logTag={"PlaysetLore"}
+      // Lore has notes and images but no GM details, so its prompt
+      // names only what deleting it really loses.
+      deleteDescription={
+        "Are you sure you want to delete this lore entry? Its notes and images will be deleted too. This cannot be undone."
+      }
       listItems={listPlaysetLore}
       deleteItem={(view) => deletePlaysetLore({ loreId: view.lore.id })}
       itemIdOf={(view) => view.lore.id}
@@ -42,7 +47,7 @@ export function PlaysetLore(props: { playsetId: string }) {
           <PlaysetItemImages
             playsetId={props.playsetId}
             itemId={view.lore.id}
-            filenames={view.lore.image_filenames ?? []}
+            filenames={view.lore.image_filenames}
             name={view.lore.name}
           />
           <PlaysetItemNotes

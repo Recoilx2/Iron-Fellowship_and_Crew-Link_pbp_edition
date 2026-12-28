@@ -215,6 +215,9 @@ function makeFake(options: FakeOptions = {}): {
               ),
             );
             if (options.failChatAfterChunks) {
+              // Let the handler read the chunk just enqueued before
+              // breaking, so the failure lands mid-reply, not before it.
+              await new Promise((resolve) => setTimeout(resolve, 10));
               controller.error(new Error("upstream mid-stream boom"));
               return;
             }
@@ -766,33 +769,147 @@ describe("gm assistant chat endpoint", () => {
   });
 
   it("cancels the upstream request when the browser aborts, keeping the partial", async () => {
-    const { fetchImpl, calls, abortedUpstream } = makeFake({
-      chatChunks: ["Part one ", "part two ", "part three"],
-    });
-    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
-    const controller = new AbortController();
-    const res = await handle(
-      chatRequest({ conversationId: CONVERSATION_ID, message: "tell me" }, controller.signal),
-    );
-    expect(res.status).toBe(200);
-    const reader = res.body!.getReader();
-    const first = await reader.read();
-    expect(first.done).toBe(false);
-    controller.abort();
-    await reader.read().catch(() => undefined);
-    await reader.cancel().catch(() => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(abortedUpstream.current).toBe(true);
-    const saves = restCalls(calls).filter(
-      (call) => call.url.includes("assistant_messages") && call.method === "POST",
-    );
-    const partial = saves.find(
-      (call) => (call.body as { role: string }).role === "assistant",
-    );
-    expect((partial?.body as { stopped_partway: boolean }).stopped_partway).toBe(true);
-    expect(
-      ((partial?.body as { content: string }).content ?? "").length,
-    ).toBeGreaterThan(0);
+    const logged: string[] = [];
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    try {
+      const { fetchImpl, calls, abortedUpstream } = makeFake({
+        chatChunks: ["Part one ", "part two ", "part three"],
+      });
+      const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+      const controller = new AbortController();
+      const res = await handle(
+        chatRequest({ conversationId: CONVERSATION_ID, message: "tell me" }, controller.signal),
+      );
+      expect(res.status).toBe(200);
+      const reader = res.body!.getReader();
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      controller.abort();
+      await reader.read().catch(() => undefined);
+      await reader.cancel().catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(abortedUpstream.current).toBe(true);
+      // A caller hang-up is never logged as a failure (#609).
+      expect(logged).toEqual([]);
+      const saves = restCalls(calls).filter(
+        (call) => call.url.includes("assistant_messages") && call.method === "POST",
+      );
+      const partial = saves.find(
+        (call) => (call.body as { role: string }).role === "assistant",
+      );
+      expect((partial?.body as { stopped_partway: boolean }).stopped_partway).toBe(true);
+      expect(
+        ((partial?.body as { content: string }).content ?? "").length,
+      ).toBeGreaterThan(0);
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("logs a reference and sends an upstream error event when the upstream stream breaks mid-read, with no caller abort (#609)", async () => {
+    const logged: string[] = [];
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    try {
+      const { fetchImpl, calls } = makeFake({
+        chatChunks: ["Part one "],
+        failChatAfterChunks: true,
+      });
+      const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+      const res = await handle(
+        chatRequest({ conversationId: CONVERSATION_ID, message: "tell me" }),
+      );
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      const payloads = text
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice("data:".length).trim())
+        .filter((payload) => payload !== "[DONE]")
+        .map((payload) => JSON.parse(payload) as Record<string, unknown>);
+      const errorEvent = payloads.find((payload) => payload.type === "error");
+      expect(errorEvent?.code).toBe("UPSTREAM_ERROR");
+      const ref = errorEvent?.ref;
+      expect(ref).toMatch(/^[0-9A-Z]{6}$/);
+      // The same reference is logged server-side under the assistant's name.
+      expect(
+        logged.some(
+          (line) =>
+            line.startsWith("[gm-assistant] ") &&
+            line.includes(`ref=${String(ref)}`) &&
+            line.includes("code=UPSTREAM_ERROR") &&
+            line.includes("route=POST /gm-assistant/chat") &&
+            line.includes("detail=upstream stream failed (Error)"),
+        ),
+      ).toBe(true);
+      // The partial reply is kept and marked stopped, but the GM was told
+      // it failed (error event + reference above), so it is not saved
+      // silently as a caller hang-up (#609, as the builder's #599).
+      // The reply save finishes after the stream closes, so wait for
+      // it rather than racing it.
+      await vi.waitFor(() => {
+        const saves = restCalls(calls).filter(
+          (call) => call.url.includes("assistant_messages") && call.method === "POST",
+        );
+        const partial = saves.find(
+          (call) => (call.body as { role: string }).role === "assistant",
+        );
+        expect(partial?.body).toMatchObject({
+          role: "assistant",
+          content: "Part one ",
+          stopped_partway: true,
+        });
+      });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("treats a cancelled response stream as a hang-up and logs nothing (#609)", async () => {
+    const logged: string[] = [];
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation((...args: unknown[]) => {
+        logged.push(args.map(String).join(" "));
+      });
+    try {
+      const { fetchImpl, calls, abortedUpstream } = makeFake({
+        chatChunks: ["Part one ", "part two ", "part three"],
+        chatDelayBetweenChunksMs: 50,
+      });
+      const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+      // No signal on the request: the hang-up arrives only as a
+      // cancel of the response stream, never as req.signal abort.
+      const res = await handle(
+        chatRequest({ conversationId: CONVERSATION_ID, message: "tell me" }),
+      );
+      expect(res.status).toBe(200);
+      const reader = res.body!.getReader();
+      const first = await reader.read();
+      expect(first.done).toBe(false);
+      await reader.cancel().catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(abortedUpstream.current).toBe(true);
+      expect(logged).toEqual([]);
+      const saves = restCalls(calls).filter(
+        (call) => call.url.includes("assistant_messages") && call.method === "POST",
+      );
+      const partial = saves.find(
+        (call) => (call.body as { role: string }).role === "assistant",
+      );
+      expect((partial?.body as { stopped_partway: boolean }).stopped_partway).toBe(true);
+      expect((partial?.body as { content: string }).content).toContain("Part one");
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 
   it("sends SSE comment heartbeats while the upstream is slow", async () => {

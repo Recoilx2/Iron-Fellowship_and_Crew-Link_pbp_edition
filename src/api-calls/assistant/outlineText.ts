@@ -1,51 +1,25 @@
 import * as Y from "yjs";
 
 import {
-  decodeNoteBytes,
-  decodeNoteText,
-  encodeNoteText,
   readNoteTextFromDoc,
-  replaceNoteBytes,
   replaceNoteTextInDoc,
 } from "api-calls/notes/noteText";
 
 /**
- * The campaign outline's plain-text edge. The conversion itself is the
- * shared note conversion in `api-calls/notes/noteText` (generalised to
- * every note kind by ticket #425); these outline names stay for the
- * outline's existing callers until Apply and Undo move onto the Note
- * document module (ticket #431).
+ * The campaign outline's plain-text edge for a live document. The
+ * conversion itself is the shared note conversion in
+ * `api-calls/notes/noteText` (generalised to every note kind by ticket
+ * #425), and Apply and Undo write through the Note document module
+ * (ticket #431), so the byte-level conversions have no outline names
+ * of their own any more (ticket #474): callers and tests use the note
+ * text module directly. These two names stay for the outline document
+ * helpers that read and replace the text inside a document tests
+ * already hold open.
  */
-
-export function encodeOutlineText(text: string): string {
-  return encodeNoteText(text);
-}
 
 /** The outline text held by a (possibly live) document. */
 export function readOutlineFromDoc(doc: Y.Doc): string {
   return readNoteTextFromDoc(doc);
-}
-
-export function decodeOutlineBytes(bytes: Uint8Array): string {
-  return decodeNoteBytes(bytes);
-}
-
-export function decodeOutlineContent(
-  content: string | null | undefined
-): string {
-  return decodeNoteText(content);
-}
-
-/**
- * Returns fresh note-server bytes with the outline text replaced. Kept
- * for tests and for building fixtures; Apply and Undo use the
- * live-document path.
- */
-export function replaceOutlineContent(
-  bytes: Uint8Array | null | undefined,
-  text: string
-): Uint8Array {
-  return replaceNoteBytes(bytes, text);
 }
 
 /**
