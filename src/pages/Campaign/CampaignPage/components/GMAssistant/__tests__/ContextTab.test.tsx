@@ -313,7 +313,10 @@ describe("ContextTab", () => {
       const view = await render(() => {});
       try {
         // Wait for the last slice, not a fixed sleep: under load the three
-        // sequential requests can take a while (ticket #151).
+        // sequential requests can take a while (ticket #151). vi.waitFor
+        // ignores vitest's testTimeout (its default is 1 s), so its budget
+        // is explicit here and in the slice-failure test below, matching
+        // each test's own timeout instead of the old 5 s that #789 outgrew.
         await vi.waitFor(
           () => {
             const boxes = Array.from(
@@ -321,7 +324,7 @@ describe("ContextTab", () => {
             ).map((input) => input.closest("div[class*='MuiBox']")?.textContent ?? "");
             expect(boxes.filter((text) => !text.includes("~7 tokens"))).toEqual([]);
           },
-          { interval: 10 }
+          { timeout: 15_000, interval: 10 }
         );
         const calls = vi.mocked(fetchAssistantContextSize).mock.calls;
         expect(calls.map(([, o]) => o?.preview?.lore.length)).toEqual([100, 100, 5]);
@@ -374,7 +377,7 @@ describe("ContextTab", () => {
           }));
           expect(boxes.filter((box) => isSliceTwo(box.label) && !box.text.includes("~7 tokens"))).toEqual([]);
         },
-        { interval: 10 }
+        { timeout: 20_000, interval: 10 }
       );
       const boxes = Array.from(
         view.querySelectorAll('input[aria-label^="Include Entry "]')
