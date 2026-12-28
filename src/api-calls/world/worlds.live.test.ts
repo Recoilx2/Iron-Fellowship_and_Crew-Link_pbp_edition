@@ -368,6 +368,52 @@ describe.skipIf(!config)("worlds end to end", () => {
       trouble: "GM trouble",
     });
     expect(row.data?.descriptor).toBe("Column descriptor");
+
+    // Clearing the column with an empty string wins over the
+    // stored value: only an unmentioned field keeps its value.
+    await updateLocationGMProperties({
+      worldId,
+      locationId,
+      locationGMProperties: { descriptor: "" },
+    });
+    const cleared = await owner.client
+      .from("world_location_gm_details")
+      .select("descriptor")
+      .eq("location_id", locationId)
+      .single();
+    expect(cleared.error).toBeNull();
+    expect(cleared.data?.descriptor).toBe("");
+
+    // Two saves racing to create the GM row for a location that
+    // has none yet keep both fields too.
+    await signInAs(owner);
+    const freshId = await createLocation({ worldId });
+    const [firstInsert, secondInsert] = await Promise.all([
+      owner.client.rpc("update_world_location_gm_details", {
+        p_location_id: freshId,
+        p_fields: { descriptor: "Owner first" },
+        p_descriptor: null,
+        p_trouble: null,
+        p_location_features: null,
+      }),
+      campaignGM.client.rpc("update_world_location_gm_details", {
+        p_location_id: freshId,
+        p_fields: null,
+        p_descriptor: null,
+        p_trouble: "GM trouble",
+        p_location_features: null,
+      }),
+    ]);
+    expect(firstInsert.error).toBeNull();
+    expect(secondInsert.error).toBeNull();
+    const freshRow = await owner.client
+      .from("world_location_gm_details")
+      .select("fields, trouble")
+      .eq("location_id", freshId)
+      .single();
+    expect(freshRow.error).toBeNull();
+    expect(freshRow.data?.fields).toEqual({ descriptor: "Owner first" });
+    expect(freshRow.data?.trouble).toBe("GM trouble");
   });
 
   it("keeps ownership with owners: campaign GMs cannot self-promote or delete", { timeout: 90000 }, async () => {
