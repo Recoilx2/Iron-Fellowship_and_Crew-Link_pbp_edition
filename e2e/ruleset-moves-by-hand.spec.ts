@@ -305,11 +305,12 @@ test.describe("a ruleset's creator adds, edits and removes moves by hand", () =>
   test("on a phone the form opens full screen with the usage notice at its top and the layout check passes", async ({
     page,
   }) => {
-    await page.setViewportSize(PHONE);
+    // Copy at desktop width: on a phone the catalogue row's Copy hides
+    // behind the row's menu. Then shrink and reload so the page reads
+    // the usage it now has.
     const rulesetId = await openCopy(page, "Ironsworn");
     await playBy(`Phone-watch sessions ${stamp}`, rulesetId);
-
-    // Reload so the page reads the usage it now has.
+    await page.setViewportSize(PHONE);
     await page.goto(`/rulesets/${rulesetId}`);
     const addMove = page.getByRole("button", { name: "Add move" });
     await expect(addMove).toBeVisible();
