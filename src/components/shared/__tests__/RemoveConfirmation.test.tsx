@@ -82,6 +82,21 @@ describe("RemoveConfirmation", () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses with the refusal sentences and nothing to confirm when held (#739)", () => {
+    const { onConfirm, onCancel } = render({
+      itemName: "Hawk",
+      refusalSentences: ["Mara holds Hawk."],
+      consequence: "",
+    });
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("Can't remove Hawk");
+    expect(text).toContain("Mara holds Hawk.");
+    expect(button("Remove")).toBeUndefined();
+    act(() => button("OK")?.click());
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
   it("shows no usage sentences when nothing uses the ruleset", () => {
     render({
       usage: {

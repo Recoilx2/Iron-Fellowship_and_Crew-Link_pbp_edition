@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  assetHolderSentences,
   campaignsUsedInWords,
   charactersUsedInWords,
   isUsed,
@@ -86,5 +87,29 @@ describe("the usage list", () => {
       })
     ).toEqual(["Mara and 1 other character use this ruleset."]);
     expect(usageSentences({ campaigns: none, characters: none })).toEqual([]);
+  });
+
+  it("names who holds an asset, agreeing the verb with the holders", () => {
+    expect(
+      assetHolderSentences(
+        { campaigns: none, characters: { named: [{ name: "Mara" }], others: 0 } },
+        "Hawk"
+      )
+    ).toEqual(["Mara holds Hawk."]);
+    expect(
+      assetHolderSentences(
+        {
+          campaigns: { named: [{ name: "Saltmere sessions" }], others: 0 },
+          characters: { named: [{ name: "Mara" }], others: 1 },
+        },
+        "Hawk"
+      )
+    ).toEqual([
+      "Saltmere sessions holds Hawk.",
+      "Mara and 1 other character also hold Hawk.",
+    ]);
+    expect(
+      assetHolderSentences({ campaigns: none, characters: none }, "Hawk")
+    ).toEqual([]);
   });
 });

@@ -12,6 +12,24 @@ import type { AssetFormChoices, AssetFormDraft } from "../AssetFormTypes";
 
 const theme = createTheme();
 
+// The form renders in the shared form frame's dialog (a portal on
+// document.body), whose phone check reads matchMedia: a desktop stub.
+Object.defineProperty(window, "matchMedia", {
+  writable: true,
+  configurable: true,
+  value: (query: string) => ({
+    matches: /min-width:\s*([\d.]+)px/.test(query)
+      ? 1200 >= parseFloat(query.match(/min-width:\s*([\d.]+)px/)![1])
+      : false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  }),
+});
+
 const choices: AssetFormChoices = {
   existingAssetIds: ["existing_asset"],
   assets: {
@@ -34,7 +52,9 @@ function renderForm(props: {
   draft?: AssetFormDraft;
   onSave: (draft: AssetFormDraft) => Promise<void>;
   onClose: () => void;
-}): { root: Root; container: HTMLDivElement } {
+  choices?: AssetFormChoices;
+  notice?: React.ReactNode;
+}): { root: Root; container: HTMLElement } {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -43,14 +63,17 @@ function renderForm(props: {
       <ThemeProvider theme={theme}>
         <AssetDialogForm
           draft={props.draft}
-          choices={choices}
+          choices={props.choices ?? choices}
+          notice={props.notice}
           onSave={props.onSave}
           onClose={props.onClose}
         />
       </ThemeProvider>,
     );
   });
-  return { root, container };
+  // The form frame's dialog portals to document.body, outside the
+  // container div, so queries read from the body.
+  return { root, container: document.body };
 }
 
 function setNativeValue(input: HTMLInputElement, value: string) {
@@ -62,7 +85,7 @@ function setNativeValue(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-async function submit(container: HTMLDivElement) {
+async function submit(container: HTMLElement) {
   const form = container.querySelector("form") as HTMLFormElement;
   await act(async () => {
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -178,6 +201,52 @@ describe("AssetDialogForm", () => {
     await submit(container);
 
     expect(onSave).not.toHaveBeenCalled();
+
+    act(() => root.unmount());
+  });
+
+  it("shows the notice first and a collection picker when adding with collections given", () => {
+    const onSave = vi.fn(async () => {});
+    const onClose = vi.fn();
+    const { root, container } = renderForm({
+      onSave,
+      onClose,
+      notice: <p>1 campaign uses this ruleset; changes apply to it</p>,
+      choices: {
+        ...choices,
+        collections: [
+          { id: "asset_collection:classic/companion", label: "Companion Assets" },
+        ],
+      },
+    });
+
+    const text = container.textContent ?? "";
+    expect(text).toContain("1 campaign uses this ruleset; changes apply to it");
+    expect(text).toContain("Asset collection");
+    // The notice stands above the fields.
+    expect(text.indexOf("1 campaign uses")).toBeLessThan(
+      text.indexOf("Asset collection"),
+    );
+
+    act(() => root.unmount());
+  });
+
+  it("hides the collection picker when editing, even with collections given", () => {
+    const onSave = vi.fn(async () => {});
+    const onClose = vi.fn();
+    const { root, container } = renderForm({
+      draft,
+      onSave,
+      onClose,
+      choices: {
+        ...choices,
+        collections: [
+          { id: "asset_collection:classic/companion", label: "Companion Assets" },
+        ],
+      },
+    });
+
+    expect(container.textContent).not.toContain("Asset collection");
 
     act(() => root.unmount());
   });

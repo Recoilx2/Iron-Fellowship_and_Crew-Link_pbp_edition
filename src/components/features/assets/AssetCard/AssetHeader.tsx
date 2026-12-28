@@ -23,7 +23,7 @@ export function AssetHeader(props: AssetHeaderProps) {
       px={1}
       bgcolor={"darkGrey.light"}
       color={"darkGrey.contrastText"}
-      height={(theme) => theme.spacing(5)}
+      minHeight={(theme) => theme.spacing(5)}
     >
       <Typography
         color={"inherit"}

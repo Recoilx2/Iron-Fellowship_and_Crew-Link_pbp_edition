@@ -92,3 +92,32 @@ export function usageSentences(usage: UsageInWordsInput): string[] {
   }
   return sentences;
 }
+
+/**
+ * Who holds one asset, as sentences a refusal can show: "Mara holds
+ * Hawk." and "Saltmere sessions holds Hawk." The verb agrees with a
+ * single holder ("Mara and 1 other character hold Hawk."). Empty when
+ * nobody holds it. The asset ticket (#739) refuses a held asset's
+ * removal with these, naming the holders through the shared usage list.
+ */
+export function assetHolderSentences(
+  usage: UsageInWordsInput,
+  assetName: string
+): string[] {
+  const sentences: string[] = [];
+  const campaigns = campaignsUsedInWords(usage);
+  const characters = charactersUsedInWords(usage);
+  if (campaigns) {
+    const verb = countOf(usage.campaigns) === 1 ? "holds" : "hold";
+    sentences.push(`${campaigns} ${verb} ${assetName}.`);
+  }
+  if (characters) {
+    const verb = countOf(usage.characters) === 1 ? "holds" : "hold";
+    sentences.push(
+      campaigns
+        ? `${characters} also ${verb} ${assetName}.`
+        : `${characters} ${verb} ${assetName}.`
+    );
+  }
+  return sentences;
+}

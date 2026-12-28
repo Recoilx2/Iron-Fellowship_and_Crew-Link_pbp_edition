@@ -24,6 +24,12 @@ export interface RulesetContentTabsProps {
   onEditOracleTable?: (table: Datasworn.OracleRollableTable) => void;
   /** Removes an oracle table; given only for the creator. */
   onRemoveOracleTable?: (table: Datasworn.OracleRollableTable) => void;
+  /** The creator adds an asset by hand (#739); the Assets tab's main action. */
+  onAddAsset?: () => void;
+  /** Edits an asset by hand; given only for the creator. */
+  onEditAsset?: (asset: Datasworn.Asset) => void;
+  /** Removes an asset; given only for the creator. */
+  onRemoveAsset?: (asset: Datasworn.Asset) => void;
 }
 
 /**
@@ -35,7 +41,9 @@ export interface RulesetContentTabsProps {
  * the creator the Moves tab carries Add move, the page's main action
  * there, and each move row its Edit and Remove buttons (#737); the
  * Oracle tables tab likewise carries Add oracle table and each table
- * row its Edit and Remove buttons (#738).
+ * row its Edit and Remove buttons (#738); the Assets tab likewise
+ * carries Add asset and each asset card its Edit and Remove buttons
+ * (#739).
  */
 export function RulesetContentTabs(props: RulesetContentTabsProps) {
   const {
@@ -45,6 +53,9 @@ export function RulesetContentTabs(props: RulesetContentTabsProps) {
     onAddOracleTable,
     onEditOracleTable,
     onRemoveOracleTable,
+    onAddAsset,
+    onEditAsset,
+    onRemoveAsset,
   } = props;
   const idBase = useId();
   const [tab, setTab] = useState<TabKey>("moves");
@@ -171,7 +182,44 @@ export function RulesetContentTabs(props: RulesetContentTabsProps) {
             />
           </>
         )}
-        {tab === "assets" && <RulesetAssets />}
+        {tab === "assets" && (
+          <>
+            {onAddAsset ? (
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 2,
+                  px: 2,
+                  py: 1.5,
+                }}
+              >
+                <Box
+                  sx={(theme) => ({
+                    ...theme.typography.body2,
+                    color: "text.secondary",
+                  })}
+                >
+                  Assets you can change
+                </Box>
+                <Button
+                  variant={"contained"}
+                  color={"primary"}
+                  startIcon={<AddIcon />}
+                  onClick={onAddAsset}
+                  sx={{ minHeight: 44, flexShrink: 0 }}
+                >
+                  Add asset
+                </Button>
+              </Box>
+            ) : null}
+            <RulesetAssets
+              onEditAsset={onEditAsset}
+              onRemoveAsset={onRemoveAsset}
+            />
+          </>
+        )}
       </Box>
     </RulesetPanel>
   );
