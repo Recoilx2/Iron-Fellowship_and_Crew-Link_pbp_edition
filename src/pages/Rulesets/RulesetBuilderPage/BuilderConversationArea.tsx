@@ -683,6 +683,7 @@ export function BuilderConversationArea(props: {
         before={saved.before}
         content={rulesetContent ?? {}}
         settings={rulesetSettings ?? {}}
+        rulesetId={rulesetId}
         state={{
           status: message.proposalState,
           ...(problem ? { problem } : {}),
