@@ -34,6 +34,19 @@ function buttonByLabel(view: HTMLDivElement, label: string) {
   return found as HTMLButtonElement;
 }
 
+/** Presses Enter (no Shift) in the composer, as the keyboard would. */
+function pressEnter(view: HTMLDivElement) {
+  const box = view.querySelector("textarea");
+  if (!box) {
+    throw new Error("no conversation input");
+  }
+  act(() => {
+    box.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+    );
+  });
+}
+
 function typeMessage(view: HTMLDivElement, text: string) {
   const box = view.querySelector("textarea");
   if (!box) {
@@ -63,8 +76,17 @@ const initialMessages: ConversationThreadMessage[] = [
  * test hands it: the finished reply lands in the message list the way
  * a messages listener would deliver it.
  */
-function Harness(props: { streamReply: ConversationStreamReply }) {
-  const [messages, setMessages] = useState(initialMessages);
+function Harness(props: {
+  streamReply: ConversationStreamReply;
+  /** A notice the thread shows at the start of each assistant reply. */
+  assistantReplyNotice?: string;
+  /** Extra messages seeded beside the opening user message. */
+  extraMessages?: ConversationThreadMessage[];
+}) {
+  const [messages, setMessages] = useState([
+    ...initialMessages,
+    ...(props.extraMessages ?? []),
+  ]);
   const stream = useConversationStream({
     conversationId: "ruleset-conversation-1",
     messages,
@@ -110,6 +132,7 @@ function Harness(props: { streamReply: ConversationStreamReply }) {
       onStop={stream.stop}
       inputPlaceholder={"Ask about the ruleset…"}
       caption={"Requests go to builder.example via this server."}
+      assistantReplyNotice={props.assistantReplyNotice}
     />
   );
 }
@@ -130,14 +153,21 @@ describe("shared ConversationThread", () => {
     vi.clearAllMocks();
   });
 
-  function render(streamReply: ConversationStreamReply) {
+  function render(
+    streamReply: ConversationStreamReply,
+    options?: { assistantReplyNotice?: string; extraMessages?: ConversationThreadMessage[] }
+  ) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <Harness streamReply={streamReply} />
+          <Harness
+            streamReply={streamReply}
+            assistantReplyNotice={options?.assistantReplyNotice}
+            extraMessages={options?.extraMessages}
+          />
         </ThemeProvider>
       );
     });
@@ -230,12 +260,332 @@ describe("shared ConversationThread", () => {
     expect(view.textContent).toContain("ZZ9Q12");
     expect(view.textContent).not.toContain("ECONNREFUSED");
   });
+
+  it("starts a fallback reply with the no-tools notice (#410)", async () => {
+    const notice = "This model can't look things up or propose changes.";
+    const view = render(
+      async ({ onChunk }) => {
+        onChunk("Hello there.");
+        return { text: "Hello there.", aborted: false };
+      },
+      {
+        assistantReplyNotice: notice,
+        extraMessages: [
+          {
+            id: "m-a-0",
+            role: "assistant",
+            content: "Earlier reply.",
+            stoppedPartway: false,
+          },
+        ],
+      }
+    );
+
+    // A saved fallback reply starts with the notice, ahead of its text.
+    const saved = view.textContent ?? "";
+    expect(saved).toContain(notice);
+    expect(saved.indexOf(notice)).toBeLessThan(saved.indexOf("Earlier reply."));
+
+    // The reply streaming in starts with the notice too.
+    typeMessage(view, "And now?");
+    act(() => {
+      buttonByLabel(view, "Send message").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+    const streaming = view.textContent ?? "";
+    expect(streaming.indexOf(notice)).toBeLessThan(
+      streaming.indexOf("Hello there.")
+    );
+  });
+
+  it("shows no notice when the thread is given none", async () => {
+    const view = render(async () => ({ text: "Hi.", aborted: false }), {
+      extraMessages: [
+        {
+          id: "m-a-0",
+          role: "assistant",
+          content: "Earlier reply.",
+          stoppedPartway: false,
+        },
+      ],
+    });
+    expect(view.textContent).toContain("Earlier reply.");
+    expect(view.textContent).not.toContain("can't look things up");
+  });
+});
+
+/**
+ * A thread that takes images (spec #251, #413): the GM's attachments sit on
+ * the composer with Remove on each, a drop attaches files, a refusal shows
+ * above the composer, and a saved message shows the thumbnails it carries.
+ */
+function ImageHarness(props: {
+  streamReply: ConversationStreamReply;
+  pending: Array<{
+    key: string;
+    name: string;
+    previewUrl: string;
+    path: string | null;
+    uploading?: boolean;
+  }>;
+  error?: string | null;
+  messages?: ConversationThreadMessage[];
+  onAttach?: (files: File[]) => void;
+  onRemove?: (key: string) => void;
+  loadUrl?: (path: string) => Promise<string>;
+}) {
+  const [messages, setMessages] = useState(props.messages ?? []);
+  const stream = useConversationStream({
+    conversationId: "assistant-conversation-1",
+    messages,
+    streamReply: async (args) => {
+      const result = (await props.streamReply(args)) as
+        | { text: string; aborted: boolean }
+        | undefined;
+      if (result?.text) {
+        setMessages((previous) => [
+          ...previous,
+          {
+            id: "m-reply-1",
+            role: "assistant" as const,
+            content: result.text,
+            stoppedPartway: result.aborted,
+          },
+        ]);
+      }
+      return result;
+    },
+    attachedImages: () =>
+      props.pending.flatMap((image) => (image.path ? [image.path] : [])),
+    toFailure: (error) =>
+      toConversationFailure(error, {
+        messagesByCode: { UPSTREAM_ERROR: "The request failed." },
+      }),
+    estimateTokens: (chars: number) => Math.ceil(chars / 4),
+  });
+  return (
+    <ConversationThread
+      conversations={[{ id: "assistant-conversation-1", title: "Map talk" }]}
+      selectedId={"assistant-conversation-1"}
+      onSelectConversation={() => {}}
+      onNewConversation={() => {}}
+      onDeleteConversation={() => {}}
+      messages={messages}
+      input={stream.input}
+      onInputChange={stream.setInput}
+      streamingText={stream.streamingText}
+      failure={stream.failure}
+      onDismissFailure={stream.clearFailure}
+      onSend={() => void stream.send()}
+      onStop={stream.stop}
+      sendLabel={"Send to assistant"}
+      inputPlaceholder={"Ask the assistant…"}
+      images={{
+        pending: props.pending,
+        error: props.error ?? null,
+        onAttach: props.onAttach ?? (() => {}),
+        onRemove: props.onRemove ?? (() => {}),
+      }}
+      messageImages={props.loadUrl ? { loadUrl: props.loadUrl } : undefined}
+    />
+  );
+}
+
+describe("shared ConversationThread images (#413)", () => {
+  let root: Root | undefined;
+  let container: HTMLDivElement | undefined;
+
+  afterEach(() => {
+    act(() => root?.unmount());
+    container?.remove();
+    root = undefined;
+    container = undefined;
+  });
+
+  function renderImages(props: Parameters<typeof ImageHarness>[0]) {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <ImageHarness {...props} />
+        </ThemeProvider>
+      );
+    });
+    return container as HTMLDivElement;
+  }
+
+  it("shows an attached thumbnail and sends images with no text at all", async () => {
+    const calls: Array<{ message: string; imagePaths: string[] }> = [];
+    const view = renderImages({
+      pending: [
+        {
+          key: "image-1",
+          name: "map.png",
+          previewUrl: "blob:preview-1",
+          path: "gm-1/conversation-1/map.png",
+        },
+      ],
+      streamReply: async ({ message, imagePaths, onChunk }) => {
+        calls.push({ message, imagePaths });
+        onChunk("That is the harbour.");
+        return { text: "That is the harbour.", aborted: false };
+      },
+    });
+
+    // The pending upload shows as a thumbnail before sending.
+    const thumbnail = view.querySelector('img[alt="map.png"]');
+    expect(thumbnail?.getAttribute("src")).toBe("blob:preview-1");
+    expect(buttonByLabel(view, "Remove map.png")).toBeTruthy();
+
+    // A message may be images only: Send works with an empty composer.
+    act(() => {
+      buttonByLabel(view, "Send to assistant").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(calls).toEqual([
+      { message: "", imagePaths: ["gm-1/conversation-1/map.png"] },
+    ]);
+    expect(view.textContent).toContain("That is the harbour.");
+  });
+
+  it("attaches the files dropped on the composer and reports a refusal", () => {
+    const attached: string[] = [];
+    const removed: string[] = [];
+    const view = renderImages({
+      pending: [
+        {
+          key: "image-1",
+          name: "map.png",
+          previewUrl: "blob:preview-1",
+          path: "gm-1/conversation-1/map.png",
+        },
+      ],
+      error: "Images must be PNG, JPEG, GIF or WebP.",
+      streamReply: async () => undefined,
+      onAttach: (files) => attached.push(...files.map((file) => file.name)),
+      onRemove: (key) => removed.push(key),
+    });
+
+    const file = new File([new Uint8Array([1, 2, 3])], "handout.png", {
+      type: "image/png",
+    });
+    const drop = new Event("drop", { bubbles: true }) as Event & {
+      dataTransfer?: unknown;
+    };
+    Object.defineProperty(drop, "dataTransfer", {
+      value: { files: [file], types: ["Files"] },
+    });
+    act(() => {
+      view.querySelector("textarea")?.dispatchEvent(drop);
+    });
+    expect(attached).toEqual(["handout.png"]);
+
+    // The refusal the caller reports shows with its message.
+    expect(view.textContent).toContain(
+      "Images must be PNG, JPEG, GIF or WebP."
+    );
+
+    act(() => {
+      buttonByLabel(view, "Remove map.png").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    expect(removed).toEqual(["image-1"]);
+  });
+
+  it("shows the thumbnails a saved message carries, and sends while an upload runs never", async () => {
+    const view = renderImages({
+      pending: [],
+      messages: [
+        {
+          id: "m-user-1",
+          role: "user",
+          content: "",
+          stoppedPartway: false,
+          imagePaths: ["gm-1/conversation-1/map.png"],
+        },
+      ],
+      streamReply: async () => undefined,
+      loadUrl: async () => "blob:saved-1",
+    });
+    await flush();
+
+    const saved = view.querySelector('img[alt="Attached image 1"]');
+    expect(saved?.getAttribute("src")).toBe("blob:saved-1");
+  });
+
+  it("will not send while an image is still uploading", async () => {
+    const calls: Array<{ message: string; imagePaths: string[] }> = [];
+    const view = renderImages({
+      pending: [
+        {
+          key: "image-1",
+          name: "map.png",
+          previewUrl: "blob:preview-1",
+          path: null,
+          uploading: true,
+        },
+      ],
+      streamReply: async ({ message, imagePaths }) => {
+        calls.push({ message, imagePaths });
+        return undefined;
+      },
+    });
+    // Text alone would send; an upload still running holds it back, so an
+    // image never reaches a message without its bytes.
+    typeMessage(view, "Here is the map");
+    expect(buttonByLabel(view, "Send to assistant").disabled).toBe(true);
+
+    // Enter holds back exactly as the Send button does (#1231): pressing
+    // it mid-upload must not send the text without its picture.
+    pressEnter(view);
+    await flush();
+    expect(calls).toEqual([]);
+    expect(view.querySelector("textarea")?.value).toBe("Here is the map");
+  });
+
+  it("sends on Enter once an attached image has finished uploading (#1231)", async () => {
+    const calls: Array<{ message: string; imagePaths: string[] }> = [];
+    const view = renderImages({
+      pending: [
+        {
+          key: "image-1",
+          name: "map.png",
+          previewUrl: "blob:preview-1",
+          path: "gm-1/conversation-1/map.png",
+          uploading: false,
+        },
+      ],
+      streamReply: async ({ message, imagePaths, onChunk }) => {
+        calls.push({ message, imagePaths });
+        onChunk("That is the harbour.");
+        return { text: "That is the harbour.", aborted: false };
+      },
+    });
+
+    typeMessage(view, "Here is the map");
+    pressEnter(view);
+    await flush();
+
+    expect(calls).toEqual([
+      {
+        message: "Here is the map",
+        imagePaths: ["gm-1/conversation-1/map.png"],
+      },
+    ]);
+  });
 });
 
 // Seam under test: the shared model picker. The parent owns the model
 // list and the choice; the picker only reports a change.
-describe("shared ConversationModelPicker", () => {
-  let root: Root | undefined;
+describe("shared ConversationModelPicker", () => {  let root: Root | undefined;
   let container: HTMLDivElement | undefined;
 
   afterEach(() => {

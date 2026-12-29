@@ -39,6 +39,19 @@ export interface AssistantMessageDocument {
    * was kept, or once that version was undone or pruned.
    */
   appliedVersionId: string | null;
+  /**
+   * The images the message carries, as stored paths in the private
+   * assistant-images bucket (#413); empty for a message with none.
+   */
+  imagePaths: string[];
+  /**
+   * Whether the model that wrote this reply takes tools (#977), saved
+   * beside the reply when the server wrote it: false is a reply from a
+   * model offered no tools, true one from a model that takes them.
+   * Null on the GM's own messages and on replies saved before the
+   * record existed; absent only on documents built without the row.
+   */
+  modelTakesTools?: boolean | null;
   createdAt: string;
 }
 
@@ -63,5 +76,15 @@ export interface AssistantSettingsDocument {
   /** The model the GM chose; null until they choose one. */
   model: string | null;
   context: AssistantContextChoice;
+  /**
+   * How proposals are approved (#411): "explicit" (the default, the GM
+   * applies or dismisses each one) or "auto-apply".
+   */
+  approvalMode: AssistantApprovalMode;
+  /** The vision model the GM chose for image input; null until they choose one. */
+  visionModel: string | null;
   updatedAt: string;
 }
+
+/** The approval modes a GM can pick for their assistant (#411). */
+export type AssistantApprovalMode = "explicit" | "auto-apply";
