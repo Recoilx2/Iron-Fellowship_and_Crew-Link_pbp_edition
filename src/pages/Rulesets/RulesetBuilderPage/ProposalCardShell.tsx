@@ -118,6 +118,7 @@ export function ProposalCardActions(props: {
           variant={"contained"}
           onClick={onApply}
           aria-label={"Apply proposal"}
+          sx={{ minHeight: 44 }}
         >
           Apply
         </Button>
@@ -128,6 +129,7 @@ export function ProposalCardActions(props: {
           size={"small"}
           onClick={onDismiss}
           aria-label={"Dismiss proposal"}
+          sx={{ minHeight: 44 }}
         >
           Dismiss
         </Button>
