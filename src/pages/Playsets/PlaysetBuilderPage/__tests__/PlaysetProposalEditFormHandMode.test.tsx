@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
 import { PlaysetProposalEditForm } from "../PlaysetProposalEditForm";
-import { npcProposalOf } from "../../PlaysetPage/PlaysetNPCs";
+import { npcProposalOf } from "../../PlaysetPage/npcProposalOf";
 import type { PlaysetNPCView } from "api-calls/playsets/_getRef";
 import { markdownToYjsUpdate } from "services/export/markdownToYjs";
 import type {

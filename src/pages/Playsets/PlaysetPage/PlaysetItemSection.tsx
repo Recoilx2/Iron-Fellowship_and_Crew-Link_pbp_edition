@@ -39,8 +39,8 @@ interface ItemNoteView {
 }
 
 /** A note's saved Yjs bytes as Markdown (the helper logs undecodable bytes itself). */
-export function noteMarkdown(content: Uint8Array | null): string {
-  return yjsUpdateToMarkdown(content ?? undefined);
+function noteMarkdown(content: Uint8Array | null): string {
+  return yjsUpdateToMarkdown(content);
 }
 
 /** One item's public and GM-only notes as Markdown, when they have content. */
