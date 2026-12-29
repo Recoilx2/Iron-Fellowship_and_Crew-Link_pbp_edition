@@ -91,9 +91,10 @@ function gmLabelsOf(kind: PlaysetProposal["kind"]): Array<[string, string]> {
  */
 export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
   const { proposal, onSave, onCancel, handMode } = props;
-  // The hand save's id (#743), picked once when the form opens: the
-  // given id for an edit, a fresh uuid for a new NPC, held in state
-  // so every retry of this form's Save writes under the same id.
+  // The hand save's id (#743, #744), picked once when the form
+  // opens: the given id for an edit, a fresh uuid for a new item,
+  // held in state so every retry of this form's Save writes under
+  // the same id.
   const [handItemId] = useState(
     () => handMode?.itemId ?? crypto.randomUUID()
   );

@@ -32,6 +32,11 @@ import { layoutCheck } from "./layoutCheck";
 
 const PHONE = { width: 390, height: 844 };
 
+const tinypng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+  "base64"
+);
+
 /** Creates a playset through the UI as the signed-in creator and returns its id. */
 async function createPlaysetThroughUi(
   page: Page,
@@ -239,7 +244,7 @@ test.describe("playset places and lore by hand", () => {
     await expectHarbourListed();
   });
 
-  test("editing a place that has a map and a parent place changes its name and leaves the map, map background and parent unchanged", async ({
+  test("editing a place that has a map and a parent place changes its name and leaves the map, map background, parent and picture unchanged", async ({
     page,
   }) => {
     const playsetName = `E2E Hand Place Edit ${stamp}`;
@@ -280,6 +285,7 @@ test.describe("playset places and lore by hand", () => {
         name: "Saltmere harbou",
         parent_location_id: parentId,
         shared_with_players: false,
+        image_filenames: ["harbour.png"],
         map: seededMap,
         map_rows: 1,
         map_cols: 1,
@@ -291,6 +297,17 @@ test.describe("playset places and lore by hand", () => {
       .single();
     failOn("place", place.error?.message);
     const placeId = place.data!.id;
+
+    // The picture the hand edit must leave alone, stored for real
+    // so the row resolves and shows it.
+    const upload = await creator.client.storage
+      .from("playset-images")
+      .upload(
+        `${playsetId}/${placeId}/harbour.png`,
+        new Blob([tinypng], { type: "image/png" }),
+        { contentType: "image/png", upsert: true }
+      );
+    failOn("place picture", upload.error?.message);
 
     // The GM details and both notes the edit must carry through:
     // a prefill mapping bug would clear them while saving the name.
@@ -377,12 +394,19 @@ test.describe("playset places and lore by hand", () => {
     await expect(
       locationsPanel.getByText("Mind the fog cellars.")
     ).toBeVisible();
+    await expect(
+      locationsPanel.getByRole("img", {
+        name: "Saltmere harbour image harbour.png",
+      })
+    ).toBeVisible();
 
-    // The map, map background and parent place the edit never
-    // showed are untouched in what is stored.
+    // The map, map background, parent place and picture the edit
+    // never showed are untouched in what is stored.
     const { data, error } = await adminClient(config)
       .from("playset_locations")
-      .select("name,parent_location_id,map,map_background_image_filename")
+      .select(
+        "name,parent_location_id,map,map_background_image_filename,image_filenames"
+      )
       .eq("id", placeId)
       .maybeSingle();
     expect(error).toBeNull();
@@ -391,6 +415,7 @@ test.describe("playset places and lore by hand", () => {
       parent_location_id: parentId,
       map: seededMap,
       map_background_image_filename: "harbour-map.png",
+      image_filenames: ["harbour.png"],
     });
   });
 
