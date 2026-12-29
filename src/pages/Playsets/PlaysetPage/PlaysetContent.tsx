@@ -7,7 +7,13 @@ import {
   Typography,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useSearchParams } from "react-router-dom";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { MarkdownEditor } from "components/shared/RichTextEditor/MarkdownEditor";
@@ -151,6 +157,12 @@ export function PlaysetContent(props: PlaysetContentProps) {
   const [viewedSection, setViewedSection] = useState<
     SectionKey | undefined
   >(addressSection);
+  // The marked section, mirrored for timers: the settled re-scroll
+  // below reads the latest mark, not the one from when it was set.
+  const viewedSectionRef = useRef(viewedSection);
+  useEffect(() => {
+    viewedSectionRef.current = viewedSection;
+  }, [viewedSection]);
 
   const reportCount = useCallback(
     (key: SectionKey) => (count: number) => {
@@ -203,14 +215,22 @@ export function PlaysetContent(props: PlaysetContentProps) {
     setViewedSection(addressSection);
     // Panels above the target load asynchronously (the editor, the
     // item lists), growing the page after the first scroll; scroll
-    // again once they settle, unless the address moved on meanwhile.
+    // again once they settle, unless the address moved on meanwhile
+    // or the reader has already scrolled to another panel (the
+    // scrollspy's mark moved off the address's section), which the
+    // settled scroll must not yank back.
     const scrollToPanel = () =>
       document
         .getElementById(`playset-section-${addressSection}`)
         ?.scrollIntoView?.({ block: "start" });
     scrollToPanel();
     const frame = requestAnimationFrame(scrollToPanel);
-    const settled = setTimeout(scrollToPanel, 600);
+    const settled = setTimeout(() => {
+      if (viewedSectionRef.current !== addressSection) {
+        return;
+      }
+      scrollToPanel();
+    }, 600);
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(settled);

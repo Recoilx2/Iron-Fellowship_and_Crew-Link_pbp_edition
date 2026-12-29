@@ -350,6 +350,91 @@ describe("PlaysetContent sections (#760)", () => {
     }
   });
 
+  it("does not let the settled re-scroll yank back a reader who scrolled to another panel", async () => {
+    // A deep link's settled re-scroll (600 ms, for asynchronously
+    // loaded panels above the target) must not override a scroll to
+    // another panel in that window: the scrollspy's mark has moved
+    // off the address's section by then.
+    type ObserverCallback = (
+      entries: Array<{ target: Element; isIntersecting: boolean }>
+    ) => void;
+    let notify: ObserverCallback | undefined;
+    class StubObserver {
+      constructor(callback: ObserverCallback) {
+        notify = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    const bandTop = window.innerHeight * 0.2;
+    const tops: Record<string, number> = {
+      "playset-section-story": bandTop - 400,
+      "playset-section-npcs": bandTop - 300,
+      "playset-section-locations": bandTop + 160,
+      "playset-section-lore": bandTop + 20,
+      "playset-section-tables": bandTop + 320,
+      "playset-section-rules": bandTop + 480,
+    };
+    const originalObserver = (
+      globalThis as { IntersectionObserver?: unknown }
+    ).IntersectionObserver;
+    const originalRect = Element.prototype.getBoundingClientRect;
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    const scrollIntoView = vi.fn();
+    (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver =
+      StubObserver;
+    Element.prototype.getBoundingClientRect = function () {
+      const top = tops[(this as HTMLElement).id];
+      if (top === undefined) {
+        return originalRect.call(this);
+      }
+      const height = 160;
+      return {
+        x: 0,
+        y: top,
+        top,
+        left: 0,
+        right: 100,
+        bottom: top + height,
+        width: 100,
+        height,
+        toJSON: () => ({}),
+      } as DOMRect;
+    };
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const view = await renderContent("/adventures/playset-1?section=npcs");
+
+      // The reader scrolls to Lore inside the settled window: the
+      // scrollspy marks Lore as the panel in view.
+      act(() => {
+        notify?.([
+          {
+            target: view.querySelector("#playset-section-lore")!,
+            isIntersecting: true,
+          },
+        ]);
+      });
+      const loreButton = sidebarButtons(view).find((b) =>
+        b.textContent?.includes("Lore")
+      );
+      expect(loreButton?.getAttribute("aria-current")).toBe("true");
+
+      const scrollsAtMark = scrollIntoView.mock.calls.length;
+      // Past the settled window: no further scroll fires.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      });
+      expect(scrollIntoView.mock.calls.length).toBe(scrollsAtMark);
+    } finally {
+      Element.prototype.getBoundingClientRect = originalRect;
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+      (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver =
+        originalObserver;
+    }
+  });
+
   it("shows one Introduction heading and keeps Introduction as the editor's accessible name", async () => {
     const view = await renderContent();
 
