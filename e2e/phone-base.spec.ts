@@ -253,6 +253,26 @@ test.describe("the shared layout check", () => {
     );
   });
 
+  test("ignores a heading clipped by its scroll box where it meets the bar below", async ({
+    page,
+  }) => {
+    // The heading straddles the scroll box's bottom edge, so its raw
+    // rect reaches into the sibling bar below; painting is clipped
+    // at the box edge and nothing is seen over the bar (#739).
+    const go = await mainAction(
+      page,
+      `${clean}
+       <div style="position:relative;height:760px">
+         <div style="position:absolute;top:600px;height:100px;overflow-y:auto">
+           <div style="height:85px"></div>
+           <h2 id="straddle" style="margin:0">Abilities</h2>
+         </div>
+         <button id="bar" style="position:absolute;top:700px;left:0;min-height:44px;min-width:44px">Cancel</button>
+       </div>`
+    );
+    await layoutCheck(page, go);
+  });
+
   test("fails a main action that is not in view on load", async ({ page }) => {
     await page.setContent(
       `${clean.replace('<button id="go"', '<button id="far-away"')}

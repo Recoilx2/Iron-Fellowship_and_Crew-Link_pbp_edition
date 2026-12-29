@@ -24,9 +24,12 @@ import type { Locator, Page } from "@playwright/test";
  *    either (read-only meter segments on the assets tab, #739);
  * 4. a label or heading is clipped (its scroll width exceeds its client
  *    width under overflow clipping) or overlaps a neighbouring label,
- *    heading or control. A fixed bar (the phone bottom navigation) over
- *    page text does not count: it covers whatever scrolls under it by
- *    design, so only overlaps among the page's own content do.
+ *    heading or control, comparing the rects as painted (clipped by
+ *    the viewport and clipping ancestors, so a heading straddling a
+ *    scroll box's edge does not "overlap" the bar below the box). A
+ *    fixed bar (the phone bottom navigation) over page text does not
+ *    count: it covers whatever scrolls under it by design, so only
+ *    overlaps among the page's own content do.
  *
  * `touchSize: false` skips check 3, for the 1440x900 run where desktop
  * controls keep their desktop size. The other checks still run.
@@ -268,8 +271,42 @@ export async function layoutCheck(
       // the full-screen phone form under the shell's top bar).
       const dialogOf = (el: Element): Element | null =>
         el.closest('[role="dialog"]');
-      for (const el of texts) {
+      // Painting is clipped by the viewport and by any ancestor with
+      // clipping overflow, but a raw bounding rect is not: a heading
+      // straddling the bottom of a scroll box extends (invisibly)
+      // into the sibling bar below it (#739, "Abilities" over the
+      // form footer). Compare the rects that are actually painted.
+      const clippedRect = (el: Element) => {
         const rect = el.getBoundingClientRect();
+        let top = Math.max(rect.top, 0);
+        let bottom = Math.min(rect.bottom, window.innerHeight);
+        let left = Math.max(rect.left, 0);
+        let right = Math.min(rect.right, window.innerWidth);
+        for (
+          let node: Element | null = el.parentElement;
+          node;
+          node = node.parentElement
+        ) {
+          const style = getComputedStyle(node);
+          const clipsY = /hidden|scroll|auto|clip/.test(style.overflowY);
+          const clipsX = /hidden|scroll|auto|clip/.test(style.overflowX);
+          if (!clipsX && !clipsY) {
+            continue;
+          }
+          const box = node.getBoundingClientRect();
+          if (clipsY) {
+            top = Math.max(top, box.top);
+            bottom = Math.min(bottom, box.bottom);
+          }
+          if (clipsX) {
+            left = Math.max(left, box.left);
+            right = Math.min(right, box.right);
+          }
+        }
+        return { top, bottom, left, right };
+      };
+      for (const el of texts) {
+        const rect = clippedRect(el);
         const own = el instanceof HTMLLabelElement ? el.control : null;
         for (const other of neighbours) {
           if (
@@ -284,7 +321,7 @@ export async function layoutCheck(
           if (isInFixedBar(other) && !isInFixedBar(el)) {
             continue;
           }
-          const otherRect = other.getBoundingClientRect();
+          const otherRect = clippedRect(other);
           const overlapX =
             Math.min(rect.right, otherRect.right) -
             Math.max(rect.left, otherRect.left);
