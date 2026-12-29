@@ -47,7 +47,7 @@ def delete_remote_head(ctx, head: str):
 def spec_branch_in_use(ctx, branch: str, spec: int | None) -> str:
     """Why a just-merged spec branch is still needed, or '' if it can go. An
     open PR may still target it, and open children are still cut from it."""
-    prs = ctx.r.json(["gh", "pr", "list", "--state", "open", "--limit", "300", "--json", "baseRefName"]) or []   # live
+    prs = ctx.r.json(["gh", "pr", "list", "--state", "open", "--limit", "1000", "--json", "baseRefName"]) or []   # live
     if any(p.get("baseRefName") == branch for p in prs):
         return "open PRs still use it as their base"
     if open_tickets_under(ctx, branch, spec, fresh=True):
@@ -346,8 +346,8 @@ def main_into_open_branches(ctx):
               f"merge {main} into each spec/* and batch/* branch by hand")
         return
     try:
-        prs = ctx.mirror_or_gh(lambda m: m.prs("open", limit=300),
-                               ["gh", "pr", "list", "--state", "open", "--limit", "300", "--json",
+        prs = ctx.mirror_or_gh(lambda m: m.prs("open", limit=1000),
+                               ["gh", "pr", "list", "--state", "open", "--limit", "1000", "--json",
                                 "number,headRefName,headRefOid,baseRefName,body"])
     except (ContractError, OSError, ValueError) as e:
         print(f"{main} into open branches: FAILED, couldn't list the open PRs ({' '.join(str(e).split())[-300:]}); "
@@ -521,8 +521,8 @@ def after_ship(ctx):
     except (ContractError, OSError) as e:
         print(f"note: tidy didn't finish ({' '.join(str(e).split())[-200:]}); run `ticket.py tidy`")
     try:
-        open_issues = ctx.mirror_or_gh(lambda m: m.issues("open", limit=300),
-                                       ["gh", "issue", "list", "--state", "open", "--limit", "300", "--json", "number,comments"])
+        open_issues = ctx.mirror_or_gh(lambda m: m.issues("open", limit=1000),
+                                       ["gh", "issue", "list", "--state", "open", "--limit", "1000", "--json", "number,comments"])
         if any(active_batch(i["comments"], ctx.orch) for i in open_issues):
             print("note: relays kept, because another spec's batch is still running")
             return
