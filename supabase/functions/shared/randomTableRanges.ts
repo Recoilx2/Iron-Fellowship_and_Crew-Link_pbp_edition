@@ -16,24 +16,34 @@ export interface RandomTableRow {
 }
 
 /**
+ * Reads the stored rows of a random table (the `rows` JSON column), or
+ * null when the value is not an array of well-shaped rows. The one shape
+ * guard for both sides: the browser's table modules and the edge
+ * functions read the same column through it, so a misshapen row is
+ * refused the same way everywhere (rule: no copied guards, #404 review).
+ */
+export function readRandomTableRows(value: unknown): RandomTableRow[] | null {
+  if (!Array.isArray(value)) return null;
+  const rows: RandomTableRow[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") return null;
+    const { low, high, result } = item as Record<string, unknown>;
+    if (typeof low !== "number" || typeof high !== "number" || typeof result !== "string") {
+      return null;
+    }
+    rows.push({ low, high, result });
+  }
+  return rows;
+}
+
+/**
  * True when the value is an array of random table rows, each a low
  * and a high number and a result text: the shape `checkRanges` reads,
  * guarded once for the builder's proposal check and the browser's
  * stored rows.
  */
 export function isRandomTableRows(value: unknown): value is RandomTableRow[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item) =>
-        item !== null &&
-        typeof item === "object" &&
-        !Array.isArray(item) &&
-        typeof (item as RandomTableRow).low === "number" &&
-        typeof (item as RandomTableRow).high === "number" &&
-        typeof (item as RandomTableRow).result === "string",
-    )
-  );
+  return readRandomTableRows(value) !== null;
 }
 
 /** What the range check reads off a random table. */
