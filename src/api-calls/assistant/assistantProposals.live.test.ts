@@ -9,11 +9,15 @@ import { createConversation } from "api-calls/assistant/createConversation";
 import { addAssistantMessage } from "api-calls/assistant/addAssistantMessage";
 import {
   ASSISTANT_PROPOSALS_TABLE,
+  applyAssistantProposal,
   listenToCampaignProposals,
+  proposalRowToDocument,
   saveAssistantProposalState,
   type AssistantProposalDocument,
   type AssistantProposalRow,
 } from "api-calls/assistant/assistantProposals";
+import { addNote } from "api-calls/notes/addNote";
+import { CAMPAIGN_NOTES_TABLE } from "api-calls/notes/_getRef";
 import {
   createPerson,
   deletePerson,
@@ -313,6 +317,162 @@ describe.skipIf(!config)("gm assistant proposals data layer", () => {
       } finally {
         unsubscribe();
       }
+      await signOut();
+    }
+  );
+
+  it(
+    "does not follow proposals in another campaign of the same GM (#1238)",
+    { timeout: 120000 },
+    async () => {
+      const { gm, campaignId } = await setUpCampaign();
+      await signInAs(gm);
+
+      // This campaign's proposal, the positive control the listener
+      // must hear.
+      const ownConversationId = await createConversation({ campaignId });
+      const ownReplyId = await addAssistantMessage({
+        conversationId: ownConversationId,
+        role: "assistant",
+        content: "Proposed 1 change",
+      });
+      const ownProposalId = await insertPendingProposal(
+        ownReplyId,
+        "Mara Fenwick"
+      );
+
+      // A second campaign the same GM runs, with its own conversation,
+      // reply and proposal. The GM owns both, so the access rules
+      // alone would let every row through: only the listener's
+      // campaign filter keeps the foreign proposal out.
+      const foreignCampaignId = await createCampaign({
+        uid: gm.userId,
+        campaignName: "Another proposed quest",
+        campaignType: CampaignType.Coop,
+      });
+      const foreignConversationId = await createConversation({
+        campaignId: foreignCampaignId,
+      });
+      const foreignReplyId = await addAssistantMessage({
+        conversationId: foreignConversationId,
+        role: "assistant",
+        content: "Proposed 1 change",
+      });
+      const foreignProposalId = await insertPendingProposal(
+        foreignReplyId,
+        "Tomás Reed"
+      );
+
+      const seen: AssistantProposalDocument[][] = [];
+      let loaded = false;
+      const unsubscribe = listenToCampaignProposals(
+        campaignId,
+        {
+          onProposals: (proposals) => seen.push(proposals),
+          onLoaded: () => {
+            loaded = true;
+          },
+        },
+        (error) => {
+          throw error;
+        }
+      );
+      try {
+        const ids = await waitFor(() => {
+          const latest = seen.at(-1);
+          if (!loaded || !latest) return null;
+          const heard = latest.map((proposal) => proposal.id);
+          return heard.includes(ownProposalId) ? heard : null;
+        });
+        expect(ids).toContain(ownProposalId);
+        expect(ids).not.toContain(foreignProposalId);
+      } finally {
+        unsubscribe();
+      }
+      await signOut();
+    }
+  );
+
+  it(
+    "appends a proposed note after this campaign's notes only (#1238)",
+    { timeout: 120000 },
+    async () => {
+      const { gm, campaignId } = await setUpCampaign();
+      await signInAs(gm);
+
+      // A second campaign the same GM runs, carrying a far higher
+      // note order. The GM owns both campaigns, so only the
+      // campaign filter on the note-order read keeps the foreign
+      // 99 out of this campaign's append.
+      const foreignCampaignId = await createCampaign({
+        uid: gm.userId,
+        campaignName: "Another noted quest",
+        campaignType: CampaignType.Coop,
+      });
+      await addNote({ campaignId, order: 5 });
+      await addNote({ campaignId: foreignCampaignId, order: 99 });
+
+      async function noteOrdersFor(
+        targetCampaignId: string
+      ): Promise<number[]> {
+        const { data, error } = await getSupabaseClient()
+          .from(CAMPAIGN_NOTES_TABLE)
+          .select("sort_order")
+          .eq("campaign_id", targetCampaignId)
+          .order("sort_order", { ascending: true });
+        expect(error).toBeNull();
+        return ((data ?? []) as Array<{ sort_order: number }>).map(
+          (row) => row.sort_order
+        );
+      }
+      const ownOrdersBefore = await noteOrdersFor(campaignId);
+      const foreignOrdersBefore = await noteOrdersFor(foreignCampaignId);
+      expect(Math.max(...ownOrdersBefore)).toBe(5);
+      expect(Math.max(...foreignOrdersBefore)).toBe(99);
+
+      // A pending note proposal on this campaign's reply — exactly
+      // what the server saves — with no body, so no note document
+      // session is needed to apply it.
+      const conversationId = await createConversation({ campaignId });
+      const replyId = await addAssistantMessage({
+        conversationId,
+        role: "assistant",
+        content: "Proposed 1 change",
+      });
+      const { data: inserted, error: insertError } = await getSupabaseClient()
+        .from(ASSISTANT_PROPOSALS_TABLE)
+        .insert({
+          message_id: replyId,
+          kind: "note",
+          proposal: { kind: "note", name: "Lantern plan" },
+          state: "pending",
+        })
+        .select("*")
+        .single();
+      expect(insertError).toBeNull();
+
+      await applyAssistantProposal({
+        campaignId,
+        proposal: proposalRowToDocument(
+          inserted as AssistantProposalRow
+        ),
+      });
+
+      // The new note appends one past this campaign's highest order
+      // (5 -> 6), not the foreign campaign's (99 -> 100), and the
+      // foreign campaign gained no note.
+      const { data: added, error: addedError } = await getSupabaseClient()
+        .from(CAMPAIGN_NOTES_TABLE)
+        .select("sort_order,title")
+        .eq("campaign_id", campaignId)
+        .eq("title", "Lantern plan");
+      expect(addedError).toBeNull();
+      expect(added ?? []).toEqual([
+        { sort_order: 6, title: "Lantern plan" },
+      ]);
+      expect(await noteOrdersFor(foreignCampaignId)).toEqual(
+        foreignOrdersBefore
+      );
       await signOut();
     }
   );

@@ -1458,6 +1458,67 @@ describe("GMAssistant streaming", () => {
     expect(view.textContent).toMatch(/ref: [A-Z0-9]{6}/);
   });
 
+  it("settles the card as Applied, with no problem, when Apply finds it already applied (#980)", async () => {
+    const { streamAssistantChat } = await import(
+      "api-calls/assistant/gmAssistantClient"
+    );
+    const { applyAssistantProposal } = await import(
+      "api-calls/assistant/assistantProposals"
+    );
+    vi.mocked(streamAssistantChat).mockImplementation(
+      ({ onChunk, onEvent }) => {
+        onChunk("Here is an NPC.");
+        onEvent?.({
+          type: "proposal",
+          proposalId: "p-1",
+          messageId: "m-a",
+          kind: "npc",
+          state: "pending",
+          proposal: {
+            kind: "npc",
+            name: "Mara Fenwick",
+            voice: "Low and unhurried.",
+          },
+        });
+        return Promise.resolve({ text: "Here is an NPC.", aborted: false });
+      }
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // Another tab applied it first: the apply refuses as already
+    // applied (the mock's predicate reads that wording, as the real
+    // proposalAlreadyApplied does), and the card must settle on the
+    // applied state rather than showing a problem.
+    vi.mocked(applyAssistantProposal).mockRejectedValue(
+      new Error("This proposal has already been applied.")
+    );
+    const view = await renderAndOpen();
+    typeMessage(view, "Make an NPC");
+    act(() => {
+      buttonByLabel(view, "Send to assistant").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    act(() => {
+      buttonByLabel(view, "Apply proposal").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(view.textContent).toContain("Applied");
+    expect(view.textContent).not.toContain(
+      "The proposal could not be applied."
+    );
+    expect(view.textContent).not.toMatch(/ref: [A-Z0-9]{6}/);
+    expect(
+      Array.from(view.querySelectorAll("button")).find(
+        (entry) => entry.getAttribute("aria-label") === "Apply proposal"
+      )
+    ).toBeUndefined();
+  });
+
   it("shows fixed text plus a reference, never the failure's own wording, when sending a draft fails", async () => {
     const { streamAssistantChat } = await import(
       "api-calls/assistant/gmAssistantClient"
