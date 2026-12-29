@@ -104,7 +104,7 @@ test.describe("legacy /playsets addresses forward to /adventures", () => {
       new RegExp(`/adventures/${playsetId}/builder\\?conversation=abc#builder$`)
     );
     await expect(
-      page.getByText("Only this playset's creator can open its builder.")
+      page.getByText("Only this adventure's creator can open its builder.")
     ).toBeVisible();
   });
 });
