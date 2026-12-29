@@ -32,9 +32,11 @@ const pathCollection = {
   _id: "asset_collection:invented/path",
   name: "Path Assets",
   type: "asset_collection",
+  // Real Datasworn packages key contents by short id, not by the
+  // asset's full _id (the change module's fixtures do the same).
   contents: {
-    [supernaturalAsset._id]: supernaturalAsset,
-    [plainAsset._id]: plainAsset,
+    seer: supernaturalAsset,
+    woodcutter: plainAsset,
   },
 } as unknown as Datasworn.AssetCollection;
 
@@ -171,12 +173,8 @@ describe("filtered asset selector (#374)", () => {
     // The selector's own map answers by exact id: the hidden asset is
     // absent under its expected id, and the shown asset resolves to
     // itself under its own.
-    expect(
-      filtered[pathCollection._id].contents?.[supernaturalAsset._id],
-    ).toBeUndefined();
-    expect(filtered[pathCollection._id].contents?.[plainAsset._id]).toBe(
-      plainAsset,
-    );
+    expect(filtered[pathCollection._id].contents?.seer).toBeUndefined();
+    expect(filtered[pathCollection._id].contents?.woodcutter).toBe(plainAsset);
     expect(listedAssetIds(filtered)).not.toContain(supernaturalAsset._id);
     // Id lookups stay unfiltered (#374): a character who already holds
     // the asset keeps it on their sheet.
@@ -234,6 +232,37 @@ describe("filtered asset selector (#374)", () => {
       withExpansion,
     );
     expect(listedAssetIds(filteredWith)).toEqual([plainAsset._id]);
+  });
+
+  it("skips retired assets beside the hidden ones, and changes nothing with none retired (#772)", () => {
+    const retired = [plainAsset._id];
+
+    // Retired alone (no campaign filter) is still skipped.
+    expect(
+      listedAssetIds(
+        selectFilteredAssetCollectionMap(assetCollectionMap, undefined, undefined, retired),
+      ),
+    ).toEqual([supernaturalAsset._id]);
+
+    // Beside a rule line hiding the supernatural asset, both are out.
+    expect(
+      listedAssetIds(
+        selectFilteredAssetCollectionMap(
+          assetCollectionMap,
+          { lines: ["!asset:** [_core.supernatural=true]"] },
+          undefined,
+          retired,
+        ),
+      ),
+    ).toEqual([]);
+
+    // With no retired ids the map is returned as-is, as before.
+    expect(
+      selectFilteredAssetCollectionMap(assetCollectionMap, undefined, undefined, []),
+    ).toBe(assetCollectionMap);
+    expect(
+      selectFilteredAssetCollectionMap(assetCollectionMap, undefined, undefined),
+    ).toBe(assetCollectionMap);
   });
 
   it("changes nothing for an empty or missing filter", () => {
