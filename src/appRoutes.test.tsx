@@ -125,6 +125,7 @@ describe("the app route table (#729)", () => {
     const { view, router } = await renderAt("/playsets");
 
     expect(router.state.location.pathname).toBe("/adventures");
+    expect(router.state.historyAction).toBe("REPLACE");
     expect(view.textContent).toContain("adventures-page");
   });
 
@@ -136,6 +137,7 @@ describe("the app route table (#729)", () => {
     expect(router.state.location.pathname).toBe("/adventures/abc-123");
     expect(router.state.location.search).toBe("?conversation=xyz");
     expect(router.state.location.hash).toBe("#section-1");
+    expect(router.state.historyAction).toBe("REPLACE");
     expect(view.textContent).toContain("adventure-page");
   });
 
@@ -147,6 +149,7 @@ describe("the app route table (#729)", () => {
     expect(router.state.location.pathname).toBe("/adventures/abc-123/builder");
     expect(router.state.location.search).toBe("?conversation=abc");
     expect(router.state.location.hash).toBe("#section-2");
+    expect(router.state.historyAction).toBe("REPLACE");
     expect(view.textContent).toContain("adventure-builder-page");
   });
 
