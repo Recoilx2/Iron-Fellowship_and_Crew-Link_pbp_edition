@@ -22,7 +22,11 @@ export async function copyRulesetKeepingName(
   ).toHaveValue(`Copy of ${rulesetName}`);
   await dialog.getByRole("button", { name: "Copy", exact: true }).click();
   await expect(page).toHaveURL(/\/rulesets\/[0-9a-f-]{36}$/);
-  await page.getByRole("link", { name: "Rulesets", exact: true }).click();
+  // The page's own back link, not the rail's Rulesets item (#750).
+  await page
+    .locator("#main-content")
+    .getByRole("link", { name: "Rulesets", exact: true })
+    .click();
   await expect(page).toHaveURL(/\/rulesets$/);
 }
 
