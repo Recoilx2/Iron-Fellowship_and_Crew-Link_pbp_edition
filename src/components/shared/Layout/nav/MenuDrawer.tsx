@@ -13,9 +13,8 @@ import { useLocation } from "react-router-dom";
 import { LinkComponent } from "components/shared/LinkComponent";
 import { useAppName } from "hooks/useAppName";
 import { useActiveNavRoute } from "hooks/useActiveNavRoute";
-import { AUTH_STATE } from "stores/auth/auth.slice.type";
 import { useStore } from "stores/store";
-import { MAIN_MENU_ITEMS } from "./mainMenuItems";
+import { visibleMainMenuItems } from "./mainMenuItems";
 
 export interface MenuDrawerProps {
   open: boolean;
@@ -42,9 +41,7 @@ export function MenuDrawer(props: MenuDrawerProps) {
   const { pathname } = useLocation();
   const title = useAppName();
 
-  const items = MAIN_MENU_ITEMS.filter((item) =>
-    authStatus === AUTH_STATE.AUTHENTICATED ? item.signedIn : !item.signedIn
-  );
+  const items = visibleMainMenuItems(authStatus);
 
   return (
     <Drawer

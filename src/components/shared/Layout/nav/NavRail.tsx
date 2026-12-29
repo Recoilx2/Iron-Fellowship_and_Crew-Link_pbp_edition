@@ -2,26 +2,24 @@ import { Box, ButtonBase, Slide, Stack } from "@mui/material";
 import { LinkComponent } from "components/shared/LinkComponent";
 import { useAppName } from "hooks/useAppName";
 import { NavItem } from "./NavItem";
-import { BASE_ROUTES, basePaths } from "routes";
-
-import CharacterIcon from "@mui/icons-material/Person";
-import CampaignIcon from "@mui/icons-material/Groups";
-import WorldIcon from "@mui/icons-material/Public";
-import HomebrewIcon from "@mui/icons-material/Brush";
-import RulesIcon from "@mui/icons-material/MenuBook";
+import { visibleMainMenuItems } from "./mainMenuItems";
 import { NAV_ROUTES, useActiveNavRoute } from "hooks/useActiveNavRoute";
 import { SettingsMenu } from "./SettingsMenu";
 import { useStore } from "stores/store";
-import { AUTH_STATE } from "stores/auth/auth.slice.type";
 
-import SignUpIcon from "@mui/icons-material/PersonAdd";
-import LoginIcon from "@mui/icons-material/AccountCircle";
 import { useState } from "react";
 import { NavRailFlyouts } from "./NavRailFlyouts";
 import { AppsMenu } from "./AppsMenu";
 import { useThemeValue } from "providers/ThemeProvider/useThemeValue";
 
 export const NAV_RAIL_WIDTH = 80;
+
+/** The sections whose rail item opens a flyout on hover. */
+const FLYOUT_ROUTES: NAV_ROUTES[] = [
+  NAV_ROUTES.CHARACTER,
+  NAV_ROUTES.CAMPAIGN,
+  NAV_ROUTES.WORLD,
+];
 
 export function NavRail() {
   const iconPath = useThemeValue("iconPath") as string;
@@ -33,6 +31,11 @@ export function NavRail() {
 
   const [selectedMenu, setSelectedMenu] = useState<NAV_ROUTES>();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+  // The rail reads the shared main-menu list, the same one the phone
+  // drawer reads, so the two menus always agree. Items with a flyout
+  // open it on hover; the others just close it.
+  const items = visibleMainMenuItems(authStatus);
 
   return (
     <Box
@@ -87,70 +90,25 @@ export function NavRail() {
         }}
       ></Box> */}
           <Stack spacing={1.5} component={"nav"} mt={5}>
-            {authStatus === AUTH_STATE.AUTHENTICATED ? (
-              <>
+            {items.map((item) => {
+              const hasFlyout = FLYOUT_ROUTES.includes(item.route);
+              return (
                 <NavItem
-                  href={basePaths[BASE_ROUTES.CHARACTER]}
-                  label={"Characters"}
-                  icon={<CharacterIcon />}
-                  active={activeRoute === NAV_ROUTES.CHARACTER}
-                  onMouseEnter={() => setSelectedMenu(NAV_ROUTES.CHARACTER)}
-                  onHover={() => setIsMenuOpen(true)}
-                  onClick={() => setIsMenuOpen(false)}
+                  key={item.href}
+                  href={item.href}
+                  label={item.label}
+                  icon={item.icon}
+                  active={activeRoute === item.route}
+                  onMouseEnter={() =>
+                    hasFlyout
+                      ? setSelectedMenu(item.route)
+                      : setIsMenuOpen(false)
+                  }
+                  onHover={hasFlyout ? () => setIsMenuOpen(true) : undefined}
+                  onClick={hasFlyout ? () => setIsMenuOpen(false) : undefined}
                 />
-                <NavItem
-                  href={basePaths[BASE_ROUTES.CAMPAIGN]}
-                  label={"Campaigns"}
-                  icon={<CampaignIcon />}
-                  active={activeRoute === NAV_ROUTES.CAMPAIGN}
-                  onMouseEnter={() => setSelectedMenu(NAV_ROUTES.CAMPAIGN)}
-                  onHover={() => setIsMenuOpen(true)}
-                  onClick={() => setIsMenuOpen(false)}
-                />
-                <NavItem
-                  href={basePaths[BASE_ROUTES.WORLD]}
-                  label={"Worlds"}
-                  icon={<WorldIcon />}
-                  active={activeRoute === NAV_ROUTES.WORLD}
-                  onMouseEnter={() => setSelectedMenu(NAV_ROUTES.WORLD)}
-                  onHover={() => setIsMenuOpen(true)}
-                  onClick={() => setIsMenuOpen(false)}
-                />
-                <NavItem
-                  href={basePaths[BASE_ROUTES.HOMEBREW]}
-                  label={"Homebrew"}
-                  icon={<HomebrewIcon />}
-                  active={activeRoute === NAV_ROUTES.HOMEBREW}
-                  onMouseEnter={() => setSelectedMenu(NAV_ROUTES.HOMEBREW)}
-                  onHover={() => setIsMenuOpen(true)}
-                  onClick={() => setIsMenuOpen(false)}
-                />
-                <NavItem
-                  href={basePaths[BASE_ROUTES.RULES]}
-                  label={"Rules"}
-                  icon={<RulesIcon />}
-                  active={activeRoute === NAV_ROUTES.RULES}
-                  onMouseEnter={() => setIsMenuOpen(false)}
-                />
-              </>
-            ) : (
-              <>
-                <NavItem
-                  href={basePaths[BASE_ROUTES.LOGIN]}
-                  label={"Log In"}
-                  icon={<LoginIcon />}
-                  active={activeRoute === NAV_ROUTES.LOGIN}
-                  onMouseEnter={() => setIsMenuOpen(false)}
-                />
-                <NavItem
-                  href={basePaths[BASE_ROUTES.SIGNUP]}
-                  label={"Sign Up"}
-                  icon={<SignUpIcon />}
-                  active={activeRoute === NAV_ROUTES.SIGNUP}
-                  onMouseEnter={() => setIsMenuOpen(false)}
-                />
-              </>
-            )}
+              );
+            })}
           </Stack>
         </Box>
         <Box
