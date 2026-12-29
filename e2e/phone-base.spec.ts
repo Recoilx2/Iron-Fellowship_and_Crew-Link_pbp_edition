@@ -262,15 +262,29 @@ test.describe("the shared layout check", () => {
     const go = await mainAction(
       page,
       `${clean}
-       <div style="position:relative;height:760px">
-         <div style="position:absolute;top:600px;height:100px;overflow-y:auto">
+       <div style="position:relative;height:300px">
+         <div style="position:absolute;top:200px;height:100px;overflow-y:auto">
            <div style="height:85px"></div>
            <h2 id="straddle" style="margin:0">Abilities</h2>
          </div>
-         <button id="bar" style="position:absolute;top:700px;left:0;min-height:44px;min-width:44px">Cancel</button>
+         <button id="bar" style="position:absolute;top:300px;left:0;min-height:44px;min-width:44px">Cancel</button>
        </div>`
     );
     await layoutCheck(page, go);
+
+    // A heading visibly overlapping a control inside the same scroll
+    // box still fails: only the clipped-off part is discounted.
+    const overlapped = await mainAction(
+      page,
+      `${clean}
+       <div style="position:relative;height:200px;overflow-y:auto">
+         <h2 id="inside" style="position:absolute;top:0;left:0;margin:0">Abilities</h2>
+         <button id="over" style="position:absolute;top:4px;left:0;min-height:44px;min-width:44px">Cancel</button>
+       </div>`
+    );
+    await expect(layoutCheck(page, overlapped)).rejects.toThrow(
+      /text <h2#inside> "Abilities" overlaps <button#over>/
+    );
   });
 
   test("fails a main action that is not in view on load", async ({ page }) => {

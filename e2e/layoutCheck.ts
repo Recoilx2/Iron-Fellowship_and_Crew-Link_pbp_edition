@@ -282,31 +282,55 @@ export async function layoutCheck(
         let bottom = Math.min(rect.bottom, window.innerHeight);
         let left = Math.max(rect.left, 0);
         let right = Math.min(rect.right, window.innerWidth);
+        // An absolutely positioned element is clipped only by its
+        // containing block (the nearest positioned ancestor), and a
+        // fixed one only by the viewport: ancestors beyond that do
+        // not clip it, however they overflow.
+        const position = getComputedStyle(el).position;
         for (
           let node: Element | null = el.parentElement;
           node;
           node = node.parentElement
         ) {
+          if (position === "fixed") {
+            break;
+          }
           const style = getComputedStyle(node);
-          const clipsY = /hidden|scroll|auto|clip/.test(style.overflowY);
-          const clipsX = /hidden|scroll|auto|clip/.test(style.overflowX);
-          if (!clipsX && !clipsY) {
+          const isContainingBlock = style.position !== "static";
+          if (position === "absolute" && !isContainingBlock) {
             continue;
           }
-          const box = node.getBoundingClientRect();
-          if (clipsY) {
-            top = Math.max(top, box.top);
-            bottom = Math.min(bottom, box.bottom);
+          const clipsY = /hidden|scroll|auto|clip/.test(style.overflowY);
+          const clipsX = /hidden|scroll|auto|clip/.test(style.overflowX);
+          if (clipsX || clipsY) {
+            const box = node.getBoundingClientRect();
+            if (clipsY) {
+              top = Math.max(top, box.top);
+              bottom = Math.min(bottom, box.bottom);
+            }
+            if (clipsX) {
+              left = Math.max(left, box.left);
+              right = Math.min(right, box.right);
+            }
           }
-          if (clipsX) {
-            left = Math.max(left, box.left);
-            right = Math.min(right, box.right);
+          if (position === "absolute" && isContainingBlock) {
+            break;
           }
         }
         return { top, bottom, left, right };
       };
-      for (const el of texts) {
+      const clippedCache = new Map<Element, ReturnType<typeof clippedRect>>();
+      const paintedRect = (el: Element) => {
+        const cached = clippedCache.get(el);
+        if (cached) {
+          return cached;
+        }
         const rect = clippedRect(el);
+        clippedCache.set(el, rect);
+        return rect;
+      };
+      for (const el of texts) {
+        const rect = paintedRect(el);
         const own = el instanceof HTMLLabelElement ? el.control : null;
         for (const other of neighbours) {
           if (
@@ -321,7 +345,7 @@ export async function layoutCheck(
           if (isInFixedBar(other) && !isInFixedBar(el)) {
             continue;
           }
-          const otherRect = clippedRect(other);
+          const otherRect = paintedRect(other);
           const overlapX =
             Math.min(rect.right, otherRect.right) -
             Math.max(rect.left, otherRect.left);
