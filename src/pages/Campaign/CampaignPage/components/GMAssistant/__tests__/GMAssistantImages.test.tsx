@@ -549,6 +549,92 @@ describe("GM assistant panel images", () => {
     expect(vi.mocked(removeAssistantImage)).not.toHaveBeenCalled();
   });
 
+  it("keeps a picture dropped while a reply streams whose name matches an earlier saved picture (#1248)", async () => {
+    // The GM sends a picture named a.png; while that reply still
+    // streams, they drop a different picture also named a.png for the
+    // next message. Uploads replace by name, so both store to the same
+    // path. When the message list refreshes (the streaming reply's
+    // user message is saved), the new picture must stay in the
+    // composer: ownership belongs to the batch handed over for the
+    // in-flight send, not to every pending picture whose path matches
+    // any saved message.
+    let release: (result: { text: string; aborted: boolean }) => void =
+      () => {};
+    vi.mocked(streamAssistantChat).mockImplementation(
+      ({ onChunk }) =>
+        new Promise<{ text: string; aborted: boolean }>((resolve) => {
+          release = resolve;
+          onChunk("Looking…");
+        })
+    );
+    const view = await render();
+
+    dropFiles(view, [imageFile("a.png")]);
+    await flush();
+    typeMessage(view, "What is this?");
+    act(() => {
+      buttonByLabel(view, "Send to assistant")?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    // The server saves the user message with its picture while the
+    // reply streams.
+    const savedUserMessage: AssistantMessageWithId = {
+      id: "m-user-1",
+      conversationId: "conversation-1",
+      role: "user",
+      content: "What is this?",
+      stoppedPartway: false,
+      proposalState: null,
+      appliedVersionId: null,
+      imagePaths: ["gm-1/conversation-1/a.png"],
+      createdAt: "2026-12-28T00:00:00Z",
+    };
+    act(() => {
+      messagesHandler?.onMessages([savedUserMessage]);
+    });
+    await flush();
+
+    // While the reply is still streaming, a different a.png is dropped
+    // for the next message.
+    dropFiles(view, [imageFile("a.png")]);
+    await flush();
+    expect(view.querySelector('img[alt="a.png"]')).not.toBeNull();
+
+    // The message list refreshes again (the saved reply lands beside
+    // the first user message).
+    act(() => {
+      messagesHandler?.onMessages([
+        savedUserMessage,
+        {
+          id: "m-assistant-1",
+          conversationId: "conversation-1",
+          role: "assistant",
+          content: "Looking…",
+          stoppedPartway: false,
+          proposalState: null,
+          appliedVersionId: null,
+          imagePaths: [],
+          createdAt: "2026-12-28T00:01:00Z",
+        },
+      ]);
+    });
+    await flush();
+
+    // The newly dropped picture stays in the composer, and refreshing
+    // the list removed nothing from storage.
+    expect(view.querySelector('img[alt="a.png"]')).not.toBeNull();
+    expect(vi.mocked(removeAssistantImage)).not.toHaveBeenCalled();
+
+    await act(async () => {
+      release({ text: "Looking…", aborted: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await flush();
+  });
+
   it("removes a picture that was attached but never sent when the panel closes (#1231)", async () => {
     const view = await render();
 
