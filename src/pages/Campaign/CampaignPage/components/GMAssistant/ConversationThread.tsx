@@ -30,7 +30,7 @@ import { listenToConversations } from "api-calls/assistant/listenToConversations
 import { listenToMessages } from "api-calls/assistant/listenToMessages";
 import { createConversation } from "api-calls/assistant/createConversation";
 import { deleteConversation } from "api-calls/assistant/deleteConversation";
-import { toAssistantFailure } from "./assistantFailure";
+import { toAssistantFailure, withReference } from "./assistantFailure";
 import { OutlineRevision } from "./OutlineRevision";
 import { saveProposalState } from "api-calls/assistant/saveProposalState";
 import { useOutlineDocument } from "./useOutlineDocument";
@@ -208,7 +208,12 @@ export function ConversationThread(props: {  campaignId: string;
       // previews go here, never their stored files.
       for (const image of pendingImagesRef.current) {
         URL.revokeObjectURL(image.previewUrl);
-        if (image.path) {
+        // An upload still in flight has no path yet: mark it cancelled
+        // (as removeImage does), so the file it lands on is removed when
+        // the upload finishes instead of being left orphaned (#1259).
+        if (image.uploading) {
+          cancelledImageKeys.current.add(image.key);
+        } else if (image.path) {
           removeAssistantImageFile(image.path).catch(() => {});
         }
       }
@@ -654,9 +659,14 @@ export function ConversationThread(props: {  campaignId: string;
       if (!channelId) {
         throw new Error("This draft names no channel to send to.");
       }
+      // Sent only while still pending (#1259): a Dismiss saved first in
+      // another tab refuses this save, and the composer is prefilled
+      // only after the save succeeds — the catch below shows the fixed
+      // failure text on the card instead.
       await saveAssistantProposalState({
         proposalId: proposal.id,
         state: "sent",
+        expectedState: "pending",
       });
       setOpenChannelId(channelId);
       setDraft(channelId, checked.proposal.text);
@@ -668,7 +678,10 @@ export function ConversationThread(props: {  campaignId: string;
         (current) =>
           new Map(current).set(
             proposal.id,
-            `${DRAFT_TO_COMPOSER_FAILED_MESSAGE} (ref: ${shownReference(error)})`
+            withReference(
+              DRAFT_TO_COMPOSER_FAILED_MESSAGE,
+              shownReference(error)
+            )
           )
       );
     } finally {
@@ -716,7 +729,10 @@ export function ConversationThread(props: {  campaignId: string;
           (current) =>
             new Map(current).set(
               proposal.id,
-              `${AUTO_APPLY_FAILED_MESSAGE} (ref: ${shownReference(error)})`
+              withReference(
+                AUTO_APPLY_FAILED_MESSAGE,
+                shownReference(error)
+              )
             )
         );
       }
