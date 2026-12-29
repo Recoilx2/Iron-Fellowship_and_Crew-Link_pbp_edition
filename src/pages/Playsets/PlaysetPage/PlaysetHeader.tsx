@@ -18,6 +18,7 @@ import { PageHeader } from "components/shared/Layout/PageHeader";
 import { FormFrame } from "components/shared/FormFrame";
 import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
 import { basePaths, BASE_ROUTES } from "routes";
+import { constructCampaignNewPath } from "pages/Campaign/routes";
 import { constructPlaysetBuilderPath } from "../routes";
 
 export interface PlaysetHeaderProps {
@@ -27,9 +28,9 @@ export interface PlaysetHeaderProps {
   onDelete: () => void;
   /** Saves the name and description edited through the pencil (#734). */
   onSaveDetails: (fields: { name: string; description: string }) => void;
-  /** Opens the create-campaign form for this playset (#391); set for
-   * any signed-in user, creator or not. */
-  onStartCampaign?: () => void;
+  /** Shows Start campaign, opening the New campaign steps for this
+   * adventure (#746); set for any signed-in user, creator or not. */
+  canStartCampaign?: boolean;
   /** Opens the export dialog for this playset (#385); shown to the
    * creator only, like the other creator actions. */
   onExport?: () => void;
@@ -52,7 +53,7 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
     deleting,
     onDelete,
     onSaveDetails,
-    onStartCampaign,
+    canStartCampaign,
     onExport,
   } = props;
 
@@ -79,7 +80,7 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
     setEditOpen(false);
   };
 
-  const hasActions = Boolean(onStartCampaign || isCreator);
+  const hasActions = Boolean(canStartCampaign || isCreator);
 
   return (
     <>
@@ -157,11 +158,12 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
                 width: { xs: "100%", sm: "auto" },
               }}
             >
-              {onStartCampaign && (
+              {canStartCampaign && (
                 <Button
+                  component={Link}
+                  to={constructCampaignNewPath({ adventure: playset.id })}
                   variant={"contained"}
                   aria-label={"Start campaign"}
-                  onClick={onStartCampaign}
                   sx={{
                     flexGrow: { xs: 1, sm: 0 },
                     flexBasis: { xs: "100%", sm: "auto" },

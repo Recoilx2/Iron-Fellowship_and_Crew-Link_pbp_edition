@@ -9,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { startCampaignFromPlaysetThroughSteps } from "./playsetStartSteps";
 
 /**
  * Starting a campaign from a playset copies its content filter onto
@@ -113,27 +114,11 @@ test.describe("starting from a filtered playset", () => {
     await expect(
       page.getByRole("heading", { name: playsetName, exact: true }),
     ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Start campaign" })
-      .click();
-    const startDialog = page.getByRole("dialog");
-    await expect(startDialog).toBeVisible();
-    await startDialog
-      .getByLabel("Campaign Name", { exact: true })
-      .fill(campaignName);
-    await startDialog.getByLabel("Ruleset").click();
-    await page
-      .getByRole("option", { name: "Starforged", exact: true })
-      .click();
-    await startDialog
-      .getByRole("button", { name: "Create", exact: true })
-      .click();
-    await expect(page).toHaveURL(/\/campaigns\/[^/]+/);
-    await expect(
-      page.getByRole("heading", { name: campaignName, exact: true }),
-    ).toBeVisible();
-    campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
-    expect(campaignId).not.toBe("");
+    campaignId = await startCampaignFromPlaysetThroughSteps(page, {
+      campaignName,
+      playsetName,
+      ruleset: "Starforged",
+    });
 
     // The playset's preset was copied onto the new campaign's
     // content filter (#488).
