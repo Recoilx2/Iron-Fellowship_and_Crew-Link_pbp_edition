@@ -2,38 +2,52 @@ import {
   Alert,
   Box,
   Button,
+  Chip,
   Link,
+  Paper,
   Stack,
-  TextField,
   Typography,
 } from "@mui/material";
+import ExploreIcon from "@mui/icons-material/Explore";
 import { useRef, useState } from "react";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink, useNavigate } from "react-router-dom";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
 import { PageHeader } from "components/shared/Layout/PageHeader";
 import { PageLoadingBar } from "components/shared/PageLoadingBar";
+import { DropTarget } from "components/shared/DropTarget";
 import { createPlayset } from "api-calls/playsets/createPlayset";
-import { importPlaysetZip } from "api-calls/playsets/importPlayset";
+import {
+  MAX_PLAYSET_ZIP_SIZE,
+  PLAYSET_ZIP_ACCEPT,
+  importPlaysetZip,
+} from "api-calls/playsets/importPlayset";
 import { listPlaysets } from "api-calls/playsets/listPlaysets";
 import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
 import { constructPlaysetPath } from "pages/Playsets/routes";
 import { useLoadCreatorDocuments, useLoadList } from "hooks/useLoadList";
 import { useStore } from "stores/store";
+import { shownReference } from "functions/errorReference";
+import { NewAdventureDialog } from "./NewAdventureDialog";
 
 /**
- * Every playset on the server (#389): its name, its description and who
- * created it -- "creator removed" when their account is gone, "creator
- * unknown" once their profile has been read and holds no name, and no
- * label while that read is still in flight. Any signed-in user creates
- * a playset from a name; the new playset is its creator's. Each name
- * opens that playset's own page (#362). Any signed-in user also
- * imports a playset export zip (#386) as a new playset of their own;
- * a refused file names its problem here and creates nothing.
+ * Every adventure on the server (#389, #733): its name, its
+ * description and who created it -- "creator removed" when their
+ * account is gone, "creator unknown" once their profile has been
+ * read and holds no name, and no chip while that read is still in
+ * flight. Any signed-in user creates an adventure from a name in
+ * the New adventure dialog; the new adventure is its creator's and
+ * its page opens. Each name opens that adventure's own page (#362).
+ * Any signed-in user also imports an adventure export zip (#386) as
+ * a new adventure of their own, picked or dropped on Import
+ * adventure through the shared drop target with the picker's own
+ * type and size checks; a refused file names its problem here and
+ * creates nothing.
  */
 export function PlaysetsPage() {
   const uid = useStore((store) => store.auth.uid);
   const userMap = useStore((store) => store.users.userMap);
+  const navigate = useNavigate();
 
   const {
     items: playsets,
@@ -42,8 +56,8 @@ export function PlaysetsPage() {
   } = useLoadList(listPlaysets, "PlaysetsPage");
   useLoadCreatorDocuments(playsets);
 
-  const [name, setName] = useState("");
-  const [creating, setCreating] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
+  const [dialogFailure, setDialogFailure] = useState<string | undefined>();
   const [importing, setImporting] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -60,28 +74,38 @@ export function PlaysetsPage() {
     return creatorName ? `by ${creatorName}` : "creator unknown";
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = name.trim();
-    if (!trimmed || creating) {
-      return;
-    }
-    setCreating(true);
+  const openNewAdventure = () => {
+    setFileError(null);
+    setDialogFailure(undefined);
+    setNewOpen(true);
+  };
+
+  /**
+   * Creates the adventure under the chosen name and opens its page.
+   * A failure sets `dialogFailure` (generic, with its "ref:" code)
+   * and rethrows so the dialog stays open to retry.
+   */
+  const handleCreate = async (name: string) => {
+    setDialogFailure(undefined);
     try {
-      await createPlayset({ name: trimmed });
-      setName("");
-      await loadPlaysets();
-    } catch {
-      // createPlayset already showed the generic failure message.
-    } finally {
-      setCreating(false);
+      if (!uid) {
+        throw new Error("Creating an adventure needs a signed-in user.");
+      }
+      const created = await createPlayset({ name });
+      setNewOpen(false);
+      navigate(constructPlaysetPath(created.id));
+    } catch (e) {
+      setDialogFailure(
+        `Failed to create adventure. (ref: ${shownReference(e)})`
+      );
+      throw e;
     }
   };
 
   const handleImportFile = async (file: File) => {
     setFileError(null);
     if (!uid) {
-      setFileError("Sign in to import a playset.");
+      setFileError("Sign in to import an adventure.");
       return;
     }
     setImporting(true);
@@ -90,11 +114,21 @@ export function PlaysetsPage() {
       await loadPlaysets();
     } catch (e) {
       setFileError(
-        e instanceof Error ? e.message : "This playset could not be imported."
+        e instanceof Error
+          ? e.message
+          : "This adventure could not be imported."
       );
     } finally {
       setImporting(false);
     }
+  };
+
+  // A dropped file goes down the same path a picked one does.
+  const handleDroppedFile = (file: File) => {
+    if (importing) {
+      return;
+    }
+    void handleImportFile(file);
   };
 
   if (playsets === null) {
@@ -103,55 +137,93 @@ export function PlaysetsPage() {
 
   return (
     <>
-      <Head title={"Playsets"} />
-      <PageHeader label={"Playsets"} />
-      <PageContent isPaper>
+      <Head title={"Adventures"} />
+      <PageHeader>
+        <Box
+          sx={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: 2,
+            width: "100%",
+          }}
+        >
+          <Box sx={{ minWidth: 0 }}>
+            <Typography
+              variant={"h4"}
+              component={"h1"}
+              fontFamily={(theme) => theme.fontFamilyTitle}
+            >
+              Adventures
+            </Typography>
+            <Typography
+              variant={"h6"}
+              component={"p"}
+              fontFamily={(theme) => theme.fontFamilyTitle}
+            >
+              An adventure holds the people, places, lore and tables a
+              campaign starts from.
+            </Typography>
+          </Box>
+          <Box
+            sx={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "flex-start",
+              gap: 1,
+              width: { xs: "100%", sm: "auto" },
+            }}
+          >
+            <Button
+              variant={"contained"}
+              disabled={!uid}
+              onClick={openNewAdventure}
+            >
+              New adventure
+            </Button>
+            <DropTarget
+              accept={PLAYSET_ZIP_ACCEPT}
+              maxSizeBytes={MAX_PLAYSET_ZIP_SIZE}
+              maxSizeLabel={`${MAX_PLAYSET_ZIP_SIZE / (1024 * 1024)} MB`}
+              acceptDescription={"an adventure zip"}
+              subjectNoun={"adventure zip"}
+              onFile={handleDroppedFile}
+              onActivate={() => {
+                if (!importing) {
+                  fileInputRef.current?.click();
+                }
+              }}
+              label={"Import an adventure zip"}
+            >
+              <Button
+                variant={"outlined"}
+                aria-label={"Import adventure"}
+                disabled={!uid || importing}
+              >
+                Import adventure
+              </Button>
+            </DropTarget>
+          </Box>
+        </Box>
+      </PageHeader>
+      <PageContent isPaper setup>
         {loadFailed && (
           <Alert severity={"error"} sx={{ mb: 2 }}>
-            Error loading playsets.
+            Error loading adventures.
           </Alert>
         )}
-        <Box
-          component={"form"}
-          onSubmit={handleCreate}
-          sx={{ display: "flex", gap: 2, mb: 2, flexWrap: "wrap" }}
-        >
-          <TextField
-            label={"Playset name"}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            size={"small"}
-            sx={{ flexGrow: 1, minWidth: 200 }}
-          />
-          <Button
-            type={"submit"}
-            variant={"contained"}
-            disabled={!uid || creating || name.trim() === ""}
-          >
-            Create playset
-          </Button>
-        </Box>
         {fileError && (
           <Alert severity={"error"} sx={{ mb: 2 }}>
             {fileError}
           </Alert>
         )}
-        <Box sx={{ display: "flex", justifyContent: "flex-end", mb: 2 }}>
-          <Button
-            variant={"outlined"}
-            aria-label={"Import playset"}
-            disabled={!uid || importing}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            Import playset
-          </Button>
-        </Box>
         <input
           ref={fileInputRef}
           type={"file"}
-          accept={".zip,application/zip"}
+          accept={PLAYSET_ZIP_ACCEPT}
           hidden
-          aria-label={"Import playset file"}
+          aria-label={"Import adventure file"}
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
@@ -161,52 +233,112 @@ export function PlaysetsPage() {
           }}
         />
         {playsets.length === 0 && !loadFailed ? (
-          <Typography color={"text.secondary"} sx={{ pt: 2, px: { xs: 2, sm: 0 } }}>
-            No playsets found.
-          </Typography>
-        ) : playsets.length === 0 ? null : (
-          <Box component={"ul"} sx={{ listStyle: "none", m: 0, p: 0 }}>
-            {playsets.map((playset) => {
-              const label = creatorLabel(playset);
-              return (
-                <Box
-                  component={"li"}
-                  key={playset.id}
-                  sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    flexWrap: "wrap",
-                    gap: 2,
-                    py: 1.5,
-                    px: { xs: 2, sm: 0 },
-                  }}
-                >
-                  <Stack>
-                    <Typography variant={"subtitle1"} component={"h2"}>
-                      <Link
-                        component={RouterLink}
-                        to={constructPlaysetPath(playset.id)}
-                      >
-                        {playset.name}
-                      </Link>
-                    </Typography>
-                    {playset.description && (
-                      <Typography variant={"body2"} color={"text.secondary"}>
-                        {playset.description}
-                      </Typography>
-                    )}
-                    {label !== null && (
-                      <Typography variant={"body2"} color={"text.secondary"}>
-                        {label}
-                      </Typography>
-                    )}
-                  </Stack>
-                </Box>
-              );
-            })}
+          <Box
+            sx={{
+              border: "1px dashed",
+              borderColor: "divider",
+              borderRadius: 1,
+              px: 2,
+              py: 4,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 1.5,
+              textAlign: "center",
+            }}
+          >
+            <ExploreIcon
+              aria-hidden
+              color={"secondary"}
+              sx={{ fontSize: 40 }}
+            />
+            <Typography color={"text.secondary"}>
+              Your first adventure will hold the people, places, lore and
+              tables a campaign starts from.
+            </Typography>
+            <Button
+              variant={"contained"}
+              disabled={!uid}
+              onClick={openNewAdventure}
+            >
+              New adventure
+            </Button>
           </Box>
+        ) : playsets.length === 0 ? null : (
+          <Paper
+            variant={"outlined"}
+            component={"section"}
+            sx={{ bgcolor: "background.paper", overflow: "hidden" }}
+          >
+            <Box component={"ul"} sx={{ listStyle: "none", m: 0, p: 0 }}>
+              {playsets.map((playset) => {
+                const label = creatorLabel(playset);
+                return (
+                  <Box
+                    component={"li"}
+                    key={playset.id}
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 2,
+                      py: 1.5,
+                      px: 2,
+                    }}
+                  >
+                    <Stack sx={{ minWidth: 0, flexGrow: 1 }}>
+                      <Typography variant={"subtitle1"} component={"h2"}>
+                        <Link
+                          component={RouterLink}
+                          to={constructPlaysetPath(playset.id)}
+                          color={"inherit"}
+                          sx={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            textDecoration: "none",
+                            "&:hover": { textDecoration: "underline" },
+                            // A standalone link is a touch target on a
+                            // phone, so the shared layout check measures
+                            // it: size it here, the way the theme sizes
+                            // the MUI controls (e2e/layoutCheck.ts).
+                            minHeight: { xs: 44, sm: "auto" },
+                            minWidth: { xs: 44, sm: "auto" },
+                          }}
+                        >
+                          {playset.name}
+                        </Link>
+                      </Typography>
+                      {playset.description && (
+                        <Typography
+                          variant={"body2"}
+                          color={"text.secondary"}
+                          noWrap
+                        >
+                          {playset.description}
+                        </Typography>
+                      )}
+                    </Stack>
+                    {label !== null && (
+                      <Chip
+                        size={"small"}
+                        variant={"outlined"}
+                        label={label}
+                        sx={{ flexShrink: 0 }}
+                      />
+                    )}
+                  </Box>
+                );
+              })}
+            </Box>
+          </Paper>
         )}
+        <NewAdventureDialog
+          open={newOpen}
+          onCreate={handleCreate}
+          onClose={() => setNewOpen(false)}
+          failureText={dialogFailure}
+        />
       </PageContent>
     </>
   );

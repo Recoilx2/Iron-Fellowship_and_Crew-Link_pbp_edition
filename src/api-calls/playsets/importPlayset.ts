@@ -282,8 +282,11 @@ interface ParsedImage {
   bytes: Uint8Array;
 }
 
+/** The import picker's accept attribute, shared with the page's drop target. */
+export const PLAYSET_ZIP_ACCEPT = ".zip,application/zip";
+
 /** The most one playset export zip may weigh, checked before it is read. */
-const MAX_PLAYSET_ZIP_SIZE = 200 * 1024 * 1024;
+export const MAX_PLAYSET_ZIP_SIZE = 200 * 1024 * 1024;
 
 interface ParsedItemExtras {
   /** Whether either note side was present in the export. */
@@ -532,7 +535,9 @@ async function parsePlaysetZip(
       ? zipInput.size
       : (zipInput as ArrayBuffer | Uint8Array).byteLength;
   if (inputSize > MAX_PLAYSET_ZIP_SIZE) {
-    throw new Error("This playset zip is over the 200 MB limit.");
+    throw new Error(
+      `This playset zip is over the ${MAX_PLAYSET_ZIP_SIZE / (1024 * 1024)} MB limit.`
+    );
   }
   let zip: JSZip;
   try {
