@@ -624,7 +624,7 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).toContain("Locations");
     expect(view.textContent).toContain("Harbour Town");
-    expect(view.textContent).toContain("Not shared with players");
+    expect(view.textContent).toContain("Hidden from players");
     expect(view.textContent).toContain("A busy harbour");
     expect(view.textContent).toContain(
       "The tide floods the lower streets"
@@ -816,7 +816,7 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).toContain("Lore");
     expect(view.textContent).toContain("The Sunken Vault");
-    expect(view.textContent).toContain("Not shared with players");
+    expect(view.textContent).toContain("Hidden from players");
     expect(view.textContent).toContain("harbour");
     expect(view.textContent).toContain("old");
     // The notes arrive as saved Yjs bytes and show converted to Markdown.
@@ -907,7 +907,7 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).toContain("Random tables");
     expect(view.textContent).toContain("Weather");
-    expect(view.textContent).toContain("Not shared with players");
+    expect(view.textContent).toContain("Hidden from players");
     expect(view.textContent).toContain("1 - 3: Calm");
     expect(view.textContent).toContain("4 - 6: Storm");
 

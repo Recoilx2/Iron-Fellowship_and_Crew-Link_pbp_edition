@@ -17,11 +17,15 @@ import {
  * through the builder or import (later tickets) -- there is no
  * editing by hand.
  */
-export function PlaysetLore(props: { playsetId: string }) {
+export function PlaysetLore(props: {
+  playsetId: string;
+  onCountChange?: (count: number) => void;
+}) {
   return (
     <PlaysetItemSection<PlaysetLoreView>
       playsetId={props.playsetId}
       title={"Lore"}
+      onCountChange={props.onCountChange}
       loadingText={"Loading lore…"}
       failedText={"Lore could not be loaded."}
       emptyText={"No lore yet."}

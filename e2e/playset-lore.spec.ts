@@ -126,7 +126,7 @@ test.describe("playset lore", () => {
       page.getByRole("heading", { name: "Lore", exact: true })
     ).toBeVisible();
     await expect(page.getByText(loreName)).toBeVisible();
-    await expect(page.getByText("Not shared with players")).toBeVisible();
+    await expect(page.getByText("Hidden from players")).toBeVisible();
     await expect(page.getByText(tagText)).toBeVisible();
     await expect(page.getByText(noteText)).toBeVisible();
     await expect(page.locator("em", { hasText: "emphasis" })).toBeVisible();
