@@ -281,10 +281,11 @@ test.describe("the builder side panels", () => {
     await card.getByRole("button", { name: "Apply proposal" }).click();
     await expect(card).toContainText("Applied");
 
+    // The People row stayed expanded, so the new name shows in it
+    // as soon as the count moves.
     await expect(
       panel.getByRole("button", { name: "People (3)" })
     ).toBeVisible();
-    await panel.getByRole("button", { name: "People (3)" }).click();
     await expect(panel.getByText("Miri Tidewalker")).toBeVisible();
   });
 
