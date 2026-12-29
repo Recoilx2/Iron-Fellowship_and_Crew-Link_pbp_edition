@@ -67,6 +67,38 @@ function readType(raw: string | null): CampaignType {
     : CampaignType.Guided;
 }
 
+/** The created campaign for one set of choices, kept in session
+ *  storage (#731 review): the `campaign` address param only rides
+ *  the step-4 entry it replaced, so browser Back to step 3's older
+ *  entry and Next again would otherwise create a second campaign.
+ *  Keyed by the choices, a different set of choices is a different
+ *  campaign-to-be and finds nothing here. */
+const CREATED_CAMPAIGN_STORAGE_PREFIX = "new-campaign-created:";
+
+function readStoredCreatedCampaign(signature: string): string {
+  try {
+    return (
+      window.sessionStorage.getItem(
+        `${CREATED_CAMPAIGN_STORAGE_PREFIX}${signature}`
+      ) ?? ""
+    );
+  } catch {
+    return "";
+  }
+}
+
+function storeCreatedCampaign(signature: string, campaignId: string): void {
+  try {
+    window.sessionStorage.setItem(
+      `${CREATED_CAMPAIGN_STORAGE_PREFIX}${signature}`,
+      campaignId
+    );
+  } catch {
+    // Session storage unavailable: the address param still carries
+    // the created campaign for a reload of this entry.
+  }
+}
+
 /** One whole-card radio choice: the radio itself is the card, labelled
  *  with its title and one line saying what it means. */
 function ChoiceCard(props: {
@@ -149,9 +181,31 @@ export function NewCampaignPage() {
     );
 
   const name = searchParams.get("name") ?? "";
-  const setName = (value: string) => updateParams({ name: value || null });
   const type = readType(searchParams.get("type"));
-  const setType = (value: CampaignType) => updateParams({ type: value });
+
+  // The choices as the address carries them, and the campaign they
+  // already created (#731): from the `campaign` param on this entry,
+  // else from session storage for these exact choices — the earlier
+  // history entries browser Back lands on predate that param. Once a
+  // campaign exists for these choices they are locked: editing them
+  // would describe a campaign other than the one that was made.
+  const choiceSignature = `${name.trim()}|${type}|${
+    searchParams.get("ruleset") ?? ""
+  }|${searchParams.get("adventure") ?? ""}`;
+  const createdCampaignId =
+    searchParams.get("campaign") ??
+    readStoredCreatedCampaign(choiceSignature);
+
+  const setName = (value: string) => {
+    if (!createdCampaignId) {
+      updateParams({ name: value || null });
+    }
+  };
+  const setType = (value: CampaignType) => {
+    if (!createdCampaignId) {
+      updateParams({ type: value });
+    }
+  };
 
   const {
     entries: rulesets,
@@ -172,7 +226,11 @@ export function NewCampaignPage() {
     rulesetParam && (rulesets === null || rulesetInCatalogue)
       ? rulesetParam
       : cataloguePickedId;
-  const setRulesetId = (value: string) => updateParams({ ruleset: value });
+  const setRulesetId = (value: string) => {
+    if (!createdCampaignId) {
+      updateParams({ ruleset: value });
+    }
+  };
 
   const { items: adventures, loadFailed: adventuresLoadFailed } = useLoadList(
     listPlaysets,
@@ -189,8 +247,11 @@ export function NewCampaignPage() {
     adventureParam && (adventures === null || chosenAdventure)
       ? adventureParam
       : "";
-  const setAdventureId = (value: string) =>
-    updateParams({ adventure: value || null });
+  const setAdventureId = (value: string) => {
+    if (!createdCampaignId) {
+      updateParams({ adventure: value || null });
+    }
+  };
 
   // Step 4's creation (#731). The created campaign's id rides in the
   // address from the moment it exists, so the button becomes Open
@@ -200,7 +261,6 @@ export function NewCampaignPage() {
   // while the first call is still in flight.
   const createCampaign = useStore((store) => store.campaigns.createCampaign);
   const { success } = useSnackbar();
-  const createdCampaignId = searchParams.get("campaign") ?? "";
   const [creating, setCreating] = useState(false);
   const creatingRef = useRef(false);
   const [createFailureRef, setCreateFailureRef] = useState<string | null>(
@@ -210,7 +270,10 @@ export function NewCampaignPage() {
   // already in the address, so clearing the pending copy is what
   // turns the action row from the Retry piece over to Open.
   const { pendingCopy, copying, copyImages, retryCopy } =
-    usePlaysetImageCopyRetry(() => {});
+    usePlaysetImageCopyRetry(
+      () => {},
+      `new-campaign-pending:${choiceSignature}`
+    );
 
   const joinLink = createdCampaignId
     ? window.location.origin +
@@ -234,6 +297,7 @@ export function NewCampaignPage() {
         });
         // Record the campaign before copying its images, so even a
         // reload mid-copy never starts a second campaign.
+        storeCreatedCampaign(choiceSignature, started.campaignId);
         updateParams({ campaign: started.campaignId });
         await copyImages({
           campaignId: started.campaignId,
@@ -246,6 +310,7 @@ export function NewCampaignPage() {
           type,
           rulesetId
         );
+        storeCreatedCampaign(choiceSignature, campaignId);
         updateParams({ campaign: campaignId });
       }
     } catch (e) {
@@ -422,6 +487,7 @@ export function NewCampaignPage() {
             <Stack spacing={3}>
               <TextField
                 label={"Campaign name"}
+                disabled={!!createdCampaignId}
                 value={name}
                 onChange={(evt) => setName(evt.target.value)}
                 helperText={
@@ -463,6 +529,7 @@ export function NewCampaignPage() {
               <FormControl component={"fieldset"}>
                 <RadioGroup
                   value={rulesetId}
+                  disabled={!!createdCampaignId}
                   onChange={(evt) => setRulesetId(evt.target.value)}
                   aria-label={"Rules"}
                 >
@@ -506,6 +573,7 @@ export function NewCampaignPage() {
               <FormControl component={"fieldset"}>
                 <RadioGroup
                   value={adventureId}
+                  disabled={!!createdCampaignId}
                   onChange={(evt) => setAdventureId(evt.target.value)}
                   aria-label={"Adventure"}
                 >
@@ -624,8 +692,9 @@ export function NewCampaignPage() {
                   <Box
                     sx={{
                       display: "flex",
+                      flexDirection: { xs: "column", sm: "row" },
                       gap: 1,
-                      alignItems: "flex-start",
+                      alignItems: { xs: "stretch", sm: "flex-start" },
                     }}
                   >
                     <TextField
@@ -641,7 +710,7 @@ export function NewCampaignPage() {
                         minHeight: 44,
                         minWidth: 44,
                         flexShrink: 0,
-                        alignSelf: "stretch",
+                        alignSelf: { xs: "stretch", sm: "auto" },
                       }}
                     >
                       {"Copy"}

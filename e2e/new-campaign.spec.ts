@@ -230,6 +230,13 @@ test.describe("new campaign steps 1 to 3", () => {
       .context()
       .grantPermissions(["clipboard-write", "clipboard-read"]);
     await page.getByRole("button", { name: "Copy" }).click();
+    await expect
+      .poll(
+        async () =>
+          page.evaluate(() => navigator.clipboard.readText()),
+        { timeout: 10000 }
+      )
+      .toBe(joinValue);
 
     // A reload of step 4 finds the campaign already made: Open the
     // campaign and the same join link, and no second Create.
@@ -238,6 +245,19 @@ test.describe("new campaign steps 1 to 3", () => {
     await expect(
       page.getByRole("button", { name: "Create campaign" })
     ).toHaveCount(0);
+
+    // Browser Back lands on step 3's older entry (no campaign param
+    // there); Next from it must find the same campaign, not make
+    // another one.
+    await page.goBack();
+    await expect(page.getByText("Step 3 of 4")).toBeVisible();
+    await page.getByRole("button", { name: "Next: Invite" }).click();
+    await expect(page.getByText("Step 4 of 4")).toBeVisible();
+    await expect(page.getByLabel("Join link")).toHaveValue(joinValue);
+    await expect(
+      page.getByRole("button", { name: "Create campaign" })
+    ).toHaveCount(0);
+
     const openCampaign = page.getByRole("button", {
       name: "Open the campaign",
     });
@@ -345,6 +365,16 @@ test.describe("new campaign steps 1 to 3", () => {
       name: "Open the campaign",
     });
     await expect(openCampaign).toBeVisible();
+    // At phone width the join field spans the width on its own row,
+    // with Copy below it at touch size.
+    const joinWidth = await joinField.evaluate((el) =>
+      el.getBoundingClientRect().width
+    );
+    expect(joinWidth).toBeGreaterThan(300);
+    const copyHeight = await page
+      .getByRole("button", { name: "Copy" })
+      .evaluate((el) => el.getBoundingClientRect().height);
+    expect(copyHeight).toBeGreaterThanOrEqual(44);
     await layoutCheck(page, openCampaign);
   });
 
