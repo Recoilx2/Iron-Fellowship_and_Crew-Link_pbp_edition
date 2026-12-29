@@ -16,6 +16,15 @@ const fetchBuilderSettings = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ playsetId: "playset-1" }),
+  Link: (props: {
+    to?: string;
+    className?: string;
+    children?: React.ReactNode;
+  }) => (
+    <a href={props.to ?? ""} className={props.className}>
+      {props.children}
+    </a>
+  ),
 }));
 vi.mock("api-calls/playsets/getPlaysetRow", () => ({
   getPlaysetRow,
@@ -54,17 +63,21 @@ vi.mock("api-calls/builder/builderSettings", () => ({
 }));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
-  PageHeader: (props: { label?: string; subLabel?: string }) => (
-    <h1>
+  PageHeader: (props: {
+    label?: React.ReactNode;
+    subLabel?: React.ReactNode;
+  }) => (
+    <div>
       {props.label}
-      {props.subLabel ? `:${props.subLabel}` : ""}
-    </h1>
+      {props.subLabel}
+    </div>
   ),
 }));
 vi.mock("components/shared/Layout/PageContent", () => ({
-  PageContent: (props: { children?: React.ReactNode }) => (
-    <div>{props.children}</div>
-  ),
+  PageContent: (props: {
+    children?: React.ReactNode;
+    setup?: boolean;
+  }) => <div data-setup={String(!!props.setup)}>{props.children}</div>,
 }));
 
 type TestState = {
@@ -143,8 +156,14 @@ describe("PlaysetBuilderPage", () => {
     expect(listBuilderConversations).toHaveBeenCalledWith({
       playsetId: "playset-1",
     });
-    expect(view.textContent).toContain("Builder for a playset");
-    expect(view.textContent).toContain("Sunken Vale");
+    expect(view.textContent).toContain("Builder");
+    expect(view.textContent).toContain("Adventure: Sunken Vale");
+    expect(view.textContent).not.toContain("Builder for a playset");
+    const backLink = view.querySelector(
+      'a[href="/adventures/playset-1"]'
+    );
+    expect(backLink?.textContent).toContain("Back to the adventure");
+    expect(view.querySelector('[data-setup="true"]')).not.toBeNull();
     expect(view.textContent).toContain("Conversation");
     expect(listPlaysetBuilderDocuments).toHaveBeenCalledWith(
       "me",
@@ -153,7 +172,7 @@ describe("PlaysetBuilderPage", () => {
     expect(view.textContent).toContain("Documents");
     expect(view.textContent).not.toContain("Ruleset view");
     expect(view.textContent).not.toContain(
-      "Only this playset's creator can open its builder."
+      "Only this adventure's creator can open its builder."
     );
   });
 
@@ -164,7 +183,7 @@ describe("PlaysetBuilderPage", () => {
     const view = await renderPage();
 
     expect(view.textContent).toContain(
-      "Only this playset's creator can open its builder."
+      "Only this adventure's creator can open its builder."
     );
     expect(view.textContent).not.toContain("Conversation");
   });
@@ -174,10 +193,10 @@ describe("PlaysetBuilderPage", () => {
 
     const view = await renderPage();
 
-    expect(view.textContent).toContain("Error loading this playset.");
+    expect(view.textContent).toContain("Error loading this adventure.");
     expect(view.textContent).not.toContain("Conversation");
     expect(view.textContent).not.toContain(
-      "Only this playset's creator can open its builder."
+      "Only this adventure's creator can open its builder."
     );
   });
 
@@ -187,7 +206,7 @@ describe("PlaysetBuilderPage", () => {
     const view = await renderPage();
 
     expect(view.textContent).toContain(
-      "Only this playset's creator can open its builder."
+      "Only this adventure's creator can open its builder."
     );
   });
 });

@@ -6,6 +6,7 @@ import { logError } from "functions/errorReference";
 import { BuilderConversationArea } from "pages/Rulesets/RulesetBuilderPage/BuilderConversationArea";
 import { BuilderDocumentsArea } from "pages/Rulesets/RulesetBuilderPage/BuilderDocumentsArea";
 import { BuilderPageFrame } from "pages/Rulesets/RulesetBuilderPage/BuilderPageFrame";
+import { constructPlaysetPath } from "../routes";
 
 type BuilderPageState =
   | { status: "loading" }
@@ -94,14 +95,18 @@ export function PlaysetBuilderPage() {
 
   return (
     <BuilderPageFrame
-      headTitle={"Builder for a playset"}
-      headerLabel={"Builder for a playset"}
-      targetName={
-        pageState.status === "ready" ? pageState.playsetName : undefined
+      headTitle={"Builder"}
+      headerLabel={"Builder"}
+      targetLine={
+        pageState.status === "ready"
+          ? `Adventure: ${pageState.playsetName}`
+          : undefined
       }
+      backPath={playsetId ? constructPlaysetPath(playsetId) : undefined}
+      backLabel={"Back to the adventure"}
       status={pageState.status}
-      refusedText={"Only this playset's creator can open its builder."}
-      failedText={"Error loading this playset."}
+      refusedText={"Only this adventure's creator can open its builder."}
+      failedText={"Error loading this adventure."}
     >
       {readyAreas}
     </BuilderPageFrame>
