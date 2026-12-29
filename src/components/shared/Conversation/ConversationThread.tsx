@@ -73,6 +73,12 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     renderMessageExtra?: (message: Message) => ReactNode;
     /** Extra controls in the composer row, beside send and stop. */
     composerExtra?: ReactNode;
+    /**
+     * When true, the message box and Send are disabled (#732, the
+     * builder's not-set-up notice); off by default, so other surfaces
+     * keep today's enabled composer.
+     */
+    composerDisabled?: boolean;
   }
 ) {
   const {
@@ -97,6 +103,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     renderAssistantActions,
     renderMessageExtra,
     composerExtra,
+    composerDisabled = false,
   } = props;
   const [historyAnchor, setHistoryAnchor] = useState<HTMLElement | null>(
     null
@@ -283,11 +290,16 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
             maxRows={6}
             fullWidth
             size={"small"}
+            disabled={composerDisabled}
             placeholder={inputPlaceholder}
             value={input}
             onChange={(event) => onInputChange(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !composerDisabled
+              ) {
                 event.preventDefault();
                 onSend();
               }
@@ -302,7 +314,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
             <IconButton
               color={"primary"}
               onClick={onSend}
-              disabled={input.trim().length === 0}
+              disabled={composerDisabled || input.trim().length === 0}
               aria-label={sendLabel}
             >
               <SendIcon />

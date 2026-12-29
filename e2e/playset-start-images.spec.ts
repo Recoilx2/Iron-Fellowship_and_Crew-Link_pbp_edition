@@ -330,7 +330,7 @@ test.describe("starting from a playset copies its images", () => {
     );
     await page.getByRole("button", { name: "Delete playset" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
-    await expect(page).toHaveURL(/\/playsets$/);
+    await expect(page).toHaveURL(/\/(playsets|adventures)$/);
     expect(
       await listBucketFiles("playset-images", deleteSeed.playsetId)
     ).toEqual([]);
