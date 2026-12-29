@@ -1,9 +1,10 @@
 /**
  * Builder proposals from model tool calls (spec #248, ticket #319,
  * decision #309): the `propose_change` tool the builder offers the
- * model, gathering its streamed `tool_calls` pieces into whole calls,
- * and checking each call against the ruleset's current content with
- * the shared change module before it is shown anywhere.
+ * model, and checking each call against the ruleset's current content
+ * with the shared change module before it is shown anywhere. The
+ * streamed `tool_calls` piece gathering moved to the shared AI module
+ * (#401), re-exported below.
  *
  * Checking is `applyChange` over the creator-checked ruleset row this
  * turn already read — content and settings beside it — with the
@@ -39,44 +40,18 @@ import {
   checkPlaysetProposal,
   type PlaysetProposal,
 } from "../shared/playsetProposals.ts";
-import type { UpstreamToolCallDelta } from "../_shared/ai/streaming.ts";
 import type { UpstreamToolDefinition } from "../_shared/ai/upstream.ts";
 import {
   PROPOSE_CHANGE_TOOL_NAME,
   PROPOSE_PLAYSET_ITEM_TOOL_NAME,
 } from "./protocol.ts";
 
-/** One gathered tool call: its pieces joined, in first-piece order. */
-export interface AssembledToolCall {
-  index: number;
-  id: string | null;
-  name: string;
-  /** The joined arguments text, exactly as the model sent it. */
-  arguments: string;
-}
-
-/**
- * Joins streamed tool-call pieces into whole calls, ordered by the
- * pieces' index. Name and arguments pieces are fragments and are
- * concatenated in arrival order (a provider sends the name in the
- * call's first piece); the id is the first one sent.
- */
-export function assembleToolCalls(
-  pieces: readonly UpstreamToolCallDelta[],
-): AssembledToolCall[] {
-  const byIndex = new Map<number, AssembledToolCall>();
-  for (const piece of pieces) {
-    let call = byIndex.get(piece.index);
-    if (!call) {
-      call = { index: piece.index, id: null, name: "", arguments: "" };
-      byIndex.set(piece.index, call);
-    }
-    if (call.id === null && piece.id) call.id = piece.id;
-    if (piece.name) call.name += piece.name;
-    if (piece.arguments) call.arguments += piece.arguments;
-  }
-  return [...byIndex.values()].sort((a, b) => a.index - b.index);
-}
+// The tool-call gathering moved to the shared AI module (#401); these
+// re-exports keep the builder's existing imports unchanged.
+export {
+  assembleToolCalls,
+  type AssembledToolCall,
+} from "../_shared/ai/toolLoop.ts";
 
 /**
  * The server's structural check over a ruleset package (the validator

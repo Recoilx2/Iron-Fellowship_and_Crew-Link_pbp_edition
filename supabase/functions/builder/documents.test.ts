@@ -220,6 +220,22 @@ describe("loadTickedImageDataUrls (#682)", () => {
     }
   });
 
+  it("refuses GIF bytes in a PNG-named upload, as the builder serves no GIFs (#994)", async () => {
+    const context = imageContext({
+      "user-1/playset-1/map.png": new Uint8Array([
+        71, 73, 70, 56, 57, 97, 1, 0,
+      ]),
+    });
+    const result = await loadTickedImageDataUrls(context, [
+      "user-1/playset-1/map.png",
+    ]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe("unreadable");
+      expect(result.message).toContain("PNG, JPEG or WebP");
+    }
+  });
+
   it("refuses an image over the per-image bound as too-large, naming the limit", async () => {
     const context = imageContext({
       "user-1/playset-1/huge.png": pngBytes(MAX_TICKED_IMAGE_BYTES + 1),

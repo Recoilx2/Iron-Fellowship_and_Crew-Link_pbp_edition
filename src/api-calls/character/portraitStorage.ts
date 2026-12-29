@@ -1,12 +1,19 @@
-import { getSupabaseClient } from "config/supabase.config";
 import { imageSizeError } from "api-calls/storage/imageLimits";
 import { shrinkImageFile } from "api-calls/storage/shrinkImage";
+import {
+  getStoredImageUrl,
+  removeStoredImage,
+  storedImagePath,
+  uploadStoredImage,
+} from "api-calls/storage/storedImageStorage";
 
 /**
  * Portrait files in the private `portraits` bucket, one folder per owner:
  * portraits/<ownerId>/<characterId>/<filename>. Access rules on the bucket
  * let only the owner write; the owner and the character's campaign members
- * may read. Large images are shrunk in the browser before upload.
+ * may read. Large images are shrunk in the browser before upload. The
+ * storage shell is the shared one in storedImageStorage.ts; this file adds
+ * only the portraits' shrinking and size limit.
  */
 
 export const PORTRAITS_BUCKET = "portraits";
@@ -16,7 +23,7 @@ export function portraitFilePath(
   characterId: string,
   filename: string
 ): string {
-  return `${uid}/${characterId}/${filename}`;
+  return storedImagePath(uid, characterId, filename);
 }
 
 export async function uploadPortraitFile(
@@ -29,13 +36,11 @@ export async function uploadPortraitFile(
   if (tooLarge) {
     throw new Error(tooLarge);
   }
-  const path = portraitFilePath(uid, characterId, shrunk.name);
-  const { error } = await getSupabaseClient()
-    .storage.from(PORTRAITS_BUCKET)
-    .upload(path, shrunk, { upsert: true, contentType: shrunk.type });
-  if (error) {
-    throw error;
-  }
+  await uploadStoredImage(
+    PORTRAITS_BUCKET,
+    portraitFilePath(uid, characterId, shrunk.name),
+    shrunk
+  );
   return shrunk.name;
 }
 
@@ -51,13 +56,11 @@ export async function getPortraitUrl(
   characterId: string,
   filename: string
 ): Promise<string> {
-  const { data, error } = await getSupabaseClient()
-    .storage.from(PORTRAITS_BUCKET)
-    .download(portraitFilePath(uid, characterId, filename));
-  if (error || !data) {
-    throw error ?? new Error("Failed to load character portrait.");
-  }
-  return URL.createObjectURL(data);
+  return getStoredImageUrl(
+    PORTRAITS_BUCKET,
+    portraitFilePath(uid, characterId, filename),
+    "Failed to load character portrait."
+  );
 }
 
 export async function removePortraitFile(
@@ -65,10 +68,8 @@ export async function removePortraitFile(
   characterId: string,
   filename: string
 ): Promise<void> {
-  const { error } = await getSupabaseClient()
-    .storage.from(PORTRAITS_BUCKET)
-    .remove([portraitFilePath(uid, characterId, filename)]);
-  if (error) {
-    throw error;
-  }
+  return removeStoredImage(
+    PORTRAITS_BUCKET,
+    portraitFilePath(uid, characterId, filename)
+  );
 }

@@ -45,13 +45,14 @@ for file in "$MIGRATIONS_DIR"/*.sql; do
 done
 
 # Chat image size (spec #9, ticket #118): one deployment setting,
-# CHAT_IMAGE_MAX_MB (default 10 MB), drives the chat-images bucket cap on
-# every start. Migrations run once and applied files are skipped above, so
-# the cap would otherwise freeze at its first value while the site bakes
-# the same setting into the composer cap at every build. The stored cap is
-# rewritten here and re-checked at once: the start fails when the bucket
-# and the setting disagree, so the bucket and the client can never drift
-# apart silently.
+# CHAT_IMAGE_MAX_MB (default 10 MB), drives both image bucket caps —
+# chat-images and assistant-images — on every start (ticket #991).
+# Migrations run once and applied files are skipped above, so a cap set
+# only there would freeze at its first value while the site bakes the
+# same setting into the composer cap at every build, and the two buckets
+# could drift apart. Each stored cap is rewritten here and re-checked at
+# once: the start fails when a bucket and the setting disagree, so the
+# buckets and the client can never drift apart silently.
 chat_image_max_mb="${CHAT_IMAGE_MAX_MB:-10}"
 case "$chat_image_max_mb" in
   ''|*[!0-9]*|0*)
@@ -60,8 +61,10 @@ case "$chat_image_max_mb" in
     ;;
 esac
 chat_image_bytes=$((chat_image_max_mb * 1048576))
-$PSQL -c "DO \$cap\$ BEGIN UPDATE storage.buckets SET public = false, file_size_limit = ${chat_image_bytes}, allowed_mime_types = ARRAY['image/png', 'image/jpeg', 'image/gif', 'image/webp'] WHERE id = 'chat-images'; IF NOT FOUND THEN INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types) VALUES ('chat-images', 'chat-images', false, ${chat_image_bytes}, ARRAY['image/png', 'image/jpeg', 'image/gif', 'image/webp']); END IF; IF (SELECT file_size_limit FROM storage.buckets WHERE id = 'chat-images') IS DISTINCT FROM ${chat_image_bytes} THEN RAISE EXCEPTION 'chat-images bucket cap % bytes disagrees with CHAT_IMAGE_MAX_MB=%', (SELECT file_size_limit FROM storage.buckets WHERE id = 'chat-images'), ${chat_image_max_mb}; END IF; END \$cap\$;"
-echo "migrate: chat-images cap is ${chat_image_bytes} bytes (CHAT_IMAGE_MAX_MB=${chat_image_max_mb})"
+for bucket in chat-images assistant-images; do
+  $PSQL -c "DO \$cap\$ BEGIN UPDATE storage.buckets SET public = false, file_size_limit = ${chat_image_bytes}, allowed_mime_types = ARRAY['image/png', 'image/jpeg', 'image/gif', 'image/webp'] WHERE id = '${bucket}'; IF NOT FOUND THEN INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types) VALUES ('${bucket}', '${bucket}', false, ${chat_image_bytes}, ARRAY['image/png', 'image/jpeg', 'image/gif', 'image/webp']); END IF; IF (SELECT file_size_limit FROM storage.buckets WHERE id = '${bucket}') IS DISTINCT FROM ${chat_image_bytes} THEN RAISE EXCEPTION '% bucket cap % bytes disagrees with CHAT_IMAGE_MAX_MB=%', '${bucket}', (SELECT file_size_limit FROM storage.buckets WHERE id = '${bucket}'), ${chat_image_max_mb}; END IF; END \$cap\$;"
+  echo "migrate: ${bucket} cap is ${chat_image_bytes} bytes (CHAT_IMAGE_MAX_MB=${chat_image_max_mb})"
+done
 
 # Mounted ruleset sync (#291, decisions #272, #298, #305): the rulesets
 # config mounted into this service at /config names at most one ruleset in
