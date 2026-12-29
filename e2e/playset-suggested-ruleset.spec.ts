@@ -136,6 +136,18 @@ test.describe("playset suggested ruleset", () => {
     await expect(
       page.getByLabel("Suggested ruleset", { exact: true })
     ).toContainText("Starforged");
+
+    // Picking None clears the suggestion on change and saves null.
+    await page
+      .getByLabel("Suggested ruleset", { exact: true })
+      .click();
+    await page.getByRole("option", { name: "None", exact: true }).click();
+    await expectStoredSuggestion(config, playsetId, null);
+
+    await page.reload();
+    await expect(
+      page.getByLabel("Suggested ruleset", { exact: true })
+    ).toContainText("None");
   });
 
   test("another signed-in user reads the suggestion line with no picker", async ({
@@ -146,17 +158,23 @@ test.describe("playset suggested ruleset", () => {
     await signInAs(page, config, creator, "/adventures");
     const playsetId = await createPlaysetThroughUi(page, playsetName);
 
+    // With no suggestion set, another user sees no line and no picker.
+    await signInAs(page, config, otherPerson, `/adventures/${playsetId}`);
+    await expect(
+      page.getByRole("heading", { name: playsetName, exact: true })
+    ).toBeVisible();
+    await expect(page.getByText(/^Suggested ruleset:/)).toHaveCount(0);
+    await expect(
+      page.getByLabel("Suggested ruleset", { exact: true })
+    ).toHaveCount(0);
+
     const { error } = await creator.client
       .from("playsets")
       .update({ suggested_ruleset_id: "starforged" })
       .eq("id", playsetId);
     expect(error).toBeNull();
 
-    await signInAs(page, config, otherPerson, `/adventures/${playsetId}`);
-
-    await expect(
-      page.getByRole("heading", { name: playsetName, exact: true })
-    ).toBeVisible();
+    await page.reload();
     await expect(
       page.getByText("Suggested ruleset: Starforged", { exact: true })
     ).toBeVisible();

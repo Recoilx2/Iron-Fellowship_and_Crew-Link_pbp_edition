@@ -26,8 +26,15 @@ export function PlaysetSuggestedRuleset(props: PlaysetSuggestedRulesetProps) {
     if (!suggestedRulesetId) {
       return null;
     }
+    // While the catalogue loads, show nothing yet rather than the
+    // raw id; once it has settled, an id it does not list (a failed
+    // read, a ruleset file since removed) still names the suggestion
+    // by its id.
+    if (entries === null) {
+      return null;
+    }
     const suggestedName =
-      entries?.find((entry) => entry.id === suggestedRulesetId)?.name ??
+      entries.find((entry) => entry.id === suggestedRulesetId)?.name ??
       suggestedRulesetId;
     return (
       <Typography>

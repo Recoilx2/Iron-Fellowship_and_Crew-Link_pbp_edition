@@ -104,6 +104,13 @@ describe("readPlaysetRow", () => {
     expect(
       readPlaysetRow(playsetRow({ suggested_ruleset_id: null }))
     ).toMatchObject({ suggested_ruleset_id: null });
+    // A row read without the column (an older select) also reads as
+    // no suggestion, like content_filter.
+    const withoutColumn = playsetRow();
+    delete (withoutColumn as Record<string, unknown>).suggested_ruleset_id;
+    expect(readPlaysetRow(withoutColumn)).toMatchObject({
+      suggested_ruleset_id: null,
+    });
   });
 
   it("refuses a suggested ruleset that is not text or null", () => {
