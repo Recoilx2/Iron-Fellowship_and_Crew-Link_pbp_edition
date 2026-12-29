@@ -18,7 +18,10 @@ import { useAssetCollections } from "./useAssetCollections";
 export interface RulesetAssetsProps {
   /** Edits an asset by hand; given only for the creator (#739). */
   onEditAsset?: (asset: Datasworn.Asset) => void;
-  /** Removes an asset; given only for the creator (#739). */
+  /**
+   * Removes an asset; given only for the creator (#739). On a retired
+   * card it removes the asset for good once nobody holds it (#762).
+   */
   onRemoveAsset?: (asset: Datasworn.Asset) => void;
   /** The ruleset's retired asset ids (#772), listed apart at the end. */
   retiredAssetIds?: string[];
@@ -74,6 +77,17 @@ function AssetCardWithActions(props: {
                 sx={{ minHeight: 44, minWidth: 44 }}
               >
                 Restore
+              </Button>
+            ) : null}
+            {onRemoveAsset ? (
+              <Button
+                variant={"text"}
+                color={"error"}
+                aria-label={`Remove ${asset.name}`}
+                onClick={() => onRemoveAsset(asset)}
+                sx={{ minHeight: 44, minWidth: 44 }}
+              >
+                Remove
               </Button>
             ) : null}
           </Box>
@@ -181,7 +195,9 @@ function AssetCollection(props: {
  * headings. For the creator each card also carries Edit and Remove
  * icon buttons named for it in its header's top-right corner (#739).
  * Retired assets (#772) are listed apart at the end under Retired,
- * dimmed with a Retired chip and, for the creator, Restore.
+ * dimmed with a Retired chip and, for the creator, Restore and a red
+ * text Remove beside it (#762): removing one still refused while
+ * someone holds it, and deleting it for good once nobody does.
  */
 export function RulesetAssets(props: RulesetAssetsProps = {}) {
   const {
@@ -227,6 +243,7 @@ export function RulesetAssets(props: RulesetAssetsProps = {}) {
           assetIds={retiredIds}
           isFirst={false}
           retired
+          onRemoveAsset={onRemoveAsset}
           onRestoreAsset={onRestoreAsset}
           restoringAssetId={restoringAssetId}
           errorText={restoreError}
