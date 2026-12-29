@@ -34,6 +34,19 @@ function buttonByLabel(view: HTMLDivElement, label: string) {
   return found as HTMLButtonElement;
 }
 
+/** Presses Enter (no Shift) in the composer, as the keyboard would. */
+function pressEnter(view: HTMLDivElement) {
+  const box = view.querySelector("textarea");
+  if (!box) {
+    throw new Error("no conversation input");
+  }
+  act(() => {
+    box.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+    );
+  });
+}
+
 function typeMessage(view: HTMLDivElement, text: string) {
   const box = view.querySelector("textarea");
   if (!box) {
@@ -508,7 +521,8 @@ describe("shared ConversationThread images (#413)", () => {
     expect(saved?.getAttribute("src")).toBe("blob:saved-1");
   });
 
-  it("will not send while an image is still uploading", () => {
+  it("will not send while an image is still uploading", async () => {
+    const calls: Array<{ message: string; imagePaths: string[] }> = [];
     const view = renderImages({
       pending: [
         {
@@ -519,12 +533,53 @@ describe("shared ConversationThread images (#413)", () => {
           uploading: true,
         },
       ],
-      streamReply: async () => undefined,
+      streamReply: async ({ message, imagePaths }) => {
+        calls.push({ message, imagePaths });
+        return undefined;
+      },
     });
     // Text alone would send; an upload still running holds it back, so an
     // image never reaches a message without its bytes.
     typeMessage(view, "Here is the map");
     expect(buttonByLabel(view, "Send to assistant").disabled).toBe(true);
+
+    // Enter holds back exactly as the Send button does (#1231): pressing
+    // it mid-upload must not send the text without its picture.
+    pressEnter(view);
+    await flush();
+    expect(calls).toEqual([]);
+    expect(view.querySelector("textarea")?.value).toBe("Here is the map");
+  });
+
+  it("sends on Enter once an attached image has finished uploading (#1231)", async () => {
+    const calls: Array<{ message: string; imagePaths: string[] }> = [];
+    const view = renderImages({
+      pending: [
+        {
+          key: "image-1",
+          name: "map.png",
+          previewUrl: "blob:preview-1",
+          path: "gm-1/conversation-1/map.png",
+          uploading: false,
+        },
+      ],
+      streamReply: async ({ message, imagePaths, onChunk }) => {
+        calls.push({ message, imagePaths });
+        onChunk("That is the harbour.");
+        return { text: "That is the harbour.", aborted: false };
+      },
+    });
+
+    typeMessage(view, "Here is the map");
+    pressEnter(view);
+    await flush();
+
+    expect(calls).toEqual([
+      {
+        message: "Here is the map",
+        imagePaths: ["gm-1/conversation-1/map.png"],
+      },
+    ]);
   });
 });
 

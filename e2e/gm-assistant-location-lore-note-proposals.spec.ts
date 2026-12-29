@@ -13,6 +13,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { expectOnCampaignScreen } from "./gm-assistant-auto-apply-helpers";
 import {
   startFakeAssistantUpstream,
   type FakeAssistantUpstream,
@@ -400,6 +401,15 @@ test.describe("gm assistant location, lore and note proposal cards", () => {
         card.getByRole("button", { name: "Dismiss proposal" })
       ).toHaveCount(0);
     }
+
+    // Each applied item is on the GM's own screen, not only in the rows
+    // read back above: after a reload (panel closed) open the
+    // Locations, Lore and My notes tabs and see each name
+    // (CODING_STANDARDS.md project rule).
+    await page.reload();
+    await expectOnCampaignScreen(page, "Locations", locationName);
+    await expectOnCampaignScreen(page, "Lore", loreName);
+    await expectOnCampaignScreen(page, "My notes", noteName);
   });
 
   test("a dismissed card stays dismissed after a reload and nothing is created", async ({

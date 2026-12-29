@@ -12,6 +12,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { expectOnCampaignScreen } from "./gm-assistant-auto-apply-helpers";
 import {
   startFakeAssistantUpstream,
   type FakeAssistantUpstream,
@@ -330,6 +331,12 @@ test.describe("gm assistant NPC proposal cards", () => {
     await expect(
       page.getByText("Here are two NPCs.", { exact: true })
     ).toHaveCount(1);
+
+    // The applied NPC is on the GM's NPCs screen, not only in the world
+    // read back above: after a reload (panel closed) open the NPCs tab
+    // and see its name (CODING_STANDARDS.md project rule).
+    await page.reload();
+    await expectOnCampaignScreen(page, "NPCs", npcName);
   });
 
   test("a proposal without a voice shows as invalid with the problem and no Apply", async ({

@@ -1405,6 +1405,111 @@ describe("GMAssistant streaming", () => {
     ).toBeUndefined();
   });
 
+  it("shows fixed text plus a reference, never the refusal's own wording, when Apply is refused", async () => {
+    const { streamAssistantChat } = await import(
+      "api-calls/assistant/gmAssistantClient"
+    );
+    const { applyAssistantProposal } = await import(
+      "api-calls/assistant/assistantProposals"
+    );
+    vi.mocked(streamAssistantChat).mockImplementation(
+      ({ onChunk, onEvent }) => {
+        onChunk("Here is an NPC.");
+        onEvent?.({
+          type: "proposal",
+          proposalId: "p-1",
+          messageId: "m-a",
+          kind: "npc",
+          state: "pending",
+          proposal: {
+            kind: "npc",
+            name: "Mara Fenwick",
+            voice: "Low and unhurried.",
+          },
+        });
+        return Promise.resolve({ text: "Here is an NPC.", aborted: false });
+      }
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(applyAssistantProposal).mockRejectedValue(
+      new Error("DISTINCTIVEAPPLYREFUSAL database row 42 denied by policy")
+    );
+    const view = await renderAndOpen();
+    typeMessage(view, "Make an NPC");
+    act(() => {
+      buttonByLabel(view, "Send to assistant").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    act(() => {
+      buttonByLabel(view, "Apply proposal").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    // The GM reads fixed text plus a reference they can quote; the
+    // refusal's own wording (rules, ids, rows) never reaches the card.
+    expect(view.textContent).not.toContain("DISTINCTIVEAPPLYREFUSAL");
+    expect(view.textContent).toContain("The proposal could not be applied.");
+    expect(view.textContent).toMatch(/ref: [A-Z0-9]{6}/);
+  });
+
+  it("shows fixed text plus a reference, never the failure's own wording, when sending a draft fails", async () => {
+    const { streamAssistantChat } = await import(
+      "api-calls/assistant/gmAssistantClient"
+    );
+    const { saveAssistantProposalState } = await import(
+      "api-calls/assistant/assistantProposals"
+    );
+    vi.mocked(streamAssistantChat).mockImplementation(
+      ({ onChunk, onEvent }) => {
+        onChunk("Here is a draft.");
+        onEvent?.({
+          type: "proposal",
+          proposalId: "p-draft",
+          messageId: "m-a",
+          kind: "post-draft",
+          state: "pending",
+          proposal: {
+            kind: "post-draft",
+            channel: "Out of character",
+            text: "What do you make of the keeper's offer?",
+            channelId: "ooc",
+          },
+        });
+        return Promise.resolve({ text: "Here is a draft.", aborted: false });
+      }
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(saveAssistantProposalState).mockRejectedValue(
+      new Error("DISTINCTIVEDRAFTFAILURE access rule refused the row")
+    );
+    const view = await renderAndOpen();
+    typeMessage(view, "Draft a post");
+    act(() => {
+      buttonByLabel(view, "Send to assistant").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    act(() => {
+      buttonByLabel(view, "Send draft to composer").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(view.textContent).not.toContain("DISTINCTIVEDRAFTFAILURE");
+    expect(view.textContent).toContain(
+      "The draft could not be sent to the composer."
+    );
+    expect(view.textContent).toMatch(/ref: [A-Z0-9]{6}/);
+  });
+
   it("shows a generic error with the reference when sending fails", async () => {
     const { streamAssistantChat } = await import(
       "api-calls/assistant/gmAssistantClient"

@@ -22,8 +22,10 @@ import {
 } from "api-calls/assistant/assistantProposals";
 import {
   applyAutoProposals,
+  AUTO_APPLY_FAILED_MESSAGE,
   pendingAutoProposals,
 } from "api-calls/assistant/autoApplyProposals";
+import { shownReference } from "functions/errorReference";
 import { listenToConversations } from "api-calls/assistant/listenToConversations";
 import { listenToMessages } from "api-calls/assistant/listenToMessages";
 import { createConversation } from "api-calls/assistant/createConversation";
@@ -46,6 +48,15 @@ import { checkAssistantPostDraft } from "../../../../../../supabase/functions/sh
 // One source for how many images a message may carry (#413): the composer
 // refuses the extras with a message before the server has to.
 import { GM_ASSISTANT_MAX_MESSAGE_IMAGES } from "../../../../../../supabase/functions/gm-assistant/protocol";
+
+/**
+ * What the GM reads when a post draft cannot reach its channel's
+ * composer: fixed generic text, plus the reference of the log line
+ * (`shownReference`), never the failure's own wording — the same shape
+ * auto-apply's refused cards use (#1232).
+ */
+const DRAFT_TO_COMPOSER_FAILED_MESSAGE =
+  "The draft could not be sent to the composer.";
 
 /** Groups proposals by the reply that carries them. */
 function groupByMessage(
@@ -166,18 +177,35 @@ export function ConversationThread(props: {  campaignId: string;
   // Whether the send now streaming carried images (#994): captured at
   // send, so the streaming reply's no-tools notice follows the vision
   // model that serves an image turn even though the attachments are
-  // released once the send settles.
+  // handed over to the message at dispatch (#1231).
   const [streamCarriesImages, setStreamCarriesImages] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
   const cancelledImageKeys = useRef<Set<string>>(new Set());
   const pendingImagesRef = useRef<AssistantPendingImage[]>([]);
   pendingImagesRef.current = pendingImages;
+  // The images the send now streaming carries (#1231): detached from
+  // the composer when that send was dispatched, because the saved
+  // message owns their stored files from then on. They wait here only
+  // so a failed send can restore them for a retry; a panel closed
+  // mid-stream leaves their files alone. Their previews are revoked
+  // when the send settles ok or the panel closes, never their bytes.
+  const handedOverImagesRef = useRef<AssistantPendingImage[]>([]);
+  // The images a failed send restored to the composer (#1248): they are
+  // pending again, but still candidates for ownership — if the saved
+  // message that carries them arrives after the restore, they must
+  // leave the composer again rather than be sent twice. A picture
+  // dropped afterwards, even one storing to the same path (uploads
+  // replace by name), is not in this batch and is never treated as
+  // owned by an earlier saved message.
+  const restoredImagesRef = useRef<AssistantPendingImage[]>([]);
   const { outlineId, text: outlineText } = useOutlineDocument(campaignId);
 
   useEffect(
     () => () => {
       // Closing the panel drops the message the GM never sent, and its
-      // uploads with it (#413).
+      // uploads with it (#413). Images a dispatched send already
+      // carries are the saved message's (#1231): only their local
+      // previews go here, never their stored files.
       for (const image of pendingImagesRef.current) {
         URL.revokeObjectURL(image.previewUrl);
         if (image.path) {
@@ -185,9 +213,62 @@ export function ConversationThread(props: {  campaignId: string;
         }
       }
       pendingImagesRef.current = [];
+      for (const image of handedOverImagesRef.current) {
+        URL.revokeObjectURL(image.previewUrl);
+      }
+      handedOverImagesRef.current = [];
+      restoredImagesRef.current = [];
     },
     []
   );
+
+  // A saved user message owns its pictures (#1231): when the messages
+  // listener delivers one carrying a handed-over (or restored) image's
+  // path, that image is the message's for good. A send that fails
+  // after the server saved — context or upstream work after the save
+  // can still fail — must not restore such an image for a "retry" that
+  // would duplicate the message, nor may closing the panel delete it.
+  // Ownership is by batch, not by path against the whole conversation:
+  // only the pictures handed over for the in-flight send, and the ones
+  // a failed send restored, can become owned this way. A picture
+  // dropped afterwards stays in the composer whatever its file name,
+  // even when an earlier saved message carries a picture storing to
+  // the same path (#1248).
+  useEffect(() => {
+    const savedPaths = new Set(
+      messages.flatMap((message) =>
+        message.role === "user" ? (message.imagePaths ?? []) : []
+      )
+    );
+    if (savedPaths.size === 0) {
+      return;
+    }
+    const owned = (image: AssistantPendingImage): boolean =>
+      image.path !== null && savedPaths.has(image.path);
+    const handedOver = handedOverImagesRef.current;
+    const ownedHandedOver = handedOver.filter(owned);
+    if (ownedHandedOver.length > 0) {
+      for (const image of ownedHandedOver) {
+        URL.revokeObjectURL(image.previewUrl);
+      }
+      handedOverImagesRef.current = handedOver.filter(
+        (image) => !owned(image)
+      );
+    }
+    const ownedRestored = restoredImagesRef.current.filter(owned);
+    if (ownedRestored.length > 0) {
+      for (const image of ownedRestored) {
+        URL.revokeObjectURL(image.previewUrl);
+      }
+      const ownedKeys = new Set(ownedRestored.map((image) => image.key));
+      restoredImagesRef.current = restoredImagesRef.current.filter(
+        (image) => !ownedKeys.has(image.key)
+      );
+      setPendingImages((current) =>
+        current.filter((image) => !ownedKeys.has(image.key))
+      );
+    }
+  }, [messages]);
 
   const openChannelId = useStore((store) => store.chat.openChannelId);
   const setDraft = useStore((store) => store.chat.setDraft);
@@ -234,15 +315,74 @@ export function ConversationThread(props: {  campaignId: string;
   };
 
   /**
-   * Clears the attachments once a message carrying them was sent (#413):
-   * the message owns the stored images now, so only the local previews go,
-   * never the bytes.
+   * Hands the dispatched send's images over to its message (#1231):
+   * detaches them from the composer at dispatch, because the server
+   * saves the user message with them before streaming. They are kept
+   * aside (previews still live) only so a failed send restores them
+   * for a retry; while they are handed over, closing the panel
+   * deletes none of their files. Images attached during the stream
+   * for the next message are untouched.
    */
-  const releasePendingImages = (): void => {
-    for (const image of pendingImagesRef.current) {
+  const detachSentImages = (imagePaths: readonly string[]): void => {
+    if (imagePaths.length === 0) {
+      return;
+    }
+    const sent = pendingImagesRef.current.filter(
+      (image) => image.path !== null && imagePaths.includes(image.path)
+    );
+    if (sent.length === 0) {
+      return;
+    }
+    handedOverImagesRef.current = sent;
+    const sentKeys = new Set(sent.map((image) => image.key));
+    // They now ride on the handed-over batch, not the restored one.
+    restoredImagesRef.current = restoredImagesRef.current.filter(
+      (image) => !sentKeys.has(image.key)
+    );
+    setPendingImages((current) =>
+      current.filter((image) => !sentKeys.has(image.key))
+    );
+  };
+
+  /**
+   * Releases the handed-over images once the send settled ok (#413,
+   * #1231): the message owns their stored files, so only the local
+   * previews go, never the bytes.
+   */
+  const releaseSentImages = (): void => {
+    for (const image of handedOverImagesRef.current) {
       URL.revokeObjectURL(image.previewUrl);
     }
-    setPendingImages([]);
+    handedOverImagesRef.current = [];
+  };
+
+  /**
+   * Gives a failed send's images back to the composer (#1231): no
+   * saved message owns them, so they stay for a retry — thumbnails
+   * ahead of anything attached meanwhile — and the panel's close
+   * cleanup deletes them again if they are never sent.
+   */
+  const restoreSentImages = (): void => {
+    const restored = handedOverImagesRef.current;
+    handedOverImagesRef.current = [];
+    if (restored.length === 0) {
+      return;
+    }
+    // Restored pictures stay ownership candidates (#1248): a saved
+    // message carrying one that arrives after this restore still
+    // takes it out of the composer, while a picture attached
+    // afterwards is never taken out by an earlier saved message.
+    const toRestore = restored.filter(
+      (image) =>
+        !pendingImagesRef.current.some((entry) => entry.key === image.key)
+    );
+    restoredImagesRef.current = toRestore;
+    setPendingImages((current) => [
+      ...toRestore.filter(
+        (image) => !current.some((entry) => entry.key === image.key)
+      ),
+      ...current,
+    ]);
   };
 
   /**
@@ -321,6 +461,9 @@ export function ConversationThread(props: {  campaignId: string;
       removeAssistantImageFile(image.path).catch(() => {});
     }
     URL.revokeObjectURL(image.previewUrl);
+    restoredImagesRef.current = restoredImagesRef.current.filter(
+      (entry) => entry.key !== key
+    );
     setPendingImages((current) => current.filter((entry) => entry.key !== key));
   };
 
@@ -434,12 +577,18 @@ export function ConversationThread(props: {  campaignId: string;
     toFailure: toAssistantFailure,
     estimateTokens: approximateTokensForChars,
     onTokenEstimate,
+    onSendStarted: ({ imagePaths }) => {
+      // The dispatched send owns its images from now on (#1231).
+      detachSentImages(imagePaths);
+    },
     onSendSettled: ({ ok }) => {
       setRevisionMode(false);
-      // A sent message owns its images; a failed send keeps them, so the
-      // GM can retry with the same pictures.
+      // A sent message owns its images; a failed send gets them back,
+      // so the GM can retry with the same pictures.
       if (ok) {
-        releasePendingImages();
+        releaseSentImages();
+      } else {
+        restoreSentImages();
       }
     },
   });
@@ -484,7 +633,8 @@ export function ConversationThread(props: {  campaignId: string;
    * assistant never posts: no chat post is written here or anywhere
    * on the server, and the draft is marked sent on its proposal row so
    * a reload shows the same card. A draft that cannot be read or names
-   * no resolved channel shows the problem and stays pending.
+   * no resolved channel shows fixed failure text plus a reference and
+   * stays pending.
    */
   const sendDraftToComposer = async (
     proposal: AssistantProposalDocument
@@ -518,7 +668,7 @@ export function ConversationThread(props: {  campaignId: string;
         (current) =>
           new Map(current).set(
             proposal.id,
-            error instanceof Error ? error.message : "The send failed."
+            `${DRAFT_TO_COMPOSER_FAILED_MESSAGE} (ref: ${shownReference(error)})`
           )
       );
     } finally {
@@ -566,7 +716,7 @@ export function ConversationThread(props: {  campaignId: string;
           (current) =>
             new Map(current).set(
               proposal.id,
-              error instanceof Error ? error.message : "The apply failed."
+              `${AUTO_APPLY_FAILED_MESSAGE} (ref: ${shownReference(error)})`
             )
         );
       }

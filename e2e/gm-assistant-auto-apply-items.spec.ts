@@ -17,6 +17,7 @@ import {
 import {
   askAssistant,
   enableAutoApply,
+  expectOnCampaignScreen,
   openAssistantPanel,
   savedProposals,
 } from "./gm-assistant-auto-apply-helpers";
@@ -335,16 +336,12 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
     // a screen reads is proved by that screen, not by reading the row back
     // (CODING_STANDARDS.md, project rule; incident #700).
     await page.reload();
-    const sections = page.getByRole("tablist", { name: "Campaign sections" });
     for (const entry of [
       { tab: "Locations", name: locationName },
       { tab: "Lore", name: loreName },
       { tab: "My notes", name: newNoteTitle },
     ]) {
-      await sections
-        .getByRole("tab", { name: entry.tab, exact: true })
-        .click();
-      await expect(page.getByText(entry.name).first()).toBeVisible();
+      await expectOnCampaignScreen(page, entry.tab, entry.name);
     }
 
     // Every card still reads Applied automatically, with no buttons, and
