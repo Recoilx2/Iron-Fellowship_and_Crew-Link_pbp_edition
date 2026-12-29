@@ -119,6 +119,12 @@ test.describe("new campaign steps 1 to 3", () => {
     await page.getByRole("button", { name: "Next: Adventure" }).click();
     await expect(page.getByText("Step 3 of 4")).toBeVisible();
 
+    // Back returned to the step-2 entry, which predates the adventure
+    // pick, so pick it again; the reload below then keeps it.
+    await page
+      .getByRole("radio", { name: new RegExp(adventureName) })
+      .check();
+
     // A reload on step 3 keeps the name, the way of playing and the rules.
     await page.reload();
     await expect(page.getByText("Step 3 of 4")).toBeVisible();
