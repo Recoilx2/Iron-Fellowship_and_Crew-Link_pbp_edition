@@ -377,10 +377,9 @@ describe("PlaysetPage", () => {
 
     const sentence =
       "New people, places, lore entries and tables start hidden from your players.";
-    const alerts = [...view.querySelectorAll('[role="alert"]')].filter(
-      (a) => a.textContent?.trim() === sentence
-    );
+    const alerts = [...view.querySelectorAll('[role="alert"]')];
     expect(alerts).toHaveLength(1);
+    expect(alerts[0].textContent?.trim()).toBe(sentence);
     expect(view.textContent?.toLowerCase()).not.toContain("playset");
     // The page frame carries the setup flag, so the theme's 44 px
     // rule covers this page and what it opens (#734).

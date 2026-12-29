@@ -120,7 +120,13 @@ test.describe("the adventure page header", () => {
     await expect(page.getByText(bannerSentence)).toBeVisible();
 
     // Exactly one filled button on the page, and it is Start campaign.
-    const filled = page.locator("main .MuiButton-contained");
+    // The introduction editor's visually hidden "Skip to introduction
+    // text" link carries the filled style in the DOM too, but it is a
+    // keyboard skip link, not an action on the page, so it never
+    // counts as a second filled button here.
+    const filled = page
+      .locator("main .MuiButton-contained")
+      .filter({ hasNotText: "Skip to" });
     await expect(filled).toHaveCount(1);
     await expect(filled.first()).toHaveText("Start campaign");
 

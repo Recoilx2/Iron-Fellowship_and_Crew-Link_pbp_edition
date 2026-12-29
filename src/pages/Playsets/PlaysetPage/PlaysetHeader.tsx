@@ -140,7 +140,7 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
             {playset.description && (
               <Typography
                 variant={"body1"}
-                sx={{ mt: 0.5, overflowWrap: "anywhere" }}
+                sx={{ mt: 0.5, overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
               >
                 {playset.description}
               </Typography>
