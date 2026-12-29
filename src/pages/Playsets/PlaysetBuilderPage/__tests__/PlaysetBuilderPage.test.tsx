@@ -16,6 +16,15 @@ const fetchBuilderSettings = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ playsetId: "playset-1" }),
+  Link: (props: {
+    to?: string;
+    className?: string;
+    children?: React.ReactNode;
+  }) => (
+    <a href={props.to ?? ""} className={props.className}>
+      {props.children}
+    </a>
+  ),
 }));
 vi.mock("api-calls/playsets/getPlaysetRow", () => ({
   getPlaysetRow,
@@ -65,9 +74,10 @@ vi.mock("components/shared/Layout/PageHeader", () => ({
   ),
 }));
 vi.mock("components/shared/Layout/PageContent", () => ({
-  PageContent: (props: { children?: React.ReactNode }) => (
-    <div>{props.children}</div>
-  ),
+  PageContent: (props: {
+    children?: React.ReactNode;
+    setup?: boolean;
+  }) => <div data-setup={String(!!props.setup)}>{props.children}</div>,
 }));
 
 type TestState = {
@@ -153,6 +163,7 @@ describe("PlaysetBuilderPage", () => {
       'a[href="/adventures/playset-1"]'
     );
     expect(backLink?.textContent).toContain("Back to the adventure");
+    expect(view.querySelector('[data-setup="true"]')).not.toBeNull();
     expect(view.textContent).toContain("Conversation");
     expect(listPlaysetBuilderDocuments).toHaveBeenCalledWith(
       "me",

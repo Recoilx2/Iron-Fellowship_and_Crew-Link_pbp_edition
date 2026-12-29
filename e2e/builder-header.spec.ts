@@ -9,7 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
-import { copyRulesetKeepingName } from "./rulesetCopyHelper";
+import { copyRulesetKeepingNameAndGetId } from "./rulesetCopyHelper";
 import { layoutCheck } from "./layoutCheck";
 
 /**
@@ -87,19 +87,39 @@ test.describe("the builder header", () => {
     await expect(
       page.getByRole("heading", { name: "Starforged", exact: true })
     ).toBeVisible();
-    await copyRulesetKeepingName(page, "Starforged");
-    const { data: copies, error } = await gm.client
-      .from("rulesets")
-      .select("id")
-      .eq("name", "Copy of Starforged")
-      .eq("creator", gm.userId)
-      .order("created_at", { ascending: false })
-      .limit(1);
-    if (error || !copies || copies.length === 0) {
-      throw new Error(`e2e: could not read the copy: ${error?.message}`);
-    }
-    rulesetId = (copies[0] as { id: string }).id;
+    rulesetId = await copyRulesetKeepingNameAndGetId(page, gm, "Starforged");
     return rulesetId;
+  }
+
+  /**
+   * The header in order (#751): the back link above the "Builder"
+   * title above the kind-and-name line, and no filled (contained)
+   * button standing in the header.
+   */
+  async function expectHeaderOrder(page: Page, kindPrefix: string) {
+    const order = await page.evaluate((prefix) => {
+      const back = Array.from(document.querySelectorAll("a")).find((a) =>
+        (a.textContent ?? "").includes("Back to the")
+      );
+      const title = document.querySelector("h1");
+      const line = Array.from(document.querySelectorAll("h2")).find((h) =>
+        (h.textContent ?? "").startsWith(prefix)
+      );
+      if (!back || !title || !line) {
+        return null;
+      }
+      const top = (el: Element) => el.getBoundingClientRect().top;
+      return {
+        backTop: top(back),
+        titleTop: top(title),
+        lineTop: top(line),
+        filled: back.className.includes("MuiButton-contained"),
+      };
+    }, kindPrefix);
+    expect(order).not.toBeNull();
+    expect(order!.backTop).toBeLessThan(order!.titleTop);
+    expect(order!.titleTop).toBeLessThan(order!.lineTop);
+    expect(order!.filled).toBe(false);
   }
 
   test("the ruleset builder shows Builder, the kind and name, and a back link that opens the ruleset page", async ({
@@ -123,6 +143,7 @@ test.describe("the builder header", () => {
       exact: true,
     });
     await expect(back).toHaveAttribute("href", `/rulesets/${id}`);
+    await expectHeaderOrder(page, "Ruleset:");
     await back.click();
     await expect(page).toHaveURL(new RegExp(`/rulesets/${id}$`));
     await expect(
@@ -150,6 +171,7 @@ test.describe("the builder header", () => {
       exact: true,
     });
     await expect(back).toHaveAttribute("href", `/adventures/${adventureId}`);
+    await expectHeaderOrder(page, "Adventure:");
     await back.click();
     await expect(page).toHaveURL(new RegExp(`/adventures/${adventureId}$`));
     await expect(

@@ -1,5 +1,13 @@
-import { Alert, Box, Button, LinearProgress, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  LinearProgress,
+  Typography,
+} from "@mui/material";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
 import { PageHeader } from "components/shared/Layout/PageHeader";
@@ -76,10 +84,11 @@ export function BuilderPageFrame(props: {
           >
             {backPath && (
               <Button
-                component={"a"}
-                href={backPath}
-                variant={"text"}
-                sx={{ minHeight: 44, px: 0 }}
+                component={Link}
+                to={backPath}
+                startIcon={<ArrowBackIcon />}
+                color={"inherit"}
+                sx={{ minHeight: 44, px: 0, alignSelf: "flex-start" }}
               >
                 {backLabel ?? "Back"}
               </Button>

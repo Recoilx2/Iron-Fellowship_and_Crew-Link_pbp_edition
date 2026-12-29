@@ -17,6 +17,15 @@ const fetchBuilderSettings = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ rulesetId: "copy-1" }),
+  Link: (props: {
+    to?: string;
+    className?: string;
+    children?: React.ReactNode;
+  }) => (
+    <a href={props.to ?? ""} className={props.className}>
+      {props.children}
+    </a>
+  ),
 }));
 vi.mock("api-calls/rulesets/getRulesetRow", () => ({
   getRulesetRow,
@@ -75,9 +84,10 @@ vi.mock("components/shared/Layout/PageHeader", () => ({
   ),
 }));
 vi.mock("components/shared/Layout/PageContent", () => ({
-  PageContent: (props: { children?: React.ReactNode }) => (
-    <div>{props.children}</div>
-  ),
+  PageContent: (props: {
+    children?: React.ReactNode;
+    setup?: boolean;
+  }) => <div data-setup={String(!!props.setup)}>{props.children}</div>,
 }));
 
 type TestState = {
@@ -155,6 +165,7 @@ describe("RulesetBuilderPage", () => {
     expect(view.textContent).not.toContain("Ruleset builder");
     const backLink = view.querySelector('a[href="/rulesets/copy-1"]');
     expect(backLink?.textContent).toContain("Back to the ruleset");
+    expect(view.querySelector('[data-setup="true"]')).not.toBeNull();
     expect(view.textContent).toContain("Copy of Starforged");
     expect(view.textContent).toContain("Conversation");
     expect(view.textContent).toContain("Documents");
