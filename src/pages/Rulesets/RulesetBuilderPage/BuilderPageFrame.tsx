@@ -211,10 +211,14 @@ export function BuilderPageFrame(props: {
                         sx={{
                           minHeight: 44,
                           minWidth: 0,
-                          px: 0.5,
+                          px: 0.25,
                           fontSize: 13,
                           textTransform: "none",
                           whiteSpace: "normal",
+                          // "Conversations" alone is wider than a
+                          // quarter of a phone screen (#776 review):
+                          // let the long word break rather than clip.
+                          overflowWrap: "anywhere",
                           lineHeight: 1.2,
                         }}
                       />
@@ -240,7 +244,6 @@ export function BuilderPageFrame(props: {
                     <Box
                       key={panelId}
                       data-builder-panel={panelId}
-                      data-visible={String(visible)}
                       aria-hidden={!visible}
                       sx={{
                         display: visible

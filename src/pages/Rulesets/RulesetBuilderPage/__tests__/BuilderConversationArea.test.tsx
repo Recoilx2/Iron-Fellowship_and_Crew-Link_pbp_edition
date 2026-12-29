@@ -442,9 +442,28 @@ describe("BuilderConversationArea", () => {
       conversationId: "conv-2",
     });
     expect(onOpenConversationPanel).toHaveBeenCalledTimes(1);
-    // The thread stays mounted beside the list, so switching back
-    // keeps the typed text (#776).
+    // Text typed while the list shows is still in the box when
+    // the Conversation view comes back (#776): the thread stayed
+    // mounted beside the list rather than being rebuilt.
     typeMessage(view, "still typed");
+    act(() => {
+      root?.render(
+        <MemoryRouter>
+          <ThemeProvider theme={theme}>
+            <BuilderConversationArea
+              uid={"me"}
+              target={{ rulesetId: "ruleset-1" }}
+              rulesetContent={{}}
+              rulesetSettings={{}}
+              rulesetUpdatedAt={"2026-12-15T12:00:00.000Z"}
+              phonePanel={"conversation"}
+              onOpenConversationPanel={onOpenConversationPanel}
+            />
+          </ThemeProvider>
+        </MemoryRouter>
+      );
+    });
+    await flush();
     expect(
       (view.querySelector("textarea") as HTMLTextAreaElement | null)?.value
     ).toBe("still typed");

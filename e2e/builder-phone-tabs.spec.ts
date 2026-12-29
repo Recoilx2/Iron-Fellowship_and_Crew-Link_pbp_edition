@@ -217,7 +217,10 @@ test.describe("the builder phone tabs", () => {
             return (
               box.height >= 44 &&
               box.left >= 0 &&
-              box.right <= PHONE.width + 1
+              box.right <= PHONE.width + 1 &&
+              // The label is not clipped by the tab's hidden
+              // overflow (#776 review).
+              el.scrollWidth <= el.clientWidth + 1
             );
           })
         )
@@ -262,7 +265,7 @@ test.describe("the builder phone tabs", () => {
     await expect(messageBox).toBeVisible();
     await expectPhoneTabs(page);
     await expect(
-      page.getByRole("tab", { name: "Conversation" })
+      page.getByRole("tab", { name: "Conversation", exact: true })
     ).toHaveAttribute("aria-selected", "true");
     await expectInViewport(page, "Send to builder");
     await layoutCheck(page, messageBox);
@@ -272,7 +275,7 @@ test.describe("the builder phone tabs", () => {
     await expect(
       page.getByRole("button", { name: "Send to builder" })
     ).toBeEnabled();
-    await page.getByRole("tab", { name: "Contents" }).click();
+    await page.getByRole("tab", { name: "Contents", exact: true }).click();
     const contents = page.getByRole("region", {
       name: "Adventure contents",
     });
@@ -280,21 +283,21 @@ test.describe("the builder phone tabs", () => {
     await expect(
       contents.getByRole("button", { name: "People (2)" })
     ).toBeVisible();
-    await page.getByRole("tab", { name: "Documents" }).click();
+    await page.getByRole("tab", { name: "Documents", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Documents", exact: true })
     ).toBeVisible();
-    await page.getByRole("tab", { name: "Conversation" }).click();
+    await page.getByRole("tab", { name: "Conversation", exact: true }).click();
     await expect(messageBox).toHaveValue("Draft harbour question");
 
     // Earlier conversations lists last week's; pressing it opens
     // it in the Conversation tab.
-    await page.getByRole("tab", { name: "Earlier conversations" }).click();
+    await page.getByRole("tab", { name: "Earlier conversations", exact: true }).click();
     const earlier = page.locator('[aria-label="Earlier conversations"]');
     await expect(earlier.getByText("Harbour plans")).toBeVisible();
     await earlier.getByText("Harbour plans").click();
     await expect(
-      page.getByRole("tab", { name: "Conversation" })
+      page.getByRole("tab", { name: "Conversation", exact: true })
     ).toHaveAttribute("aria-selected", "true");
     await expect(
       page.getByText("Last week we planned the harbour.")
@@ -333,14 +336,14 @@ test.describe("the builder phone tabs", () => {
     await expectInViewport(page, "Send to builder");
     await layoutCheck(page, messageBox);
 
-    await page.getByRole("tab", { name: "Contents" }).click();
+    await page.getByRole("tab", { name: "Contents", exact: true }).click();
     const summary = page.getByRole("region", { name: "Ruleset view" });
     await expect(summary).toBeVisible();
     await expect(
       summary.getByRole("button", { name: /^Moves \(\d+\)$/ })
     ).toBeVisible();
 
-    await page.getByRole("tab", { name: "Earlier conversations" }).click();
+    await page.getByRole("tab", { name: "Earlier conversations", exact: true }).click();
     await expect(
       page
         .locator('[aria-label="Earlier conversations"]')

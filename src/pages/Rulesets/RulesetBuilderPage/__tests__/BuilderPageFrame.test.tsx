@@ -81,11 +81,19 @@ describe("BuilderPageFrame", () => {
     vi.clearAllMocks();
   });
 
-  function panelVisibility(view: HTMLDivElement, panel: string): string | null {
-    const found = Array.from(
-      view.querySelectorAll(`[data-builder-panel="${panel}"]`)
-    ).find((entry) => entry.getAttribute("data-visible") !== null);
-    return found?.getAttribute("data-visible") ?? null;
+  // Whether the panel wrapper is actually shown: its computed
+  // display is not "none" and it is not aria-hidden (#776 review).
+  function panelVisibility(view: HTMLDivElement, panel: string): string {
+    const found = view.querySelector(
+      `[data-builder-panel="${panel}"]`
+    );
+    if (!found) {
+      return "missing";
+    }
+    const shown =
+      getComputedStyle(found).display !== "none" &&
+      found.getAttribute("aria-hidden") !== "true";
+    return shown ? "true" : "false";
   }
 
   function pressTab(view: HTMLDivElement, label: string) {
