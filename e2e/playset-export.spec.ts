@@ -265,12 +265,19 @@ test.describe("playset export", () => {
     page,
   }) => {
     await signInAs(page, config, creator, `/playsets/${playsetId}`);
-    await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
+    await expect(
+      page.getByRole("heading", { name: playsetName, exact: true })
+    ).toBeVisible();
 
+    // Export sits in the More actions menu (#734), and the download
+    // is named adventure-<name>-<date>.zip.
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export playset" }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Export" }).click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toContain(".zip");
+    expect(download.suggestedFilename()).toMatch(
+      /^adventure-e2e-export-playset-\d+-\d{8}-\d{4}\.zip$/
+    );
     const path = await download.path();
     if (!path) {
       throw new Error("e2e: export produced no download file");
@@ -374,6 +381,12 @@ test.describe("playset export", () => {
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Export playset" })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "More actions" })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("menuitem", { name: "Export" })
     ).toHaveCount(0);
   });
 });

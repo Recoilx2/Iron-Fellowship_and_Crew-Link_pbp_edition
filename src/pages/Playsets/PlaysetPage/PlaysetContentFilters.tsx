@@ -126,7 +126,7 @@ export function PlaysetContentFilters(props: PlaysetContentFiltersProps) {
         ))}
         <Box>
           <Button
-            variant={"contained"}
+            variant={"outlined"}
             onClick={handleSave}
           >
             {"Save content filters"}
