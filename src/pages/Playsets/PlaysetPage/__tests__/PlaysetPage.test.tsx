@@ -86,6 +86,33 @@ vi.mock("api-calls/playsets/playsetPlotSteps", () => ({
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => confirm,
 }));
+// The suggested-ruleset picker (#742) reads the ruleset catalogue
+// through this hook; this suite proves who may save the page's
+// fields, so the hook answers with the two built-in entries.
+vi.mock("hooks/useRulesetCatalogue", () => ({
+  useRulesetCatalogue: () => ({
+    entries: [
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+      {
+        id: "starforged",
+        name: "Starforged",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+    ],
+    loadFailed: false,
+    loadFailureRef: null,
+    pickedId: "classic",
+    setPickedId: vi.fn(),
+  }),
+}));
 // The create-campaign dialog is a boundary here (#391): this suite proves
 // the playset page offers it the playset, the dialog's own suite proves
 // what its Create does with one.
@@ -169,6 +196,7 @@ function playsetRow(overrides: Record<string, unknown> = {}) {
     description: "A starter world.",
     introduction: "Welcome to the opening.",
     content_filter: {},
+    suggested_ruleset_id: null,
     created_at: "2026-12-20T00:00:00.000Z",
     updated_at: "2026-12-20T00:00:00.000Z",
     ...overrides,
