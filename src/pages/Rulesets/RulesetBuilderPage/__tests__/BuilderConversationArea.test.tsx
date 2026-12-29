@@ -32,6 +32,7 @@ const saveBuilderSettings = vi.hoisted(() => vi.fn());
 const applyRulesetChange = vi.hoisted(() => vi.fn());
 const applyPlaysetProposal = vi.hoisted(() => vi.fn());
 const saveBuilderProposalState = vi.hoisted(() => vi.fn());
+const getRulesetUsage = vi.hoisted(() => vi.fn());
 const logError = vi.hoisted(() => vi.fn());
 
 // The builder data calls are the boundary this suite mocks; the shared
@@ -71,6 +72,7 @@ vi.mock("api-calls/builder/applyPlaysetProposal", () => ({
 vi.mock("api-calls/builder/saveBuilderProposalState", () => ({
   saveBuilderProposalState,
 }));
+vi.mock("api-calls/rulesets/getRulesetUsage", () => ({ getRulesetUsage }));
 vi.mock("functions/errorReference", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("functions/errorReference")>();
@@ -257,6 +259,12 @@ describe("BuilderConversationArea", () => {
     });
     fetchBuilderSettings.mockResolvedValue(null);
     saveBuilderSettings.mockResolvedValue(undefined);
+    const noUsage = { named: [], others: 0 };
+    getRulesetUsage.mockResolvedValue({
+      campaigns: noUsage,
+      characters: noUsage,
+      asset: noUsage,
+    });
     listBuilderConversations.mockResolvedValue(conversations);
     fetchBuilderConversation.mockImplementation(
       async ({ conversationId }: { conversationId: string }) => ({
