@@ -62,22 +62,19 @@ function retiredAssetNames(content: unknown, assetIds: string[]): string[] {
  */
 function retiredListDiff(
   recorded: AppliedRulesetChange
-): { verb: "Retired" | "Restored"; assetIds: string[] } | null {
+): { retiredIds: string[]; restoredIds: string[] } | null {
   const { change } = recorded;
   if (change.kind !== "setting" || change.targetId !== "retiredAssets") {
     return null;
   }
   const beforeIds = retiredAssetIdList(recorded.before);
   const afterIds = retiredAssetIdList(recorded.after);
-  const added = afterIds.filter((id) => !beforeIds.includes(id));
-  const removed = beforeIds.filter((id) => !afterIds.includes(id));
-  if (added.length > 0 && removed.length === 0) {
-    return { verb: "Retired", assetIds: added };
+  const retiredIds = afterIds.filter((id) => !beforeIds.includes(id));
+  const restoredIds = beforeIds.filter((id) => !afterIds.includes(id));
+  if (retiredIds.length === 0 && restoredIds.length === 0) {
+    return null;
   }
-  if (removed.length > 0 && added.length === 0) {
-    return { verb: "Restored", assetIds: removed };
-  }
-  return null;
+  return { retiredIds, restoredIds };
 }
 
 /** The name a recorded change is about: the object's, else its target id. */
@@ -88,7 +85,12 @@ function changeSubject(
   const { change } = recorded;
   const retired = retiredListDiff(recorded);
   if (retired) {
-    return joinInWords(retiredAssetNames(content, retired.assetIds));
+    return joinInWords(
+      retiredAssetNames(content, [
+        ...retired.retiredIds,
+        ...retired.restoredIds,
+      ])
+    );
   }
   if (change.kind === "setting") return change.targetId;
   const object = asRecord(recorded.after) ?? asRecord(recorded.before);
@@ -110,10 +112,23 @@ function changeInWords(
   const { change } = recorded;
   const retired = retiredListDiff(recorded);
   if (retired) {
-    const noun = retired.assetIds.length === 1 ? "asset" : "assets";
-    return `${retired.verb} the ${noun} ${joinInWords(
-      retiredAssetNames(content, retired.assetIds)
-    )}`;
+    const phrases: string[] = [];
+    const groups = [
+      { label: "Retired", ids: retired.retiredIds },
+      { label: "Restored", ids: retired.restoredIds },
+    ];
+    for (const group of groups) {
+      if (group.ids.length === 0) continue;
+      const verb =
+        phrases.length === 0
+          ? group.label
+          : group.label.toLowerCase();
+      const noun = group.ids.length === 1 ? "asset" : "assets";
+      phrases.push(
+        `${verb} the ${noun} ${joinInWords(retiredAssetNames(content, group.ids))}`
+      );
+    }
+    return phrases.join(" and ");
   }
   const noun = (
     KIND_LABELS[change.kind as keyof typeof KIND_LABELS] ?? "change"

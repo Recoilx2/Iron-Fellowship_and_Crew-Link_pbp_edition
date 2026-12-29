@@ -1297,6 +1297,7 @@ describe("RulesetPage", () => {
       expect(dialog?.textContent).toContain("Remove Ritualist?");
       const remove = dialogButton("Remove");
       expect(remove).toBeTruthy();
+      const setRulesetCallsBeforeRemove = setRuleset.mock.calls.length;
 
       await act(async () => {
         remove?.click();
@@ -1311,7 +1312,10 @@ describe("RulesetPage", () => {
         operation: "remove",
         targetId: "asset:hearth/path/ritualist",
       });
-      expect(setRuleset).toHaveBeenCalledWith("own-1");
+      expect(setRuleset.mock.calls.length).toBeGreaterThan(
+        setRulesetCallsBeforeRemove
+      );
+      expect(setRuleset).toHaveBeenLastCalledWith("own-1");
       expect(document.body.querySelector('[role="dialog"]')).toBeNull();
       expect(
         Array.from(view.querySelectorAll("h3")).some(

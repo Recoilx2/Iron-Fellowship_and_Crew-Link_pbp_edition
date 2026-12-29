@@ -252,6 +252,51 @@ describe("ChangeHistory (#736)", () => {
     ).toEqual(["Undo Red Hawk", "Undo Red Hawk"]);
   });
 
+  it("words a change that both retires and restores, never the raw setting (#762)", async () => {
+    const hawkId = "asset:invented/companions/hawk";
+    const owlId = "asset:invented/companions/owl";
+    const view = await renderHistory({
+      changes: [
+        {
+          id: "swap-1",
+          change: {
+            kind: "setting",
+            operation: "edit",
+            targetId: "retiredAssets",
+            value: [hawkId],
+          },
+          before: [owlId],
+          after: [hawkId],
+          undone: false,
+          undoOf: null,
+          appliedBy: "me",
+          createdAt: "2026-12-15T16:00:00.000Z",
+        },
+      ],
+      snapshot: {
+        content: {
+          _id: "invented",
+          assets: {
+            companions: {
+              contents: {
+                hawk: { _id: hawkId, name: "Red Hawk" },
+                owl: { _id: owlId, name: "Grey Owl" },
+              },
+            },
+          },
+        },
+        settings: {},
+        updatedAt: "2026-12-27T09:00:00.000Z",
+      },
+    });
+    const rows = entries(view).map((row) => row.textContent ?? "");
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain("Retired the asset Red Hawk");
+    expect(rows[0]).toContain("restored the asset Grey Owl");
+    expect(rows[0]).not.toContain("retiredAssets");
+  });
+
   it("offers Undo only on a change that can still be undone", async () => {
     const view = await renderHistory();
     const rows = entries(view);
