@@ -298,16 +298,20 @@ test.describe("playset places and lore by hand", () => {
     failOn("place", place.error?.message);
     const placeId = place.data!.id;
 
-    // The picture the hand edit must leave alone, stored for real
-    // so the row resolves and shows it.
-    const upload = await creator.client.storage
-      .from("playset-images")
-      .upload(
-        `${playsetId}/${placeId}/harbour.png`,
-        new Blob([tinypng], { type: "image/png" }),
-        { contentType: "image/png", upsert: true }
-      );
-    failOn("place picture", upload.error?.message);
+    // The picture and map background the hand edit must leave
+    // alone, stored for real so the row resolves and shows them
+    // (a seeded filename with no stored object logs a
+    // useResolvedPlaysetImageUrl error and fails the test).
+    for (const filename of ["harbour.png", "harbour-map.png"]) {
+      const upload = await creator.client.storage
+        .from("playset-images")
+        .upload(
+          `${playsetId}/${placeId}/${filename}`,
+          new Blob([tinypng], { type: "image/png" }),
+          { contentType: "image/png", upsert: true }
+        );
+      failOn("place picture", upload.error?.message);
+    }
 
     // The GM details and both notes the edit must carry through:
     // a prefill mapping bug would clear them while saving the name.
@@ -366,16 +370,27 @@ test.describe("playset places and lore by hand", () => {
     await form.getByRole("button", { name: "Save", exact: true }).click();
 
     const locationsPanel = page.locator("#playset-section-locations");
+    // Exact names: without them "Saltmere harbou" matches inside
+    // "Saltmere harbour" and the old name never reaches count 0.
     await expect(
-      locationsPanel.getByRole("heading", { name: "Saltmere harbour" })
+      locationsPanel.getByRole("heading", {
+        name: "Saltmere harbour",
+        exact: true,
+      })
     ).toBeVisible();
     await expect(
-      locationsPanel.getByRole("heading", { name: "Saltmere harbou" })
+      locationsPanel.getByRole("heading", {
+        name: "Saltmere harbou",
+        exact: true,
+      })
     ).toHaveCount(0);
 
     await page.reload();
     await expect(
-      locationsPanel.getByRole("heading", { name: "Saltmere harbour" })
+      locationsPanel.getByRole("heading", {
+        name: "Saltmere harbour",
+        exact: true,
+      })
     ).toBeVisible();
     // Everything the edit form showed survived the edit: the GM
     // details (the fields record included) and both notes.
