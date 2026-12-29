@@ -1,3 +1,17 @@
+import { markdownToYjsUpdate } from "services/export/markdownToYjs";
+
+/**
+ * One note's Markdown converted to its stored base64 content: the
+ * converter the builder's apply uses (#379), shared with the
+ * hand save (#771) so adventure notes written without a live
+ * session store in exactly the same format.
+ */
+export function encodeMarkdownNoteContent(
+  markdown: string | undefined
+): string {
+  return encodeNoteContent(markdownToYjsUpdate(markdown ?? ""));
+}
+
 /**
  * Note contents travel as base64 text in a single row beside each note; the
  * bytes stay opaque to the database. The client encodes and decodes them at

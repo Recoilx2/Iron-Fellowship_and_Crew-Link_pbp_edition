@@ -1,5 +1,7 @@
 import { Datasworn } from "@datasworn-community/core";
-import { ListItemText } from "@mui/material";
+import { IconButton, ListItemText } from "@mui/material";
+import EditIcon from "@mui/icons-material/Edit";
+import DeleteIcon from "@mui/icons-material/DeleteOutline";
 import { CATEGORY_VISIBILITY } from "./useFilterOracles";
 import { useRoller } from "stores/appState/useRoller";
 import { OracleListItemActionOpenDialogButton } from "./OracleListItemActionOpenDialogButton";
@@ -17,10 +19,14 @@ export interface OracleListItemProps {
   collectionVisibility?: CATEGORY_VISIBILITY;
   actionIsHide?: boolean;
   hidden?: boolean;
+  /** Edits this table by hand; the row shows its Edit button only when given. */
+  onEditOracleTable?: (table: Datasworn.OracleRollableTable) => void;
+  /** Removes this table; the row shows its Remove button only when given. */
+  onRemoveOracleTable?: (table: Datasworn.OracleRollableTable) => void;
 }
 
 export function OracleListItem(props: OracleListItemProps) {
-  const { oracleId, oracles, visibleOracles, disabled, collectionVisibility, actionIsHide, hidden } =
+  const { oracleId, oracles, visibleOracles, disabled, collectionVisibility, actionIsHide, hidden, onEditOracleTable, onRemoveOracleTable } =
     props;
   const oracle = oracles[oracleId];
   const { rollOracleTable } = useRoller();
@@ -59,6 +65,30 @@ export function OracleListItem(props: OracleListItemProps) {
     <ListItemButtonWithSecondaryAction
       secondaryAction={
         <>
+          {onEditOracleTable && oracle.oracle_type.startsWith("table") ? (
+            <IconButton
+              aria-label={`Edit ${oracle.name}`}
+              disabled={disabled}
+              onClick={() =>
+                onEditOracleTable(oracle as Datasworn.OracleRollableTable)
+              }
+              sx={{ minWidth: 44, minHeight: 44 }}
+            >
+              <EditIcon />
+            </IconButton>
+          ) : null}
+          {onRemoveOracleTable && oracle.oracle_type.startsWith("table") ? (
+            <IconButton
+              aria-label={`Remove ${oracle.name}`}
+              disabled={disabled}
+              onClick={() =>
+                onRemoveOracleTable(oracle as Datasworn.OracleRollableTable)
+              }
+              sx={{ minWidth: 44, minHeight: 44 }}
+            >
+              <DeleteIcon />
+            </IconButton>
+          ) : null}
           <OracleListItemActionOpenDialogButton
             item={oracle}
             disabled={disabled}

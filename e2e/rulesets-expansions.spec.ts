@@ -98,8 +98,8 @@ test.describe("expansions on the rulesets page", () => {
     await page.getByRole("button", { name: "Create Move" }).first().click();
     const moveDialog = page.getByRole("dialog");
     await expect(moveDialog).toBeVisible();
-    // The move form's label field is named "Category Label" today.
-    await moveDialog.getByLabel("Category Label").fill(moveName);
+    // The move form's name field.
+    await moveDialog.getByLabel("Name", { exact: true }).fill(moveName);
     await moveDialog.getByRole("button", { name: "Save" }).click();
     // The save resolves only when the move is stored, and the dialog then
     // closes; the preview sidebar also lists the move inside a collapsed

@@ -148,7 +148,7 @@ def cmd_breakdown(ctx, a):
                             f"`ticket.py breakdown {a.number} approve|changes --file <f> --owner \"<their words>\"`")
     if a.owner is not None and not a.owner.strip():
         raise ContractError("--owner needs their actual words")
-    issues = ctx.r.json(["gh", "issue", "list", "--state", "open", "--limit", "300", "--json",
+    issues = ctx.r.json(["gh", "issue", "list", "--state", "open", "--limit", "1000", "--json",
                          "number,title,body,labels,comments,state"]) or []          # live: the verdict is a gate
     mine = spec_children({"number": a.number}, issues)
     if a.tickets:

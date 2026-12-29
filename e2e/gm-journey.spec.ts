@@ -106,7 +106,7 @@ test.describe("gm journey", () => {
       menu.getByRole("menuitem", { name: "Edit Campaign" })
     ).toBeVisible();
     await expect(
-      menu.getByRole("menuitem", { name: "Step Down as Guide" })
+      menu.getByRole("menuitem", { name: "Step down as GM" })
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();

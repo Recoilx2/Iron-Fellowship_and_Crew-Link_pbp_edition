@@ -132,8 +132,8 @@ def cmd_card(ctx, a):
 
 
 def cmd_status(ctx, a):
-    issues = ctx.mirror_or_gh(lambda m: m.issues("open", limit=300),
-                              ["gh", "issue", "list", "--state", "open", "--limit", "300",
+    issues = ctx.mirror_or_gh(lambda m: m.issues("open", limit=1000),
+                              ["gh", "issue", "list", "--state", "open", "--limit", "1000",
                                "--json", "number,title,body,labels,comments,updatedAt"])
     holding = {i["number"] for i in issues if "landed-on-integration" not in label_names(i["labels"])}
     groups: dict[str, list] = {}
@@ -231,8 +231,8 @@ def report_merged(ctx, since: str, spec: int | None, repo: str):
 def report_open(ctx, spec: int | None) -> list[dict]:
     """Open work grouped by status; the same list feeds 'waiting on you'."""
     copy = ctx.using_copy()
-    issues = ctx.mirror_or_gh(lambda m: m.issues("open", limit=300),
-                              ["gh", "issue", "list", "--state", "open", "--limit", "300", "--json",
+    issues = ctx.mirror_or_gh(lambda m: m.issues("open", limit=1000),
+                              ["gh", "issue", "list", "--state", "open", "--limit", "1000", "--json",
                                "number,title,body,labels,comments,state,createdAt"])
     issues = full_listed_issues(ctx, issues, copy)
     if spec:
@@ -367,8 +367,8 @@ def stale_reason(issue: dict, claim: dict, others: list[dict], last_commit: dt.d
 
 def cmd_stale(ctx, a):
     # No label filter: rule (c) reads claims and handoffs on other tickets too.
-    listed = ctx.mirror_or_gh(lambda m: m.issues("open", limit=300),
-                              ["gh", "issue", "list", "--state", "open", "--limit", "300",
+    listed = ctx.mirror_or_gh(lambda m: m.issues("open", limit=1000),
+                              ["gh", "issue", "list", "--state", "open", "--limit", "1000",
                                "--json", "number,title,labels,comments,state"])
     # A done handoff may sit on a ticket that has since closed; rule (c) still
     # needs to see it, so read the most recently updated closed tickets as well.
