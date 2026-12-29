@@ -36,6 +36,14 @@ export interface UpstreamConfig {
    * caller ticks travel only to a model this list marks.
    */
   imageModels?: string;
+  /**
+   * Raw comma-separated list of allowed model ids that take tools
+   * (#410); blank or absent means every allowed model takes tools, the
+   * behaviour before the mark existed. When the operator sets the list,
+   * a model outside it is offered no tools and falls back to the
+   * pinned-context-only reply.
+   */
+  toolModels?: string;
   /** Raw default context size; blank or invalid means 8192. */
   contextTokens: string;
 }
@@ -50,6 +58,34 @@ export function parseAllowedModels(raw: string): string[] | null {
   return ids.length > 0 ? ids : null;
 }
 
+/**
+ * True when the operator's allow-list permits this model. A blank list
+ * allows every upstream model.
+ */
+export function modelAllowed(env: UpstreamConfig, modelId: string): boolean {
+  const allowList = parseAllowedModels(env.allowedModels);
+  return allowList === null || allowList.includes(modelId);
+}
+
+/**
+ * True when the server config marks this model as taking images (#382).
+ * A blank list marks none: an image only ever goes to a marked model, so
+ * a GM who has picked no vision model is asked to pick one (#414).
+ */
+export function modelTakesImages(env: UpstreamConfig, modelId: string): boolean {
+  const imageList = parseAllowedModels(env.imageModels ?? "");
+  return imageList?.includes(modelId) ?? false;
+}
+
+/**
+ * True when the server config marks this model as taking tools (#410). A
+ * blank list marks every model, the behaviour before the mark existed.
+ */
+export function modelTakesTools(env: UpstreamConfig, modelId: string): boolean {
+  const toolList = parseAllowedModels(env.toolModels ?? "");
+  return toolList === null || toolList.includes(modelId);
+}
+
 export function defaultContextTokens(raw: string): number {
   const parsed = Number.parseInt(raw.trim(), 10);
   return Number.isFinite(parsed) && parsed > 0
@@ -62,6 +98,11 @@ export interface UpstreamModel {
   contextTokens: number;
   /** Whether the server config marks this model as taking images (#382). */
   supportsImages: boolean;
+  /**
+   * Whether the server config marks this model as taking tools (#410);
+   * true for every model while the config lists none.
+   */
+  supportsTools: boolean;
 }
 
 export async function fetchUpstreamModels(
@@ -70,7 +111,6 @@ export async function fetchUpstreamModels(
 ): Promise<{ ok: true; models: UpstreamModel[] } | { ok: false; detail: string }> {
   const fallback = defaultContextTokens(env.contextTokens);
   const allowList = parseAllowedModels(env.allowedModels);
-  const imageList = parseAllowedModels(env.imageModels ?? "");
   let response: Response;
   try {
     const headers = new Headers();
@@ -111,7 +151,11 @@ export async function fetchUpstreamModels(
     models.push({
       id: entry.id,
       contextTokens: reported,
-      supportsImages: imageList?.includes(entry.id) ?? false,
+      // The same marks the chat paths read, so the picker and a turn cannot
+      // disagree about what a model takes (#414).
+      supportsImages: modelTakesImages(env, entry.id),
+      // Blank tool config marks every model: the pre-#410 behaviour.
+      supportsTools: modelTakesTools(env, entry.id),
     });
   }
   return { ok: true, models };

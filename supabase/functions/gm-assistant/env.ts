@@ -20,6 +20,20 @@ export interface GmAssistantEnv {
   apiKey: string;
   /** Raw comma-separated allow-list; blank means every upstream model. */
   allowedModels: string;
+  /**
+   * Raw comma-separated list of allowed model ids that take images
+   * (#382, read by the models route's image-capable mark #411); blank or
+   * absent means no model takes images.
+   */
+  imageModels?: string;
+  /**
+   * Raw comma-separated list of allowed model ids that take tools
+   * (#410, read by the models route's tools mark and the chat path's
+   * fallback); blank or absent means every allowed model takes tools,
+   * the behaviour before the mark existed. A model outside the list is
+   * offered no tools: the reply falls back to the pinned context alone.
+   */
+  toolModels?: string;
   /** Raw default context size; blank or invalid means 8192. */
   contextTokens: string;
   /** Public JWKS the caller's RS256 access token is verified against. */
@@ -30,11 +44,19 @@ export interface GmAssistantEnv {
   anonKey: string;
   /** The site's own origin; the only origin CORS ever echoes. */
   siteUrl: string;
+  /**
+   * The web container's base URL inside the stack network (e.g.
+   * http://site:80); the server fetches built-in and config-file ruleset
+   * JSON from it (#405, decision #416). Blank means ruleset lookups are
+   * unavailable.
+   */
+  webContainerUrl?: string;
 }
 
 /**
  * The system prompt naming the campaign's ruleset by its catalogue name
- * (ticket #292). A blank name (the catalogue lookup found nothing) asks
+ * (ticket #292), and saying the assistant can look the campaign up
+ * itself (ticket #402). A blank name (the catalogue lookup found nothing) asks
  * simply for a play-by-post campaign, never for a guessed game.
  */
 export function systemPrompt(rulesetName: string): string {
@@ -44,6 +66,8 @@ export function systemPrompt(rulesetName: string): string {
     `You are the GM assistant for a play-by-post campaign${named}. ` +
     `You only draft: suggest scenes, dialogue and ideas the GM may use, ` +
     `change or discard. You never post, change or decide anything yourself; ` +
-    `the GM decides what to use.`
+    `the GM decides what to use. You can look up this campaign's NPCs, ` +
+    `locations, lore and notes yourself with your tools, so search before ` +
+    `you guess, and use what the GM pinned to the conversation as given.`
   );
 }

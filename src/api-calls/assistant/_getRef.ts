@@ -4,10 +4,13 @@ import type {
   RowChange,
 } from "api-calls/realtime/listenToRows";
 import type {
+  AssistantApprovalMode,
   AssistantContextChoice,
   AssistantMessageRole,
   AssistantProposalState,
+  AssistantSettingsDocument,
 } from "api-calls/assistant/_assistant.type";
+import { settingsRowToDocument as sharedSettingsRowToDocument } from "api-calls/conversation/conversationRow";
 
 /**
  * Identifiers and row mapping for the GM assistant: one conversation row
@@ -109,6 +112,10 @@ export interface AssistantMessageRow {
   stopped_partway: boolean;
   proposal_state: AssistantProposalState | null;
   applied_version_id: string | null;
+  /** The images this message carries, as stored paths (#413). */
+  image_paths: string[];
+  /** Whether the writing model takes tools (#977); null as in the document. */
+  model_takes_tools: boolean | null;
   created_at: string;
   updated_at: string;
 }
@@ -118,6 +125,10 @@ export interface AssistantSettingsRow {
   gm_id: string;
   model: string | null;
   context: AssistantContextChoice;
+  /** The approval mode (#411); null reads as the default, explicit. */
+  approval_mode: string | null;
+  /** The vision model for image input (#411); null until one is chosen. */
+  vision_model: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -154,7 +165,9 @@ export function constructAssistantMessagesFilter(
 // The conversation, message and settings row mappings are shared with
 // the ruleset builder: one definition in
 // `api-calls/conversation/conversationRow`, re-exported here so assistant
-// callers keep their imports and document shapes (#605).
+// callers keep their imports (#605). The assistant's own settings mapping
+// below wraps the shared one: its row carries the options columns (#411)
+// beside the shared model and context choice.
 export {
   conversationRowToDocument,
   messageRowToDocument,
@@ -162,15 +175,46 @@ export {
 } from "api-calls/conversation/conversationRow";
 
 /**
+ * The assistant's settings row as its document: the shared model and
+ * context choice mapping, plus the options (#411) — the approval mode
+ * (explicit unless the row says auto-apply) and the vision model (null
+ * until one is chosen).
+ */
+export function assistantSettingsRowToDocument(
+  row: AssistantSettingsRow
+): AssistantSettingsDocument {
+  const base = sharedSettingsRowToDocument(row);
+  return {
+    ...base,
+    approvalMode: row.approval_mode === "auto-apply" ? "auto-apply" : "explicit",
+    visionModel:
+      typeof row.vision_model === "string" && row.vision_model.trim().length > 0
+        ? row.vision_model
+        : null,
+  };
+}
+
+/**
  * Columns for saving a GM's settings: the chosen model (or null until they
- * choose one) beside the saved context choice, which carries references
- * only, never text.
+ * choose one), the saved context choice (references only, never text) and
+ * the options (#411): the approval mode and the vision model (or null to
+ * clear it).
  */
 export function settingsDocumentToColumns(params: {
   model: string | null;
   context: AssistantContextChoice;
-}): Pick<AssistantSettingsRow, "model" | "context"> {
-  return { model: params.model, context: params.context };
+  approvalMode: AssistantApprovalMode;
+  visionModel: string | null;
+}): Pick<
+  AssistantSettingsRow,
+  "model" | "context" | "approval_mode" | "vision_model"
+> {
+  return {
+    model: params.model,
+    context: params.context,
+    approval_mode: params.approvalMode,
+    vision_model: params.visionModel,
+  };
 }
 
 export function assistantConversationPayloadToChange(
