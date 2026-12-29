@@ -545,7 +545,23 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
         busy={saving}
         error={problem ?? undefined}
       >
-        <Stack spacing={2.5}>{fields}</Stack>
+        <Stack
+          spacing={2.5}
+          sx={{
+            // Static labels in hand mode (#743): a floated MUI label
+            // is absolutely positioned, so one straddling the bottom
+            // of the frame's scroll area paints over the footer bar
+            // instead of clipping with the scroll box. In-flow
+            // labels reserve their space above each field and
+            // scroll away with the content.
+            "& .MuiInputLabel-root": {
+              position: "static",
+              transform: "none",
+            },
+          }}
+        >
+          {fields}
+        </Stack>
       </FormFrame>
     );
   }
