@@ -13,6 +13,7 @@
  * `builder/documents.ts` and `gm-assistant/messageImages.ts`, which once
  * carried two copies of this read that could drift apart (#994).
  */
+import { parseChatImageMaxMb } from "../../shared/chatImageMaxMb.ts";
 import { bytesToBase64 } from "./base64.ts";
 import type { UpstreamFetch } from "./upstream.ts";
 
@@ -98,12 +99,12 @@ export function sniffImageMimeType(bytes: Uint8Array): string | null {
 
 /**
  * The deployment's per-image cap in bytes: the CHAT_IMAGE_MAX_MB setting
- * the image buckets' caps are set from (10 MB when it is missing or
- * broken — anything but a positive integer, as the deployment start
- * checks require), read from the runtime's environment (Deno's env in
- * the Edge Runtime, Node's process env under the tests). Reading the
- * same setting means a larger deployment cap cannot pass the upload
- * and then fail the vision turn here (#1237).
+ * the image buckets' caps are set from, parsed by the one shared parse
+ * the browser uses too (`shared/chatImageMaxMb.ts`, 10 MB when missing
+ * or broken), read from the runtime's environment (Deno's env in the
+ * Edge Runtime, Node's process env under the tests). Reading the same
+ * setting means a larger deployment cap cannot pass the upload and
+ * then fail the vision turn here (#1237).
  */
 function configuredMaxImageBytes(): number {
   const host = globalThis as unknown as {
@@ -113,10 +114,7 @@ function configuredMaxImageBytes(): number {
   const raw =
     host.Deno?.env?.get?.("CHAT_IMAGE_MAX_MB") ??
     host.process?.env?.CHAT_IMAGE_MAX_MB;
-  if (!raw || !/^[1-9]\d*$/.test(raw)) {
-    return 10 * 1024 * 1024;
-  }
-  return Number.parseInt(raw, 10) * 1024 * 1024;
+  return parseChatImageMaxMb(raw) * 1024 * 1024;
 }
 
 /**

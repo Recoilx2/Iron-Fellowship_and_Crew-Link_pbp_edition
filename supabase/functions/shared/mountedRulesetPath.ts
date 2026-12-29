@@ -37,22 +37,19 @@ export function mountedPackageUrl(path: unknown): URL {
   }
 
   const base = "http://site.invalid";
+  const notInsideMount = `package path is not same-origin and inside the mount: ${path}`;
   let url: URL;
   try {
     url = new URL(path, base);
   } catch {
-    throw new Error(
-      `package path is not same-origin and inside the mount: ${path}`,
-    );
+    throw new Error(notInsideMount);
   }
   if (
     url.origin !== base ||
     url.pathname !== path ||
     !url.pathname.startsWith(`${MOUNTED_RULESETS_PATH}/`)
   ) {
-    throw new Error(
-      `package path is not same-origin and inside the mount: ${path}`,
-    );
+    throw new Error(notInsideMount);
   }
   return url;
 }

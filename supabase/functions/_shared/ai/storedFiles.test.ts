@@ -183,14 +183,7 @@ describe("per-image limit follows CHAT_IMAGE_MAX_MB (#1237)", () => {
     expect(result).toEqual({ ok: false, reason: "too-large", limit: "single" });
   });
 
-  it("falls back to the 10 MB default on a missing or broken deployment value", async () => {
-    for (const value of ["", "huge", "0", "5abc", "5.9"]) {
-      const { MAX_STORED_IMAGE_BYTES } = await loadWithEnv({
-        CHAT_IMAGE_MAX_MB: value,
-      });
-      expect(MAX_STORED_IMAGE_BYTES).toBe(10 * MB);
-      vi.resetModules();
-      vi.unstubAllEnvs();
-    }
-  });
+  // A missing or broken value falls back to the 10 MB default in the
+  // one shared parse (shared/chatImageMaxMb.test.ts owns that list);
+  // the default-with-no-setting case above covers it from here.
 });
