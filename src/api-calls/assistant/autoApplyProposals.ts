@@ -5,6 +5,7 @@ import {
   type AssistantProposalDocument,
 } from "api-calls/assistant/assistantProposals";
 import { shownReference } from "functions/errorReference";
+import { withReference } from "components/shared/Conversation/conversationFailure";
 // The auto mark's field name is shared with the server function (#412),
 // like the shape check: one source, so the two sides cannot drift.
 import { ASSISTANT_PROPOSAL_AUTO_MARK } from "../../../supabase/functions/shared/assistantProposals";
@@ -102,7 +103,10 @@ export async function applyAutoProposal(params: {
     if (proposalAlreadyApplied(error)) {
       return { ...proposal, state: "applied", problem: null };
     }
-    const problem = `${AUTO_APPLY_FAILED_MESSAGE} (ref: ${shownReference(error)})`;
+    const problem = withReference(
+      AUTO_APPLY_FAILED_MESSAGE,
+      shownReference(error)
+    );
     try {
       // The refused apply released its claim back to pending (#980), so
       // the failure lands only while the row is still pending — never
