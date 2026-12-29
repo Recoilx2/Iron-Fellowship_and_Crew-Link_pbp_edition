@@ -1,6 +1,7 @@
 import { Box, Button, LinearProgress, Alert, Typography } from "@mui/material";
 import type { AssistantModelOption } from "api-calls/assistant/gmAssistantClient";
 import { ConversationThread } from "./ConversationThread";
+import { withReference } from "./assistantFailure";
 
 /**
  * A failure as the panel shows it: fixed client text plus the server's
@@ -52,8 +53,9 @@ export function ChatTab(props: {
             </Button>
           }
         >
-          {failure.message}
-          {failure.ref ? ` (ref: ${failure.ref})` : ""}
+          {failure.ref
+            ? withReference(failure.message, failure.ref)
+            : failure.message}
         </Alert>
       </Box>
     );

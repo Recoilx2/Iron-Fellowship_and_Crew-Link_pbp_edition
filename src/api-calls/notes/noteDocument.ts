@@ -16,6 +16,7 @@ import {
   mintErrorReference,
   rememberReference,
 } from "functions/errorReference";
+import { withReference } from "components/shared/Conversation/conversationFailure";
 import type { Unsubscribe } from "api-calls/helpers.type";
 import {
   CAMPAIGN_NOTE_CONTENTS_TABLE,
@@ -201,9 +202,11 @@ export interface NoteDocumentStore {
  */
 export function noteSaveFailed(cause: unknown): Error {
   const ref = mintErrorReference();
-  const error = new Error(`Couldn't save the note. Try again. (ref: ${ref})`);
+  const error = new Error(
+    withReference("Couldn't save the note. Try again.", ref)
+  );
   rememberReference(error, ref);
-  logError(`Could not save the note (ref: ${ref})`, cause);
+  logError(withReference("Could not save the note", ref), cause);
   return error;
 }
 

@@ -4,6 +4,7 @@ import {
   referenceForLogging,
   summariseErrorValue,
 } from "functions/errorReference";
+import { withReference } from "components/shared/Conversation/conversationFailure";
 
 export type ApiFunction<Params, ReturnType> = (
   params: Params
@@ -26,7 +27,7 @@ export function createApiFunction<Params, Result>(
           logFailureReference(referenceCode, summariseErrorValue(e));
           try {
             createErrorSnackbar(
-              `${friendlyErrorMessage} (ref: ${referenceCode})`
+              withReference(friendlyErrorMessage, referenceCode)
             );
           } catch {
             // No SnackbarProvider mounted (e.g. vitest): the toast cannot be

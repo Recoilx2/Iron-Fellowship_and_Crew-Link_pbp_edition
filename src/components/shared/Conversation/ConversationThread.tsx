@@ -18,7 +18,10 @@ import CopyIcon from "@mui/icons-material/ContentCopy";
 import ImageIcon from "@mui/icons-material/Image";
 import SendIcon from "@mui/icons-material/Send";
 import StopIcon from "@mui/icons-material/Stop";
-import type { ConversationFailure } from "./conversationFailure";
+import {
+  withReference,
+  type ConversationFailure,
+} from "./conversationFailure";
 import type { AssistantProposalDocument } from "api-calls/assistant/assistantProposals";
 import { ProposalCardSwitch } from "./ProposalCardSwitch";
 import {
@@ -446,8 +449,9 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
       {failure && (
         <Box sx={{ px: 1, pb: 1 }}>
           <Alert severity={"error"} onClose={onDismissFailure}>
-            {failure.message}
-            {failure.ref ? ` (ref: ${failure.ref})` : ""}
+            {failure.ref
+              ? withReference(failure.message, failure.ref)
+              : failure.message}
           </Alert>
         </Box>
       )}

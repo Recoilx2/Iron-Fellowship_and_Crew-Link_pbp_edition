@@ -22,6 +22,7 @@ import type { ChannelWithId } from "api-calls/chat/listenToCampaignChannels";
 import { createPost } from "api-calls/chat/createPost";
 import { validateChatImageFile } from "api-calls/chat/chatImageLimits";
 import { shownReference } from "functions/errorReference";
+import { withReference } from "components/shared/Conversation/conversationFailure";
 import {
   removeChatImage,
   uploadChatImage,
@@ -252,7 +253,7 @@ export function ChatComposer(props: {
             current.filter((attachment) => attachment.key !== key)
           );
           setAttachError(
-            `Could not attach that image. Try again. (ref: ${ref})`
+            withReference("Could not attach that image. Try again.", ref)
           );
         }
       );
@@ -405,7 +406,7 @@ export function ChatComposer(props: {
         // spent: the user sees a generic error with a reference and can
         // retry the same send.
         setSendError(
-          `Could not send that post. Try again. (ref: ${ref})`
+          withReference("Could not send that post. Try again.", ref)
         );
       })
       .finally(() => {
