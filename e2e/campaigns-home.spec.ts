@@ -92,7 +92,10 @@ test.describe("campaigns home", () => {
       `/campaigns/${saltmereId}`
     );
     await heroContinue.click();
-    await expect(page).toHaveURL(new RegExp(`/campaigns/${saltmereId}$`));
+    // The campaign page adds ?tab=chat to its address.
+    await expect(page).toHaveURL(
+      new RegExp(`/campaigns/${saltmereId}(\\?|$)`)
+    );
     await expect(
       page.getByRole("heading", { name: saltmereName })
     ).toBeVisible();
