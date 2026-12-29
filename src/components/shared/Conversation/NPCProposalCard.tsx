@@ -10,19 +10,7 @@ import {
   type AssistantNPCEditField,
   type AssistantNPCEditProposal,
 } from "../../../../supabase/functions/shared/assistantProposals";
-
-/**
- * A lenient read of the payload's name, for the states whose payload
- * did not pass the check (invalid, failed): the GM still sees which
- * proposal was refused, beside the problem.
- */
-function proposedName(payload: unknown): string | null {
-  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
-    return null;
-  }
-  const name = (payload as Record<string, unknown>).name;
-  return typeof name === "string" && name.trim() ? name : null;
-}
+import { refusedProposalName } from "./proposalRefusedName";
 
 /** The changed-field labels an NPC edit preview lists (#418). */
 const NPC_EDIT_FIELD_LABELS: Record<AssistantNPCEditField, string> = {
@@ -104,7 +92,7 @@ export function NPCProposalCard(props: {
   const { proposal, onApply, onDismiss, applying = false, applyProblem } = props;
   const checked = checkAssistantProposal(proposal.proposal);
   const item = "ok" in checked ? checked.proposal : null;
-  const refusedName = proposedName(proposal.proposal);
+  const refusedName = refusedProposalName(proposal.proposal, "name");
   const isEdit = proposal.kind === "npc-edit";
 
   return (
