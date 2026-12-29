@@ -1396,6 +1396,7 @@ describe("GMAssistant streaming", () => {
     expect(saveAssistantProposalState).toHaveBeenCalledWith({
       proposalId: "p-draft",
       state: "sent",
+      expectedState: "pending",
     });
     expect(view.textContent).toContain("Sent");
     expect(
@@ -1508,6 +1509,20 @@ describe("GMAssistant streaming", () => {
       "The draft could not be sent to the composer."
     );
     expect(view.textContent).toMatch(/ref: [A-Z0-9]{6}/);
+    // The conditional save (#1259): sent only while still pending, and a
+    // refusal (a Dismiss landed first in another tab) never reaches the
+    // composer.
+    expect(saveAssistantProposalState).toHaveBeenCalledWith({
+      proposalId: "p-draft",
+      state: "sent",
+      expectedState: "pending",
+    });
+    expect(state.chat.setDraft).not.toHaveBeenCalledWith(
+      "ooc",
+      "What do you make of the keeper's offer?"
+    );
+    expect(state.chat.setOpenChannelId).not.toHaveBeenCalledWith("ooc");
+    expect(state.chat.drafts["ooc"]).toBeUndefined();
   });
 
   it("shows a generic error with the reference when sending fails", async () => {
