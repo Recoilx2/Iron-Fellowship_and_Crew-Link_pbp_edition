@@ -135,7 +135,7 @@ export function BuilderRulesetViewArea(props: {
     <Box
       component={"section"}
       aria-label={"Ruleset view"}
-      sx={{ flex: "1 1 240px" }}
+      sx={{ flex: "1 1 240px", minWidth: 0 }}
     >
       <Typography variant={"h6"} component={"h2"}>
         Ruleset view
