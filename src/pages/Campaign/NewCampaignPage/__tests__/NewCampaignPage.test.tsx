@@ -93,7 +93,14 @@ function catalogueEntries() {
   ];
 }
 
-function adventureRow() {
+function adventureRow(
+  fields: {
+    id?: string;
+    name?: string;
+    description?: string;
+    suggested_ruleset_id?: string | null;
+  } = {}
+) {
   return {
     id: "adventure-1",
     name: "The Salt Ledger",
@@ -101,8 +108,10 @@ function adventureRow() {
     description: "A ledger of tides and debts.",
     introduction: "",
     content_filter: {},
+    suggested_ruleset_id: null,
     created_at: "2026-12-20T00:00:00.000Z",
     updated_at: "2026-12-20T00:00:00.000Z",
+    ...fields,
   };
 }
 
@@ -334,8 +343,156 @@ describe("NewCampaignPage", () => {
     );
 
     expect(checkedRadioValue()).toBe("");
+    expect(view.textContent).toContain(
+      "That adventure isn't available. Pick one below or play without one."
+    );
     await clickButton("Next: Invite");
     expect(view.textContent).toContain("No adventure");
+  });
+
+  it("lands on step 3 with nothing chosen and the plain note for an unknown adventure in the address", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([adventureRow()]);
+
+    const view = await renderPage("/campaigns/new?adventure=gone-1");
+
+    expect(view.textContent).toContain("Step 3 of 4");
+    expect(checkedRadioValue()).toBe("");
+    expect(view.textContent).toContain(
+      "That adventure isn't available. Pick one below or play without one."
+    );
+  });
+
+  it("lands on step 3 with the plain note when the address adventure cannot be read", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockRejectedValue(new Error("adventures request failed: boom"));
+
+    const view = await renderPage("/campaigns/new?adventure=adventure-1");
+
+    expect(view.textContent).toContain("Step 3 of 4");
+    expect(checkedRadioValue()).toBe("");
+    expect(view.textContent).toContain("Error loading adventures.");
+    expect(view.textContent).toContain(
+      "That adventure isn't available. Pick one below or play without one."
+    );
+    expect(view.textContent).not.toContain("boom");
+  });
+
+  it("names the address adventure, starts the rules on its suggestion, and shows it chosen in step 3", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([
+      adventureRow(),
+      adventureRow({
+        id: "adventure-2",
+        name: "The Drowned Coast",
+        description: "A coast that drowns twice a day.",
+        suggested_ruleset_id: "starforged",
+      }),
+    ]);
+
+    const view = await renderPage("/campaigns/new?adventure=adventure-2");
+
+    expect(view.textContent).toContain("New campaign from The Drowned Coast");
+    await fillCampaignName("Debts of Skarn");
+    await clickButton("Next: Rules");
+    expect(checkedRadioValue()).toBe("starforged");
+
+    await clickButton("Next: Adventure");
+    expect(view.textContent).toContain("Step 3 of 4");
+    expect(checkedRadioValue()).toBe("adventure-2");
+    expect(view.textContent).toContain("Suggests Starforged");
+  });
+
+  it("shows the mismatch note when an adventure suggesting another ruleset is picked by hand with no rules in the address", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([
+      adventureRow({
+        id: "adventure-starforged",
+        name: "The Drowned Coast",
+        description: "A coast that drowns twice a day.",
+        suggested_ruleset_id: "starforged",
+      }),
+    ]);
+
+    // No ruleset in the address and no adventure the address opened
+    // with: step 2 starts on Ironsworn, and picking a
+    // Starforged-suggesting adventure must not move the rules by
+    // itself — the note offers the switch instead (#763).
+    const view = await renderPage(
+      "/campaigns/new?step=3&name=Debts%20of%20Skarn"
+    );
+
+    await chooseByValue("adventure-starforged");
+    expect(view.textContent).toContain(
+      "The Drowned Coast suggests Starforged."
+    );
+    expect(
+      view.querySelector('[data-testid="location"]')?.textContent
+    ).not.toContain("ruleset=");
+
+    await clickButton("Switch to Starforged");
+    expect(
+      view.querySelector('[data-testid="location"]')?.textContent
+    ).toContain("ruleset=starforged");
+
+    await clickButton("Back");
+    expect(checkedRadioValue()).toBe("starforged");
+  });
+
+  it("lists adventures suggesting the chosen ruleset first, and Switch on the mismatch note changes the rules choice", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([
+      adventureRow({
+        id: "adventure-starforged",
+        name: "The Drowned Coast",
+        description: "A coast that drowns twice a day.",
+        suggested_ruleset_id: "starforged",
+      }),
+      adventureRow({
+        id: "adventure-classic",
+        name: "The Salt Ledger",
+        suggested_ruleset_id: "classic",
+      }),
+      adventureRow({
+        id: "adventure-none",
+        name: "An Unsuggested Tale",
+        description: "No rules are suggested here.",
+      }),
+    ]);
+
+    const view = await renderPage(
+      "/campaigns/new?step=3&name=Debts%20of%20Skarn&ruleset=classic"
+    );
+
+    const radioValues = [...document.querySelectorAll("input[type='radio']")].map(
+      (input) => (input as HTMLInputElement).value
+    );
+    expect(radioValues).toEqual([
+      "",
+      "adventure-classic",
+      "adventure-starforged",
+      "adventure-none",
+    ]);
+    expect(view.textContent).toContain("Suggests Ironsworn");
+    expect(view.textContent).toContain("Suggests Starforged");
+
+    await chooseByValue("adventure-starforged");
+    expect(view.textContent).toContain(
+      "The Drowned Coast suggests Starforged."
+    );
+    expect(buttonWithText("Switch to Starforged")).toBeDefined();
+
+    await clickButton("Switch to Starforged");
+    expect(view.textContent).not.toContain(
+      "The Drowned Coast suggests Starforged."
+    );
+    expect(
+      view.querySelector('[data-testid="location"]')?.textContent
+    ).toContain("ruleset=starforged");
+
+    await clickButton("Back");
+    expect(view.textContent).toContain("Step 2 of 4");
+    expect(checkedRadioValue()).toBe("starforged");
   });
 
   it("keeps the choices on a reload through the address", async () => {
