@@ -112,6 +112,15 @@ test.describe("the shared layout check", () => {
     );
     await layoutCheck(page, inText);
 
+    // The inline-paragraph shape asset text actually uses (#739):
+    // the text sits beside the link inside an inline element, and
+    // the block ancestor holds only that element.
+    const inInlineText = await mainAction(
+      page,
+      `${clean}<div><span>When you <button id="ref" class="MuiLink-root" style="display:inline;height:20px">Face Death</button>, roll.</span></div>`
+    );
+    await layoutCheck(page, inInlineText);
+
     const alone = await mainAction(
       page,
       `${clean}<div><button id="ref" class="MuiLink-root" style="height:20px">Face Death</button></div>`

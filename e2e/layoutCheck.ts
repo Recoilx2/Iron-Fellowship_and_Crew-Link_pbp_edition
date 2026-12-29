@@ -119,37 +119,42 @@ export async function layoutCheck(
         "a[href]",
       ].join(", ");
 
-      // A link is "inside running text" when its nearest block ancestor
-      // holds text or other inline content of its own beside it.
+      // A link is "inside running text" when text or other inline
+      // content of its own sits beside it — in its nearest block
+      // ancestor, or in an inline ancestor on the way up (an inline
+      // paragraph holds the text beside the link, while its block
+      // ancestor holds only the paragraph: #739, "Face Death").
       const isInRunningText = (link: Element): boolean => {
+        const inlineChain: Element[] = [];
         let block: Element | null = link.parentElement;
         while (block) {
           const display = getComputedStyle(block).display;
           if (display !== "inline" && display !== "contents") {
             break;
           }
+          inlineChain.push(block);
           block = block.parentElement;
         }
-        if (!block) {
-          return false;
-        }
-        for (const node of Array.from(block.childNodes)) {
-          if (node === link || node.contains(link)) {
-            continue;
-          }
-          if (node.nodeType === Node.TEXT_NODE) {
-            if ((node.textContent ?? "").trim() !== "") {
-              return true;
+        const holders = block ? [...inlineChain, block] : inlineChain;
+        for (const holder of holders) {
+          for (const node of Array.from(holder.childNodes)) {
+            if (node === link || node.contains(link)) {
+              continue;
             }
-          } else if (node instanceof Element) {
-            const display = getComputedStyle(node).display;
-            const isOtherLink = node.matches("a[href]");
-            if (
-              display === "inline" &&
-              !isOtherLink &&
-              (node.textContent ?? "").trim() !== ""
-            ) {
-              return true;
+            if (node.nodeType === Node.TEXT_NODE) {
+              if ((node.textContent ?? "").trim() !== "") {
+                return true;
+              }
+            } else if (node instanceof Element) {
+              const display = getComputedStyle(node).display;
+              const isOtherLink = node.matches("a[href]");
+              if (
+                display === "inline" &&
+                !isOtherLink &&
+                (node.textContent ?? "").trim() !== ""
+              ) {
+                return true;
+              }
             }
           }
         }
