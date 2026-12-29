@@ -185,6 +185,118 @@ describe("ChangeHistory (#736)", () => {
     expect(rows[1]).toContain("2026");
   });
 
+  it("words a retire and a restore with the asset's name, never the raw setting (#762)", async () => {
+    const hawkId = "asset:invented/companions/hawk";
+    const view = await renderHistory({
+      changes: [
+        {
+          id: "restore-1",
+          change: {
+            kind: "setting",
+            operation: "edit",
+            targetId: "retiredAssets",
+            value: [],
+          },
+          before: [hawkId],
+          after: [],
+          undone: false,
+          undoOf: null,
+          appliedBy: "me",
+          createdAt: "2026-12-15T15:00:00.000Z",
+        },
+        {
+          id: "retire-1",
+          change: {
+            kind: "setting",
+            operation: "add",
+            targetId: "retiredAssets",
+            value: [hawkId],
+          },
+          before: null,
+          after: [hawkId],
+          undone: false,
+          undoOf: null,
+          appliedBy: "me",
+          createdAt: "2026-12-15T14:00:00.000Z",
+        },
+      ],
+      snapshot: {
+        content: {
+          _id: "invented",
+          assets: {
+            companions: {
+              contents: {
+                hawk: { _id: hawkId, name: "Red Hawk" },
+              },
+            },
+          },
+        },
+        settings: {},
+        updatedAt: "2026-12-27T09:00:00.000Z",
+      },
+    });
+    const rows = entries(view).map((row) => row.textContent ?? "");
+
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("Restored the asset Red Hawk");
+    expect(rows[1]).toContain("Retired the asset Red Hawk");
+    for (const row of rows) {
+      expect(row).not.toContain("retiredAssets");
+      expect(row).not.toContain("setting");
+    }
+    // Undo names the asset too, not the raw setting.
+    expect(
+      Array.from(view.querySelectorAll<HTMLElement>("button")).map(
+        (button) => button.getAttribute("aria-label")
+      )
+    ).toEqual(["Undo Red Hawk", "Undo Red Hawk"]);
+  });
+
+  it("words a change that both retires and restores, never the raw setting (#762)", async () => {
+    const hawkId = "asset:invented/companions/hawk";
+    const owlId = "asset:invented/companions/owl";
+    const view = await renderHistory({
+      changes: [
+        {
+          id: "swap-1",
+          change: {
+            kind: "setting",
+            operation: "edit",
+            targetId: "retiredAssets",
+            value: [hawkId],
+          },
+          before: [owlId],
+          after: [hawkId],
+          undone: false,
+          undoOf: null,
+          appliedBy: "me",
+          createdAt: "2026-12-15T16:00:00.000Z",
+        },
+      ],
+      snapshot: {
+        content: {
+          _id: "invented",
+          assets: {
+            companions: {
+              contents: {
+                hawk: { _id: hawkId, name: "Red Hawk" },
+                owl: { _id: owlId, name: "Grey Owl" },
+              },
+            },
+          },
+        },
+        settings: {},
+        updatedAt: "2026-12-27T09:00:00.000Z",
+      },
+    });
+    const rows = entries(view).map((row) => row.textContent ?? "");
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain("Retired the asset Red Hawk");
+    expect(rows[0]).toContain("restored the asset Grey Owl");
+    expect(rows[0]).not.toContain("retiredAssets");
+  });
+
   it("offers Undo only on a change that can still be undone", async () => {
     const view = await renderHistory();
     const rows = entries(view);

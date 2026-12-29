@@ -141,9 +141,11 @@ test.describe("a ruleset's creator retires a held asset and restores it", () => 
     await expect(
       page.getByRole("button", { name: `Restore ${HAWK_NAME}` }),
     ).toBeVisible();
+    // The retired card offers Remove beside Restore (#762); the
+    // main list no longer carries Hawk's own card.
     await expect(
-      page.getByRole("button", { name: `Remove ${HAWK_NAME}` }),
-    ).toHaveCount(0);
+      retiredSection.getByRole("button", { name: `Remove ${HAWK_NAME}` }),
+    ).toBeVisible();
 
     // Mara's sheet still shows Hawk, and its picker no longer offers it.
     await signInAs(page, config, gm, `/characters/${characterId}`);

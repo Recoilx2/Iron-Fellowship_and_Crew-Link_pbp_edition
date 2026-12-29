@@ -9,13 +9,89 @@ import {
   type RulesetSnapshot,
 } from "api-calls/rulesets/rulesetChangeModule";
 import { logError } from "functions/errorReference";
+import { joinInWords, nameFromId } from "functions/rulesetSettingsInWords";
 import { asRecord } from "pages/Rulesets/RulesetBuilderPage/asRecord";
 import { KIND_LABELS } from "pages/Rulesets/RulesetBuilderPage/changeKindLabels";
 import { textOf } from "pages/Rulesets/RulesetBuilderPage/previewText";
 
-/** The name a recorded change is about: the object's, else its target id. */
-function changeSubject(recorded: AppliedRulesetChange): string {
+/** The retired asset ids a recorded setting value holds; anything else holds none. */
+function retiredAssetIdList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
+/**
+ * The name an asset id carries in the snapshot's content, or null when
+ * the content holds no such asset; the caller falls back to the id's
+ * own last part in words.
+ */
+function assetNameFromSnapshot(content: unknown, assetId: string): string | null {
+  if (Array.isArray(content)) {
+    for (const entry of content) {
+      const hit = assetNameFromSnapshot(entry, assetId);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  const record = asRecord(content);
+  if (!record) return null;
+  if (record._id === assetId) {
+    const name = textOf(record.name);
+    if (name) return name;
+  }
+  for (const entry of Object.values(record)) {
+    const hit = assetNameFromSnapshot(entry, assetId);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** The names retired asset ids read by, in the snapshot's content when it names them. */
+function retiredAssetNames(content: unknown, assetIds: string[]): string[] {
+  return assetIds.map(
+    (assetId) => assetNameFromSnapshot(content, assetId) ?? nameFromId(assetId)
+  );
+}
+
+/**
+ * A retire or restore of retired assets (#762), diffed from the
+ * recorded setting value's before and after lists: ids that joined
+ * the list were retired, ids that left it were restored. Null for
+ * any other change, and for a retired-assets change that moved no id.
+ */
+function retiredListDiff(
+  recorded: AppliedRulesetChange
+): { retiredIds: string[]; restoredIds: string[] } | null {
   const { change } = recorded;
+  if (change.kind !== "setting" || change.targetId !== "retiredAssets") {
+    return null;
+  }
+  const beforeIds = retiredAssetIdList(recorded.before);
+  const afterIds = retiredAssetIdList(recorded.after);
+  const retiredIds = afterIds.filter((id) => !beforeIds.includes(id));
+  const restoredIds = beforeIds.filter((id) => !afterIds.includes(id));
+  if (retiredIds.length === 0 && restoredIds.length === 0) {
+    return null;
+  }
+  return { retiredIds, restoredIds };
+}
+
+/** The name a recorded change is about: the object's, else its target id. */
+function changeSubject(
+  recorded: AppliedRulesetChange,
+  content?: unknown
+): string {
+  const { change } = recorded;
+  const retired = retiredListDiff(recorded);
+  if (retired) {
+    return joinInWords(
+      retiredAssetNames(content, [
+        ...retired.retiredIds,
+        ...retired.restoredIds,
+      ])
+    );
+  }
   if (change.kind === "setting") return change.targetId;
   const object = asRecord(recorded.after) ?? asRecord(recorded.before);
   return textOf(object?.name) ?? textOf(object?.label) ?? change.targetId;
@@ -24,14 +100,40 @@ function changeSubject(recorded: AppliedRulesetChange): string {
 /**
  * A recorded change in words, as "Added the move Read the Tides" or
  * "Edited the oracle table Harbour Rumours". A setting reads "Changed
- * the setting ..." (or "Reset" when the change removed its stored value).
+ * the setting ..." (or "Reset" when the change removed its stored
+ * value), except a retired-assets change, which reads "Retired the
+ * asset Hawk" or "Restored the asset Hawk" (#762), never the raw
+ * setting.
  */
-function changeInWords(recorded: AppliedRulesetChange): string {
+function changeInWords(
+  recorded: AppliedRulesetChange,
+  content?: unknown
+): string {
   const { change } = recorded;
+  const retired = retiredListDiff(recorded);
+  if (retired) {
+    const phrases: string[] = [];
+    const groups = [
+      { label: "Retired", ids: retired.retiredIds },
+      { label: "Restored", ids: retired.restoredIds },
+    ];
+    for (const group of groups) {
+      if (group.ids.length === 0) continue;
+      const verb =
+        phrases.length === 0
+          ? group.label
+          : group.label.toLowerCase();
+      const noun = group.ids.length === 1 ? "asset" : "assets";
+      phrases.push(
+        `${verb} the ${noun} ${joinInWords(retiredAssetNames(content, group.ids))}`
+      );
+    }
+    return phrases.join(" and ");
+  }
   const noun = (
     KIND_LABELS[change.kind as keyof typeof KIND_LABELS] ?? "change"
   ).toLowerCase();
-  const subject = changeSubject(recorded);
+  const subject = changeSubject(recorded, content);
   let verb: string;
   if (change.kind === "setting") {
     verb = change.operation === "remove" ? "Reset" : "Changed";
@@ -184,7 +286,7 @@ export function ChangeHistory(props: {
       )}
       <Box component={"ul"} sx={{ listStyle: "none", m: 0, p: 0 }}>
         {changes.map((recorded) => {
-          const subject = changeSubject(recorded);
+          const subject = changeSubject(recorded, snapshot?.content);
           const problem = undoProblems[recorded.id];
           const canUndo = !recorded.undone && !recorded.undoOf && snapshot;
           return (
@@ -209,7 +311,7 @@ export function ChangeHistory(props: {
                   variant={"body1"}
                   sx={{ overflowWrap: "anywhere" }}
                 >
-                  {changeInWords(recorded)}
+                  {changeInWords(recorded, snapshot?.content)}
                   {recorded.undoOf ? " (undo of an earlier change)" : ""}
                 </Typography>
                 <Typography variant={"caption"} color={"text.secondary"}>
