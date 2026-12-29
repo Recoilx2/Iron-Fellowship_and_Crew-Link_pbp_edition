@@ -83,8 +83,11 @@ test.describe("a builder proposal removing a held asset", () => {
       GM_ASSISTANT_API_KEY: TEST_API_KEY,
       GM_ASSISTANT_ALLOWED_MODELS: "",
     });
-    await waitForFunctionsReady(functionsBase);
+    // Marked configured before the readiness wait: from here on the
+    // container points at the fake, so afterAll must put it back
+    // even when that wait throws.
     configured = true;
+    await waitForFunctionsReady(functionsBase);
   });
 
   test.afterAll(async () => {
@@ -100,14 +103,32 @@ test.describe("a builder proposal removing a held asset", () => {
         await gm.client
           .from("character_assets")
           .delete()
-          .eq("character_id", id);
-        await gm.client.from("characters").delete().eq("id", id);
+          .eq("character_id", id)
+          .then(
+            () => undefined,
+            () => undefined
+          );
+        await gm.client
+          .from("characters")
+          .delete()
+          .eq("id", id)
+          .then(
+            () => undefined,
+            () => undefined
+          );
       }
       for (const id of campaignIds) {
         await deleteCampaignAsAdmin(config, id).catch(() => {});
       }
       for (const id of rulesetIds) {
-        await adminClient(config).from("rulesets").delete().eq("id", id);
+        await adminClient(config)
+          .from("rulesets")
+          .delete()
+          .eq("id", id)
+          .then(
+            () => undefined,
+            () => undefined
+          );
       }
       if (gm) {
         await deletePerson(config, gm.userId).catch(() => {});
@@ -236,21 +257,33 @@ test.describe("a builder proposal removing a held asset", () => {
     await page.setViewportSize(PHONE);
     const applyButton = card.getByRole("button", { name: "Apply proposal" });
     await expect(applyButton).toBeVisible();
-    const applyBox = await applyButton.boundingBox(); // eslint-disable-line no-restricted-syntax -- static once the usage paragraph has settled and Apply is visible; no re-render is pending
-    if (!applyBox || applyBox.height < 44 || applyBox.width < 44) {
-      throw new Error(
-        `e2e: Apply proposal is ${applyBox?.width} x ${applyBox?.height} px, under 44 px`
-      );
-    }
+    await expect
+      .poll(async () => {
+        const box = await applyButton.boundingBox(); // eslint-disable-line no-restricted-syntax -- polling read inside expect.poll, so a resize re-render cannot race it
+        return box?.height ?? 0;
+      })
+      .toBeGreaterThanOrEqual(44);
+    await expect
+      .poll(async () => {
+        const box = await applyButton.boundingBox(); // eslint-disable-line no-restricted-syntax -- polling read inside expect.poll, so a resize re-render cannot race it
+        return box?.width ?? 0;
+      })
+      .toBeGreaterThanOrEqual(44);
     const dismissButton = card.getByRole("button", {
       name: "Dismiss proposal",
     });
-    const dismissBox = await dismissButton.boundingBox(); // eslint-disable-line no-restricted-syntax -- static once the usage paragraph has settled; no re-render is pending
-    if (!dismissBox || dismissBox.height < 44 || dismissBox.width < 44) {
-      throw new Error(
-        `e2e: Dismiss proposal is ${dismissBox?.width} x ${dismissBox?.height} px, under 44 px`
-      );
-    }
+    await expect
+      .poll(async () => {
+        const box = await dismissButton.boundingBox(); // eslint-disable-line no-restricted-syntax -- polling read inside expect.poll, so a resize re-render cannot race it
+        return box?.height ?? 0;
+      })
+      .toBeGreaterThanOrEqual(44);
+    await expect
+      .poll(async () => {
+        const box = await dismissButton.boundingBox(); // eslint-disable-line no-restricted-syntax -- polling read inside expect.poll, so a resize re-render cannot race it
+        return box?.width ?? 0;
+      })
+      .toBeGreaterThanOrEqual(44);
 
     await applyButton.click();
     await expect(card).toContainText("Applied");
