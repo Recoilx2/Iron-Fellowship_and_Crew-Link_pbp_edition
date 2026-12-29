@@ -88,6 +88,7 @@ export function PlaysetPage() {
       description?: string;
       introduction?: string;
       contentFilter?: PlaysetContentFilter;
+      suggestedRulesetId?: string | null;
     }) => {
       if (!playsetId) {
         return;
