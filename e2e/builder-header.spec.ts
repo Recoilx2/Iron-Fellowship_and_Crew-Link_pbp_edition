@@ -122,6 +122,29 @@ test.describe("the builder header", () => {
     expect(order!.filled).toBe(false);
   }
 
+  /**
+   * Nothing wider than the phone screen (#751), naming any element
+   * that runs past it so a failure says what overflows.
+   */
+  async function expectNothingWiderThanPhone(page: Page) {
+    const wide = await page.evaluate(() => {
+      const found: string[] = [];
+      for (const el of Array.from(document.querySelectorAll("*"))) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.right > window.innerWidth + 1) {
+          const text = (el.textContent ?? "").trim().replace(/\s+/g, " ");
+          found.push(
+            `<${el.tagName.toLowerCase()}> "${text.slice(0, 60)}" right=${Math.round(rect.right)}`
+          );
+        }
+      }
+      return found.slice(0, 5);
+    });
+    expect(wide, `elements wider than the phone screen: ${wide.join("; ")}`).toEqual(
+      []
+    );
+  }
+
   test("the ruleset builder shows Builder, the kind and name, and a back link that opens the ruleset page", async ({
     page,
   }) => {
@@ -197,6 +220,7 @@ test.describe("the builder header", () => {
     expect(
       await rulesetBack.evaluate((el) => el.getBoundingClientRect().height)
     ).toBeGreaterThanOrEqual(44);
+    await expectNothingWiderThanPhone(page);
     await layoutCheck(page, rulesetBack);
 
     await page.setViewportSize(DESKTOP);
@@ -215,6 +239,7 @@ test.describe("the builder header", () => {
     expect(
       await adventureBack.evaluate((el) => el.getBoundingClientRect().height)
     ).toBeGreaterThanOrEqual(44);
+    await expectNothingWiderThanPhone(page);
     await layoutCheck(page, adventureBack);
 
     await page.setViewportSize(DESKTOP);

@@ -148,7 +148,11 @@ export function BuilderRulesetViewArea(props: {
           </Typography>
           {section.items.length > 0 ? (
             section.items.map((item, index) => (
-              <Typography key={`${item}-${index}`} variant={"body2"}>
+              <Typography
+                key={`${item}-${index}`}
+                variant={"body2"}
+                sx={{ overflowWrap: "anywhere" }}
+              >
                 {item}
               </Typography>
             ))
