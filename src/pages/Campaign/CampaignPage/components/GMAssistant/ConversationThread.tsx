@@ -190,6 +190,14 @@ export function ConversationThread(props: {  campaignId: string;
   // mid-stream leaves their files alone. Their previews are revoked
   // when the send settles ok or the panel closes, never their bytes.
   const handedOverImagesRef = useRef<AssistantPendingImage[]>([]);
+  // The images a failed send restored to the composer (#1248): they are
+  // pending again, but still candidates for ownership — if the saved
+  // message that carries them arrives after the restore, they must
+  // leave the composer again rather than be sent twice. A picture
+  // dropped afterwards, even one storing to the same path (uploads
+  // replace by name), is not in this batch and is never treated as
+  // owned by an earlier saved message.
+  const restoredImagesRef = useRef<AssistantPendingImage[]>([]);
   const { outlineId, text: outlineText } = useOutlineDocument(campaignId);
 
   useEffect(
@@ -209,6 +217,7 @@ export function ConversationThread(props: {  campaignId: string;
         URL.revokeObjectURL(image.previewUrl);
       }
       handedOverImagesRef.current = [];
+      restoredImagesRef.current = [];
     },
     []
   );
@@ -219,7 +228,12 @@ export function ConversationThread(props: {  campaignId: string;
   // after the server saved — context or upstream work after the save
   // can still fail — must not restore such an image for a "retry" that
   // would duplicate the message, nor may closing the panel delete it.
-  // Ownership is by path, as the saved message names them.
+  // Ownership is by batch, not by path against the whole conversation:
+  // only the pictures handed over for the in-flight send, and the ones
+  // a failed send restored, can become owned this way. A picture
+  // dropped afterwards stays in the composer whatever its file name,
+  // even when an earlier saved message carries a picture storing to
+  // the same path (#1248).
   useEffect(() => {
     const savedPaths = new Set(
       messages.flatMap((message) =>
@@ -241,12 +255,15 @@ export function ConversationThread(props: {  campaignId: string;
         (image) => !owned(image)
       );
     }
-    const ownedPending = pendingImagesRef.current.filter(owned);
-    if (ownedPending.length > 0) {
-      for (const image of ownedPending) {
+    const ownedRestored = restoredImagesRef.current.filter(owned);
+    if (ownedRestored.length > 0) {
+      for (const image of ownedRestored) {
         URL.revokeObjectURL(image.previewUrl);
       }
-      const ownedKeys = new Set(ownedPending.map((image) => image.key));
+      const ownedKeys = new Set(ownedRestored.map((image) => image.key));
+      restoredImagesRef.current = restoredImagesRef.current.filter(
+        (image) => !ownedKeys.has(image.key)
+      );
       setPendingImages((current) =>
         current.filter((image) => !ownedKeys.has(image.key))
       );
@@ -318,6 +335,10 @@ export function ConversationThread(props: {  campaignId: string;
     }
     handedOverImagesRef.current = sent;
     const sentKeys = new Set(sent.map((image) => image.key));
+    // They now ride on the handed-over batch, not the restored one.
+    restoredImagesRef.current = restoredImagesRef.current.filter(
+      (image) => !sentKeys.has(image.key)
+    );
     setPendingImages((current) =>
       current.filter((image) => !sentKeys.has(image.key))
     );
@@ -347,8 +368,17 @@ export function ConversationThread(props: {  campaignId: string;
     if (restored.length === 0) {
       return;
     }
+    // Restored pictures stay ownership candidates (#1248): a saved
+    // message carrying one that arrives after this restore still
+    // takes it out of the composer, while a picture attached
+    // afterwards is never taken out by an earlier saved message.
+    const toRestore = restored.filter(
+      (image) =>
+        !pendingImagesRef.current.some((entry) => entry.key === image.key)
+    );
+    restoredImagesRef.current = toRestore;
     setPendingImages((current) => [
-      ...restored.filter(
+      ...toRestore.filter(
         (image) => !current.some((entry) => entry.key === image.key)
       ),
       ...current,
@@ -431,6 +461,9 @@ export function ConversationThread(props: {  campaignId: string;
       removeAssistantImageFile(image.path).catch(() => {});
     }
     URL.revokeObjectURL(image.previewUrl);
+    restoredImagesRef.current = restoredImagesRef.current.filter(
+      (entry) => entry.key !== key
+    );
     setPendingImages((current) => current.filter((entry) => entry.key !== key));
   };
 
