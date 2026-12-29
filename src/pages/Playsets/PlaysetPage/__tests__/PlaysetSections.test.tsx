@@ -211,6 +211,117 @@ describe("PlaysetContent sections (#760)", () => {
     expect(view.textContent).not.toContain("Shared with players");
   });
 
+  it("on a phone a section named in the address scrolls to the top instead of scrolling its panel into view", async () => {
+    // A browser reads a query starting with "@media" as invalid (it
+    // never matches); MUI strips the prefix before calling
+    // matchMedia. The stub keeps that platform behaviour, so handing
+    // the raw breakpoint string to matchMedia fails this test.
+    const scrollTo = vi.fn();
+    const scrollIntoView = vi.fn();
+    const matchMedia = vi.fn((query: string) => ({
+      matches: !query.startsWith("@media") && query.includes("max-width"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false),
+    }));
+    const originalScrollTo = window.scrollTo;
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: matchMedia,
+    });
+    window.scrollTo = scrollTo;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      await renderContent("/adventures/playset-1?section=npcs");
+
+      expect(scrollTo).toHaveBeenCalledWith(0, 0);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      window.scrollTo = originalScrollTo;
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+      Reflect.deleteProperty(window, "matchMedia");
+    }
+  });
+
+  it("marks the topmost panel in the scrollspy band when two panels sit in it", async () => {
+    // jsdom has no layout or IntersectionObserver: stub both with
+    // the geometry the browser showed -- NPCs scrolled to the top,
+    // Locations' head still inside the 20%-30% band.
+    type ObserverCallback = (
+      entries: Array<{ target: Element; isIntersecting: boolean }>
+    ) => void;
+    let notify: ObserverCallback | undefined;
+    class StubObserver {
+      constructor(callback: ObserverCallback) {
+        notify = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    const bandTop = window.innerHeight * 0.2;
+    const tops: Record<string, number> = {
+      "playset-section-story": bandTop - 400,
+      "playset-section-npcs": 10,
+      "playset-section-locations": window.innerHeight * 0.25,
+      "playset-section-lore": window.innerHeight * 0.25 + 160,
+      "playset-section-tables": window.innerHeight * 0.25 + 320,
+      "playset-section-rules": window.innerHeight * 0.25 + 480,
+    };
+    const originalObserver = (
+      globalThis as { IntersectionObserver?: unknown }
+    ).IntersectionObserver;
+    const originalRect = Element.prototype.getBoundingClientRect;
+    (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver =
+      StubObserver;
+    Element.prototype.getBoundingClientRect = function () {
+      const top = tops[(this as HTMLElement).id];
+      if (top === undefined) {
+        return originalRect.call(this);
+      }
+      const height = 160;
+      return {
+        x: 0,
+        y: top,
+        top,
+        left: 0,
+        right: 100,
+        bottom: top + height,
+        width: 100,
+        height,
+        toJSON: () => ({}),
+      } as DOMRect;
+    };
+    try {
+      const view = await renderContent();
+      const buttons = sidebarButtons(view);
+      const byTitle = (title: string) =>
+        buttons.find((b) => b.textContent?.includes(title))!;
+
+      act(() => {
+        notify?.(
+          ["npcs", "locations"].map((key) => ({
+            target: view.querySelector(`#playset-section-${key}`)!,
+            isIntersecting: true,
+          }))
+        );
+      });
+
+      expect(byTitle("NPCs").getAttribute("aria-current")).toBe("true");
+      expect(byTitle("Locations").getAttribute("aria-current")).toBeNull();
+    } finally {
+      Element.prototype.getBoundingClientRect = originalRect;
+      (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver =
+        originalObserver;
+    }
+  });
+
   it("shows one Introduction heading and keeps Introduction as the editor's accessible name", async () => {
     const view = await renderContent();
 

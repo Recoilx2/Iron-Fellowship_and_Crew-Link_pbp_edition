@@ -5,7 +5,6 @@ import {
   IconButton,
   Stack,
   Typography,
-  useTheme,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -23,6 +22,7 @@ import { PlaysetRandomTables } from "./PlaysetRandomTables";
 import { PlaysetPlotSteps } from "./PlaysetPlotSteps";
 import { PlaysetContentFilters } from "./PlaysetContentFilters";
 import { PlaysetSectionTitleRow } from "./PlaysetItemSection";
+import { useIsMobile } from "hooks/useIsMobile";
 
 export interface PlaysetContentProps {
   playset: PlaysetTableRow;
@@ -135,7 +135,7 @@ function PhoneBackBar(props: { title: string; onBack: () => void }) {
  */
 export function PlaysetContent(props: PlaysetContentProps) {
   const { playset, isCreator, onUpdate } = props;
-  const theme = useTheme();
+  const isPhone = useIsMobile();
   const [introduction, setIntroduction] = useState(playset.introduction);
   const [searchParams, setSearchParams] = useSearchParams();
   const paramSection = searchParams.get("section");
@@ -178,18 +178,26 @@ export function PlaysetContent(props: PlaysetContentProps) {
   // A section named in the address (a reload, a shared link, or
   // Back/Forward) becomes the marked section; on desktop the page
   // scrolls to its panel, on a phone the view starts at the top.
+  // The phone check must go through useIsMobile: a breakpoint query
+  // string starts with "@media", which window.matchMedia reads as an
+  // invalid query (never matching), while MUI's useMediaQuery strips
+  // the prefix. Returning to the hub (no section named) also starts
+  // at the top on a phone.
   useEffect(() => {
-    if (!isCreator || !addressSection) {
+    if (!isCreator) {
       return;
     }
-    setViewedSection(addressSection);
-    const isPhone =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia(theme.breakpoints.down("sm")).matches;
     if (isPhone) {
+      if (addressSection) {
+        setViewedSection(addressSection);
+      }
       window.scrollTo(0, 0);
       return;
     }
+    if (!addressSection) {
+      return;
+    }
+    setViewedSection(addressSection);
     // Panels above the target load asynchronously (the editor, the
     // item lists), growing the page after the first scroll; scroll
     // again once they settle, unless the address moved on meanwhile.
@@ -204,29 +212,47 @@ export function PlaysetContent(props: PlaysetContentProps) {
       cancelAnimationFrame(frame);
       clearTimeout(settled);
     };
-  }, [addressSection, isCreator, theme]);
+  }, [addressSection, isCreator, isPhone]);
 
   // Desktop scrollspy: the entry for the panel in view is marked as
   // the page scrolls. Marking never writes the address; only choosing
-  // an entry does.
+  // an entry does. Two panels can sit in the band at once (a short
+  // panel scrolled to the top still leaves the next panel's head in
+  // the band), and the observer reports them together, so the mark
+  // goes to the topmost panel in the band, recomputed from every
+  // panel's place -- not to the last entry reported.
   useEffect(() => {
     if (!isCreator || typeof IntersectionObserver === "undefined") {
       return;
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) {
-            continue;
-          }
-          const key = entry.target.id.replace("playset-section-", "");
-          if (isSectionKey(key)) {
-            setViewedSection(key);
-          }
+    const markInView = () => {
+      const bandTop = window.innerHeight * 0.2;
+      const bandBottom = window.innerHeight * 0.3;
+      let topmost: { key: SectionKey; top: number } | undefined;
+      for (const section of SECTIONS) {
+        const el = document.getElementById(
+          `playset-section-${section.key}`
+        );
+        if (!el) {
+          continue;
         }
-      },
-      { rootMargin: "-20% 0px -70% 0px", threshold: 0 }
-    );
+        const rect = el.getBoundingClientRect();
+        if (
+          rect.top < bandBottom &&
+          rect.bottom > bandTop &&
+          (!topmost || rect.top < topmost.top)
+        ) {
+          topmost = { key: section.key, top: rect.top };
+        }
+      }
+      if (topmost) {
+        setViewedSection(topmost.key);
+      }
+    };
+    const observer = new IntersectionObserver(markInView, {
+      rootMargin: "-20% 0px -70% 0px",
+      threshold: 0,
+    });
     for (const section of SECTIONS) {
       const el = document.getElementById(
         `playset-section-${section.key}`
