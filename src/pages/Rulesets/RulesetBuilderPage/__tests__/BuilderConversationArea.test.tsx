@@ -1051,6 +1051,108 @@ describe("BuilderConversationArea", () => {
     expect(logError).not.toHaveBeenCalled();
   });
 
+  it("shows the not-set-up notice with a ruleset link and a disabled composer at once (#732)", async () => {
+    stubServerReads([conversationRow()]);
+    fetchBuilderModels.mockRejectedValue(
+      new BuilderRequestError("NOT_SET_UP", "The builder request failed.", {
+        status: 503,
+        ref: "srv-ref-1",
+      })
+    );
+
+    const view = await renderArea();
+
+    expect(view.textContent).toContain(
+      "The builder isn't set up on this server"
+    );
+    const link = Array.from(view.querySelectorAll("a")).find((entry) =>
+      entry.getAttribute("href")?.includes("/rulesets/ruleset-1")
+    );
+    expect(link?.getAttribute("href")).toBe("/rulesets/ruleset-1");
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.disabled).toBe(true);
+    expect(
+      (buttonByLabel(view, "Send to builder") as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("links the not-set-up notice to the adventure page for an adventure target (#732)", async () => {
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+    fetchBuilderModels.mockRejectedValue(
+      new BuilderRequestError("NOT_SET_UP", "The builder request failed.", {
+        status: 503,
+        ref: "srv-ref-1",
+      })
+    );
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+
+    expect(view.textContent).toContain(
+      "The builder isn't set up on this server"
+    );
+    const link = Array.from(view.querySelectorAll("a")).find((entry) =>
+      entry.getAttribute("href")?.includes("/adventures/playset-1")
+    );
+    expect(link?.getAttribute("href")).toBe("/adventures/playset-1");
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.disabled).toBe(true);
+    expect(
+      (buttonByLabel(view, "Send to builder") as HTMLButtonElement).disabled
+    ).toBe(true);
+    // No on-screen playset wording in the conversation area (#732).
+    expect(view.textContent).not.toContain("this playset");
+  });
+
+  it("shows no notice and leaves the composer enabled when the model list fails any other way (#732)", async () => {
+    stubServerReads([conversationRow()]);
+    fetchBuilderModels.mockRejectedValue(new Error("functions down"));
+
+    const view = await renderArea();
+
+    expect(view.textContent).not.toContain(
+      "The builder isn't set up on this server"
+    );
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.disabled).toBe(false);
+  });
+
+  it("keeps the typed message when sending fails, shows the generic failure with its ref, and a second Send retries with the same text (#732)", async () => {
+    stubServerReads([conversationRow()]);
+    streamBuilderChat.mockRejectedValueOnce(
+      new BuilderRequestError("UPSTREAM_ERROR", "secret upstream wording", {
+        status: 502,
+        ref: "FAIL12",
+      })
+    );
+    stubReply("Here it is.");
+
+    const view = await renderArea();
+    typeMessage(view, "Add a harbour master");
+    click(view, "Send to builder");
+    await flush();
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.value).toBe("Add a harbour master");
+    expect(view.textContent).toContain("The builder request failed.");
+    expect(view.textContent).toContain("(ref: FAIL12)");
+    expect(view.textContent).not.toContain("secret upstream wording");
+
+    click(view, "Send to builder");
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Here it is.");
+    });
+    expect(streamBuilderChat).toHaveBeenCalledTimes(2);
+    expect(streamBuilderChat.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({ message: "Add a harbour master" })
+    );
+    expect(streamBuilderChat.mock.calls[1]?.[0]).toEqual(
+      expect.objectContaining({ message: "Add a harbour master" })
+    );
+  });
+
   it("hosts a pending proposal card and applies it through the apply function", async () => {
     const fixture = proposalFixture();
     serverMessages = [
