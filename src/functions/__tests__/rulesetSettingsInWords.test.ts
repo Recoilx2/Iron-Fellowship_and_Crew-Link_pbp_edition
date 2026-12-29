@@ -126,6 +126,26 @@ describe("describeRulesetSetting", () => {
     });
   });
 
+  it("shows retired assets by name: one, several joined in words, and None for none (#762)", () => {
+    const one = describeRulesetSetting("retiredAssets", [
+      "asset:classic/companion/hawk",
+    ]);
+    expect(one).toEqual({ label: "Retired assets", text: "Hawk" });
+    expect(`${one.label}: ${one.text}`).toBe("Retired assets: Hawk");
+
+    const several = describeRulesetSetting("retiredAssets", [
+      "asset:classic/companion/hawk",
+      "asset:classic/companion/wolf",
+      "asset:classic/companion/cat",
+    ]);
+    expect(`${several.label}: ${several.text}`).toBe(
+      "Retired assets: Hawk, Wolf and Cat"
+    );
+
+    const none = describeRulesetSetting("retiredAssets", []);
+    expect(`${none.label}: ${none.text}`).toBe("Retired assets: None");
+  });
+
   it("shows a known setting holding a value of the wrong shape as a custom value", () => {
     expect(describeRulesetSetting("momentumBurn", "yes")).toEqual({
       label: "Momentum burn",
