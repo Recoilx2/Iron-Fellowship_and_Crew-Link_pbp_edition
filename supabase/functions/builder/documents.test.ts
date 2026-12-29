@@ -16,10 +16,10 @@ import {
   MAX_TICKED_IMAGE_BYTES,
   MAX_TICKED_IMAGES_TOTAL_BYTES,
   loadTickedImageDataUrls,
-  sniffImageMimeType,
   splitDocumentIntoPieces,
   type TickedImageContext,
 } from "./documents";
+import { sniffImageMimeType } from "../_shared/ai/storedFiles";
 import type { BuilderEnv, UpstreamFetch } from "./env";
 
 const PIECE_CHARS = 12000;

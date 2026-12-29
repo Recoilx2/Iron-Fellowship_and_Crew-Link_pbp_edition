@@ -30,10 +30,6 @@ import {
   MAX_STORED_IMAGES_TOTAL_BYTES,
 } from "../_shared/ai/storedFiles.ts";
 
-// Sniffing an image's type from its bytes lives with the other stored
-// reads (#994), shared with the GM assistant's images; re-exported here
-// under the name this module's readers and tests already use.
-export { sniffImageMimeType } from "../_shared/ai/storedFiles.ts";
 import {
   DOCUMENT_PIECE_CHARS,
   imageMimeTypeForDocumentId,
@@ -101,8 +97,9 @@ function paragraphCutInLastTenth(
 /**
  * The size bounds one turn's ticked images must stay inside (#382),
  * sized once with every other stored-image read (#994): no single
- * image past the 10 MB the bucket allows uploads, and no more than
- * 25 MB of image bytes in a turn.
+ * image past the bucket's per-image cap (the CHAT_IMAGE_MAX_MB
+ * setting, 10 MB by default, #1237), and no more than 25 MB of image
+ * bytes in a turn.
  */
 export const MAX_TICKED_IMAGE_BYTES = MAX_STORED_IMAGE_BYTES;
 export const MAX_TICKED_IMAGES_TOTAL_BYTES = MAX_STORED_IMAGES_TOTAL_BYTES;

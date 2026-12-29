@@ -97,13 +97,36 @@ export function sniffImageMimeType(bytes: Uint8Array): string | null {
 }
 
 /**
- * The size bounds one turn's images must stay inside: no single image
- * past the 10 MB the buckets allow an upload, and no more than 25 MB of
- * image bytes in a turn — the server never trusts the bucket cap alone,
- * and an unbounded set would build a base64 payload far past what one
- * model request can carry.
+ * The deployment's per-image cap in bytes: the CHAT_IMAGE_MAX_MB setting
+ * the image buckets' caps are set from (10 MB when it is missing or
+ * broken — anything but a positive integer, as the deployment start
+ * checks require), read from the runtime's environment (Deno's env in
+ * the Edge Runtime, Node's process env under the tests). Reading the
+ * same setting means a larger deployment cap cannot pass the upload
+ * and then fail the vision turn here (#1237).
  */
-export const MAX_STORED_IMAGE_BYTES = 10 * 1024 * 1024;
+function configuredMaxImageBytes(): number {
+  const host = globalThis as unknown as {
+    Deno?: { env?: { get?: (name: string) => string | undefined } };
+    process?: { env?: Record<string, string | undefined> };
+  };
+  const raw =
+    host.Deno?.env?.get?.("CHAT_IMAGE_MAX_MB") ??
+    host.process?.env?.CHAT_IMAGE_MAX_MB;
+  if (!raw || !/^[1-9]\d*$/.test(raw)) {
+    return 10 * 1024 * 1024;
+  }
+  return Number.parseInt(raw, 10) * 1024 * 1024;
+}
+
+/**
+ * The size bounds one turn's images must stay inside: no single image
+ * past the per-image cap above, and no more than 25 MB of image bytes
+ * in a turn — the server never trusts the bucket cap alone, and an
+ * unbounded set would build a base64 payload far past what one model
+ * request can carry.
+ */
+export const MAX_STORED_IMAGE_BYTES = configuredMaxImageBytes();
 export const MAX_STORED_IMAGES_TOTAL_BYTES = 25 * 1024 * 1024;
 
 /**

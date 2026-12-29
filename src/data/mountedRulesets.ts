@@ -6,9 +6,13 @@ import Ajv from "ajv";
 import dataswornSchema from "@datasworn-community/core/json/datasworn.schema.json";
 import { logError } from "functions/errorReference";
 import { isRecord } from "functions/isRecord";
+import {
+  MOUNTED_RULESETS_PATH,
+  mountedPackageUrl,
+} from "../../supabase/functions/shared/mountedRulesetPath";
 
 /** Where nginx serves a copy's read-only ruleset volume. */
-export const MOUNTED_RULESETS_PATH = "/config/rulesets";
+export { MOUNTED_RULESETS_PATH };
 export const MOUNTED_MANIFEST_PATH = `${MOUNTED_RULESETS_PATH}/manifest.json`;
 
 export interface MountedPackageRef {
@@ -62,34 +66,6 @@ const isValidDataswornPackage = ajv.compile(dataswornSchema);
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
-}
-
-/**
- * Only root-relative paths inside the mounted rulesets directory are allowed.
- * A synthetic base is enough to catch absolute URLs, encoded traversal and
- * other paths that would escape the mount: every accepted path must survive
- * URL parsing unchanged and stay under the prefix.
- */
-function mountedPackageUrl(path: unknown): URL {
-  assert(typeof path === "string", "package path must be a string");
-  assert(
-    path.startsWith(`${MOUNTED_RULESETS_PATH}/`),
-    `package path must start with ${MOUNTED_RULESETS_PATH}/`,
-  );
-  assert(
-    !/\\|\.\.|%|[?#]/.test(path),
-    `package path must not contain traversal or URL syntax: ${path}`,
-  );
-
-  const base = "http://site.invalid";
-  const url = new URL(path, base);
-  assert(
-    url.origin === base &&
-      url.pathname === path &&
-      url.pathname.startsWith(`${MOUNTED_RULESETS_PATH}/`),
-    `package path is not same-origin and inside the mount: ${path}`,
-  );
-  return url;
 }
 
 const PACKAGE_ID = /^[a-z][a-z0-9_]*$/;

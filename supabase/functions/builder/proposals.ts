@@ -4,7 +4,7 @@
  * model, and checking each call against the ruleset's current content
  * with the shared change module before it is shown anywhere. The
  * streamed `tool_calls` piece gathering moved to the shared AI module
- * (#401), re-exported below.
+ * (#401).
  *
  * Checking is `applyChange` over the creator-checked ruleset row this
  * turn already read — content and settings beside it — with the
@@ -45,13 +45,6 @@ import {
   PROPOSE_CHANGE_TOOL_NAME,
   PROPOSE_PLAYSET_ITEM_TOOL_NAME,
 } from "./protocol.ts";
-
-// The tool-call gathering moved to the shared AI module (#401); these
-// re-exports keep the builder's existing imports unchanged.
-export {
-  assembleToolCalls,
-  type AssembledToolCall,
-} from "../_shared/ai/toolLoop.ts";
 
 /**
  * The server's structural check over a ruleset package (the validator

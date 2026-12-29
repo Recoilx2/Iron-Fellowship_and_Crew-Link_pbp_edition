@@ -17,6 +17,7 @@
 import type { GmAssistantEnv, UpstreamFetch } from "./env.ts";
 import { postgrest } from "../_shared/ai/postgrest.ts";
 import { logServerError } from "../_shared/ai/log.ts";
+import { mountedPackageUrl } from "../shared/mountedRulesetPath.ts";
 
 /** One move the lookup tools can return: its id, name and rules text. */
 export interface RulesetMove {
@@ -240,13 +241,16 @@ async function fetchMountedRuleset(
   const rulesetRef = manifest.ruleset;
   if (!isRecord(rulesetRef)) throw new RulesetLoadFailed();
   if (rulesetRef.id !== rulesetId) throw new RulesetLoadFailed();
-  const path = typeof rulesetRef.path === "string" ? rulesetRef.path : null;
-  if (!path) throw new RulesetLoadFailed();
-  // The path is root-relative under /config/rulesets/ (the manifest
-  // parser enforces this on the client; repeat the prefix check here so
-  // a bad manifest cannot point the server anywhere else).
-  if (!path.startsWith("/config/rulesets/")) throw new RulesetLoadFailed();
-  return fetchJson(fetchImpl, `${base}${path}`);
+  // The path must pass the one mount-path rule the client's manifest
+  // parser enforces (shared/mountedRulesetPath.ts), so a bad manifest
+  // cannot point the server anywhere else.
+  let packagePath: string;
+  try {
+    packagePath = mountedPackageUrl(rulesetRef.path).pathname;
+  } catch {
+    throw new RulesetLoadFailed();
+  }
+  return fetchJson(fetchImpl, `${base}${packagePath}`);
 }
 
 /**

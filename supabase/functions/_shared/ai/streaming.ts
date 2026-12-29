@@ -9,8 +9,8 @@
  * Tool-call deltas joined with ticket #319: a streamed reply may carry
  * `tool_calls` pieces beside its content, each piece a fragment of one
  * indexed call (its name and arguments arrive in fragments the caller
- * gathers). The GM assistant offers no tools and simply never reads
- * them.
+ * gathers). A caller that offers no tools simply never reads them;
+ * one that does gathers them through the shared tool loop.
  */
 
 /** Frames one payload as an SSE `data:` event for the browser. */
