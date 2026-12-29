@@ -47,6 +47,33 @@ vi.mock("api-calls/playsets/playsetPlotSteps", () => ({
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => vi.fn().mockResolvedValue(undefined),
 }));
+// The suggested-ruleset picker (#742) reads the ruleset catalogue
+// through this hook; these suites prove the sections, so the hook
+// answers with the two built-in entries instead of the database.
+vi.mock("hooks/useRulesetCatalogue", () => ({
+  useRulesetCatalogue: () => ({
+    entries: [
+      {
+        id: "classic",
+        name: "Ironsworn",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+      {
+        id: "starforged",
+        name: "Starforged",
+        source: "built-in",
+        hasRow: true,
+        creator: null,
+      },
+    ],
+    loadFailed: false,
+    loadFailureRef: null,
+    pickedId: "classic",
+    setPickedId: vi.fn(),
+  }),
+}));
 vi.mock("components/shared/RichTextEditor/MarkdownEditor", () => ({
   MarkdownEditor: (props: {
     label: string;
@@ -77,6 +104,7 @@ function playsetRow() {
     description: "A starter world.",
     introduction: "Welcome to the opening.",
     content_filter: {},
+    suggested_ruleset_id: null,
     created_at: "2026-12-20T00:00:00.000Z",
     updated_at: "2026-12-20T00:00:00.000Z",
   };

@@ -4,6 +4,7 @@ import {
   readPlaysetLocationGMDetailsRow,
   readPlaysetLocationRow,
   readPlaysetNPCRow,
+  readPlaysetRow,
 } from "api-calls/playsets/_getRef";
 
 // Seam under test: the playset row readers' public results (#686). A
@@ -73,6 +74,47 @@ function locationGMDetailsRow(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+function playsetRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "playset-1",
+    name: "The Drowned Coast",
+    creator: "user-1",
+    description: "A starter adventure.",
+    introduction: "Welcome aboard.",
+    content_filter: {},
+    suggested_ruleset_id: null,
+    created_at: T,
+    updated_at: T,
+    ...overrides,
+  };
+}
+
+describe("readPlaysetRow", () => {
+  it("reads a set suggested ruleset", () => {
+    expect(
+      readPlaysetRow(playsetRow({ suggested_ruleset_id: "starforged" }))
+    ).toMatchObject({ id: "playset-1", suggested_ruleset_id: "starforged" });
+  });
+
+  it("reads no suggested ruleset as null", () => {
+    expect(readPlaysetRow(playsetRow())).toMatchObject({
+      suggested_ruleset_id: null,
+    });
+    expect(
+      readPlaysetRow(playsetRow({ suggested_ruleset_id: null }))
+    ).toMatchObject({ suggested_ruleset_id: null });
+  });
+
+  it("refuses a suggested ruleset that is not text or null", () => {
+    expect(
+      readPlaysetRow(playsetRow({ suggested_ruleset_id: 5 }))
+    ).toBeUndefined();
+    expect(
+      readPlaysetRow(playsetRow({ suggested_ruleset_id: ["starforged"] }))
+    ).toBeUndefined();
+  });
+});
 
 describe("readPlaysetLocationRow", () => {
   it("reads a well-formed location row with its bonds, fields and map", () => {

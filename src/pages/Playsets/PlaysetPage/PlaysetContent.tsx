@@ -21,6 +21,7 @@ import { PlaysetLore } from "./PlaysetLore";
 import { PlaysetRandomTables } from "./PlaysetRandomTables";
 import { PlaysetPlotSteps } from "./PlaysetPlotSteps";
 import { PlaysetContentFilters } from "./PlaysetContentFilters";
+import { PlaysetSuggestedRuleset } from "./PlaysetSuggestedRuleset";
 import { PlaysetSectionTitleRow } from "./PlaysetItemSection";
 import { useIsMobile } from "hooks/useIsMobile";
 
@@ -32,6 +33,7 @@ export interface PlaysetContentProps {
     description?: string;
     introduction?: string;
     contentFilter?: PlaysetContentFilter;
+    suggestedRulesetId?: string | null;
   }) => void;
 }
 
@@ -121,9 +123,10 @@ function PhoneBackBar(props: { title: string; onBack: () => void }) {
  *
  * The creator alone sees the sections, in order: Story (the
  * introduction, then the plot steps), NPCs, Locations, Lore, Random
- * tables, and Rules and filters (today's content filters, unchanged).
- * Anyone else sees the Story section's introduction alone, with no
- * section list or hub. On desktop a sticky section list sits beside
+ * tables, and Rules and filters (the suggested ruleset first
+ * (#742), then today's content filters). Anyone else sees the Story
+ * section's introduction alone, with no section list or hub, plus
+ * the suggested ruleset line when the creator set one. On desktop a sticky section list sits beside
  * every section panel: choosing an entry scrolls to its panel, marks
  * it, and puts `section=<key>` in the address; scrolling marks the
  * entry in view. Below the theme's `sm` breakpoint the page opens on
@@ -292,19 +295,31 @@ export function PlaysetContent(props: PlaysetContentProps) {
   );
 
   if (!isCreator) {
+    const panelSx = {
+      bgcolor: "background.paper",
+      border: 1,
+      borderColor: "divider",
+      borderRadius: 1,
+      overflow: "clip" as const,
+      minWidth: 0,
+    };
     return (
-      <Box
-        sx={{
-          bgcolor: "background.paper",
-          border: 1,
-          borderColor: "divider",
-          borderRadius: 1,
-          overflow: "clip",
-          minWidth: 0,
-        }}
-      >
-        <Box sx={{ px: 2, py: 2 }}>{introductionBlock}</Box>
-      </Box>
+      <Stack spacing={3}>
+        <Box sx={panelSx}>
+          <Box sx={{ px: 2, py: 2 }}>{introductionBlock}</Box>
+        </Box>
+        {playset.suggested_ruleset_id && (
+          <Box sx={panelSx}>
+            <PlaysetSectionTitleRow title={"Rules and filters"} />
+            <Box sx={{ px: 2, py: 2 }}>
+              <PlaysetSuggestedRuleset
+                suggestedRulesetId={playset.suggested_ruleset_id}
+                isCreator={false}
+              />
+            </Box>
+          </Box>
+        )}
+      </Stack>
     );
   }
 
@@ -477,10 +492,19 @@ export function PlaysetContent(props: PlaysetContentProps) {
             <PhoneBackBar title={"Rules and filters"} onBack={backToHub} />
             <PlaysetSectionTitleRow title={"Rules and filters"} />
             <Box sx={{ px: 2, py: 2 }}>
-              <PlaysetContentFilters
-                contentFilter={playset.content_filter}
-                onSave={(contentFilter) => onUpdate({ contentFilter })}
-              />
+              <Stack spacing={3}>
+                <PlaysetSuggestedRuleset
+                  suggestedRulesetId={playset.suggested_ruleset_id}
+                  isCreator={true}
+                  onSave={(suggestedRulesetId) =>
+                    onUpdate({ suggestedRulesetId })
+                  }
+                />
+                <PlaysetContentFilters
+                  contentFilter={playset.content_filter}
+                  onSave={(contentFilter) => onUpdate({ contentFilter })}
+                />
+              </Stack>
             </Box>
           </SectionPanel>
         </Stack>
