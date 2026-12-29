@@ -48,14 +48,20 @@ export function PlaysetSuggestedRuleset(props: PlaysetSuggestedRulesetProps) {
     (entry) => entry.id === suggestedRulesetId
   );
 
+  // MUI renders an empty-string select value as blank, so "None"
+  // rides on a sentinel no ruleset id uses and maps back to null.
+  const NONE_VALUE = "__no_suggested_ruleset__";
+
   return (
     <Box>
       <TextField
         select
         label={"Suggested ruleset"}
-        value={suggestedRulesetId ?? ""}
+        value={suggestedRulesetId ?? NONE_VALUE}
         onChange={(event) =>
-          props.onSave?.(event.target.value ? event.target.value : null)
+          props.onSave?.(
+            event.target.value === NONE_VALUE ? null : event.target.value
+          )
         }
         disabled={entries === null}
         fullWidth
@@ -63,7 +69,7 @@ export function PlaysetSuggestedRuleset(props: PlaysetSuggestedRulesetProps) {
           "& .MuiOutlinedInput-root": { minHeight: 44 },
         }}
       >
-        <MenuItem value={""}>None</MenuItem>
+        <MenuItem value={NONE_VALUE}>None</MenuItem>
         {options.map((ruleset) => (
           <MenuItem key={ruleset.id} value={ruleset.id}>
             {ruleset.name}
