@@ -230,7 +230,7 @@ describe("PlaysetsPage", () => {
     });
 
     expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
-      "/playsets/playset-1"
+      "/adventures/playset-1"
     );
   });
 });
