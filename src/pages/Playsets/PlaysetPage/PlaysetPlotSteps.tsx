@@ -19,11 +19,15 @@ import { PlaysetItemGMDetails, PlaysetItemSection } from "./PlaysetItemSection";
  * load state, move controls and confirm-delete -- is the shared
  * one every other playset kind uses.
  */
-export function PlaysetPlotSteps(props: { playsetId: string }) {
+export function PlaysetPlotSteps(props: {
+  playsetId: string;
+  onCountChange?: (count: number) => void;
+}) {
   return (
     <PlaysetItemSection<PlaysetPlotStepTableRow>
       playsetId={props.playsetId}
       title={"Plot steps"}
+      onCountChange={props.onCountChange}
       loadingText={"Loading plot steps…"}
       failedText={"Plot steps could not be loaded."}
       emptyText={"No plot steps yet."}

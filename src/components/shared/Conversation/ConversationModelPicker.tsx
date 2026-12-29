@@ -14,8 +14,14 @@ export function ConversationModelPicker(props: {
   value: string;
   onChange: (id: string) => void;
   label?: string;
+  /**
+   * An extra empty-value option above the models (e.g. "No vision model"
+   * on the assistant options screen's vision pick, #411); choosing it
+   * calls onChange with "" so the caller can clear the setting.
+   */
+  noneLabel?: string;
 }) {
-  const { models, value, onChange, label = "Model" } = props;
+  const { models, value, onChange, label = "Model", noneLabel } = props;
   return (
     <TextField
       select
@@ -26,6 +32,7 @@ export function ConversationModelPicker(props: {
       inputProps={{ "aria-label": label }}
       sx={{ maxWidth: 200 }}
     >
+      {noneLabel !== undefined && <option value="">{noneLabel}</option>}
       {models.map((model) => (
         <option key={model.id} value={model.id}>
           {model.supportsImages ? `${model.id} (images)` : model.id}

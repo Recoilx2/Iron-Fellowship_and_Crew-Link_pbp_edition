@@ -43,11 +43,15 @@ function locationGMDetailLines(
  * there is no editing by hand. Each location's images and a read-only
  * preview of its hex map on its map background image show here (#485).
  */
-export function PlaysetLocations(props: { playsetId: string }) {
+export function PlaysetLocations(props: {
+  playsetId: string;
+  onCountChange?: (count: number) => void;
+}) {
   return (
     <PlaysetItemSection<PlaysetLocationView>
       playsetId={props.playsetId}
       title={"Locations"}
+      onCountChange={props.onCountChange}
       loadingText={"Loading locations…"}
       failedText={"Locations could not be loaded."}
       emptyText={"No locations yet."}

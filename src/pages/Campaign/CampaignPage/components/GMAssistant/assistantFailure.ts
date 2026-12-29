@@ -1,4 +1,5 @@
 import { AssistantRequestError } from "api-calls/assistant/gmAssistantClient";
+import { GM_ASSISTANT_PICK_VISION_MODEL_MESSAGE } from "../../../../../../supabase/functions/gm-assistant/protocol";
 import {
   conversationFailureReference,
   toConversationFailure,
@@ -28,6 +29,9 @@ const MESSAGES_BY_CODE: Record<string, string> = {
   CONVERSATION_NOT_FOUND: "That conversation wasn't found.",
   UPSTREAM_ERROR: GENERIC_MESSAGE,
   PAYLOAD_TOO_LARGE: "That request was too large.",
+  // The GM sent images and no model is set up to see them (#414): the
+  // shared wire text, so the browser and the function say the same thing.
+  VISION_MODEL_REQUIRED: GM_ASSISTANT_PICK_VISION_MODEL_MESSAGE,
 };
 
 // The shared extractor under the assistant's class name. In production

@@ -25,6 +25,12 @@ export interface ConversationModelOption {
    * (#382); absent on lists that never say, true only when marked.
    */
   supportsImages?: boolean;
+  /**
+   * Whether the server config marks this model as taking tools (#410);
+   * absent on lists that never say. A model explicitly marked false
+   * gets no tools server-side, and the thread shows its notice.
+   */
+  supportsTools?: boolean;
 }
 
 export interface ConversationModelsResult {
@@ -191,6 +197,7 @@ export async function fetchConversationModels(args: {
       id?: unknown;
       context_tokens?: unknown;
       supports_images?: unknown;
+      supports_tools?: unknown;
     }>;
   };
   const models = Array.isArray(parsed.models) ? parsed.models : [];
@@ -208,6 +215,10 @@ export async function fetchConversationModels(args: {
             ? Math.trunc(entry.context_tokens)
             : 8192,
         supportsImages: entry.supports_images === true,
+        supportsTools:
+          typeof entry.supports_tools === "boolean"
+            ? entry.supports_tools
+            : undefined,
       })),
   };
 }
@@ -224,9 +235,15 @@ export async function streamChatCompletion(args: {
   body: Record<string, unknown>;
   signal: AbortSignal;
   onChunk: (content: string) => void;
+  /**
+   * Other streamed events beside the reply text (a proposal, say), as
+   * their parsed payloads. Error events still throw; content chunks
+   * still go to onChunk only.
+   */
+  onEvent?: (event: unknown) => void;
   fallbackMessage?: string;
 }): Promise<ConversationStreamResult> {
-  const { path, body, signal, onChunk } = args;
+  const { path, body, signal, onChunk, onEvent } = args;
   const fallbackMessage = args.fallbackMessage ?? DEFAULT_FALLBACK_MESSAGE;
   let response: Response;
   try {
@@ -307,6 +324,10 @@ export async function streamChatCompletion(args: {
         if (typeof parsed.content === "string" && parsed.content) {
           text += parsed.content;
           onChunk(parsed.content);
+        } else if (onEvent && typeof parsed.type === "string") {
+          // A non-content event (a proposal, say): the endpoint's own
+          // client reads it; endpoints without one never see it.
+          onEvent(parsed);
         }
       }
       if (signal.aborted) {

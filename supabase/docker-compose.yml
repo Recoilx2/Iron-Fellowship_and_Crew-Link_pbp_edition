@@ -403,11 +403,16 @@ services:
       GM_ASSISTANT_API_KEY: ${GM_ASSISTANT_API_KEY:-}
       GM_ASSISTANT_ALLOWED_MODELS: ${GM_ASSISTANT_ALLOWED_MODELS:-}
       GM_ASSISTANT_IMAGE_MODELS: ${GM_ASSISTANT_IMAGE_MODELS:-}
+      GM_ASSISTANT_TOOL_MODELS: ${GM_ASSISTANT_TOOL_MODELS:-}
       GM_ASSISTANT_CONTEXT_TOKENS: ${GM_ASSISTANT_CONTEXT_TOKENS:-}
       # The function echoes only this origin for CORS; it comes from the
       # shared env file. The system prompt names each campaign's ruleset
       # from the catalogue, so no game system is configured here.
       SITE_URL: ${SITE_URL:-}
+      # The web container's address inside the stack network: the GM
+      # assistant fetches built-in and config-file ruleset JSON from it
+      # (#405, decision #416).
+      WEB_CONTAINER_URL: http://site:80
     # Lets the function reach host-bound test doubles (the fake model server
     # the live tests run on the host) via host.docker.internal on Linux.
     extra_hosts:

@@ -7,6 +7,7 @@ import {
   GM_ASSISTANT_CONTEXT_SIZE_PATH,
   GM_ASSISTANT_MODELS_PATH,
   type AssistantRequestMode,
+  type GmAssistantProposalEvent,
 } from "../../../supabase/functions/gm-assistant/protocol";
 import {
   ConversationRequestError,
@@ -206,22 +207,39 @@ export async function fetchAssistantContextSize(
 export async function streamAssistantChat(args: {
   conversationId: string;
   message: string;
+  /** The images attached to this message, as stored paths (#413). A
+   * message may be images only, so the text may be empty beside them. */
+  imagePaths?: readonly string[];
   /** Dedicated outline-revision mode: the server includes the current
    * outline and asks for a marked complete replacement. Defaults to chat. */
   mode?: AssistantRequestMode;
   signal: AbortSignal;
   onChunk: (content: string) => void;
+  /** Proposal events the server streams after the reply is saved (#407). */
+  onEvent?: (event: GmAssistantProposalEvent) => void;
 }) {
-  const { conversationId, message, mode, signal, onChunk } = args;
+  const {
+    conversationId,
+    message,
+    imagePaths,
+    mode,
+    signal,
+    onChunk,
+    onEvent,
+  } = args;
   return streamChatCompletion({
     path: CHAT_PATH,
     body: {
       conversationId,
       message,
+      ...(imagePaths && imagePaths.length > 0 ? { imagePaths } : {}),
       ...(mode === "outline-revision" ? { mode } : {}),
     },
     signal,
     onChunk,
+    onEvent: onEvent
+      ? (event) => onEvent(event as GmAssistantProposalEvent)
+      : undefined,
     fallbackMessage: ASSISTANT_FALLBACK_MESSAGE,
   });
 }
