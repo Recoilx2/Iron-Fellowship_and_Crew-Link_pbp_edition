@@ -113,11 +113,12 @@ describe("the phone menu drawer", () => {
 
     expect(drawer()).not.toBeNull();
     expect(drawerLinks().map((link) => link.textContent)).toEqual([
-      "Characters",
       "Campaigns",
-      "Worlds",
-      "Homebrew",
+      "Characters",
+      "Adventures",
+      "Rulesets",
       "Rules",
+      "Worlds",
     ]);
     expect(linkNamed("Rules")?.getAttribute("href")).toBe("/rules");
   });

@@ -111,7 +111,10 @@ test.describe("expansions on the rulesets page", () => {
 
     // The editor's back link returns to Rulesets, where the expansion is
     // listed under Expansions, opening its editor.
-    await page.getByRole("link", { name: "Rulesets", exact: true }).click();
+    await page
+      .locator("#main-content")
+      .getByRole("link", { name: "Rulesets", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/rulesets$/);
     await expect(
       page.getByRole("link", { name: expansionName, exact: true })

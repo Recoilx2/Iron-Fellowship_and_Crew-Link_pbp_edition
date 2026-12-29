@@ -83,9 +83,14 @@ test.describe("legacy /playsets addresses forward to /adventures", () => {
     await expect(page).toHaveURL(
       new RegExp(`/adventures/${playsetId}\\?from=legacy#details$`)
     );
-    // The creator's own page shows the name as its editable field, not
-    // a heading (as in playset.spec.ts).
-    await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
+    // The creator's own page shows the adventure's name as its
+    // heading (#734, as in playset.spec.ts).
+    await expect(
+      page.getByRole("heading", { name: playsetName, exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Edit name and description" })
+    ).toBeVisible();
   });
 
   test("/playsets/<id>/builder lands on the builder at /adventures/<id>/builder, keeping the query and hash", async ({

@@ -16,7 +16,8 @@ export enum BASE_ROUTES {
 export const CHARACTER_PREFIX = "characters";
 export const CAMPAIGN_PREFIX = "campaigns";
 export const WORLD_PREFIX = "worlds";
-export const HOMEBREW_PREFIX = "homebrew";
+export const ADVENTURE_PREFIX = "adventures";
+export const RULESET_PREFIX = "rulesets";
 
 export const basePaths: { [key in BASE_ROUTES]: string } = {
   [BASE_ROUTES.CHARACTER]: "/characters",
