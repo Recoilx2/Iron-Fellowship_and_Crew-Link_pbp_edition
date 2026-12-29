@@ -133,9 +133,9 @@ function ChoiceCard(props: {
           </Typography>
           {[description, suggestion]
             .filter((line) => !!line)
-            .map((line) => (
+            .map((line, index) => (
               <Typography
-                key={line}
+                key={`${index}-${line}`}
                 variant={"body2"}
                 color={"text.secondary"}
               >
