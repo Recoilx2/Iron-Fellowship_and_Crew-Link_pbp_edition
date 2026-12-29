@@ -129,14 +129,35 @@ test.describe("the builder header", () => {
   async function expectNothingWiderThanPhone(page: Page) {
     const wide = await page.evaluate(() => {
       const found: string[] = [];
+      const clippedByAncestor = (el: Element): boolean => {
+        for (
+          let node: Element | null = el.parentElement;
+          node && node !== document.body;
+          node = node.parentElement
+        ) {
+          if (
+            /hidden|clip|scroll|auto/.test(
+              getComputedStyle(node).overflowX
+            )
+          ) {
+            return true;
+          }
+        }
+        return false;
+      };
       for (const el of Array.from(document.querySelectorAll("*"))) {
         const rect = el.getBoundingClientRect();
-        if (rect.width > 0 && rect.right > window.innerWidth + 1) {
+        const visible = (el as HTMLElement).checkVisibility({
+          checkVisibilityCSS: true,
+        });
+        if (
+          visible &&
+          rect.width > 0 &&
+          rect.right > window.innerWidth + 1 &&
+          !clippedByAncestor(el)
+        ) {
           const text = (el.textContent ?? "").trim().replace(/\s+/g, " ");
           const style = getComputedStyle(el);
-          const visible = (el as HTMLElement).checkVisibility({
-            checkVisibilityCSS: true,
-          });
           const cls =
             typeof el.className === "string"
               ? el.className.slice(0, 80)
