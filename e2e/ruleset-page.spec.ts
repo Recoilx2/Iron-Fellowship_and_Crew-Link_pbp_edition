@@ -96,7 +96,9 @@ test.describe("a ruleset's page", () => {
     ).toBeVisible();
     await expect(page.getByText("Built-in", { exact: true })).toBeVisible();
     await expect(
-      page.getByRole("link", { name: "Rulesets", exact: true })
+      page
+        .locator("#main-content")
+        .getByRole("link", { name: "Rulesets", exact: true })
     ).toBeVisible();
 
     // Three tabs, each with its count.
@@ -293,7 +295,10 @@ test.describe("a ruleset's page", () => {
       page.getByRole("heading", { name: "Ruleset not found", exact: true })
     ).toBeVisible();
     await expect(page.getByRole("tab")).toHaveCount(0);
-    await page.getByRole("link", { name: "Rulesets", exact: true }).click();
+    await page
+      .locator("#main-content")
+      .getByRole("link", { name: "Rulesets", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/rulesets$/);
   });
 

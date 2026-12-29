@@ -391,7 +391,11 @@ test.describe("rulesets page", () => {
 
   test("the main menu links to the rulesets page", async ({ page }) => {
     await signInAs(page, config, gm, "/campaigns");
-    await page.getByRole("link", { name: "Rulesets", exact: true }).click();
+    await page
+      .locator("nav")
+      .first()
+      .getByRole("link", { name: "Rulesets", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/rulesets$/);
     await expect(
       page.getByRole("heading", { name: "Rulesets", exact: true })

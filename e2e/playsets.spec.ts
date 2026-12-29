@@ -106,7 +106,11 @@ test.describe("playsets page", () => {
 
   test("the main menu links to the playsets page", async ({ page }) => {
     await signInAs(page, config, creator, "/campaigns");
-    await page.getByRole("link", { name: "Adventures", exact: true }).click();
+    await page
+      .locator("nav")
+      .first()
+      .getByRole("link", { name: "Adventures", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/adventures$/);
     await expect(
       page.getByRole("heading", { name: "Adventures", exact: true })

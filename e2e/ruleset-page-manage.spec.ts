@@ -215,7 +215,10 @@ test.describe("a ruleset's creator manages it from its page", () => {
       .eq("ruleset_id", rulesetId);
     expect(changes ?? []).toHaveLength(0);
 
-    await page.getByRole("link", { name: "Rulesets", exact: true }).click();
+    await page
+      .locator("#main-content")
+      .getByRole("link", { name: "Rulesets", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/rulesets$/);
     await expect(page.getByText(renamed, { exact: true })).toBeVisible();
 
