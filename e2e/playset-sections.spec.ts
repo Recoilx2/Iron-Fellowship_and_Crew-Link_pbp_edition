@@ -144,7 +144,6 @@ test.describe("the adventure page's sections", () => {
       el.getBoundingClientRect().top
     );
     expect(topBefore).toBeGreaterThan(400);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
     await sectionList.getByRole("button", { name: /^NPCs/ }).click();
 
@@ -154,7 +153,14 @@ test.describe("the adventure page's sections", () => {
     await expect(
       sectionList.getByRole("button", { name: /^NPCs/ })
     ).toHaveAttribute("aria-current", "true");
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    // The app scrolls its content area, not the window, so the
+    // scroll is proved by the heading's movement (and, below, by
+    // its resting place at the top), never by window.scrollY.
+    await expect
+      .poll(async () =>
+        npcsHeading.evaluate((el) => el.getBoundingClientRect().top)
+      )
+      .toBeLessThan(topBefore);
     await expect
       .poll(async () => {
         const top = await npcsHeading.evaluate((el) =>
