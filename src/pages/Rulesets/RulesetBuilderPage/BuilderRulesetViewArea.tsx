@@ -135,7 +135,7 @@ export function BuilderRulesetViewArea(props: {
     <Box
       component={"section"}
       aria-label={"Ruleset view"}
-      sx={{ flex: "1 1 240px" }}
+      sx={{ flex: "1 1 240px", minWidth: 0 }}
     >
       <Typography variant={"h6"} component={"h2"}>
         Ruleset view
@@ -148,7 +148,11 @@ export function BuilderRulesetViewArea(props: {
           </Typography>
           {section.items.length > 0 ? (
             section.items.map((item, index) => (
-              <Typography key={`${item}-${index}`} variant={"body2"}>
+              <Typography
+                key={`${item}-${index}`}
+                variant={"body2"}
+                sx={{ overflowWrap: "anywhere" }}
+              >
                 {item}
               </Typography>
             ))
