@@ -37,6 +37,12 @@ export function useConversationStream(args: {
   /** Runs when a send settles, streamed or failed (never when creating
    * the conversation itself failed). */
   onSendSettled?: () => void;
+  /**
+   * When true, a failed send leaves the typed text in the box so Send
+   * again retries it (#732); off by default, a failed send clears the
+   * box as before. A successful send still clears it.
+   */
+  keepInputOnFailure?: boolean;
 }) {
   const {
     conversationId,
@@ -47,6 +53,7 @@ export function useConversationStream(args: {
     estimateTokens,
     onTokenEstimate,
     onSendSettled,
+    keepInputOnFailure = false,
   } = args;
   const [input, setInput] = useState("");
   const [streamingText, setStreamingText] = useState<string | null>(null);
@@ -85,7 +92,14 @@ export function useConversationStream(args: {
     abortRef.current = controller;
     setStreamingText("");
     setFailure(null);
-    setInput("");
+    // Clearing up front is today's behaviour; with the text kept on
+    // failure it stays until the send settles, so a failure leaves it
+    // there to retry and a success clears it (unless the creator typed
+    // something new while the reply streamed).
+    const typedInput = input;
+    if (!keepInputOnFailure) {
+      setInput("");
+    }
     try {
       await streamReply({
         conversationId: targetId,
@@ -94,6 +108,9 @@ export function useConversationStream(args: {
         onChunk: (chunk) =>
           setStreamingText((previous) => (previous ?? "") + chunk),
       });
+      if (keepInputOnFailure) {
+        setInput((previous) => (previous === typedInput ? "" : previous));
+      }
       // The finished reply arrives through the caller's message
       // listener, which also carries any stopped marker.
     } catch (error) {
