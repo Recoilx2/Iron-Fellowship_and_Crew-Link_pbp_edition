@@ -4,6 +4,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
 import { PlaysetProposalEditForm } from "../PlaysetProposalEditForm";
+import { npcProposalOf } from "../../PlaysetPage/PlaysetNPCs";
+import type { PlaysetNPCView } from "api-calls/playsets/_getRef";
+import { markdownToYjsUpdate } from "services/export/markdownToYjs";
 import type {
   PlaysetNPCRank,
   PlaysetProposal,
@@ -327,5 +330,54 @@ describe("PlaysetProposalEditForm hand mode (#743)", () => {
       rank: "epic" satisfies PlaysetNPCRank,
     } satisfies PlaysetProposal);
     expect(savePlaysetItem).not.toHaveBeenCalled();
+  });
+
+  it("opens a saved NPC's hand edit with its rank, voice, GM details and both notes as Markdown (#743)", () => {
+    const view = {
+      npc: {
+        id: "22222222-2222-4222-8222-222222222222",
+        name: "Harbour master Ilse",
+        voice: "Clipped, never wastes a word",
+        rank: "formidable",
+        shared_with_players: false,
+        image_filenames: ["ilse-portrait.png"],
+      },
+      gmDetails: {
+        npc_id: "22222222-2222-4222-8222-222222222222",
+        goal: "Keep the harbour lights lit",
+        role: "Harbour pilot",
+        descriptor: "Salt-stained coat",
+        disposition: null,
+        activity: null,
+        first_look: "A lantern over one shoulder",
+        revealed_aspect: "She was once a pirate",
+      },
+      publicNote: {
+        note: {},
+        content: markdownToYjsUpdate("Ask at the tide gate."),
+      },
+      gmOnlyNote: {
+        note: {},
+        content: markdownToYjsUpdate("She owes the harbormaster."),
+      },
+    } as unknown as PlaysetNPCView;
+
+    expect(npcProposalOf(view)).toEqual({
+      kind: "npc",
+      name: "Harbour master Ilse",
+      voice: "Clipped, never wastes a word",
+      rank: "formidable",
+      gmDetails: {
+        goal: "Keep the harbour lights lit",
+        role: "Harbour pilot",
+        descriptor: "Salt-stained coat",
+        firstLook: "A lantern over one shoulder",
+        revealedAspect: "She was once a pirate",
+      },
+      notes: {
+        public: "Ask at the tide gate.",
+        gmOnly: "She owes the harbormaster.",
+      },
+    });
   });
 });

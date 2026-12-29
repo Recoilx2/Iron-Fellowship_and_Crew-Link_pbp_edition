@@ -4,7 +4,6 @@ import AddIcon from "@mui/icons-material/Add";
 import { listPlaysetNPCs } from "api-calls/playsets/listPlaysetNPCs";
 import { deletePlaysetNPC } from "api-calls/playsets/deletePlaysetNPC";
 import type { PlaysetNPCView } from "api-calls/playsets/_getRef";
-import { yjsUpdateToMarkdown } from "services/export/yjsToMarkdown";
 import {
   PLAYSET_NPC_RANKS,
   type PlaysetNPCProposal,
@@ -13,6 +12,7 @@ import {
 import {
   PLAYSET_NPC_GM_LABELS,
   gmDetailLines,
+  storedGMDetailValues,
 } from "../PlaysetBuilderPage/playsetProposalFieldLabels";
 import { PlaysetProposalEditForm } from "../PlaysetBuilderPage/PlaysetProposalEditForm";
 import {
@@ -20,16 +20,8 @@ import {
   PlaysetItemImages,
   PlaysetItemNotes,
   PlaysetItemSection,
+  noteMarkdown,
 } from "./PlaysetItemSection";
-
-/**
- * One NPC's notes as Markdown, converted the way export converts
- * stored note content (#743), so a hand edit opens showing the same
- * Markdown the page renders -- never the stored bytes.
- */
-function noteMarkdownOf(content: Uint8Array): string {
-  return yjsUpdateToMarkdown(content);
-}
 
 /**
  * The proposal an NPC view opens its hand edit with (#743): its
@@ -38,7 +30,7 @@ function noteMarkdownOf(content: Uint8Array): string {
  * Markdown. Pictures are not the form's to touch: an edit changes
  * only the fields the form shows, so they stay as they are.
  */
-function npcProposalOf(view: PlaysetNPCView): PlaysetNPCProposal {
+export function npcProposalOf(view: PlaysetNPCView): PlaysetNPCProposal {
   const proposal: PlaysetNPCProposal = {
     kind: "npc",
     name: view.npc.name,
@@ -52,28 +44,18 @@ function npcProposalOf(view: PlaysetNPCView): PlaysetNPCProposal {
   ) {
     proposal.rank = view.npc.rank as PlaysetNPCRank;
   }
-  if (view.gmDetails) {
-    const gmDetails: PlaysetNPCProposal["gmDetails"] = {};
-    const row = view.gmDetails as unknown as Record<string, unknown>;
-    for (const [field] of PLAYSET_NPC_GM_LABELS) {
-      const column = field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
-      const value = row[column];
-      if (typeof value === "string" && value.length > 0) {
-        gmDetails[field as keyof NonNullable<PlaysetNPCProposal["gmDetails"]>] =
-          value;
-      }
-    }
-    if (Object.keys(gmDetails).length > 0) {
-      proposal.gmDetails = gmDetails;
-    }
+  const gmValues = storedGMDetailValues(PLAYSET_NPC_GM_LABELS, view.gmDetails);
+  if (Object.keys(gmValues).length > 0) {
+    proposal.gmDetails =
+      gmValues as NonNullable<PlaysetNPCProposal["gmDetails"]>;
   }
   const notes: NonNullable<PlaysetNPCProposal["notes"]> = {};
   if (view.publicNote?.content) {
-    const markdown = noteMarkdownOf(view.publicNote.content);
+    const markdown = noteMarkdown(view.publicNote.content);
     if (markdown) notes.public = markdown;
   }
   if (view.gmOnlyNote?.content) {
-    const markdown = noteMarkdownOf(view.gmOnlyNote.content);
+    const markdown = noteMarkdown(view.gmOnlyNote.content);
     if (markdown) notes.gmOnly = markdown;
   }
   if (Object.keys(notes).length > 0) {

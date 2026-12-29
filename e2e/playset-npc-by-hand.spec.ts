@@ -4,6 +4,7 @@ import {
   adminClient,
   createPerson,
   deletePerson,
+  noteContentBase64,
   signInAs,
   stackConfig,
   type E2EPerson,
@@ -107,10 +108,10 @@ test.describe("playset NPCs by hand", () => {
     await form
       .getByLabel("GM-only note", { exact: true })
       .fill("She owes the harbormaster.");
-    const playersSwitch = form.getByRole("switch", {
+    const playersSwitch = form.getByRole("checkbox", {
       name: "Players can see this",
     });
-    await expect(playersSwitch).toHaveAttribute("aria-checked", "false");
+    await expect(playersSwitch).not.toBeChecked();
     await expect(
       form.getByText("New items start hidden from players.")
     ).toBeVisible();
@@ -194,6 +195,35 @@ test.describe("playset NPCs by hand", () => {
       );
     failOn("NPC picture", upload.error?.message);
 
+    // The GM details and both notes the edit must carry through:
+    // a prefill mapping bug would clear them while saving the name.
+    const gmDetails = await creator.client
+      .from("playset_npc_gm_details")
+      .insert({
+        npc_id: npcId,
+        goal: "Keep the harbour lights lit",
+        descriptor: "Salt-stained coat",
+        first_look: "A lantern over one shoulder",
+      });
+    failOn("GM details", gmDetails.error?.message);
+    for (const [gmOnly, text] of [
+      [false, "Ask for Ilse at the tide gate."],
+      [true, "She owes the harbormaster."],
+    ] as const) {
+      const noteId = crypto.randomUUID();
+      const note = await creator.client.from("playset_notes").insert({
+        id: noteId,
+        playset_id: playsetId,
+        npc_id: npcId,
+        gm_only: gmOnly,
+      });
+      failOn("note", note.error?.message);
+      const content = await creator.client
+        .from("playset_note_contents")
+        .insert({ note_id: noteId, content: noteContentBase64(text) });
+      failOn("note content", content.error?.message);
+    }
+
     await signInAs(page, config, creator, `/adventures/${playsetId}?section=npcs`);
     await page
       .getByRole("button", { name: "Edit Harbour master Ilze" })
@@ -205,7 +235,7 @@ test.describe("playset NPCs by hand", () => {
       .getByLabel("Name", { exact: true })
       .fill("Harbour master Ilse");
     await form
-      .getByRole("switch", { name: "Players can see this" })
+      .getByRole("checkbox", { name: "Players can see this" })
       .click();
     await form.getByRole("button", { name: "Save", exact: true }).click();
 
@@ -226,6 +256,27 @@ test.describe("playset NPCs by hand", () => {
       page.getByRole("img", {
         name: "Harbour master Ilse image ilse-portrait.png",
       })
+    ).toBeVisible();
+    // Everything the edit form showed survived the edit untouched
+    // fields and all: rank, voice, GM details and both notes.
+    await expect(page.getByText("Dangerous", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Clipped, never wastes a word")
+    ).toBeVisible();
+    await expect(
+      page.getByText("Goal: Keep the harbour lights lit")
+    ).toBeVisible();
+    await expect(
+      page.getByText("Descriptor: Salt-stained coat")
+    ).toBeVisible();
+    await expect(
+      page.getByText("First look: A lantern over one shoulder")
+    ).toBeVisible();
+    await expect(
+      page.getByText("Ask for Ilse at the tide gate.")
+    ).toBeVisible();
+    await expect(
+      page.getByText("She owes the harbormaster.")
     ).toBeVisible();
 
     // The picture filename the edit never showed is untouched, and
