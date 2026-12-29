@@ -8,12 +8,13 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { createCampaignThroughSteps } from "./newCampaignSteps";
 
 /**
  * The example config-file ruleset joins the catalogue instead of replacing
  * the base (spec #247, ticket #291): the stack template mounts it in the
  * default rulesets config, the `migrate` service writes its catalogue row
- * at stack start, so it appears in the create-campaign picker, and a
+ * at stack start, so it appears in the New campaign rules step, and a
  * campaign using it plays by its moves while the site itself keeps the
  * shipped Ironsworn ruleset. Nothing here writes the ruleset's row or
  * serves its file itself: both come from the running stack.
@@ -46,24 +47,12 @@ test.describe("config-file ruleset in the catalogue", () => {
   }) => {
     await signInAs(page, config, gm, "/campaigns");
 
-    await page.getByRole("button", { name: "Create a Campaign" }).first().click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Campaign Name", { exact: true }).fill(campaignName);
     // Co-op makes the founder a GM, so the moves sidebar is shown.
-    await dialog.getByRole("button", { name: "Co-op" }).click();
-
-    const ruleset = dialog.getByLabel("Ruleset");
-    await ruleset.click();
-    await page
-      .getByRole("option", { name: "Frontier Ruleset", exact: true })
-      .click();
-
-    await dialog.getByRole("button", { name: "Create", exact: true }).click();
-    await expect(page).toHaveURL(/\/campaigns\/[^/]+$/);
-    await expect(page.getByRole("heading", { name: campaignName })).toBeVisible();
-    // The campaign page adds ?tab=chat to the URL; the id is its last segment.
-    campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
+    campaignId = await createCampaignThroughSteps(page, {
+      name: campaignName,
+      type: "Co-op",
+      ruleset: "Frontier Ruleset",
+    });
     expect(campaignId).not.toBe("");
 
     // The campaign plays by the config-file ruleset: its move is in the

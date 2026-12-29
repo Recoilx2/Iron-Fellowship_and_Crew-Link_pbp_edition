@@ -1,16 +1,23 @@
 /**
- * Unit tests for the random table range check (#366).
+ * Unit tests for the random table range check (#366) and the shared row
+ * guard (#404).
  *
  * Seam: `checkRanges` over invented tables — the table in, `{ ok: true }`
- * or `{ problem }` naming the first range problem out. What this catches:
- * a full d100 and a full d6 accepted, a table with no die size checked
- * against a d100, and a gap, an overlap and a range past the die size
- * each named; `isRandomTableRows` accepts the row shape and refuses
- * what is not. What it misses: anything about storing or rolling tables.
+ * or `{ problem }` naming the first range problem out; `readRandomTableRows`
+ * and `isRandomTableRows` over invented stored `rows` values — the rows out,
+ * or null/false when misshapen. What this catches: a full d100 and a full d6
+ * accepted, a table with no die size checked against a d100, and a gap, an
+ * overlap and a range past the die size each named; well-shaped rows read,
+ * the shape guard accepts them, and non-array or misshapen rows are refused.
+ * What it misses: anything about storing or rolling tables.
  */
 import { describe, expect, it } from "vitest";
 
-import { checkRanges, isRandomTableRows } from "./randomTableRanges";
+import {
+  checkRanges,
+  isRandomTableRows,
+  readRandomTableRows,
+} from "./randomTableRanges";
 
 describe("checkRanges", () => {
   it("accepts a full d100 table", () => {
@@ -108,5 +115,32 @@ describe("isRandomTableRows", () => {
     );
     expect(isRandomTableRows([{ low: 1, high: 3 }])).toBe(false);
     expect(isRandomTableRows([{ low: 1, high: 3, result: 4 }])).toBe(false);
+  });
+});
+
+describe("readRandomTableRows", () => {
+  it("reads well-shaped rows", () => {
+    expect(
+      readRandomTableRows([
+        { low: 1, high: 2, result: "Low" },
+        { low: 3, high: 6, result: "High" },
+      ])
+    ).toEqual([
+      { low: 1, high: 2, result: "Low" },
+      { low: 3, high: 6, result: "High" },
+    ]);
+  });
+
+  it("refuses a value that is not an array of rows", () => {
+    expect(readRandomTableRows(null)).toBeNull();
+    expect(readRandomTableRows("rows")).toBeNull();
+    expect(readRandomTableRows({ low: 1 })).toBeNull();
+  });
+
+  it("refuses a misshapen row", () => {
+    expect(readRandomTableRows([{ low: "1", high: 6, result: "Bad" }])).toBeNull();
+    expect(readRandomTableRows([{ low: 1, high: 6 }])).toBeNull();
+    expect(readRandomTableRows([null])).toBeNull();
+    expect(readRandomTableRows([])).toEqual([]);
   });
 });

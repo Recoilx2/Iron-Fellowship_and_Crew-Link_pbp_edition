@@ -1,27 +1,29 @@
-import { Box, Typography } from "@mui/material";
+import { Box, Button, Typography } from "@mui/material";
+import { Link } from "react-router-dom";
 import { ChangeHistory } from "components/features/rulesets/ChangeHistory";
-import {
-  RULESET_SETTINGS,
-  settingFor,
-} from "config/rulesetSettings";
+import { RulesetUsageNotice } from "components/features/rulesets/RulesetUsageNotice";
+import { describeRulesetSettings } from "functions/rulesetSettingsInWords";
+import { constructRulesetPath } from "../routes";
 import type {
   RulesetContent,
   RulesetSettings,
 } from "../../../../supabase/functions/shared/rulesetChanges";
 import { asRecord } from "./asRecord";
-import { formatValue, textOf } from "./previewText";
+import { BuilderContentsRows } from "./BuilderContentsRows";
+import { textOf } from "./previewText";
 import type { AppliedRulesetSnapshot } from "./useProposalActions";
 
 /**
- * The builder page's ruleset view area (#322): the ruleset as it
- * stands — its moves, oracle tables, assets, stats, condition meters
- * and settings, read from the snapshot the page holds — beside its
- * applied changes, newest first, each offering Undo. The changes are
- * the shared `ChangeHistory` (#736), the same history the ruleset's
- * page shows; it undoes through the ruleset change module (#717) and
- * hands the snapshot an undo leaves back to the page, and it re-reads
- * whenever the page's snapshot moves (`updatedAt`), so a change applied
- * or undone in the conversation lands here without a reload.
+ * The builder page's ruleset summary (#752, replacing the #322 view):
+ * a compact, readable account of what the ruleset already holds --
+ * each kind (moves, oracle tables, assets, stats, condition meters)
+ * with its count and its names to expand, and its settings in words
+ * through the settings-in-words helper (#726) -- beside the shared
+ * usage notice (#728, shown when campaigns play by it) and the
+ * shared change history with Undo (#736). Everything reads from the
+ * snapshot the page holds, so a change applied or undone in the
+ * conversation lands here without a reload. Read-only: the only
+ * action here is Undo, through the ruleset change module (#717).
  */
 
 /** The names in a collection section, nested collections included. */
@@ -61,16 +63,11 @@ function rulesNames(entries: unknown): string[] {
   );
 }
 
-interface ContentSection {
-  heading: string;
-  items: string[];
-}
-
-/** The ruleset as it stands, by content kind, beside its settings. */
-function contentSections(
+/** The ruleset as it stands, by content kind, beside its settings in words. */
+function summarySections(
   content: RulesetContent,
   settings: RulesetSettings
-): ContentSection[] {
+): { heading: string; items: string[] }[] {
   const rules = asRecord(content.rules);
   return [
     { heading: "Moves", items: collectionNames(content.moves) },
@@ -80,21 +77,16 @@ function contentSections(
     { heading: "Condition meters", items: rulesNames(rules?.condition_meters) },
     {
       heading: "Settings",
-      // The settings as they stand: a stored row carries only the
+      // The settings in words (#726): a stored row carries only the
       // values that differ, so each registered setting reads through
-      // the accessor, defaults included.
-      items: RULESET_SETTINGS.map((definition) => {
-        const source = {
-          package: {
-            _id: textOf(content._id) ?? "",
-            title: textOf(content.title) ?? "",
-          },
-          settings,
-        };
-        return `${definition.name}: ${formatValue(
-          settingFor(source, definition.name)
-        )}`;
-      }),
+      // the helper over its default; never raw JSON.
+      items: describeRulesetSettings({
+        package: {
+          _id: textOf(content._id) ?? "",
+          title: textOf(content.title) ?? "",
+        },
+        settings,
+      }).map((sentence) => `${sentence.label}: ${sentence.text}`),
     },
   ];
 }
@@ -119,6 +111,12 @@ export function BuilderRulesetViewArea(props: {
    * now stands instead of resending the stale timestamp (#322 review).
    */
   refreshRulesetSnapshot?: () => Promise<AppliedRulesetSnapshot | null>;
+  /** How many campaigns play by this ruleset, for the usage notice. */
+  campaignCount?: number;
+  /** The campaigns the creator belongs to, named in the usage notice. */
+  campaignNames?: string[];
+  /** How many of those campaigns the notice does not name. */
+  otherCampaigns?: number;
 }) {
   const {
     rulesetName,
@@ -129,40 +127,51 @@ export function BuilderRulesetViewArea(props: {
     currentUserId,
     onRulesetApplied,
     refreshRulesetSnapshot,
+    campaignCount,
+    campaignNames,
+    otherCampaigns,
   } = props;
 
   return (
     <Box
       component={"section"}
       aria-label={"Ruleset view"}
-      sx={{ flex: "1 1 240px", minWidth: 0 }}
+      sx={{
+        flex: "1 1 360px",
+        maxWidth: 360,
+        width: "100%",
+        minWidth: 0,
+      }}
     >
       <Typography variant={"h6"} component={"h2"}>
         Ruleset view
       </Typography>
-      <Typography variant={"subtitle1"}>{rulesetName}</Typography>
-      {contentSections(content, settings).map((section) => (
-        <Box key={section.heading} sx={{ mt: 2 }}>
-          <Typography variant={"subtitle2"} component={"h3"}>
-            {section.heading}
-          </Typography>
-          {section.items.length > 0 ? (
-            section.items.map((item, index) => (
-              <Typography
-                key={`${item}-${index}`}
-                variant={"body2"}
-                sx={{ overflowWrap: "anywhere" }}
-              >
-                {item}
-              </Typography>
-            ))
-          ) : (
-            <Typography variant={"body2"} color={"text.secondary"}>
-              Nothing here yet.
-            </Typography>
-          )}
+      <Typography variant={"subtitle1"} sx={{ overflowWrap: "anywhere" }}>
+        {rulesetName}
+      </Typography>
+      <Box sx={{ mt: 1 }}>
+        <Button
+          component={Link}
+          to={constructRulesetPath(rulesetId)}
+          variant={"outlined"}
+          sx={{ minHeight: 44 }}
+        >
+          {`Open ${rulesetName}`}
+
+        </Button>
+      </Box>
+      {campaignCount !== undefined && (
+        <Box sx={{ mt: 2 }}>
+          <RulesetUsageNotice
+            campaignCount={campaignCount}
+            campaignNames={campaignNames}
+            otherCampaigns={otherCampaigns}
+          />
         </Box>
-      ))}
+      )}
+      <Box sx={{ mt: 1 }}>
+        <BuilderContentsRows sections={summarySections(content, settings)} />
+      </Box>
       <Box
         component={"section"}
         aria-label={"Applied changes"}

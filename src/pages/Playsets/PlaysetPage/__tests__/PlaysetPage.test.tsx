@@ -100,16 +100,25 @@ vi.mock(
 );
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
-  PageHeader: (props: { label?: string; actions?: React.ReactNode }) => (
-    <div>
-      <h1>{props.label}</h1>
-      {props.actions}
-    </div>
-  ),
+  PageHeader: (props: {
+    label?: React.ReactNode;
+    subLabel?: React.ReactNode;
+    actions?: React.ReactNode;
+    children?: React.ReactNode;
+  }) =>
+    props.children ? (
+      <div>{props.children}</div>
+    ) : (
+      <div>
+        <h1>{props.label}</h1>
+        {props.subLabel}
+        {props.actions}
+      </div>
+    ),
 }));
 vi.mock("components/shared/Layout/PageContent", () => ({
-  PageContent: (props: { children?: React.ReactNode }) => (
-    <div>{props.children}</div>
+  PageContent: (props: { children?: React.ReactNode; setup?: boolean }) => (
+    <div data-setup={String(Boolean(props.setup))}>{props.children}</div>
   ),
 }));
 // The markdown editor and renderer are boundaries here: this suite proves
@@ -155,7 +164,7 @@ const theme = createTheme();
 function playsetRow(overrides: Record<string, unknown> = {}) {
   return {
     id: "playset-1",
-    name: "My Playset",
+    name: "The Drowned Coast",
     creator: "me",
     description: "A starter world.",
     introduction: "Welcome to the opening.",
@@ -239,6 +248,72 @@ describe("PlaysetPage", () => {
       : match.parentElement?.querySelector("input, textarea") ?? null;
   }
 
+  // The header's pencil and its dialog (ticket #734): the pencil
+  // stands in the page, the dialog portals to the document body.
+  const EDIT_BUTTON_LABEL = "Edit name and description";
+
+  async function openEditDialog() {
+    const pencil = document.body.querySelector(
+      `button[aria-label="${EDIT_BUTTON_LABEL}"]`
+    ) as HTMLElement | null;
+    expect(pencil).not.toBeNull();
+    await act(async () => {
+      pencil!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  function dialogField(label: string): HTMLInputElement | null {
+    return fieldByLabel(document.body, label) as HTMLInputElement | null;
+  }
+
+  async function clickDialogButton(text: string) {
+    const button = [
+      ...document.body.querySelectorAll('[role="dialog"] button'),
+    ].find((b) => b.textContent?.trim() === text) as HTMLElement | undefined;
+    expect(button).not.toBeUndefined();
+    await act(async () => {
+      button!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  async function openMoreMenu() {
+    const more = document.body.querySelector(
+      'button[aria-label="More actions"]'
+    ) as HTMLElement | null;
+    expect(more).not.toBeNull();
+    await act(async () => {
+      more!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  function menuItem(text: string): HTMLElement | undefined {
+    return [
+      ...document.body.querySelectorAll('[role="menuitem"]'),
+    ].find((item) => item.textContent?.trim() === text) as
+      | HTMLElement
+      | undefined;
+  }
+
+  async function clickMenuItem(text: string) {
+    const item = menuItem(text);
+    expect(item).not.toBeUndefined();
+    await act(async () => {
+      item!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
   function setTextareaValue(textarea: HTMLTextAreaElement, value: string) {
     const proto =
       textarea.tagName === "TEXTAREA"
@@ -249,26 +324,69 @@ describe("PlaysetPage", () => {
     textarea.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
-  it("shows the creator the name, description and introduction editors and a delete action", async () => {
+  it("shows the creator the adventure name as the heading, its description as the subtitle, the introduction editor, and a pencil to edit name and description (#734)", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow());
 
     const view = await renderPage();
 
     expect(getPlaysetRow).toHaveBeenCalledWith({ playsetId: "playset-1" });
-    expect(
-      (fieldByLabel(view, "Playset name") as HTMLInputElement | null)?.value
-    ).toBe("My Playset");
-    expect(fieldByLabel(view, "Description")).not.toBeNull();
+    expect(view.querySelector("h1")?.textContent).toBe("The Drowned Coast");
+    expect(view.textContent).toContain("A starter world.");
+    expect(fieldByLabel(view, "Playset name")).toBeNull();
+    // The content's own Description field is gone: the header carries
+    // the description now.
+    expect(fieldByLabel(view, "Description")).toBeNull();
     expect(
       view.querySelector("textarea[aria-label='Introduction']")
     ).not.toBeNull();
+    expect(
+      view.querySelector(`button[aria-label="${EDIT_BUTTON_LABEL}"]`)
+    ).not.toBeNull();
+    // Delete sits in the More actions menu, not in the header row.
     const buttons = [...view.querySelectorAll("button")].map(
       (b) => b.getAttribute("aria-label") ?? b.textContent
     );
-    expect(buttons).toContain("Delete playset");
+    expect(buttons).toContain("More actions");
+    expect(buttons).not.toContain("Delete playset");
   });
 
-  it("saves the creator's introduction, name and description edits on blur", async () => {
+  it("shows the creator exactly one filled button, Start campaign, with Save content filters outlined (#734)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const filled = [...view.querySelectorAll("button")].filter((b) =>
+      b.className.includes("MuiButton-contained")
+    );
+    expect(filled).toHaveLength(1);
+    expect(
+      filled[0].getAttribute("aria-label") ?? filled[0].textContent?.trim()
+    ).toBe("Start campaign");
+    const saveFilters = [...view.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Save content filters"
+    );
+    expect(saveFilters).not.toBeUndefined();
+    expect(saveFilters!.className).toContain("MuiButton-outlined");
+    expect(saveFilters!.className).not.toContain("MuiButton-contained");
+  });
+
+  it("shows the creator the banner's exact sentence and no other banner text, and no on-screen playset (#734)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const sentence =
+      "New people, places, lore entries and tables start hidden from your players.";
+    const alerts = [...view.querySelectorAll('[role="alert"]')];
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].textContent?.trim()).toBe(sentence);
+    expect(view.textContent?.toLowerCase()).not.toContain("playset");
+    // The page frame carries the setup flag, so the theme's 44 px
+    // rule covers this page and what it opens (#734).
+    expect(view.querySelector("[data-setup='true']")).not.toBeNull();
+  });
+
+  it("saves the creator's introduction on blur and name plus description from the pencil dialog (#734)", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow());
     updatePlayset.mockImplementation(
       async (params: Record<string, unknown>) =>
@@ -291,30 +409,26 @@ describe("PlaysetPage", () => {
       introduction: "A rewritten opening.",
     });
 
-    const name = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
-    expect(name).not.toBeNull();
+    await openEditDialog();
+    const nameField = dialogField("Name");
+    const descriptionField = dialogField("Description");
+    expect(nameField?.value).toBe("The Drowned Coast");
+    expect(descriptionField?.value).toBe("A starter world.");
     await act(async () => {
-      setTextareaValue(name as unknown as HTMLTextAreaElement, "Renamed Playset");
-      name!.dispatchEvent(new Event("focusout", { bubbles: true }));
+      setTextareaValue(
+        nameField as unknown as HTMLTextAreaElement,
+        "The Drowned Coast II"
+      );
+      setTextareaValue(
+        descriptionField as unknown as HTMLTextAreaElement,
+        "A new description."
+      );
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    await clickDialogButton("Save");
     expect(updatePlayset).toHaveBeenCalledWith({
       playsetId: "playset-1",
-      name: "Renamed Playset",
-    });
-
-    const description = fieldByLabel(
-      view,
-      "Description"
-    ) as HTMLTextAreaElement | null;
-    expect(description).not.toBeNull();
-    await act(async () => {
-      setTextareaValue(description!, "A new description.");
-      description!.dispatchEvent(new Event("focusout", { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(updatePlayset).toHaveBeenCalledWith({
-      playsetId: "playset-1",
+      name: "The Drowned Coast II",
       description: "A new description.",
     });
   });
@@ -329,31 +443,34 @@ describe("PlaysetPage", () => {
 
     const view = await renderPage();
 
-    // Two edits in quick succession, neither save answered yet.
-    const description = fieldByLabel(
-      view,
-      "Description"
-    ) as HTMLTextAreaElement | null;
-    expect(description).not.toBeNull();
+    // Two edits in quick succession, neither save answered yet: an
+    // introduction blur, then the pencil dialog's Save.
+    const intro = view.querySelector<HTMLTextAreaElement>(
+      "textarea[aria-label='Introduction']"
+    );
+    expect(intro).not.toBeNull();
     await act(async () => {
-      setTextareaValue(description!, "A new description.");
-      description!.dispatchEvent(new Event("focusout", { bubbles: true }));
+      setTextareaValue(intro!, "A rewritten opening.");
+      intro!.dispatchEvent(new Event("focusout", { bubbles: true }));
     });
-    const name = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
-    expect(name).not.toBeNull();
+    await openEditDialog();
     await act(async () => {
-      setTextareaValue(name as unknown as HTMLTextAreaElement, "Renamed Playset");
-      name!.dispatchEvent(new Event("focusout", { bubbles: true }));
+      setTextareaValue(
+        dialogField("Name") as unknown as HTMLTextAreaElement,
+        "The Drowned Coast II"
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    await clickDialogButton("Save");
     expect(updatePlayset).toHaveBeenCalledTimes(2);
 
-    // The later save (the name) answers first, then the earlier one
-    // (the description) arrives last.
+    // The later save (the dialog) answers first, then the earlier one
+    // (the introduction) arrives last.
     await act(async () => {
       secondSave.resolve(
         playsetRow({
-          name: "Renamed Playset",
-          description: "A new description.",
+          name: "The Drowned Coast II",
+          introduction: "A rewritten opening.",
           updated_at: "2026-12-20T00:02:00.000Z",
         })
       );
@@ -362,7 +479,7 @@ describe("PlaysetPage", () => {
     await act(async () => {
       firstSave.resolve(
         playsetRow({
-          description: "A new description.",
+          introduction: "A rewritten opening.",
           updated_at: "2026-12-20T00:01:00.000Z",
         })
       );
@@ -370,26 +487,36 @@ describe("PlaysetPage", () => {
     });
 
     // The page keeps the later save's row: the new name still shows.
-    const nameAfter = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
-    expect(nameAfter?.value).toBe("Renamed Playset");
+    expect(view.querySelector("h1")?.textContent).toBe("The Drowned Coast II");
   });
 
-  it("restores the saved name when the name field is left blank, saving nothing", async () => {
+  it("keeps the saved name when the dialog's name is left blank, saving the description (#734)", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow());
+    updatePlayset.mockImplementation(
+      async (params: Record<string, unknown>) =>
+        playsetRow({ ...params, updated_at: "2026-12-20T00:01:00.000Z" })
+    );
 
-    const view = await renderPage();
-
-    const name = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
-    expect(name).not.toBeNull();
+    await renderPage();
+    await openEditDialog();
     await act(async () => {
-      setTextareaValue(name as unknown as HTMLTextAreaElement, "   ");
-      name!.dispatchEvent(new Event("focusout", { bubbles: true }));
+      setTextareaValue(
+        dialogField("Name") as unknown as HTMLTextAreaElement,
+        "   "
+      );
+      setTextareaValue(
+        dialogField("Description") as unknown as HTMLTextAreaElement,
+        "A new description."
+      );
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    await clickDialogButton("Save");
 
-    expect(updatePlayset).not.toHaveBeenCalled();
-    const nameAfter = fieldByLabel(view, "Playset name") as HTMLInputElement | null;
-    expect(nameAfter?.value).toBe("My Playset");
+    expect(updatePlayset).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+      name: "The Drowned Coast",
+      description: "A new description.",
+    });
   });
 
   it("shows the saved values again when an edit fails to save", async () => {
@@ -424,10 +551,14 @@ describe("PlaysetPage", () => {
 
     const view = await renderPage();
 
-    expect(view.textContent).toContain("My Playset");
+    expect(view.querySelector("h1")?.textContent).toBe("The Drowned Coast");
     expect(view.textContent).toContain("A starter world.");
     expect(view.textContent).toContain("Welcome to the opening.");
-    expect(fieldByLabel(view, "Playset name")).toBeNull();
+    // No pencil for anyone but the creator (#734).
+    expect(
+      view.querySelector(`button[aria-label="${EDIT_BUTTON_LABEL}"]`)
+    ).toBeNull();
+    expect(fieldByLabel(view, "Name")).toBeNull();
     expect(fieldByLabel(view, "Description")).toBeNull();
     expect(
       view.querySelector("textarea[aria-label='Introduction']")
@@ -436,6 +567,11 @@ describe("PlaysetPage", () => {
       (b) => b.getAttribute("aria-label") ?? b.textContent
     );
     expect(buttons).not.toContain("Delete playset");
+    expect(buttons).not.toContain("More actions");
+    // The creator's banner never shows to anyone else (#734).
+    expect(view.textContent).not.toContain(
+      "New people, places, lore entries and tables start hidden from your players."
+    );
     // The Locations, NPCs and Lore sections are the creator's alone
     // (#363, #364, #365): they are not rendered and their content is
     // never read.
@@ -488,7 +624,7 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).toContain("Locations");
     expect(view.textContent).toContain("Harbour Town");
-    expect(view.textContent).toContain("Not shared with players");
+    expect(view.textContent).toContain("Hidden from players");
     expect(view.textContent).toContain("A busy harbour");
     expect(view.textContent).toContain(
       "The tide floods the lower streets"
@@ -680,7 +816,7 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).toContain("Lore");
     expect(view.textContent).toContain("The Sunken Vault");
-    expect(view.textContent).toContain("Not shared with players");
+    expect(view.textContent).toContain("Hidden from players");
     expect(view.textContent).toContain("harbour");
     expect(view.textContent).toContain("old");
     // The notes arrive as saved Yjs bytes and show converted to Markdown.
@@ -771,7 +907,7 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).toContain("Random tables");
     expect(view.textContent).toContain("Weather");
-    expect(view.textContent).toContain("Not shared with players");
+    expect(view.textContent).toContain("Hidden from players");
     expect(view.textContent).toContain("1 - 3: Calm");
     expect(view.textContent).toContain("4 - 6: Storm");
 
@@ -898,34 +1034,38 @@ describe("PlaysetPage", () => {
     expect(view.textContent).toContain("Miri's confession");
   });
 
-  it("deletes the playset for its creator after confirmation and returns to the playsets list", async () => {
+  it("holds Export, then a divider, then Delete in red in the More actions menu (#734)", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow());
     deletePlayset.mockResolvedValue(undefined);
 
-    const view = await renderPage();
-    const deleteButton = [...view.querySelectorAll("button")].find(
-      (b) => b.getAttribute("aria-label") === "Delete playset"
+    await renderPage();
+    await openMoreMenu();
+
+    const items = [
+      ...document.body.querySelectorAll('[role="menu"] > *'),
+    ].map((node) =>
+      node.tagName === "HR" ? "separator" : node.getAttribute("role")
     );
-    expect(deleteButton).not.toBeUndefined();
+    expect(items).toEqual(["menuitem", "separator", "menuitem"]);
+    expect(menuItem("Export")).toBeTruthy();
+    const remove = menuItem("Delete") as HTMLElement;
+    expect(remove).toBeTruthy();
+    expect(getComputedStyle(remove).color).not.toBe(
+      getComputedStyle(menuItem("Export") as HTMLElement).color
+    );
 
-    await act(async () => {
-      deleteButton!.dispatchEvent(
-        new MouseEvent("click", { bubbles: true, cancelable: true })
-      );
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
+    await clickMenuItem("Delete");
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(deletePlayset).toHaveBeenCalledWith({ playsetId: "playset-1" });
     expect(navigate).toHaveBeenCalledWith("/adventures");
   });
 
-  it("says the playset was not found when no row stands under the id", async () => {
+  it("says the adventure was not found when no row stands under the id", async () => {
     getPlaysetRow.mockResolvedValue(undefined);
 
     const view = await renderPage();
 
-    expect(view.textContent).toContain("Playset not found");
+    expect(view.textContent).toContain("Adventure not found");
   });
 
   it("shows the failure state when the playset read fails", async () => {
@@ -935,7 +1075,7 @@ describe("PlaysetPage", () => {
 
     const view = await renderPage();
 
-    expect(view.textContent).toContain("Error loading playset.");
+    expect(view.textContent).toContain("Error loading adventure.");
   });
 
   it("offers any signed-in user Start campaign in the header, opening the create-campaign form for this playset (#391)", async () => {
@@ -966,7 +1106,7 @@ describe("PlaysetPage", () => {
     );
   });
 
-  it("also offers the creator Start campaign alongside Delete (#391)", async () => {
+  it("also offers the creator Start campaign and the More actions menu (#391, #734)", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow());
 
     const view = await renderPage();
@@ -975,7 +1115,8 @@ describe("PlaysetPage", () => {
       (b) => b.getAttribute("aria-label") ?? b.textContent?.trim()
     );
     expect(buttons).toContain("Start campaign");
-    expect(buttons).toContain("Delete playset");
+    expect(buttons).toContain("More actions");
+    expect(buttons).not.toContain("Delete playset");
   });
 
   it("offers no Start campaign when signed out (#391)", async () => {
@@ -996,7 +1137,7 @@ describe("PlaysetPage", () => {
     const view = await renderPage();
 
     const link = [...view.querySelectorAll("a")].find(
-      (a) => a.getAttribute("aria-label") === "Open builder for My Playset"
+      (a) => a.getAttribute("aria-label") === "Open builder for The Drowned Coast"
     );
     expect(link).not.toBeUndefined();
     expect(link!.getAttribute("href")).toBe("/adventures/playset-1/builder");
@@ -1009,7 +1150,7 @@ describe("PlaysetPage", () => {
     const view = await renderPage();
 
     const link = [...view.querySelectorAll("a")].find(
-      (a) => a.getAttribute("aria-label") === "Open builder for My Playset"
+      (a) => a.getAttribute("aria-label") === "Open builder for The Drowned Coast"
     );
     expect(link).not.toBeUndefined();
     await act(async () => {
@@ -1024,13 +1165,13 @@ describe("PlaysetPage", () => {
     );
   });
 
-  it("returns to the playsets list within the app from a missing playset's page", async () => {
+  it("returns to the adventures list within the app from a missing adventure's page", async () => {
     getPlaysetRow.mockResolvedValue(undefined);
 
     const view = await renderPage();
 
     const link = [...view.querySelectorAll("a")].find(
-      (a) => a.textContent?.trim() === "Playsets"
+      (a) => a.textContent?.trim() === "Adventures"
     );
     expect(link).not.toBeUndefined();
     await act(async () => {
@@ -1054,19 +1195,17 @@ describe("PlaysetPage", () => {
     const labels = [...view.querySelectorAll("a")].map((a) =>
       a.getAttribute("aria-label")
     );
-    expect(labels).not.toContain("Open builder for My Playset");
+    expect(labels).not.toContain("Open builder for The Drowned Coast");
     expect(view.textContent).not.toContain("Open builder");
   });
 
-  it("offers the creator Export in the header (#385)", async () => {
+  it("offers the creator Export in the More actions menu (#385, #734)", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow());
 
-    const view = await renderPage();
+    await renderPage();
+    await openMoreMenu();
 
-    const buttons = [...view.querySelectorAll("button")].map(
-      (b) => b.getAttribute("aria-label") ?? b.textContent?.trim()
-    );
-    expect(buttons).toContain("Export playset");
+    expect(menuItem("Export")).toBeTruthy();
   });
 
   it("offers no Export to another signed-in user (#385)", async () => {
@@ -1079,6 +1218,7 @@ describe("PlaysetPage", () => {
       (b) => b.getAttribute("aria-label") ?? b.textContent?.trim()
     );
     expect(buttons).not.toContain("Export playset");
+    expect(buttons).not.toContain("More actions");
     expect(view.textContent).not.toContain("Export");
   });
 });

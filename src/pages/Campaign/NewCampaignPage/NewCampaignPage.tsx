@@ -11,9 +11,13 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import { useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
 import { CampaignType } from "api-calls/campaign/_campaign.type";
 import { listPlaysets } from "api-calls/playsets/listPlaysets";
+import { startFromPlayset } from "api-calls/playsets/startFromPlayset";
+import { logError, shownReference } from "functions/errorReference";
+import { useSnackbar } from "providers/SnackbarProvider";
 import { CampaignTypeChooser } from "components/features/campaigns/CampaignTypeChooser";
 import { PageContent } from "components/shared/Layout/PageContent";
 import { PageHeader } from "components/shared/Layout/PageHeader";
@@ -26,11 +30,14 @@ import {
   CAMPAIGN_ROUTES,
   constructCampaignNewPath,
   constructCampaignPath,
+  constructCampaignSheetPath,
 } from "../routes";
+import { PlaysetImageCopyRetry } from "../components/PlaysetImageCopyRetry";
+import { usePlaysetImageCopyRetry } from "../components/usePlaysetImageCopyRetry";
 
 /** The four steps' names, in order (#759). Step 4 creates the campaign
- *  and shows the join link in the next ticket; this page carries the
- *  choices to it in the address. */
+ *  and shows its join link (#731); this page carries the choices to
+ *  it in the address. */
 const STEP_NAMES = ["Name", "Rules", "Adventure", "Invite"] as const;
 
 const STEP_HEADINGS = [
@@ -58,6 +65,38 @@ function readType(raw: string | null): CampaignType {
   return Object.values(CampaignType).includes(raw as CampaignType)
     ? (raw as CampaignType)
     : CampaignType.Guided;
+}
+
+/** The created campaign for one set of choices, kept in session
+ *  storage (#731 review): the `campaign` address param only rides
+ *  the step-4 entry it replaced, so browser Back to step 3's older
+ *  entry and Next again would otherwise create a second campaign.
+ *  Keyed by the choices, a different set of choices is a different
+ *  campaign-to-be and finds nothing here. */
+const CREATED_CAMPAIGN_STORAGE_PREFIX = "new-campaign-created:";
+
+function readStoredCreatedCampaign(signature: string): string {
+  try {
+    return (
+      window.sessionStorage.getItem(
+        `${CREATED_CAMPAIGN_STORAGE_PREFIX}${signature}`
+      ) ?? ""
+    );
+  } catch {
+    return "";
+  }
+}
+
+function storeCreatedCampaign(signature: string, campaignId: string): void {
+  try {
+    window.sessionStorage.setItem(
+      `${CREATED_CAMPAIGN_STORAGE_PREFIX}${signature}`,
+      campaignId
+    );
+  } catch {
+    // Session storage unavailable: the address param still carries
+    // the created campaign for a reload of this entry.
+  }
 }
 
 /** One whole-card radio choice: the radio itself is the card, labelled
@@ -103,13 +142,15 @@ function ChoiceCard(props: {
 }
 
 /**
- * New campaign in four steps (#759), first half: the name and how
- * you'll play, the rules, the adventure, and the summary step 4
- * builds on. Nothing links here yet and nothing is created: the next
- * ticket adds Create campaign and the join link. The step and every
- * choice ride in the address, so the browser's Back moves between
- * steps and a reload keeps what was chosen; choice edits replace the
- * current entry and step changes push a new one.
+ * New campaign in four steps (#759, #731): the name and how you'll
+ * play, the rules, the adventure, and the summary on step 4, whose
+ * Create campaign makes the campaign (from the picked adventure
+ * when there is one) and then shows its join link. The step and
+ * every choice ride in the address, so the browser's Back moves
+ * between steps and a reload keeps what was chosen; the created
+ * campaign's id rides there too, so Back or a reload never creates
+ * a second one. Choice edits replace the current entry and step
+ * changes push a new one.
  */
 export function NewCampaignPage() {
   const navigate = useNavigate();
@@ -140,9 +181,31 @@ export function NewCampaignPage() {
     );
 
   const name = searchParams.get("name") ?? "";
-  const setName = (value: string) => updateParams({ name: value || null });
   const type = readType(searchParams.get("type"));
-  const setType = (value: CampaignType) => updateParams({ type: value });
+
+  // The choices as the address carries them, and the campaign they
+  // already created (#731): from the `campaign` param on this entry,
+  // else from session storage for these exact choices — the earlier
+  // history entries browser Back lands on predate that param. Once a
+  // campaign exists for these choices they are locked: editing them
+  // would describe a campaign other than the one that was made.
+  const choiceSignature = `${name.trim()}|${type}|${
+    searchParams.get("ruleset") ?? ""
+  }|${searchParams.get("adventure") ?? ""}`;
+  const createdCampaignId =
+    searchParams.get("campaign") ??
+    readStoredCreatedCampaign(choiceSignature);
+
+  const setName = (value: string) => {
+    if (!createdCampaignId) {
+      updateParams({ name: value || null });
+    }
+  };
+  const setType = (value: CampaignType) => {
+    if (!createdCampaignId) {
+      updateParams({ type: value });
+    }
+  };
 
   const {
     entries: rulesets,
@@ -163,7 +226,11 @@ export function NewCampaignPage() {
     rulesetParam && (rulesets === null || rulesetInCatalogue)
       ? rulesetParam
       : cataloguePickedId;
-  const setRulesetId = (value: string) => updateParams({ ruleset: value });
+  const setRulesetId = (value: string) => {
+    if (!createdCampaignId) {
+      updateParams({ ruleset: value });
+    }
+  };
 
   const { items: adventures, loadFailed: adventuresLoadFailed } = useLoadList(
     listPlaysets,
@@ -180,8 +247,90 @@ export function NewCampaignPage() {
     adventureParam && (adventures === null || chosenAdventure)
       ? adventureParam
       : "";
-  const setAdventureId = (value: string) =>
-    updateParams({ adventure: value || null });
+  const setAdventureId = (value: string) => {
+    if (!createdCampaignId) {
+      updateParams({ adventure: value || null });
+    }
+  };
+
+  // Step 4's creation (#731). The created campaign's id rides in the
+  // address from the moment it exists, so the button becomes Open
+  // the campaign and a reload or Back to this step finds the
+  // campaign already made rather than creating another. The ref
+  // makes Create campaign one call however often it is pressed
+  // while the first call is still in flight.
+  const createCampaign = useStore((store) => store.campaigns.createCampaign);
+  const { success } = useSnackbar();
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
+  const [createFailureRef, setCreateFailureRef] = useState<string | null>(
+    null
+  );
+  // Completing the picture copy needs nothing here: the campaign is
+  // already in the address, so clearing the pending copy is what
+  // turns the action row from the Retry piece over to Open.
+  const { pendingCopy, copying, copyImages, retryCopy } =
+    usePlaysetImageCopyRetry(
+      () => {},
+      `new-campaign-pending:${choiceSignature}`
+    );
+
+  const joinLink = createdCampaignId
+    ? window.location.origin +
+      constructCampaignSheetPath(createdCampaignId, CAMPAIGN_ROUTES.JOIN)
+    : "";
+
+  const handleCreateCampaign = async () => {
+    if (createdCampaignId || creatingRef.current) {
+      return;
+    }
+    creatingRef.current = true;
+    setCreating(true);
+    setCreateFailureRef(null);
+    try {
+      if (adventureId) {
+        const started = await startFromPlayset({
+          playsetId: adventureId,
+          campaignName: name.trim(),
+          campaignType: type,
+          rulesetId,
+        });
+        // Record the campaign before copying its images, so even a
+        // reload mid-copy never starts a second campaign.
+        storeCreatedCampaign(choiceSignature, started.campaignId);
+        updateParams({ campaign: started.campaignId });
+        await copyImages({
+          campaignId: started.campaignId,
+          playsetStartId: started.playsetStartId,
+          failedCopies: started.imageCopies,
+        });
+      } else {
+        const campaignId = await createCampaign(
+          name.trim(),
+          type,
+          rulesetId
+        );
+        storeCreatedCampaign(choiceSignature, campaignId);
+        updateParams({ campaign: campaignId });
+      }
+    } catch (e) {
+      setCreateFailureRef(shownReference(e));
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
+  };
+
+  const copyJoinLink = () => {
+    navigator.clipboard
+      .writeText(joinLink)
+      .then(() => {
+        success("Copied Link to Clipboard");
+      })
+      .catch((e) => {
+        logError("NewCampaignPage", e);
+      });
+  };
 
   const goToStep = (nextStep: number) => {
     setSearchParams((current) => {
@@ -198,6 +347,7 @@ export function NewCampaignPage() {
       type,
       ruleset: rulesetId,
       adventure: adventureId || undefined,
+      campaign: createdCampaignId || undefined,
     });
 
   const rulesetSourceLabel = (source: string, creator: string | null) => {
@@ -231,6 +381,14 @@ export function NewCampaignPage() {
     (step === 1 && name.trim() === "") ||
     (step === 2 &&
       (rulesetsLoadFailed || rulesets === null || rulesets.length === 0));
+  const createDisabled =
+    creating ||
+    copying ||
+    name.trim() === "" ||
+    rulesetsLoadFailed ||
+    rulesets === null ||
+    rulesets.length === 0 ||
+    rulesetId === "";
 
   return (
     <>
@@ -329,6 +487,7 @@ export function NewCampaignPage() {
             <Stack spacing={3}>
               <TextField
                 label={"Campaign name"}
+                disabled={!!createdCampaignId}
                 value={name}
                 onChange={(evt) => setName(evt.target.value)}
                 helperText={
@@ -367,7 +526,7 @@ export function NewCampaignPage() {
                   Loading the rules…
                 </Typography>
               )}
-              <FormControl component={"fieldset"}>
+              <FormControl component={"fieldset"} disabled={!!createdCampaignId}>
                 <RadioGroup
                   value={rulesetId}
                   onChange={(evt) => setRulesetId(evt.target.value)}
@@ -410,7 +569,7 @@ export function NewCampaignPage() {
               {adventuresLoadFailed && (
                 <Alert severity={"error"}>Error loading adventures.</Alert>
               )}
-              <FormControl component={"fieldset"}>
+              <FormControl component={"fieldset"} disabled={!!createdCampaignId}>
                 <RadioGroup
                   value={adventureId}
                   onChange={(evt) => setAdventureId(evt.target.value)}
@@ -448,8 +607,10 @@ export function NewCampaignPage() {
           {step === 4 && (
             <Stack spacing={2}>
               <Typography>
-                Here is what you chose. The next step creates the campaign
-                and shows its join link.
+                {"Here is what you chose."}
+                {!createdCampaignId && type !== CampaignType.Solo
+                  ? " Create the campaign to get its join link."
+                  : ""}
               </Typography>
               <Stack spacing={1.5} component={"dl"} sx={{ m: 0 }}>
                 {summaryRows.map((row) => (
@@ -478,22 +639,83 @@ export function NewCampaignPage() {
                         {row.value}
                       </Typography>
                     </Box>
-                    <Link
-                      component={RouterLink}
-                      to={pathForStep(row.step)}
-                      aria-label={`Change ${row.label.toLowerCase()}`}
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        minHeight: 44,
-                        flexShrink: 0,
-                      }}
-                    >
-                      Change
-                    </Link>
+                    {!createdCampaignId && (
+                      <Link
+                        component={RouterLink}
+                        to={pathForStep(row.step)}
+                        aria-label={`Change ${row.label.toLowerCase()}`}
+                        sx={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          minHeight: 44,
+                          flexShrink: 0,
+                        }}
+                      >
+                        Change
+                      </Link>
+                    )}
                   </Box>
                 ))}
               </Stack>
+              {createFailureRef && (
+                <Alert severity={"error"}>
+                  {`We could not create the campaign. (ref: ${createFailureRef})`}
+                </Alert>
+              )}
+              {pendingCopy && (
+                <PlaysetImageCopyRetry
+                  pendingCopy={pendingCopy}
+                  copying={copying}
+                  onRetry={retryCopy}
+                />
+              )}
+              {createdCampaignId && type !== CampaignType.Solo && (
+                <Box>
+                  <Typography
+                    variant={"subtitle1"}
+                    component={"h3"}
+                    sx={{ mb: 0.5 }}
+                  >
+                    {"Share this link"}
+                  </Typography>
+                  <Typography
+                    variant={"body2"}
+                    color={"text.secondary"}
+                    sx={{ mb: 1.5 }}
+                  >
+                    {
+                      "Anyone with the link can join as a player. Send it by message, text or email."
+                    }
+                  </Typography>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      flexDirection: { xs: "column", sm: "row" },
+                      gap: 1,
+                      alignItems: { xs: "stretch", sm: "flex-start" },
+                    }}
+                  >
+                    <TextField
+                      label={"Join link"}
+                      value={joinLink}
+                      inputProps={{ readOnly: true }}
+                      sx={{ flexGrow: 1, minWidth: 0 }}
+                    />
+                    <Button
+                      variant={"contained"}
+                      onClick={copyJoinLink}
+                      sx={{
+                        minHeight: 44,
+                        minWidth: 44,
+                        flexShrink: 0,
+                        alignSelf: { xs: "stretch", sm: "auto" },
+                      }}
+                    >
+                      {"Copy"}
+                    </Button>
+                  </Box>
+                </Box>
+              )}
             </Stack>
           )}
         </Box>
@@ -533,6 +755,35 @@ export function NewCampaignPage() {
               {nextLabel}
             </Button>
           )}
+          {step === 4 &&
+            !pendingCopy &&
+            (createdCampaignId ? (
+              <Button
+                variant={"contained"}
+                color={"primary"}
+                onClick={() =>
+                  navigate(
+                    constructCampaignSheetPath(
+                      createdCampaignId,
+                      CAMPAIGN_ROUTES.SHEET
+                    )
+                  )
+                }
+                sx={{ ml: "auto", minWidth: 160, minHeight: 44 }}
+              >
+                {"Open the campaign"}
+              </Button>
+            ) : (
+              <Button
+                variant={"contained"}
+                color={"primary"}
+                disabled={createDisabled}
+                onClick={handleCreateCampaign}
+                sx={{ ml: "auto", minWidth: 160, minHeight: 44 }}
+              >
+                {"Create campaign"}
+              </Button>
+            ))}
         </Box>
       </PageContent>
     </>

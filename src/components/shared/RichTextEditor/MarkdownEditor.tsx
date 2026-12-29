@@ -12,6 +12,9 @@ export interface MarkdownEditorProps {
   content: string;
   onChange: (markdown: string) => void;
   onBlur: () => void;
+  /** Hides the visible label over the editor; the label stays the
+   * editable area's accessible name. */
+  hideLabel?: boolean;
 }
 
 export function MarkdownEditor(props: MarkdownEditorProps) {
@@ -42,9 +45,14 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
           <Box
             display={"flex"}
             position={"relative"}
+            aria-hidden={props.hideLabel || undefined}
             sx={(theme) => ({
               top: theme.spacing(-1.5),
               left: theme.spacing(1),
+              // A hidden label keeps its layout box (invisible), so
+              // the toolbar below it stays where it always sat
+              // instead of sliding up over the heading above (#760).
+              visibility: props.hideLabel ? "hidden" : undefined,
             })}
           >
             <Typography

@@ -1,5 +1,14 @@
-import { Box, Stack, TextField, Typography } from "@mui/material";
-import { useState } from "react";
+import {
+  Box,
+  Button,
+  Divider,
+  IconButton,
+  Stack,
+  Typography,
+} from "@mui/material";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { MarkdownEditor } from "components/shared/RichTextEditor/MarkdownEditor";
 import type {
@@ -12,6 +21,8 @@ import { PlaysetLore } from "./PlaysetLore";
 import { PlaysetRandomTables } from "./PlaysetRandomTables";
 import { PlaysetPlotSteps } from "./PlaysetPlotSteps";
 import { PlaysetContentFilters } from "./PlaysetContentFilters";
+import { PlaysetSectionTitleRow } from "./PlaysetItemSection";
+import { useIsMobile } from "hooks/useIsMobile";
 
 export interface PlaysetContentProps {
   playset: PlaysetTableRow;
@@ -24,89 +35,456 @@ export interface PlaysetContentProps {
   }) => void;
 }
 
+type SectionKey = "story" | "npcs" | "locations" | "lore" | "tables" | "rules";
+
+const SECTIONS: Array<{ key: SectionKey; title: string }> = [
+  { key: "story", title: "Story" },
+  { key: "npcs", title: "NPCs" },
+  { key: "locations", title: "Locations" },
+  { key: "lore", title: "Lore" },
+  { key: "tables", title: "Random tables" },
+  { key: "rules", title: "Rules and filters" },
+];
+
+function isSectionKey(value: string | null): value is SectionKey {
+  return SECTIONS.some((section) => section.key === value);
+}
+
 /**
- * The playset page's content area (#362): the description and the
- * introduction (Markdown) every signed-in user reads. Only the
- * creator edits them -- the description as a field saving on blur,
- * the introduction through the Markdown editor saving on blur (the
- * name is edited in the header). Below the introduction, the creator
- * alone sees the Locations section (#363), the NPCs section (#364)
- * the Lore section (#365), the Random tables section (#366), the
- * Plot steps section (#367) and the Content filters section (#375).
- * Later tickets add one section each below the introduction.
+ * One section panel (#760): a bordered paper panel on desktop. On a
+ * phone the panel whose section the address names is the whole view
+ * (its back bar shows); the others are out of the layout until the
+ * hub names them. The panel's own title row (52 px, the
+ * `playset-section-title` heading) hides on a phone, where the back
+ * bar carries the title instead. The panel clips with
+ * `overflow: clip`, not `hidden`, so content inside that sticks
+ * while scrolling (the introduction editor's toolbar) keeps
+ * sticking.
+ */
+function SectionPanel(props: {
+  sectionKey: SectionKey;
+  phoneActive: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Box
+      id={`playset-section-${props.sectionKey}`}
+      sx={{
+        bgcolor: "background.paper",
+        border: 1,
+        borderColor: "divider",
+        borderRadius: 1,
+        overflow: "clip",
+        minWidth: 0,
+        scrollMarginTop: 16,
+        display: { xs: props.phoneActive ? "block" : "none", sm: "block" },
+        "& .playset-section-title": {
+          display: { xs: "none", sm: "block" },
+        },
+      }}
+    >
+      {props.children}
+    </Box>
+  );
+}
+
+/** A phone section view's top row: back arrow, then the section title (#760). */
+function PhoneBackBar(props: { title: string; onBack: () => void }) {
+  return (
+    <Box
+      sx={{
+        display: { xs: "flex", sm: "none" },
+        alignItems: "center",
+        minHeight: 52,
+        px: 1,
+        borderBottom: 1,
+        borderColor: "divider",
+      }}
+    >
+      <IconButton aria-label={"Back to sections"} onClick={props.onBack}>
+        <ArrowBackIcon />
+      </IconButton>
+      <Typography variant={"h6"} component={"span"}>
+        {props.title}
+      </Typography>
+    </Box>
+  );
+}
+
+/**
+ * The playset page's content area (#362, #760): the introduction
+ * (Markdown) every signed-in user reads, shown under the single
+ * "Introduction" heading with no visible editor label (the editor
+ * keeps "Introduction" as its accessible name). Only the creator
+ * edits it, through the Markdown editor saving on blur (the name and
+ * description are edited in the header, #734).
+ *
+ * The creator alone sees the sections, in order: Story (the
+ * introduction, then the plot steps), NPCs, Locations, Lore, Random
+ * tables, and Rules and filters (today's content filters, unchanged).
+ * Anyone else sees the Story section's introduction alone, with no
+ * section list or hub. On desktop a sticky section list sits beside
+ * every section panel: choosing an entry scrolls to its panel, marks
+ * it, and puts `section=<key>` in the address; scrolling marks the
+ * entry in view. Below the theme's `sm` breakpoint the page opens on
+ * a hub of section tiles, each tile opening its section as its own
+ * view with a back arrow; the address's `section` value picks the
+ * view (the hub when absent), so Back, reload and shared links keep
+ * the place. Item sections report their loaded counts, shown beside
+ * their names in the list and on the hub tiles.
  */
 export function PlaysetContent(props: PlaysetContentProps) {
   const { playset, isCreator, onUpdate } = props;
+  const isPhone = useIsMobile();
   const [introduction, setIntroduction] = useState(playset.introduction);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const paramSection = searchParams.get("section");
+  const addressSection: SectionKey | undefined = isSectionKey(paramSection)
+    ? paramSection
+    : undefined;
+  const [counts, setCounts] = useState<
+    Partial<Record<SectionKey, number>>
+  >({});
+  const [viewedSection, setViewedSection] = useState<
+    SectionKey | undefined
+  >(addressSection);
+
+  const reportCount = useCallback(
+    (key: SectionKey) => (count: number) => {
+      setCounts((current) =>
+        current[key] === count ? current : { ...current, [key]: count }
+      );
+    },
+    []
+  );
+
+  const chooseSection = useCallback(
+    (key: SectionKey) => {
+      setViewedSection(key);
+      const next = new URLSearchParams(searchParams);
+      next.set("section", key);
+      setSearchParams(next);
+    },
+    [searchParams, setSearchParams]
+  );
+
+  const backToHub = useCallback(() => {
+    setViewedSection(undefined);
+    const next = new URLSearchParams(searchParams);
+    next.delete("section");
+    setSearchParams(next);
+  }, [searchParams, setSearchParams]);
+
+  // A section named in the address (a reload, a shared link, or
+  // Back/Forward) becomes the marked section; on desktop the page
+  // scrolls to its panel, on a phone the view starts at the top.
+  // The phone check must go through useIsMobile: a breakpoint query
+  // string starts with "@media", which window.matchMedia reads as an
+  // invalid query (never matching), while MUI's useMediaQuery strips
+  // the prefix. Returning to the hub (no section named) also starts
+  // at the top on a phone.
+  useEffect(() => {
+    if (!isCreator) {
+      return;
+    }
+    if (isPhone) {
+      if (addressSection) {
+        setViewedSection(addressSection);
+      }
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (!addressSection) {
+      return;
+    }
+    setViewedSection(addressSection);
+    // Panels above the target load asynchronously (the editor, the
+    // item lists), growing the page after the first scroll; scroll
+    // again once they settle, unless the address moved on meanwhile.
+    const scrollToPanel = () =>
+      document
+        .getElementById(`playset-section-${addressSection}`)
+        ?.scrollIntoView?.({ block: "start" });
+    scrollToPanel();
+    const frame = requestAnimationFrame(scrollToPanel);
+    const settled = setTimeout(scrollToPanel, 600);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(settled);
+    };
+  }, [addressSection, isCreator, isPhone]);
+
+  // Desktop scrollspy: the entry for the panel in view is marked as
+  // the page scrolls. Marking never writes the address; only choosing
+  // an entry does. Two panels can sit in the band at once (a short
+  // panel scrolled to the top still leaves the next panel's head in
+  // the band), and the observer reports them together, so the mark
+  // goes to the topmost panel in the band, recomputed from every
+  // panel's place -- not to the last entry reported.
+  useEffect(() => {
+    if (!isCreator || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const markInView = () => {
+      const bandTop = window.innerHeight * 0.2;
+      const bandBottom = window.innerHeight * 0.3;
+      let topmost: { key: SectionKey; top: number } | undefined;
+      for (const section of SECTIONS) {
+        const el = document.getElementById(
+          `playset-section-${section.key}`
+        );
+        if (!el) {
+          continue;
+        }
+        const rect = el.getBoundingClientRect();
+        if (
+          rect.top < bandBottom &&
+          rect.bottom > bandTop &&
+          (!topmost || rect.top < topmost.top)
+        ) {
+          topmost = { key: section.key, top: rect.top };
+        }
+      }
+      if (topmost) {
+        setViewedSection(topmost.key);
+      }
+    };
+    const observer = new IntersectionObserver(markInView, {
+      rootMargin: "-20% 0px -70% 0px",
+      threshold: 0,
+    });
+    for (const section of SECTIONS) {
+      const el = document.getElementById(
+        `playset-section-${section.key}`
+      );
+      if (el) {
+        observer.observe(el);
+      }
+    }
+    return () => observer.disconnect();
+  }, [isCreator]);
+
+  const introductionBlock = (
+    <Box>
+      <Typography variant={"h6"} component={"h2"}>
+        Introduction
+      </Typography>
+      {isCreator ? (
+        <MarkdownEditor
+          label={"Introduction"}
+          hideLabel
+          content={introduction}
+          onChange={(value) => setIntroduction(value)}
+          onBlur={() => {
+            if (introduction !== playset.introduction) {
+              onUpdate({ introduction });
+            }
+          }}
+        />
+      ) : playset.introduction ? (
+        <MarkdownRenderer markdown={playset.introduction} />
+      ) : (
+        <Typography variant={"body2"} color={"text.secondary"}>
+          No introduction yet.
+        </Typography>
+      )}
+    </Box>
+  );
+
+  if (!isCreator) {
+    return (
+      <Box
+        sx={{
+          bgcolor: "background.paper",
+          border: 1,
+          borderColor: "divider",
+          borderRadius: 1,
+          overflow: "clip",
+          minWidth: 0,
+        }}
+      >
+        <Box sx={{ px: 2, py: 2 }}>{introductionBlock}</Box>
+      </Box>
+    );
+  }
+
+  const activeEntry = viewedSection ?? addressSection ?? "story";
+  const countFor = (key: SectionKey) => counts[key];
 
   return (
-    <Stack spacing={3}>
-      {isCreator ? (
-        <>
-          <TextField
-            label={"Description"}
-            defaultValue={playset.description}
-            size={"small"}
-            fullWidth
-            multiline
-            minRows={2}
-            onBlur={(e) => {
-              if (e.currentTarget.value !== playset.description) {
-                onUpdate({ description: e.currentTarget.value });
-              }
-            }}
-          />
-        </>
-      ) : (
-        <Box>
-          <Typography variant={"h6"} component={"h2"}>
-            Description
-          </Typography>
-          {playset.description ? (
-            <Typography variant={"body2"} whiteSpace={"pre-wrap"}>
-              {playset.description}
-            </Typography>
-          ) : (
-            <Typography variant={"body2"} color={"text.secondary"}>
-              No description yet.
-            </Typography>
-          )}
-        </Box>
-      )}
-      <Box>
-        <Typography variant={"h6"} component={"h2"}>
-          Introduction
-        </Typography>
-        {isCreator ? (
-          <MarkdownEditor
-            label={"Introduction"}
-            content={introduction}
-            onChange={(value) => setIntroduction(value)}
-            onBlur={() => {
-              if (introduction !== playset.introduction) {
-                onUpdate({ introduction });
-              }
-            }}
-          />
-        ) : playset.introduction ? (
-          <MarkdownRenderer markdown={playset.introduction} />
-        ) : (
-          <Typography variant={"body2"} color={"text.secondary"}>
-            No introduction yet.
-          </Typography>
-        )}
+    <Box
+      sx={{
+        display: "flex",
+        gap: 3,
+        alignItems: "flex-start",
+        minWidth: 0,
+        flexDirection: { xs: "column", sm: "row" },
+      }}
+    >
+      <Box
+        component={"nav"}
+        aria-label={"Adventure sections"}
+        sx={{
+          display: { xs: "none", sm: "block" },
+          width: 240,
+          flexShrink: 0,
+          position: "sticky",
+          top: 16,
+          alignSelf: "flex-start",
+          bgcolor: "background.paper",
+          border: 1,
+          borderColor: "divider",
+          borderRadius: 1,
+          p: 1,
+        }}
+      >
+        <Stack spacing={0.5}>
+          {SECTIONS.map((section) => {
+            const active = activeEntry === section.key;
+            const count = countFor(section.key);
+            return (
+              <Button
+                key={section.key}
+                variant={"text"}
+                fullWidth
+                aria-current={active ? "true" : undefined}
+                onClick={() => chooseSection(section.key)}
+                sx={{
+                  justifyContent: "flex-start",
+                  textTransform: "none",
+                  color: active ? "text.primary" : "text.secondary",
+                  bgcolor: active ? "action.selected" : undefined,
+                  px: 2,
+                }}
+              >
+                <Typography
+                  variant={"body1"}
+                  component={"span"}
+                  sx={{ flexGrow: 1, textAlign: "left" }}
+                >
+                  {section.title}
+                </Typography>{" "}
+                {count !== undefined && (
+                  <Typography
+                    variant={"body2"}
+                    component={"span"}
+                    color={"text.secondary"}
+                  >
+                    {count}
+                  </Typography>
+                )}
+              </Button>
+            );
+          })}
+        </Stack>
       </Box>
-      {isCreator && <PlaysetLocations playsetId={playset.id} />}
-      {isCreator && <PlaysetNPCs playsetId={playset.id} />}
-      {isCreator && <PlaysetLore playsetId={playset.id} />}
-      {isCreator && <PlaysetRandomTables playsetId={playset.id} />}
-      {isCreator && <PlaysetPlotSteps playsetId={playset.id} />}
-      {isCreator && (
-        <PlaysetContentFilters
-          contentFilter={playset.content_filter}
-          onSave={(contentFilter) => onUpdate({ contentFilter })}
-        />
-      )}
-    </Stack>
+      <Box sx={{ flex: 1, minWidth: 0, width: "100%" }}>
+        <Box
+          component={"nav"}
+          aria-label={"Adventure section hub"}
+          sx={{
+            display: { xs: addressSection ? "none" : "block", sm: "none" },
+            mb: 3,
+          }}
+        >
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: 1.5,
+            }}
+          >
+            {SECTIONS.map((section) => {
+              const count = countFor(section.key);
+              return (
+                <Button
+                  key={section.key}
+                  variant={"outlined"}
+                  onClick={() => chooseSection(section.key)}
+                  sx={{
+                    minHeight: 64,
+                    justifyContent: "space-between",
+                    textTransform: "none",
+                    color: "text.primary",
+                    borderColor: "divider",
+                    bgcolor: "background.paper",
+                    px: 2,
+                  }}
+                >
+                  <Typography variant={"subtitle1"} component={"span"}>
+                    {section.title}
+                  </Typography>{" "}
+                  {count !== undefined && (
+                    <Typography
+                      variant={"body2"}
+                      component={"span"}
+                      color={"text.secondary"}
+                    >
+                      {count}
+                    </Typography>
+                  )}
+                </Button>
+              );
+            })}
+          </Box>
+        </Box>
+        <Stack spacing={3}>
+          <SectionPanel sectionKey={"story"} phoneActive={addressSection === "story"}>
+            <PhoneBackBar title={"Story"} onBack={backToHub} />
+            <PlaysetSectionTitleRow title={"Story"} />
+            <Box sx={{ px: 2, py: 2 }}>{introductionBlock}</Box>
+            <Divider />
+            <PlaysetPlotSteps
+              playsetId={playset.id}
+              onCountChange={reportCount("story")}
+            />
+          </SectionPanel>
+          <SectionPanel sectionKey={"npcs"} phoneActive={addressSection === "npcs"}>
+            <PhoneBackBar title={"NPCs"} onBack={backToHub} />
+            <PlaysetNPCs
+              playsetId={playset.id}
+              onCountChange={reportCount("npcs")}
+            />
+          </SectionPanel>
+          <SectionPanel
+            sectionKey={"locations"}
+            phoneActive={addressSection === "locations"}
+          >
+            <PhoneBackBar title={"Locations"} onBack={backToHub} />
+            <PlaysetLocations
+              playsetId={playset.id}
+              onCountChange={reportCount("locations")}
+            />
+          </SectionPanel>
+          <SectionPanel sectionKey={"lore"} phoneActive={addressSection === "lore"}>
+            <PhoneBackBar title={"Lore"} onBack={backToHub} />
+            <PlaysetLore
+              playsetId={playset.id}
+              onCountChange={reportCount("lore")}
+            />
+          </SectionPanel>
+          <SectionPanel
+            sectionKey={"tables"}
+            phoneActive={addressSection === "tables"}
+          >
+            <PhoneBackBar title={"Random tables"} onBack={backToHub} />
+            <PlaysetRandomTables
+              playsetId={playset.id}
+              onCountChange={reportCount("tables")}
+            />
+          </SectionPanel>
+          <SectionPanel sectionKey={"rules"} phoneActive={addressSection === "rules"}>
+            <PhoneBackBar title={"Rules and filters"} onBack={backToHub} />
+            <PlaysetSectionTitleRow title={"Rules and filters"} />
+            <Box sx={{ px: 2, py: 2 }}>
+              <PlaysetContentFilters
+                contentFilter={playset.content_filter}
+                onSave={(contentFilter) => onUpdate({ contentFilter })}
+              />
+            </Box>
+          </SectionPanel>
+        </Stack>
+      </Box>
+    </Box>
   );
 }

@@ -25,7 +25,7 @@ export function LayoutPathListener() {
       onlyUnauthenticatedPaths.includes(pathname) &&
       state === AUTH_STATE.AUTHENTICATED
     ) {
-      navigateToContinueURL(basePaths[BASE_ROUTES.CHARACTER]);
+      navigateToContinueURL(basePaths[BASE_ROUTES.HOME]);
     }
   }, [pathname, state, navigateToContinueURL, redirectWithContinueUrl]);
 

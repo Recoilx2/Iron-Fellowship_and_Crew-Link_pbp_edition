@@ -222,10 +222,13 @@ test.describe("playset import", () => {
     page,
   }) => {
     await signInAs(page, config, creator, `/playsets/${playsetId}`);
-    await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
+    await expect(
+      page.getByRole("heading", { name: playsetName, exact: true })
+    ).toBeVisible();
 
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export playset" }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Export" }).click();
     const download = await downloadPromise;
     const zipPath = await download.path();
     if (!zipPath) {

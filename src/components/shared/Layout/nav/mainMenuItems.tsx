@@ -2,21 +2,21 @@ import { ReactNode } from "react";
 import CharacterIcon from "@mui/icons-material/Person";
 import CampaignIcon from "@mui/icons-material/Groups";
 import WorldIcon from "@mui/icons-material/Public";
-import HomebrewIcon from "@mui/icons-material/Brush";
+import AdventureIcon from "@mui/icons-material/LibraryBooks";
+import RulesetIcon from "@mui/icons-material/Book";
 import RulesIcon from "@mui/icons-material/MenuBook";
 import SignUpIcon from "@mui/icons-material/PersonAdd";
 import LoginIcon from "@mui/icons-material/AccountCircle";
 import { BASE_ROUTES, basePaths } from "routes";
 import { NAV_ROUTES } from "hooks/useActiveNavRoute";
+import { AUTH_STATE } from "stores/auth/auth.slice.type";
 
 /**
- * The shared list of main-menu items (ticket #764, spec #707). The phone
- * menu drawer reads its rows from here; the desktop rail keeps its own
- * items until the next ticket points it at this list.
- *
- * Seeded with today's items in today's order: Characters, Campaigns,
- * Worlds, Homebrew and Rules for a signed-in person, Log In and Sign Up
- * when signed out.
+ * The shared list of main-menu items (tickets #764 and #750, spec #707).
+ * Both the phone menu drawer and the desktop rail read their rows from
+ * here, so the two menus always agree. Signed in, the order is
+ * Campaigns, Characters, Adventures, Rulesets, Rules and Worlds;
+ * signed out, the menu keeps Log In and Sign Up.
  */
 export interface MainMenuItem {
   label: string;
@@ -30,13 +30,6 @@ export interface MainMenuItem {
 
 export const MAIN_MENU_ITEMS: MainMenuItem[] = [
   {
-    label: "Characters",
-    icon: <CharacterIcon />,
-    href: basePaths[BASE_ROUTES.CHARACTER],
-    route: NAV_ROUTES.CHARACTER,
-    signedIn: true,
-  },
-  {
     label: "Campaigns",
     icon: <CampaignIcon />,
     href: basePaths[BASE_ROUTES.CAMPAIGN],
@@ -44,17 +37,24 @@ export const MAIN_MENU_ITEMS: MainMenuItem[] = [
     signedIn: true,
   },
   {
-    label: "Worlds",
-    icon: <WorldIcon />,
-    href: basePaths[BASE_ROUTES.WORLD],
-    route: NAV_ROUTES.WORLD,
+    label: "Characters",
+    icon: <CharacterIcon />,
+    href: basePaths[BASE_ROUTES.CHARACTER],
+    route: NAV_ROUTES.CHARACTER,
     signedIn: true,
   },
   {
-    label: "Homebrew",
-    icon: <HomebrewIcon />,
-    href: basePaths[BASE_ROUTES.HOMEBREW],
-    route: NAV_ROUTES.HOMEBREW,
+    label: "Adventures",
+    icon: <AdventureIcon />,
+    href: basePaths[BASE_ROUTES.PLAYSETS],
+    route: NAV_ROUTES.ADVENTURE,
+    signedIn: true,
+  },
+  {
+    label: "Rulesets",
+    icon: <RulesetIcon />,
+    href: basePaths[BASE_ROUTES.RULESETS],
+    route: NAV_ROUTES.RULESETS,
     signedIn: true,
   },
   {
@@ -62,6 +62,13 @@ export const MAIN_MENU_ITEMS: MainMenuItem[] = [
     icon: <RulesIcon />,
     href: basePaths[BASE_ROUTES.RULES],
     route: NAV_ROUTES.RULES,
+    signedIn: true,
+  },
+  {
+    label: "Worlds",
+    icon: <WorldIcon />,
+    href: basePaths[BASE_ROUTES.WORLD],
+    route: NAV_ROUTES.WORLD,
     signedIn: true,
   },
   {
@@ -79,3 +86,10 @@ export const MAIN_MENU_ITEMS: MainMenuItem[] = [
     signedIn: false,
   },
 ];
+
+/** The rows a menu shows for the person's sign-in state. */
+export function visibleMainMenuItems(authStatus: AUTH_STATE): MainMenuItem[] {
+  return MAIN_MENU_ITEMS.filter((item) =>
+    authStatus === AUTH_STATE.AUTHENTICATED ? item.signedIn : !item.signedIn
+  );
+}

@@ -206,8 +206,37 @@ describe("BuilderConversationArea", () => {
     container = undefined;
     serverMessages = [];
     localStorage.clear();
+    delete (window as unknown as { matchMedia?: unknown }).matchMedia;
     vi.clearAllMocks();
   });
+
+  // Width-aware matchMedia stub (the AssetCardDialog.test.tsx
+  // pattern): the area's phone check answers from the query string.
+  function mockViewportWidth(width: number) {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: (query: string) => {
+        const minWidth = query.match(/min-width:\s*([\d.]+)px/);
+        const maxWidth = query.match(/max-width:\s*([\d.]+)px/);
+        let matches = true;
+        if (minWidth) {
+          matches = width >= parseFloat(minWidth[1]);
+        } else if (maxWidth) {
+          matches = width <= parseFloat(maxWidth[1]);
+        }
+        return {
+          matches,
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+          dispatchEvent: () => false,
+        };
+      },
+    });
+  }
 
   async function flush() {
     await act(async () => {
@@ -251,6 +280,8 @@ describe("BuilderConversationArea", () => {
       }) => void;
       documentIds?: string[];
       target?: BuilderTarget;
+      phonePanel?: "conversation" | "earlier";
+      onOpenConversationPanel?: () => void;
     } = {}
   ) {
     container = document.createElement("div");
@@ -270,6 +301,8 @@ describe("BuilderConversationArea", () => {
               }
               onRulesetApplied={snapshot.onRulesetApplied}
               documentIds={snapshot.documentIds}
+              phonePanel={snapshot.phonePanel}
+              onOpenConversationPanel={snapshot.onOpenConversationPanel}
             />
           </ThemeProvider>
         </MemoryRouter>
@@ -361,6 +394,95 @@ describe("BuilderConversationArea", () => {
       }
     );
   }
+
+  it("says there are no earlier conversations when the conversations button is pressed and none exist (#773)", async () => {
+    stubServerReads([]);
+
+    const view = await renderArea();
+    click(view, "Conversations");
+    await flush();
+
+    const entry = Array.from(
+      view.querySelectorAll('[role="menuitem"]')
+    ).find(
+      (candidate) =>
+        candidate.textContent?.trim() === "No earlier conversations yet"
+    );
+    expect(entry).toBeTruthy();
+  });
+
+  it("lists earlier conversations for the phone tab and opens the pressed one in the Conversation view (#776)", async () => {
+    mockViewportWidth(390);
+    stubServerReads([
+      conversationRow(),
+      conversationRow({
+        id: "conv-2",
+        title: "Stats last week",
+        updatedAt: "2026-12-08T12:01:00.000Z",
+      }),
+    ]);
+    const onOpenConversationPanel = vi.fn();
+
+    const view = await renderArea({
+      phonePanel: "earlier",
+      onOpenConversationPanel,
+    });
+
+    const entry = Array.from(view.querySelectorAll('[role="button"]')).find(
+      (candidate) => candidate.textContent?.trim() === "Stats last week"
+    );
+    expect(entry).toBeTruthy();
+
+    act(() => {
+      entry?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flush();
+
+    expect(fetchBuilderConversation).toHaveBeenCalledWith({
+      conversationId: "conv-2",
+    });
+    expect(onOpenConversationPanel).toHaveBeenCalledTimes(1);
+    // Text typed while the list shows is still in the box when
+    // the Conversation view comes back (#776): the thread stayed
+    // mounted beside the list rather than being rebuilt.
+    typeMessage(view, "still typed");
+    act(() => {
+      root?.render(
+        <MemoryRouter>
+          <ThemeProvider theme={theme}>
+            <BuilderConversationArea
+              uid={"me"}
+              target={{ rulesetId: "ruleset-1" }}
+              rulesetContent={{}}
+              rulesetSettings={{}}
+              rulesetUpdatedAt={"2026-12-15T12:00:00.000Z"}
+              phonePanel={"conversation"}
+              onOpenConversationPanel={onOpenConversationPanel}
+            />
+          </ThemeProvider>
+        </MemoryRouter>
+      );
+    });
+    await flush();
+    expect(
+      (view.querySelector("textarea") as HTMLTextAreaElement | null)?.value
+    ).toBe("still typed");
+  });
+
+  it("says there are no earlier conversations yet in the phone tab when none exist (#776)", async () => {
+    mockViewportWidth(390);
+    stubServerReads([]);
+    const onOpenConversationPanel = vi.fn();
+
+    const view = await renderArea({
+      phonePanel: "earlier",
+      onOpenConversationPanel,
+    });
+
+    const list = view.querySelector('[aria-label="Earlier conversations"]');
+    expect(list?.textContent).toContain("No earlier conversations yet");
+    expect(onOpenConversationPanel).not.toHaveBeenCalled();
+  });
 
   it("sends the ticked document ids with each message (#326)", async () => {
     stubServerReads([conversationRow()]);
