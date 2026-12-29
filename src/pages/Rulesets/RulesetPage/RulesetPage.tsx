@@ -64,7 +64,7 @@ import {
 } from "api-calls/rulesets/getRulesetUsage";
 import { useStore } from "stores/store";
 import { logError, shownReference } from "functions/errorReference";
-import { settingFor } from "config/rulesetSettings";
+import { rulesetSourceFromRules, settingFor } from "config/rulesetSettings";
 import {
   assetHolderSentences,
   isUsed,
@@ -217,6 +217,8 @@ function RulesetPageBody(props: { rulesetId: string }) {
   const loadedRulesetSettings = useStore(
     (store) => store.rules.rulesetSettings,
   );
+  const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
+  const baseRuleset = useStore((store) => store.rules.baseRuleset);
   const setRuleset = useStore((store) => store.rules.setRuleset);
   const setExpansionIds = useStore((store) => store.rules.setExpansionIds);
 
@@ -931,27 +933,26 @@ function RulesetPageBody(props: { rulesetId: string }) {
     assetRemove?.assetUsage && isUsed(assetRemove.assetUsage)
       ? assetRemove.assetUsage
       : null;
-  const heldAssetWords = heldAssetUsage
-    ? namesInWords(
-        [
-          ...heldAssetUsage.campaigns.named.map((row) => row.name),
-          ...heldAssetUsage.characters.named.map((row) => row.name),
-        ],
-        heldAssetUsage.campaigns.others + heldAssetUsage.characters.others,
-        "holder",
-      )
-    : null;
-  const heldAssetCount = heldAssetUsage
-    ? heldAssetUsage.campaigns.named.length +
-      heldAssetUsage.campaigns.others +
-      heldAssetUsage.characters.named.length +
-      heldAssetUsage.characters.others
+  const holderNames = heldAssetUsage
+    ? [
+        ...heldAssetUsage.campaigns.named.map((row) => row.name),
+        ...heldAssetUsage.characters.named.map((row) => row.name),
+      ]
+    : [];
+  const holderOthers = heldAssetUsage
+    ? heldAssetUsage.campaigns.others + heldAssetUsage.characters.others
     : 0;
+  const heldAssetWords = heldAssetUsage
+    ? namesInWords(holderNames, holderOthers, "holder")
+    : null;
+  const heldAssetCount = holderNames.length + holderOthers;
   const assetRemoveConsequence = assetRemove
     ? assetRemoveRefusalSentences
       ? ""
       : heldAssetUsage && heldAssetWords
-        ? `${assetHolderSentences(heldAssetUsage, assetRemove.asset.name).join(" ")} ${heldAssetWords} ${heldAssetCount === 1 ? "keeps" : "keep"} ${assetRemove.asset.name}; no one else can pick it.`
+        ? `${assetHolderSentences(heldAssetUsage, assetRemove.asset.name).join(" ")} ` +
+          `${heldAssetWords} ${heldAssetCount === 1 ? "keeps" : "keep"} ` +
+          `${assetRemove.asset.name}; no one else can pick it.`
         : assetRemove.usage && isUsed(assetRemove.usage)
           ? `${assetRemove.asset.name} leaves their games. Past rolls keep their text.`
           : "Past rolls keep their text."
@@ -960,7 +961,13 @@ function RulesetPageBody(props: { rulesetId: string }) {
   // without one (reading someone else's ruleset) the loaded ruleset's
   // settings do (#772).
   const retiredAssetIds = settingFor(
-    { settings: snapshot ? snapshot.settings : loadedRulesetSettings },
+    rulesetSourceFromRules({
+      loadedRulesetId,
+      baseRuleset,
+      rulesetSettings: snapshot
+        ? snapshot.settings
+        : loadedRulesetSettings,
+    }),
     "retiredAssets",
   );
 

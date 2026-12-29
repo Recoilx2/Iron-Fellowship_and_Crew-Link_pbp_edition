@@ -1,4 +1,11 @@
-import { Box, Button, Chip, Grid, IconButton, Typography } from "@mui/material";
+import {
+  Box,
+  Button,
+  Chip,
+  Grid,
+  IconButton,
+  Typography,
+} from "@mui/material";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
 import { useId } from "react";
@@ -31,7 +38,14 @@ function AssetCardWithActions(props: {
   onRestoreAsset?: (asset: Datasworn.Asset) => void;
   restoreBusy?: boolean;
 }) {
-  const { assetId, onEditAsset, onRemoveAsset, retired = false, onRestoreAsset, restoreBusy = false } = props;
+  const {
+    assetId,
+    onEditAsset,
+    onRemoveAsset,
+    retired = false,
+    onRestoreAsset,
+    restoreBusy = false,
+  } = props;
   const assetMap = useStore((store) => store.rules.assetMaps.assetMap);
   const asset = assetMap?.[assetId];
   const showActions = !retired && !!(onEditAsset || onRemoveAsset) && !!asset;
@@ -106,7 +120,17 @@ function AssetCollection(props: {
   restoringAssetId?: string | null;
   errorText?: string;
 }) {
-  const { name, assetIds, isFirst, onEditAsset, onRemoveAsset, retired = false, onRestoreAsset, restoringAssetId, errorText } = props;
+  const {
+    name,
+    assetIds,
+    isFirst,
+    onEditAsset,
+    onRemoveAsset,
+    retired = false,
+    onRestoreAsset,
+    restoringAssetId,
+    errorText,
+  } = props;
   const headingId = useId();
 
   return (
@@ -160,7 +184,14 @@ function AssetCollection(props: {
  * dimmed with a Retired chip and, for the creator, Restore.
  */
 export function RulesetAssets(props: RulesetAssetsProps = {}) {
-  const { onEditAsset, onRemoveAsset, retiredAssetIds = [], onRestoreAsset, restoringAssetId, restoreError } = props;
+  const {
+    onEditAsset,
+    onRemoveAsset,
+    retiredAssetIds = [],
+    onRestoreAsset,
+    restoringAssetId,
+    restoreError,
+  } = props;
   const collections = useAssetCollections();
   const retired = new Set(retiredAssetIds);
   const listedAssetIds = new Set(

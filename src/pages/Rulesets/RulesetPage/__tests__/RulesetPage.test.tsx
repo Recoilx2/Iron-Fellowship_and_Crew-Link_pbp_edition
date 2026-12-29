@@ -1210,5 +1210,27 @@ describe("RulesetPage", () => {
         document.body.querySelector('button[aria-label="Remove Ritualist"]')
       ).toBeTruthy();
     });
+
+    it("shows why a restore was refused, under Retired, and keeps the asset retired (#772)", async () => {
+      restoreThroughModule.mockResolvedValue({
+        refused: "That asset is not retired.",
+      });
+      const view = await renderWithAsset(true);
+
+      await act(async () => {
+        button("Restore")?.click();
+      });
+      await settle();
+      await settle();
+
+      expect(restoreThroughModule).toHaveBeenCalledTimes(1);
+      expect(view.textContent).toContain("That asset is not retired.");
+      expect(button("Restore")).toBeTruthy();
+      expect(
+        Array.from(view.querySelectorAll("h3")).some(
+          (heading) => heading.textContent === "Retired"
+        )
+      ).toBe(true);
+    });
   });
 });

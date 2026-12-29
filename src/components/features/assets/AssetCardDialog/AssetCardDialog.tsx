@@ -15,7 +15,7 @@ import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithClo
 import { AssetCardSearch } from "./AssetCardSearch";
 import { AssetCardDialogCard } from "./AssetCardDialogCard";
 import { Datasworn } from "@datasworn-community/core";
-import { settingFor } from "config/rulesetSettings";
+import { rulesetSourceFromRules, settingFor } from "config/rulesetSettings";
 import { useStore } from "stores/store";
 import {
   contentFilterPresetSource,
@@ -58,8 +58,16 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
   // filter helper too, beside the content filter below; what a
   // character already holds still resolves by id elsewhere.
   const retiredAssetIds = useMemo(
-    () => settingFor({ settings: rulesetSettings }, "retiredAssets"),
-    [rulesetSettings],
+    () =>
+      settingFor(
+        rulesetSourceFromRules({
+          loadedRulesetId,
+          baseRuleset,
+          rulesetSettings,
+        }),
+        "retiredAssets",
+      ),
+    [loadedRulesetId, baseRuleset, rulesetSettings],
   );
 
   // The campaign's content filter hides matching assets from this

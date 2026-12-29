@@ -103,8 +103,9 @@ export function usageSentences(usage: UsageInWordsInput): string[] {
  * Who holds one asset, as sentences a refusal can show: "Mara holds
  * Hawk." and "Saltmere sessions holds Hawk." The verb agrees with a
  * single holder ("Mara and 1 other character hold Hawk."). Empty when
- * nobody holds it. The asset ticket (#739) refuses a held asset's
- * removal with these, naming the holders through the shared usage list.
+ * nobody holds it. The ruleset page's asset removal (#739, turned into
+ * a retire for held assets by #772) names the holders with these,
+ * through the shared usage list.
  */
 export function assetHolderSentences(
   usage: UsageInWordsInput,
