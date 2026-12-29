@@ -68,6 +68,10 @@ export const appRoutes = (
             lazy={() => import("pages/Campaign/CampaignSelectPage")}
           />
           <Route
+            path={campaignPaths[CAMPAIGN_ROUTES.NEW]}
+            lazy={() => import("pages/Campaign/NewCampaignPage")}
+          />
+          <Route
             path={campaignPaths[CAMPAIGN_ROUTES.SHEET]}
             lazy={() => import("pages/Campaign/CampaignPage")}
           />

@@ -3,7 +3,7 @@ import {
   list as listRulesets,
   type RulesetCatalogueEntry,
 } from "data/rulesetCatalogue";
-import { logError } from "functions/errorReference";
+import { shownReference } from "functions/errorReference";
 
 export interface UseRulesetCatalogueOptions {
   /** Load only while true (a dialog loads on open). Defaults to true. */
@@ -26,6 +26,7 @@ export function useRulesetCatalogue(
     null
   );
   const [loadFailed, setLoadFailed] = useState(false);
+  const [loadFailureRef, setLoadFailureRef] = useState<string | null>(null);
   const [pickedId, setPickedId] = useState<string>("classic");
 
   useEffect(() => {
@@ -44,6 +45,7 @@ export function useRulesetCatalogue(
           : loaded;
         setEntries(visible);
         setLoadFailed(false);
+        setLoadFailureRef(null);
         setPickedId((current) =>
           visible.some((entry) => entry.id === current)
             ? current
@@ -53,8 +55,10 @@ export function useRulesetCatalogue(
         );
       })
       .catch((e) => {
-        logError("useRulesetCatalogue", e);
         if (!cancelled) {
+          // ShownReference logs the failure under its ref, so a surface
+          // can show the same code instead of the error's own words.
+          setLoadFailureRef(shownReference(e));
           setLoadFailed(true);
         }
       });
@@ -63,5 +67,5 @@ export function useRulesetCatalogue(
     };
   }, [enabled, hasRowOnly]);
 
-  return { entries, loadFailed, pickedId, setPickedId };
+  return { entries, loadFailed, loadFailureRef, pickedId, setPickedId };
 }
