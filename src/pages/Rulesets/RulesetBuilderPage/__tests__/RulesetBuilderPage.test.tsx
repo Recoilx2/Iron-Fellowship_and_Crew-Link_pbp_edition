@@ -14,6 +14,7 @@ const listBuilderDocuments = vi.hoisted(() => vi.fn());
 const listBuilderConversations = vi.hoisted(() => vi.fn());
 const fetchBuilderModels = vi.hoisted(() => vi.fn());
 const fetchBuilderSettings = vi.hoisted(() => vi.fn());
+const getRulesetUsage = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ rulesetId: "copy-1" }),
@@ -36,6 +37,17 @@ vi.mock("api-calls/rulesets/getRulesetRow", () => ({
 vi.mock("api-calls/rulesets/listRulesetChanges", () => ({
   listRulesetChanges,
 }));
+// The summary's usage notice reads where the ruleset is used on
+// open; this suite proves the page's creator gate, so the read is
+// an empty boundary stub (the notice's own suite covers it).
+vi.mock("api-calls/rulesets/getRulesetUsage", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("api-calls/rulesets/getRulesetUsage")>();
+  return {
+    ...actual,
+    getRulesetUsage,
+  };
+});
 // The documents area lists storage on open; this suite proves the page's
 // creator gate, so the listing is an empty boundary stub.
 vi.mock("api-calls/rulesets/builderDocuments", async (importOriginal) => {
@@ -138,6 +150,11 @@ describe("RulesetBuilderPage", () => {
     listBuilderConversations.mockResolvedValue([]);
     fetchBuilderModels.mockResolvedValue({ endpointHost: null, models: [] });
     fetchBuilderSettings.mockResolvedValue(null);
+    getRulesetUsage.mockResolvedValue({
+      campaigns: { named: [], others: 0 },
+      characters: { named: [], others: 0 },
+      asset: null,
+    });
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -170,6 +187,8 @@ describe("RulesetBuilderPage", () => {
     expect(view.textContent).toContain("Conversation");
     expect(view.textContent).toContain("Documents");
     expect(view.textContent).toContain("Ruleset view");
+    expect(view.textContent).toContain("Moves (0)");
+    expect(getRulesetUsage).toHaveBeenCalledWith({ rulesetId: "copy-1" });
     expect(view.textContent).not.toContain(
       "Only this ruleset's creator can open its builder."
     );

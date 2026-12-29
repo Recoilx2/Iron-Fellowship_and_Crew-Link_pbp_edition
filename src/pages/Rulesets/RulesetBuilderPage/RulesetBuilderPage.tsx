@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
+import {
+  campaignCount,
+  getRulesetUsage,
+} from "api-calls/rulesets/getRulesetUsage";
 import { snapshotFromRow } from "api-calls/rulesets/rulesetChangeModule";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
@@ -59,6 +63,15 @@ export function RulesetBuilderPage() {
   const [selectedDocumentIds, setSelectedDocumentIds] = useState<string[]>(
     []
   );
+  // Where the ruleset is used (#752), for the summary's usage notice:
+  // asked only once the page stands ready for its creator (the only
+  // person the database function answers). A failed read shows no
+  // notice; the page reads on without it, as the ruleset page does.
+  const [usage, setUsage] = useState<{
+    campaignCount: number;
+    campaignNames: string[];
+    otherCampaigns: number;
+  } | null>(null);
 
   useEffect(() => {
     setSelectedDocumentIds([]);
@@ -107,6 +120,30 @@ export function RulesetBuilderPage() {
       cancelled = true;
     };
   }, [rulesetId, uid]);
+
+  const readyRulesetId =
+    pageState.status === "ready" ? pageState.rulesetId : undefined;
+  useEffect(() => {
+    setUsage(null);
+    if (!readyRulesetId) {
+      return;
+    }
+    let cancelled = false;
+    getRulesetUsage({ rulesetId: readyRulesetId })
+      .then((result) => {
+        if (!cancelled) {
+          setUsage({
+            campaignCount: campaignCount(result),
+            campaignNames: result.campaigns.named.map((c) => c.name),
+            otherCampaigns: result.campaigns.others,
+          });
+        }
+      })
+      .catch((e) => logError("RulesetBuilderPage", e));
+    return () => {
+      cancelled = true;
+    };
+  }, [readyRulesetId]);
 
   // A refused apply may mean the ruleset changed under this page:
   // re-read its row and move the ready snapshot to what stands now,
@@ -190,6 +227,9 @@ export function RulesetBuilderPage() {
           currentUserId={uid}
           onRulesetApplied={handleRulesetApplied}
           refreshRulesetSnapshot={refreshRulesetSnapshot}
+          campaignCount={usage?.campaignCount}
+          campaignNames={usage?.campaignNames}
+          otherCampaigns={usage?.otherCampaigns}
         />
       </>
     ) : undefined;

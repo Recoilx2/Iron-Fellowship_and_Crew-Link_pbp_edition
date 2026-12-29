@@ -67,8 +67,14 @@ export function usePlaysetProposalActions(args: {
   /** The creator and playset a location proposal's named map image is copied between (#383). */
   uid?: string;
   playsetId?: string;
+  /**
+   * Called after an apply lands (#752), so the page can re-read what
+   * the adventure holds for its contents panel.
+   */
+  onApplied?: () => void;
 }) {
-  const { showProposalState, showEditedProposal, uid, playsetId } = args;
+  const { showProposalState, showEditedProposal, uid, playsetId, onApplied } =
+    args;
   const {
     proposalProblems,
     proposalBusyRef,
@@ -136,6 +142,7 @@ export function usePlaysetProposalActions(args: {
       });
       clearProposalProblem(message.id);
       showProposalState(message.id, "applied");
+      onApplied?.();
     } catch (error) {
       if (
         copiedImage &&
