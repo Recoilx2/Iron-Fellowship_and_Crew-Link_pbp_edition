@@ -7,6 +7,7 @@ import { BuilderConversationArea } from "pages/Rulesets/RulesetBuilderPage/Build
 import { BuilderDocumentsArea } from "pages/Rulesets/RulesetBuilderPage/BuilderDocumentsArea";
 import { BuilderPageFrame } from "pages/Rulesets/RulesetBuilderPage/BuilderPageFrame";
 import { constructPlaysetPath } from "../routes";
+import { AdventureContentsPanel } from "./AdventureContentsPanel";
 
 type BuilderPageState =
   | { status: "loading" }
@@ -20,9 +21,11 @@ type BuilderPageState =
  * (#376): the playset header over its areas. Only the playset's
  * creator opens it: anyone else sees a plain refusal and no area
  * (decision #397). A playset target shows the conversation and
- * documents areas (#377) -- its proposal cards (#378) land in their
- * own ticket, so the ruleset page's ruleset view area never shows
- * here.
+ * documents areas (#377) and, beside the conversation, what the
+ * adventure already holds in its contents panel (#752) -- never the
+ * ruleset page's ruleset view area here. Applying a proposal in the
+ * conversation bumps the panel's refresh token, so the new item
+ * appears there without a reload.
  */
 export function PlaysetBuilderPage() {
   const { playsetId } = useParams();
@@ -42,6 +45,13 @@ export function PlaysetBuilderPage() {
 
   const handleSelectedDocumentIdsChange = useCallback((ids: string[]) => {
     setSelectedDocumentIds(ids);
+  }, []);
+
+  // Bumped when a proposal applies in the conversation (#752), so the
+  // contents panel re-reads what the adventure holds.
+  const [contentsRefreshToken, setContentsRefreshToken] = useState(0);
+  const handlePlaysetApplied = useCallback(() => {
+    setContentsRefreshToken((previous) => previous + 1);
   }, []);
 
   useEffect(() => {
@@ -83,12 +93,18 @@ export function PlaysetBuilderPage() {
           uid={uid}
           target={{ playsetId: pageState.playsetId }}
           documentIds={selectedDocumentIds}
+          onPlaysetApplied={handlePlaysetApplied}
         />
         <BuilderDocumentsArea
           uid={uid}
           playsetId={pageState.playsetId}
           selectedDocumentIds={selectedDocumentIds}
           onSelectedDocumentIdsChange={handleSelectedDocumentIdsChange}
+        />
+        <AdventureContentsPanel
+          playsetId={pageState.playsetId}
+          playsetName={pageState.playsetName}
+          refreshToken={contentsRefreshToken}
         />
       </>
     ) : undefined;
