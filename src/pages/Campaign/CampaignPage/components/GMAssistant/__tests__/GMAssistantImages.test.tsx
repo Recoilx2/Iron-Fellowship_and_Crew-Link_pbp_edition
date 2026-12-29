@@ -404,6 +404,84 @@ describe("GM assistant panel images", () => {
     await flush();
   });
 
+  it("does not relabel an old unmarked reply while an image reply streams (#1239)", async () => {
+    // The chat model takes tools; the vision model serving an image
+    // turn does not. An old reply saved before the per-reply mark
+    // (#977) follows the chat model, so the vision model's notice must
+    // land on the streaming reply alone, never flicker onto it.
+    vi.mocked(fetchAssistantModels).mockResolvedValue({
+      endpointHost: "llm.example:8443",
+      models: [
+        { id: "chat-model", contextTokens: 4096, supportsTools: true },
+        {
+          id: "vision-model",
+          contextTokens: 8192,
+          supportsImages: true,
+          supportsTools: false,
+        },
+      ],
+    });
+    let release: (result: { text: string; aborted: boolean }) => void =
+      () => {};
+    vi.mocked(streamAssistantChat).mockImplementation(
+      ({ onChunk }) =>
+        new Promise((resolve) => {
+          release = resolve;
+          onChunk("Seen. ");
+        })
+    );
+    const view = await render();
+
+    dropFiles(view, [imageFile("a.png")]);
+    await flush();
+    act(() => {
+      messagesHandler?.onMessages([
+        {
+          id: "m-old",
+          conversationId: "conversation-1",
+          role: "assistant",
+          content: "An earlier reply.",
+          stoppedPartway: false,
+          proposalState: null,
+          appliedVersionId: null,
+          imagePaths: [],
+          createdAt: "2026-12-28T00:00:00Z",
+        },
+      ]);
+    });
+    await flush();
+
+    // Before the image turn streams, the old reply carries no notice:
+    // the chat model that answers for it takes tools.
+    expect(view.textContent).toContain("An earlier reply.");
+    expect(view.textContent).not.toContain(NO_TOOLS_NOTICE);
+
+    act(() => {
+      buttonByLabel(view, "Send to assistant")?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    // While the image reply streams, the notice shows once — on the
+    // streaming reply, after the old reply's text — and nowhere else.
+    const streaming = view.textContent ?? "";
+    expect(streaming).toContain("Seen.");
+    expect(streaming.split(NO_TOOLS_NOTICE)).toHaveLength(2);
+    expect(streaming.indexOf(NO_TOOLS_NOTICE)).toBeGreaterThan(
+      streaming.indexOf("An earlier reply.")
+    );
+    expect(streaming.indexOf(NO_TOOLS_NOTICE)).toBeLessThan(
+      streaming.indexOf("Seen.")
+    );
+
+    await act(async () => {
+      release({ text: "Seen.", aborted: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await flush();
+  });
+
   it("attaches an image dropped anywhere in the conversation, not only on the composer", async () => {
     const view = await render();
 
