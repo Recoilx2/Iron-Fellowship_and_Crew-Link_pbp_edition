@@ -133,8 +133,16 @@ test.describe("the builder header", () => {
         const rect = el.getBoundingClientRect();
         if (rect.width > 0 && rect.right > window.innerWidth + 1) {
           const text = (el.textContent ?? "").trim().replace(/\s+/g, " ");
+          const style = getComputedStyle(el);
+          const visible = (el as HTMLElement).checkVisibility({
+            checkVisibilityCSS: true,
+          });
+          const cls =
+            typeof el.className === "string"
+              ? el.className.slice(0, 80)
+              : "";
           found.push(
-            `<${el.tagName.toLowerCase()}> "${text.slice(0, 60)}" right=${Math.round(rect.right)}`
+            `<${el.tagName.toLowerCase()} class="${cls}"> "${text.slice(0, 60)}" left=${Math.round(rect.left)} width=${Math.round(rect.width)} right=${Math.round(rect.right)} visible=${visible} position=${style.position} transform=${style.transform === "none" ? "none" : "set"}`
           );
         }
       }
