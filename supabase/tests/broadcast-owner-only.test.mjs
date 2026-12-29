@@ -22,7 +22,9 @@ const loadMigrations = () =>
 // The checker below is a heuristic over SQL text (ticket #1268). If it
 // ever reports a table that is safe for a reason the heuristic cannot
 // see, name the table here with that reason instead of weakening the
-// check for every table. Empty today: no table needs it.
+// check for every table; an allowlisted table is also dropped from
+// the owner-gated list the cases assert on. Empty today: no table
+// needs it.
 const ALLOWLIST = new Map([
 //  ["table_name", "safe because ..."],
 ]);
@@ -117,12 +119,12 @@ export function checkBroadcastOwnerOnly(files) {
       });
     }
     for (const m of sql.matchAll(
-      new RegExp(String.raw`DROP\s+TRIGGER\s+(?:IF\s+EXISTS\s+)?${NAME}\b`, "gi")
+      new RegExp(String.raw`DROP\s+TRIGGER\s+(?:IF\s+EXISTS\s+)?${NAME}`, "gi")
     )) {
       events.push({ index: m.index, kind: "dropTrigger", name: m[1] ?? m[2] });
     }
     for (const m of sql.matchAll(
-      new RegExp(String.raw`CREATE\s+TRIGGER\s+${NAME}\b[^;]*;`, "gi")
+      new RegExp(String.raw`CREATE\s+TRIGGER\s+${NAME}[^;]*;`, "gi")
     )) {
       const statement = m[0];
       const table = /\bON\s+(?:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)/i.exec(statement);
@@ -199,10 +201,16 @@ export function checkBroadcastOwnerOnly(files) {
   const violations = [];
   if (lastFunction) {
     const { body, migration } = lastFunction;
-    const hasFullPublish =
-      /realtime\.broadcast_changes\s*\(|broadcast_realtime_key_delete\s*\(/i.test(body);
+    const fullPublish = /realtime\.broadcast_changes\s*\(|broadcast_realtime_key_delete\s*\(/i;
+    const hasFullPublish = fullPublish.test(body);
     const refreshTables = new Set();
     const fullTables = new Set();
+
+    // Branch-local heuristic: a table named in a TG_TABLE_NAME branch
+    // that refreshes (and does not full-publish) is credited as
+    // refresh-only. A full publish placed outside any such branch for
+    // a credited table would slip past; the definitions in the
+    // migrations publish from inside the branch chain.
 
     for (const m of body.matchAll(
       /\b(?:IF|ELSIF)\s+TG_TABLE_NAME\s+(?:IN\s*\(([^)]*)\)|=\s*'([^']+)')\s+THEN/gi
@@ -213,8 +221,7 @@ export function checkBroadcastOwnerOnly(files) {
       const rest = body.slice(m.index + m[0].length);
       const branchEnd = /\bELSIF\b|\bELSE\b|\bEND\s+IF\b/i.exec(rest);
       const segment = branchEnd ? rest.slice(0, branchEnd.index) : rest;
-      const callsFull =
-        /realtime\.broadcast_changes\s*\(|broadcast_realtime_key_delete\s*\(/i.test(segment);
+      const callsFull = fullPublish.test(segment);
       const callsRefresh = /broadcast_realtime_refresh\s*\(/i.test(segment);
       if (callsFull) {
         for (const table of tables) fullTables.add(table);
@@ -258,6 +265,7 @@ const checked = (files) => {
   const result = checkBroadcastOwnerOnly(files);
   return {
     ...result,
+    ownerGatedTables: result.ownerGatedTables.filter((t) => !ALLOWLIST.has(t)),
     violations: result.violations.filter((v) => !ALLOWLIST.has(v.table)),
   };
 };
