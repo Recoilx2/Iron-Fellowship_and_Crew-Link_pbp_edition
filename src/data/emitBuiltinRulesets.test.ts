@@ -11,7 +11,7 @@
  * plugin passes to `emitFile` — the real emit path — and checks the
  * emitted paths and JSON shape.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { emitBuiltinRulesetsPlugin, BUILTIN_RULESETS_PATH } from "./emitBuiltinRulesets";
 
 interface EmittedFile {
@@ -72,6 +72,35 @@ describe("emitBuiltinRulesetsPlugin", () => {
         .replace(".json", "");
       expect(["classic", "starforged"]).toContain(id);
     }
+  });
+
+  it("emits through the hook's emitFile even when given a writer-shaped argument (#1248)", async () => {
+    // The old test-only writer parameter is gone (#1236): the plugin
+    // takes no writer, so emission always goes through the hook's
+    // emitFile. Passing a writer-shaped object must not divert the
+    // emission to it — this case fails if the writer parameter
+    // returns, because the old code wrote through the writer and
+    // never called emitFile.
+    const writer = { writeFile: vi.fn() };
+    const pluginFactory = emitBuiltinRulesetsPlugin as unknown as (
+      writer?: unknown
+    ) => ReturnType<typeof emitBuiltinRulesetsPlugin>;
+    const plugin = pluginFactory(writer);
+    const hook = plugin.generateBundle as (
+      this: { emitFile: (file: EmittedFile) => void },
+    ) => Promise<void>;
+    const emitted: EmittedFile[] = [];
+    await hook.call({
+      emitFile: (file) => {
+        emitted.push(file);
+      },
+    });
+
+    expect(writer.writeFile).not.toHaveBeenCalled();
+    expect(emitted.map((file) => file.fileName).sort()).toEqual([
+      "builtin-rulesets/classic.json",
+      "builtin-rulesets/starforged.json",
+    ]);
   });
 
   it("emits valid JSON that round-trips", async () => {
