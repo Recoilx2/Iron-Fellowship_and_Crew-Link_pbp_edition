@@ -48,6 +48,7 @@ export function AssetOptions(props: AssetOptionsProps) {
           <Button
             variant={"outlined"}
             color={"inherit"}
+            sx={{ minHeight: 44 }}
             onClick={() => append({ type: "text", label: "" })}
           >
             Add Option
@@ -144,6 +145,7 @@ export function AssetOptions(props: AssetOptionsProps) {
               <Button
                 variant={"outlined"}
                 color={"inherit"}
+                sx={{ minHeight: 44 }}
                 onClick={() => remove(index)}
               >
                 Remove Option

@@ -71,11 +71,17 @@ test.describe("starting from a filtered playset", () => {
   }) => {
     // The creator makes the playset and sets the preset excluding
     // supernatural assets (#375), exactly as on the playset page.
-    await signInAs(page, config, creator, "/playsets");
-    await page.getByLabel("Playset name").fill(playsetName);
-    await page.getByRole("button", { name: "Create playset" }).click();
-    await page.getByRole("link", { name: playsetName }).click();
-    await expect(page).toHaveURL(/\/(playsets|adventures)\/[^/]+$/);
+    await signInAs(page, config, creator, "/adventures");
+    await page
+      .getByRole("button", { name: "New adventure", exact: true })
+      .first()
+      .click();
+    const newDialog = page.getByRole("dialog");
+    await newDialog.getByLabel("Adventure name").fill(playsetName);
+    await newDialog
+      .getByRole("button", { name: "Create", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
     playsetId = page.url().split("/").pop() ?? "";
     expect(playsetId.length).toBeGreaterThan(0);
 

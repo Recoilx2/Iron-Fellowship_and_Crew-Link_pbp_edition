@@ -63,12 +63,17 @@ import {
 } from "api-calls/rulesets/getRulesetUsage";
 import { useStore } from "stores/store";
 import { logError, shownReference } from "functions/errorReference";
-import { isUsed, usageSentences } from "functions/usageInWords";
+import {
+  assetHolderSentences,
+  isUsed,
+  usageSentences,
+} from "functions/usageInWords";
 import {
   constructRulesetBuilderPath,
   constructRulesetPath,
 } from "pages/Rulesets/routes";
 import { BASE_ROUTES, basePaths } from "routes";
+import { AssetDialog } from "pages/Homebrew/HomebrewEditorPage/AssetsSection/Assets/AssetDialog";
 import { MoveDialog } from "pages/Homebrew/HomebrewEditorPage/MovesSection/MoveDialog/MoveDialog";
 import { OracleTableDialog } from "pages/Homebrew/HomebrewEditorPage/OracleSection/Sections/OracleTablesSection/OracleTableDialog";
 import { RemoveConfirmation } from "components/shared/RemoveConfirmation";
@@ -86,6 +91,13 @@ import {
   rulesetOracleTableRemoveChange,
   rulesetOracleTableToDraft,
 } from "./rulesetOracleTableAdapter";
+import {
+  buildRulesetAssetChoices,
+  findRulesetAsset,
+  makeRulesetAssetSaveCallback,
+  rulesetAssetRemoveChange,
+  rulesetAssetToDraft,
+} from "./rulesetAssetAdapter";
 import { RulesetPageIdContext } from "./RulesetPageContext";
 import { RulesetContentTabs } from "./RulesetContentTabs";
 import { RulesetTermsPanel } from "./RulesetTermsPanel";
@@ -266,6 +278,28 @@ function RulesetPageBody(props: { rulesetId: string }) {
   const [oracleRemoveError, setOracleRemoveError] = useState<string | undefined>();
   const oracleChoices = useMemo(
     () => (snapshot ? buildRulesetOracleTableChoices(snapshot.content) : null),
+    [snapshot],
+  );
+  // Assets by hand (#739): the form (adding, or editing one asset) and
+  // the shared remove confirmation, with who uses the ruleset and who
+  // holds the asset read fresh for the confirmation.
+  const [assetForm, setAssetForm] = useState<
+    { kind: "add" } | { kind: "edit"; assetId: string } | null
+  >(null);
+  const [assetRemove, setAssetRemove] = useState<{
+    asset: Datasworn.Asset;
+    usage: UsageLists | null;
+    /** Who holds the asset, from the same fresh read; null until it settles. */
+    assetUsage: UsageLists | null;
+    /** Whether the fresh usage read has settled (answered or failed). */
+    usageReady: boolean;
+    /** The fresh read failed: nobody removes an asset unread. */
+    usageFailed: boolean;
+  } | null>(null);
+  const [assetRemoveBusy, setAssetRemoveBusy] = useState(false);
+  const [assetRemoveError, setAssetRemoveError] = useState<string | undefined>();
+  const assetChoices = useMemo(
+    () => (snapshot ? buildRulesetAssetChoices(snapshot.content) : null),
     [snapshot],
   );
 
@@ -603,6 +637,92 @@ function RulesetPageBody(props: { rulesetId: string }) {
     }
   };
 
+  // Assets by hand (#739) land through the ruleset change module and
+  // then take the same path a move, a table or an Undo takes
+  // (`handleUndoApplied` above). Removing an asset first asks the
+  // usage function who holds it: while somebody holds it the shared
+  // confirmation refuses, naming the holders, and nothing is removed;
+  // only an unheld asset reaches the confirmable removal.
+  const startRemoveAsset = (asset: Datasworn.Asset) => {
+    setAssetRemoveError(undefined);
+    setAssetRemove({
+      asset,
+      usage: null,
+      assetUsage: null,
+      usageReady: false,
+      usageFailed: false,
+    });
+    // Read where the ruleset is used and who holds this asset now, not
+    // when the page loaded. Until the read settles (answered or failed)
+    // the confirmation cannot be confirmed: nobody removes an asset
+    // before they have read who holds it, and a failed read removes
+    // nothing either.
+    getRulesetUsage({ rulesetId, assetId: asset._id })
+      .then((fresh) => {
+        setAssetRemove((previous) =>
+          previous && previous.asset._id === asset._id
+            ? {
+                ...previous,
+                usage: fresh,
+                assetUsage: fresh.asset,
+                usageReady: true,
+              }
+            : previous,
+        );
+      })
+      .catch((e) => {
+        logError("RulesetPage", e);
+        setAssetRemove((previous) =>
+          previous && previous.asset._id === asset._id
+            ? { ...previous, usageReady: true, usageFailed: true }
+            : previous,
+        );
+      });
+  };
+
+  const confirmRemoveAsset = async () => {
+    if (!snapshot || !assetRemove || assetRemoveBusy) {
+      return;
+    }
+    // A held asset is never deleted here (#772 turns held-remove into
+    // retiring), and an unread holder list removes nothing either.
+    if (
+      assetRemove.usageFailed ||
+      !assetRemove.assetUsage ||
+      isUsed(assetRemove.assetUsage)
+    ) {
+      return;
+    }
+    setAssetRemoveError(undefined);
+    const built = rulesetAssetRemoveChange(
+      snapshot.content,
+      assetRemove.asset._id,
+    );
+    if ("refused" in built) {
+      setAssetRemoveError(built.refused);
+      return;
+    }
+    setAssetRemoveBusy(true);
+    try {
+      const outcome = await applyRulesetChange(snapshot, built.change, {
+        rulesetId,
+        refresh: refreshSnapshot,
+      });
+      if ("refused" in outcome) {
+        setAssetRemoveError(outcome.refused);
+        return;
+      }
+      setAssetRemove(null);
+      handleUndoApplied(outcome.snapshot);
+    } catch (e) {
+      setAssetRemoveError(
+        `Could not remove this asset. (ref: ${shownReference(e)})`,
+      );
+    } finally {
+      setAssetRemoveBusy(false);
+    }
+  };
+
   // Import over (#761): the file goes down the picker's own path whether
   // picked or dropped, and replaces this ruleset's content.
   const handleImportFile = async (file: File) => {
@@ -742,6 +862,10 @@ function RulesetPageBody(props: { rulesetId: string }) {
     oracleForm?.kind === "edit" && snapshot
       ? findRulesetOracleTable(snapshot.content, oracleForm.tableId)
       : null;
+  const editingAsset =
+    assetForm?.kind === "edit" && snapshot
+      ? findRulesetAsset(snapshot.content, assetForm.assetId)
+      : null;
   const usageNotice = usage ? (
     <RulesetUsageNotice
       campaignCount={campaignCount(usage)}
@@ -760,6 +884,20 @@ function RulesetPageBody(props: { rulesetId: string }) {
       isUsed(oracleRemove.usage)
       ? `${oracleRemove.table.name} leaves their games. Past rolls keep their text.`
       : "Past rolls keep their text."
+    : "";
+  // A failed holder read refuses too, dismissably: the creator can
+  // always close, and confirmation stays blocked until a read answers.
+  const assetHolderSentencesForRemove = assetRemove?.usageFailed
+    ? ["Could not read who holds this asset. Nothing was removed."]
+    : assetRemove?.assetUsage
+      ? assetHolderSentences(assetRemove.assetUsage, assetRemove.asset.name)
+      : [];
+  const assetRemoveConsequence = assetRemove
+    ? assetHolderSentencesForRemove.length > 0
+      ? ""
+      : assetRemove.usage && isUsed(assetRemove.usage)
+        ? `${assetRemove.asset.name} leaves their games. Past rolls keep their text.`
+        : "Past rolls keep their text."
     : "";
 
   return (
@@ -972,6 +1110,20 @@ function RulesetPageBody(props: { rulesetId: string }) {
                 onRemoveOracleTable={
                   isCreator && snapshot ? startRemoveOracleTable : undefined
                 }
+                onAddAsset={
+                  isCreator && snapshot
+                    ? () => setAssetForm({ kind: "add" })
+                    : undefined
+                }
+                onEditAsset={
+                  isCreator && snapshot
+                    ? (asset) =>
+                        setAssetForm({ kind: "edit", assetId: asset._id })
+                    : undefined
+                }
+                onRemoveAsset={
+                  isCreator && snapshot ? startRemoveAsset : undefined
+                }
               />
               <RulesetTermsPanel />
               <RulesetSettingsPanel />
@@ -1166,6 +1318,45 @@ function RulesetPageBody(props: { rulesetId: string }) {
               error={oracleRemoveError}
               onConfirm={() => void confirmRemoveOracleTable()}
               onCancel={() => setOracleRemove(null)}
+            />
+          )}
+          {isCreator && snapshot && assetChoices && assetForm && (
+            <AssetDialog
+              open
+              title={assetForm.kind === "add" ? "Add asset" : undefined}
+              notice={usageNotice}
+              draft={
+                assetForm.kind === "edit" && editingAsset
+                  ? rulesetAssetToDraft(editingAsset.asset)
+                  : undefined
+              }
+              choices={assetChoices}
+              onSave={makeRulesetAssetSaveCallback({
+                snapshot,
+                rulesetId,
+                refresh: refreshSnapshot,
+                existingAssetId:
+                  assetForm.kind === "edit" ? assetForm.assetId : undefined,
+                onApplied: handleUndoApplied,
+              })}
+              onClose={() => setAssetForm(null)}
+            />
+          )}
+          {assetRemove && (
+            <RemoveConfirmation
+              open
+              itemName={assetRemove.asset.name}
+              usage={assetRemove.usage}
+              consequence={assetRemoveConsequence}
+              refusalSentences={
+                assetHolderSentencesForRemove.length > 0
+                  ? assetHolderSentencesForRemove
+                  : undefined
+              }
+              busy={assetRemoveBusy || !assetRemove.usageReady}
+              error={assetRemoveError}
+              onConfirm={() => void confirmRemoveAsset()}
+              onCancel={() => setAssetRemove(null)}
             />
           )}
         </PageContent>

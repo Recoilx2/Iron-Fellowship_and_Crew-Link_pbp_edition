@@ -24,10 +24,14 @@ async function createPlaysetThroughUi(
   page: import("@playwright/test").Page,
   playsetName: string
 ): Promise<string> {
-  await page.getByLabel("Playset name").fill(playsetName);
-  await page.getByRole("button", { name: "Create playset" }).click();
-  await page.getByRole("link", { name: playsetName }).click();
-  await expect(page).toHaveURL(/\/(playsets|adventures)\/[^/]+$/);
+  await page
+    .getByRole("button", { name: "New adventure", exact: true })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Adventure name").fill(playsetName);
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
   const playsetId = page.url().split("/").pop() ?? "";
   expect(playsetId.length).toBeGreaterThan(0);
   return playsetId;
@@ -73,7 +77,7 @@ test.describe("playset page", () => {
     const introductionText = `E2E introduction opening ${stamp}`;
     createdPlaysetNames.push(playsetName);
 
-    await signInAs(page, config, creator, "/playsets");
+    await signInAs(page, config, creator, "/adventures");
     const playsetId = await createPlaysetThroughUi(page, playsetName);
 
     // The creator edits the name in the header itself.
@@ -163,16 +167,16 @@ test.describe("playset page", () => {
     const playsetName = `E2E Playset Page Delete ${stamp}`;
     createdPlaysetNames.push(playsetName);
 
-    await signInAs(page, config, creator, "/playsets");
+    await signInAs(page, config, creator, "/adventures");
     const playsetId = await createPlaysetThroughUi(page, playsetName);
 
     await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
     await page.getByRole("button", { name: "Delete playset" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
 
-    await expect(page).toHaveURL(/\/(playsets|adventures)$/);
+    await expect(page).toHaveURL(/\/adventures$/);
     await expect(
-      page.getByRole("heading", { name: "Playsets", exact: true })
+      page.getByRole("heading", { name: "Adventures", exact: true })
     ).toBeVisible();
     await expect(
       page.getByRole("link", { name: playsetName })

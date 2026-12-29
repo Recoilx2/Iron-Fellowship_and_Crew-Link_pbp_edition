@@ -51,10 +51,14 @@ async function createPlaysetThroughUi(
   page: import("@playwright/test").Page,
   playsetName: string
 ): Promise<string> {
-  await page.getByLabel("Playset name").fill(playsetName);
-  await page.getByRole("button", { name: "Create playset" }).click();
-  await page.getByRole("link", { name: playsetName }).click();
-  await expect(page).toHaveURL(/\/(playsets|adventures)\/[^/]+$/);
+  await page
+    .getByRole("button", { name: "New adventure", exact: true })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Adventure name").fill(playsetName);
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
   const playsetId = page.url().split("/").pop() ?? "";
   expect(playsetId.length).toBeGreaterThan(0);
   return playsetId;
@@ -95,7 +99,7 @@ test.describe("playset content filters", () => {
   }) => {
     const playsetName = `E2E Playset Filter Save ${stamp}`;
     createdPlaysetNames.push(playsetName);
-    await signInAs(page, config, creator, "/playsets");
+    await signInAs(page, config, creator, "/adventures");
     const playsetId = await createPlaysetThroughUi(page, playsetName);
 
     await expect(
@@ -154,7 +158,7 @@ test.describe("playset content filters", () => {
   }) => {
     const playsetName = `E2E Playset Filter Malformed ${stamp}`;
     createdPlaysetNames.push(playsetName);
-    await signInAs(page, config, creator, "/playsets");
+    await signInAs(page, config, creator, "/adventures");
     await createPlaysetThroughUi(page, playsetName);
 
     await expect(
@@ -173,7 +177,7 @@ test.describe("playset content filters", () => {
   }) => {
     const playsetName = `E2E Playset Filter Outsider ${stamp}`;
     createdPlaysetNames.push(playsetName);
-    await signInAs(page, config, creator, "/playsets");
+    await signInAs(page, config, creator, "/adventures");
     const playsetId = await createPlaysetThroughUi(page, playsetName);
 
     await signInAs(page, config, otherPerson, `/playsets/${playsetId}`);
