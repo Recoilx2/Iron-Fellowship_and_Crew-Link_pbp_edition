@@ -130,6 +130,28 @@ test.describe("the shared layout check", () => {
     );
   });
 
+  test("ignores a disabled control under 44 px but fails the same enabled one", async ({
+    page,
+  }) => {
+    // A disabled control cannot be tapped, so it is not a touch
+    // target: the read-only asset track segments on the ruleset
+    // page's assets tab are 28px radios nobody can operate (#739).
+    const disabled = await mainAction(
+      page,
+      `${clean}<button id="off" disabled style="height:20px">Off</button>
+       <label><input id="off-radio" type="radio" disabled /> Off radio</label>`
+    );
+    await layoutCheck(page, disabled);
+
+    const enabled = await mainAction(
+      page,
+      `${clean}<button id="off" style="height:20px">Off</button>`
+    );
+    await expect(layoutCheck(page, enabled)).rejects.toThrow(
+      /control <button#off> "Off" is/
+    );
+  });
+
   test("fails a clipped heading, naming it", async ({ page }) => {
     const go = await mainAction(
       page,

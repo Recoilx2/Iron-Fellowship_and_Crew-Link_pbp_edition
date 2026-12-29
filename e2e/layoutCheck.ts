@@ -19,7 +19,9 @@ import type { Locator, Page } from "@playwright/test";
  *    themselves. A checkbox or radio with a label is measured by its
  *    label, since tapping the label works. A control covered by an
  *    open dialog is behind its backdrop, so it is not measured either
- *    (as with overlaps in 4); inside the dialog still counts;
+ *    (as with overlaps in 4); inside the dialog still counts. A
+ *    disabled control cannot be tapped at all, so it is not measured
+ *    either (read-only meter segments on the assets tab, #739);
  * 4. a label or heading is clipped (its scroll width exceeds its client
  *    width under overflow clipping) or overlaps a neighbouring label,
  *    heading or control. A fixed bar (the phone bottom navigation) over
@@ -186,6 +188,14 @@ export async function layoutCheck(
       if (checkTouchSize) {
         for (const el of Array.from(document.querySelectorAll(controlSelector))) {
           if (!isVisible(el) || coveredByDialog(el)) {
+            continue;
+          }
+          // A disabled control cannot be tapped, so its size is not a
+          // touch target (read-only track segments, #739).
+          if (
+            el.hasAttribute("disabled") ||
+            el.getAttribute("aria-disabled") === "true"
+          ) {
             continue;
           }
           const isTextLink =
