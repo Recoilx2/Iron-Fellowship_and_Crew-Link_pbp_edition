@@ -36,6 +36,15 @@ vi.mock("components/shared/ErrorRoute", () => ({
 vi.mock("pages/Rulesets/RulesetsPage", () => ({
   Component: () => <div>rulesets-page</div>,
 }));
+vi.mock("pages/Playsets/PlaysetsPage", () => ({
+  Component: () => <div>adventures-page</div>,
+}));
+vi.mock("pages/Playsets/PlaysetPage", () => ({
+  Component: () => <div>adventure-page</div>,
+}));
+vi.mock("pages/Playsets/PlaysetBuilderPage", () => ({
+  Component: () => <div>adventure-builder-page</div>,
+}));
 vi.mock("pages/Homebrew/HomebrewEditorPage", () => ({
   Component: () => <div>homebrew-editor-page</div>,
 }));
@@ -94,6 +103,51 @@ describe("the app route table (#729)", () => {
 
     expect(router.state.location.pathname).toBe("/homebrew/exp-1");
     expect(view.textContent).toContain("homebrew-editor-page");
+  });
+
+  it("serves the Adventures page at /adventures, an adventure at /adventures/<id> and its builder at /adventures/<id>/builder (#730)", async () => {
+    const list = await renderAt("/adventures");
+    expect(list.router.state.location.pathname).toBe("/adventures");
+    expect(list.view.textContent).toContain("adventures-page");
+
+    const page = await renderAt("/adventures/abc-123");
+    expect(page.router.state.location.pathname).toBe("/adventures/abc-123");
+    expect(page.view.textContent).toContain("adventure-page");
+
+    const builder = await renderAt("/adventures/abc-123/builder");
+    expect(builder.router.state.location.pathname).toBe(
+      "/adventures/abc-123/builder"
+    );
+    expect(builder.view.textContent).toContain("adventure-builder-page");
+  });
+
+  it("forwards /playsets to /adventures (#730)", async () => {
+    const { view, router } = await renderAt("/playsets");
+
+    expect(router.state.location.pathname).toBe("/adventures");
+    expect(view.textContent).toContain("adventures-page");
+  });
+
+  it("forwards /playsets/<id> to /adventures/<id>, keeping the query string and the hash (#730)", async () => {
+    const { view, router } = await renderAt(
+      "/playsets/abc-123?conversation=xyz#section-1"
+    );
+
+    expect(router.state.location.pathname).toBe("/adventures/abc-123");
+    expect(router.state.location.search).toBe("?conversation=xyz");
+    expect(router.state.location.hash).toBe("#section-1");
+    expect(view.textContent).toContain("adventure-page");
+  });
+
+  it("forwards /playsets/<id>/builder to /adventures/<id>/builder, keeping the query string and the hash (#730)", async () => {
+    const { view, router } = await renderAt(
+      "/playsets/abc-123/builder?conversation=abc#section-2"
+    );
+
+    expect(router.state.location.pathname).toBe("/adventures/abc-123/builder");
+    expect(router.state.location.search).toBe("?conversation=abc");
+    expect(router.state.location.hash).toBe("#section-2");
+    expect(view.textContent).toContain("adventure-builder-page");
   });
 
   it("still opens the editor invitation page at /homebrew/invite/<key>", async () => {

@@ -917,7 +917,7 @@ describe("PlaysetPage", () => {
 
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(deletePlayset).toHaveBeenCalledWith({ playsetId: "playset-1" });
-    expect(navigate).toHaveBeenCalledWith("/playsets");
+    expect(navigate).toHaveBeenCalledWith("/adventures");
   });
 
   it("says the playset was not found when no row stands under the id", async () => {
@@ -999,7 +999,7 @@ describe("PlaysetPage", () => {
       (a) => a.getAttribute("aria-label") === "Open builder for My Playset"
     );
     expect(link).not.toBeUndefined();
-    expect(link!.getAttribute("href")).toBe("/playsets/playset-1/builder");
+    expect(link!.getAttribute("href")).toBe("/adventures/playset-1/builder");
     expect(link!.textContent?.trim()).toBe("Open builder");
   });
 
@@ -1020,7 +1020,7 @@ describe("PlaysetPage", () => {
     });
 
     expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
-      "/playsets/playset-1/builder"
+      "/adventures/playset-1/builder"
     );
   });
 
@@ -1041,7 +1041,7 @@ describe("PlaysetPage", () => {
     });
 
     expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
-      "/playsets"
+      "/adventures"
     );
   });
 
