@@ -243,7 +243,11 @@ export function PlaysetContent(props: PlaysetContentProps) {
   // panel scrolled to the top still leaves the next panel's head in
   // the band), and the observer reports them together, so the mark
   // goes to the topmost panel in the band, recomputed from every
-  // panel's place -- not to the last entry reported.
+  // panel's place -- not to the last entry reported. A short panel
+  // scrolled to the very top (its head at the panels' 16px scroll
+  // margin) may not reach the band at all, leaving the next panel's
+  // head as the band's topmost; the panel straddling the scrollport
+  // top is the one in view then, so it wins over the band.
   useEffect(() => {
     if (!isCreator || typeof IntersectionObserver === "undefined") {
       return;
@@ -252,6 +256,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
       const bandTop = window.innerHeight * 0.2;
       const bandBottom = window.innerHeight * 0.3;
       let topmost: { key: SectionKey; top: number } | undefined;
+      let atTop: { key: SectionKey; top: number } | undefined;
       for (const section of SECTIONS) {
         const el = document.getElementById(
           `playset-section-${section.key}`
@@ -261,6 +266,13 @@ export function PlaysetContent(props: PlaysetContentProps) {
         }
         const rect = el.getBoundingClientRect();
         if (
+          rect.top <= 16 &&
+          rect.bottom > 16 &&
+          (!atTop || rect.top > atTop.top)
+        ) {
+          atTop = { key: section.key, top: rect.top };
+        }
+        if (
           rect.top < bandBottom &&
           rect.bottom > bandTop &&
           (!topmost || rect.top < topmost.top)
@@ -268,8 +280,9 @@ export function PlaysetContent(props: PlaysetContentProps) {
           topmost = { key: section.key, top: rect.top };
         }
       }
-      if (topmost) {
-        setViewedSection(topmost.key);
+      const marked = atTop ?? topmost;
+      if (marked) {
+        setViewedSection(marked.key);
       }
     };
     const observer = new IntersectionObserver(markInView, {

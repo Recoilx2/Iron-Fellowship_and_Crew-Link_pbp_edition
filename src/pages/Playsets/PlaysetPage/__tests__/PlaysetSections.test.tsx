@@ -350,6 +350,83 @@ describe("PlaysetContent sections (#760)", () => {
     }
   });
 
+  it("marks a short panel scrolled to the top, not the next panel whose head sits in the band", async () => {
+    // An empty Lore panel is ~110px tall: scrolled to the top it
+    // ends above the 20% band, leaving Random tables' head as the
+    // band's topmost panel. The panel straddling the scrollport
+    // top is the one in view, so Lore is marked.
+    type ObserverCallback = (
+      entries: Array<{ target: Element; isIntersecting: boolean }>
+    ) => void;
+    let notify: ObserverCallback | undefined;
+    class StubObserver {
+      constructor(callback: ObserverCallback) {
+        notify = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    const tops: Record<string, number> = {
+      "playset-section-story": -400,
+      "playset-section-npcs": -300,
+      "playset-section-locations": -200,
+      "playset-section-lore": 8,
+      "playset-section-tables": 140,
+      "playset-section-rules": 260,
+    };
+    const heights: Record<string, number> = {
+      "playset-section-lore": 110,
+      "playset-section-tables": 110,
+    };
+    const originalObserver = (
+      globalThis as { IntersectionObserver?: unknown }
+    ).IntersectionObserver;
+    const originalRect = Element.prototype.getBoundingClientRect;
+    (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver =
+      StubObserver;
+    Element.prototype.getBoundingClientRect = function () {
+      const top = tops[(this as HTMLElement).id];
+      if (top === undefined) {
+        return originalRect.call(this);
+      }
+      const height = heights[(this as HTMLElement).id] ?? 160;
+      return {
+        x: 0,
+        y: top,
+        top,
+        left: 0,
+        right: 100,
+        bottom: top + height,
+        width: 100,
+        height,
+        toJSON: () => ({}),
+      } as DOMRect;
+    };
+    try {
+      const view = await renderContent();
+      const buttons = sidebarButtons(view);
+      const byTitle = (title: string) =>
+        buttons.find((b) => b.textContent?.includes(title))!;
+
+      act(() => {
+        notify?.(
+          ["lore", "tables"].map((key) => ({
+            target: view.querySelector(`#playset-section-${key}`)!,
+            isIntersecting: true,
+          }))
+        );
+      });
+
+      expect(byTitle("Lore").getAttribute("aria-current")).toBe("true");
+      expect(byTitle("Random tables").getAttribute("aria-current")).toBeNull();
+    } finally {
+      Element.prototype.getBoundingClientRect = originalRect;
+      (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver =
+        originalObserver;
+    }
+  });
+
   it("does not let the settled re-scroll yank back a reader who scrolled to another panel", async () => {
     // A deep link's settled re-scroll (600 ms, for asynchronously
     // loaded panels above the target) must not override a scroll to
