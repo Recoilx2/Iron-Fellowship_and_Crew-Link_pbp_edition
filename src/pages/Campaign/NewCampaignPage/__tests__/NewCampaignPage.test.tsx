@@ -11,12 +11,20 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 
 const listRulesets = vi.hoisted(() => vi.fn());
 const listPlaysets = vi.hoisted(() => vi.fn());
+const startFromPlayset = vi.hoisted(() => vi.fn());
+const copyPlaysetStartImages = vi.hoisted(() => vi.fn());
 
 vi.mock("data/rulesetCatalogue", () => ({
   list: listRulesets,
 }));
 vi.mock("api-calls/playsets/listPlaysets", () => ({
   listPlaysets,
+}));
+vi.mock("api-calls/playsets/startFromPlayset", () => ({
+  startFromPlayset,
+}));
+vi.mock("api-calls/playsets/copyPlaysetStartImages", () => ({
+  copyPlaysetStartImages,
 }));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
@@ -31,10 +39,18 @@ vi.mock("components/shared/Layout/PageContent", () => ({
 
 type TestState = {
   auth: { uid: string };
+  campaigns: {
+    createCampaign: (
+      label: string,
+      type: string,
+      rulesetId: string
+    ) => Promise<string>;
+  };
 };
 
 const state: TestState = {
   auth: { uid: "me" },
+  campaigns: { createCampaign: vi.fn(async () => "campaign-1") },
 };
 vi.mock("stores/store", () => ({
   useStore: (selector: (store: TestState) => unknown) => selector(state),
@@ -99,8 +115,19 @@ describe("NewCampaignPage", () => {
     container?.remove();
     root = undefined;
     container = undefined;
+    window.sessionStorage.clear();
     vi.clearAllMocks();
   });
+
+  async function unmountPage() {
+    await act(async () => {
+      root?.unmount();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    container?.remove();
+    root = undefined;
+    container = undefined;
+  }
 
   function LocationProbe() {
     const location = useLocation();
@@ -326,5 +353,205 @@ describe("NewCampaignPage", () => {
     expect(view.textContent).toContain("Co-op");
     expect(view.textContent).toContain("Starforged");
     expect(view.textContent).toContain("The Salt Ledger");
+  });
+
+  it("creates once however often Create campaign is pressed, then shows the join link and Open the campaign", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([adventureRow()]);
+    let resolveCreate: (campaignId: string) => void = () => {};
+    state.campaigns.createCampaign = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveCreate = resolve;
+        })
+    );
+
+    const view = await renderPage(
+      "/campaigns/new?step=4&name=Saltmere%20sessions&type=guided&ruleset=classic"
+    );
+
+    expect(buttonWithText("Create campaign")).toBeDefined();
+    expect(view.textContent).not.toContain("/join");
+
+    // Pressed again while the first create is still in flight.
+    await clickButton("Create campaign");
+    await clickButton("Create campaign").catch(() => {});
+
+    await act(async () => {
+      resolveCreate("campaign-1");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(state.campaigns.createCampaign).toHaveBeenCalledTimes(1);
+    expect(state.campaigns.createCampaign).toHaveBeenCalledWith(
+      "Saltmere sessions",
+      "guided",
+      "classic"
+    );
+    expect(startFromPlayset).not.toHaveBeenCalled();
+    // The created campaign rides in the address, so a reload or Back
+    // to this step never creates a second one.
+    expect(view.querySelector('[data-testid="location"]')?.textContent).toContain(
+      "campaign=campaign-1"
+    );
+    const joinField = view.querySelector<HTMLInputElement>(
+      "input[readonly]"
+    );
+    expect(joinField?.value).toContain("/campaigns/campaign-1/join");
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    await clickButton("Copy");
+    expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining("/campaigns/campaign-1/join")
+    );
+    expect(buttonWithText("Copy")).toBeDefined();
+    expect(buttonWithText("Open the campaign")).toBeDefined();
+    expect(buttonWithText("Create campaign")).toBeUndefined();
+  });
+
+  it("shows no join link for a solo campaign", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([adventureRow()]);
+    state.campaigns.createCampaign = vi.fn(async () => "campaign-solo");
+
+    const view = await renderPage(
+      "/campaigns/new?step=4&name=Solo%20sessions&type=solo&ruleset=classic"
+    );
+    await clickButton("Create campaign");
+
+    expect(state.campaigns.createCampaign).toHaveBeenCalledTimes(1);
+    expect(buttonWithText("Open the campaign")).toBeDefined();
+    expect(buttonWithText("Copy")).toBeUndefined();
+    expect(view.querySelector("input[readonly]")).toBeNull();
+    expect(view.textContent).not.toContain("/join");
+  });
+
+  it("makes no second create on a reload of a created campaign's address", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([adventureRow()]);
+    state.campaigns.createCampaign = vi.fn(async () => "campaign-1");
+
+    const view = await renderPage(
+      "/campaigns/new?step=4&name=Saltmere%20sessions&type=guided&ruleset=classic&campaign=campaign-1"
+    );
+
+    expect(state.campaigns.createCampaign).not.toHaveBeenCalled();
+    expect(buttonWithText("Create campaign")).toBeUndefined();
+    expect(buttonWithText("Open the campaign")).toBeDefined();
+    expect(
+      view.querySelector<HTMLInputElement>("input[readonly]")?.value
+    ).toContain("/campaigns/campaign-1/join");
+  });
+
+  it("starts the picked adventure instead of creating an empty campaign", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([adventureRow()]);
+    state.campaigns.createCampaign = vi.fn(async () => "campaign-1");
+    startFromPlayset.mockResolvedValue({
+      campaignId: "campaign-from-adventure",
+      worldId: "world-from-adventure",
+      playsetStartId: "start-1",
+      imageCopies: [],
+    });
+    copyPlaysetStartImages.mockResolvedValue({
+      failedCopies: [],
+      completed: true,
+    });
+
+    const view = await renderPage(
+      "/campaigns/new?step=4&name=Saltmere%20sessions&type=guided&ruleset=classic&adventure=adventure-1"
+    );
+    await clickButton("Create campaign");
+
+    expect(startFromPlayset).toHaveBeenCalledWith({
+      playsetId: "adventure-1",
+      campaignName: "Saltmere sessions",
+      campaignType: "guided",
+      rulesetId: "classic",
+    });
+    expect(state.campaigns.createCampaign).not.toHaveBeenCalled();
+    expect(buttonWithText("Open the campaign")).toBeDefined();
+    expect(
+      view.querySelector<HTMLInputElement>("input[readonly]")?.value
+    ).toContain("/campaigns/campaign-from-adventure/join");
+  });
+
+  it("finds the created campaign again on the earlier history entry browser Back lands on", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([adventureRow()]);
+    state.campaigns.createCampaign = vi.fn(async () => "campaign-1");
+
+    const address =
+      "/campaigns/new?step=4&name=Saltmere%20sessions&type=guided&ruleset=classic";
+    await renderPage(address);
+    await clickButton("Create campaign");
+    expect(state.campaigns.createCampaign).toHaveBeenCalledTimes(1);
+    expect(buttonWithText("Open the campaign")).toBeDefined();
+
+    // Browser Back goes to step 3's entry, pushed before creation
+    // and carrying no campaign param; Next from there lands back on
+    // this same address. The created campaign must still be found
+    // (from session storage for these choices), not created again.
+    await unmountPage();
+    const view = await renderPage(address);
+
+    expect(state.campaigns.createCampaign).toHaveBeenCalledTimes(1);
+    expect(buttonWithText("Create campaign")).toBeUndefined();
+    expect(buttonWithText("Open the campaign")).toBeDefined();
+    expect(
+      view.querySelector<HTMLInputElement>("input[readonly]")?.value
+    ).toContain("/campaigns/campaign-1/join");
+  });
+
+  it("names the missing pictures again after a reload mid-copy, and Retry copies only those", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([adventureRow()]);
+    state.campaigns.createCampaign = vi.fn(async () => "campaign-1");
+    const portraitCopy = {
+      sourcePath: "playset-1/npc-1/portrait.png",
+      targetPath: "world-from-playset/npc-copy-1/portrait.png",
+    };
+    startFromPlayset.mockResolvedValue({
+      campaignId: "campaign-from-adventure",
+      worldId: "world-from-adventure",
+      playsetStartId: "start-1",
+      imageCopies: [portraitCopy],
+    });
+    copyPlaysetStartImages
+      .mockResolvedValueOnce({
+        failedCopies: [portraitCopy],
+        completed: false,
+      })
+      .mockResolvedValue({ failedCopies: [], completed: true });
+
+    const view = await renderPage(
+      "/campaigns/new?step=4&name=Saltmere%20sessions&type=guided&ruleset=classic&adventure=adventure-1"
+    );
+    await clickButton("Create campaign");
+    expect(view.textContent).toContain("portrait.png");
+    expect(buttonWithText("Open the campaign")).toBeUndefined();
+    const createdAddress =
+      view.querySelector('[data-testid="location"]')?.textContent ?? "";
+    expect(createdAddress).toContain("campaign=campaign-from-adventure");
+
+    // A reload mid-copy restores the pending retry from session
+    // storage: the missing picture is named again, Open stays
+    // withheld, and no second start is made.
+    await unmountPage();
+    const reloaded = await renderPage(createdAddress);
+    expect(startFromPlayset).toHaveBeenCalledTimes(1);
+    expect(reloaded.textContent).toContain("portrait.png");
+    expect(buttonWithText("Open the campaign")).toBeUndefined();
+
+    await clickButton("Retry");
+    expect(copyPlaysetStartImages).toHaveBeenLastCalledWith({
+      playsetStartId: "start-1",
+      imageCopies: [portraitCopy],
+    });
+    expect(buttonWithText("Open the campaign")).toBeDefined();
   });
 });

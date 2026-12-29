@@ -6,9 +6,9 @@ import {
   Alert,
   AlertTitle,
 } from "@mui/material";
-import { useState } from "react";
 import { EmptyState } from "components/shared/EmptyState/EmptyState";
-import { CreateCampaignDialog } from "./components/CreateCampaignDialog";
+import { LinkComponent } from "components/shared/LinkComponent";
+import { CAMPAIGN_ROUTES, constructCampaignPath } from "../routes";
 import CreateCampaignIcon from "@mui/icons-material/GroupAdd";
 import { PageContent, PageHeader } from "components/shared/Layout";
 import { CampaignCard } from "./components/CampaignCard";
@@ -35,10 +35,8 @@ export function CampaignSelectPage() {
   const loading = useStore((store) => store.campaigns.loading);
   const error = useStore((store) => store.campaigns.error);
 
-  const [createCampaignDialogOpen, setCreateCampaignDialogOpen] =
-    useState<boolean>(false);
-
   const appName = useAppName();
+  const newCampaignPath = constructCampaignPath(CAMPAIGN_ROUTES.NEW);
 
   if (loading) {
     return <LinearProgress color={"primary"} />;
@@ -55,12 +53,13 @@ export function CampaignSelectPage() {
         actions={
           <Hidden smDown>
             <Button
-              onClick={() => setCreateCampaignDialogOpen(true)}
+              LinkComponent={LinkComponent}
+              href={newCampaignPath}
               color={"primary"}
               variant={"contained"}
               endIcon={<CreateCampaignIcon aria-hidden />}
             >
-              Create a Campaign
+              New campaign
             </Button>
           </Hidden>
         }
@@ -81,11 +80,12 @@ export function CampaignSelectPage() {
             }
             callToAction={
               <Button
-                onClick={() => setCreateCampaignDialogOpen(true)}
+                LinkComponent={LinkComponent}
+                href={newCampaignPath}
                 variant={"contained"}
                 endIcon={<CreateCampaignIcon />}
               >
-                Create a Campaign
+                New campaign
               </Button>
             }
           />
@@ -124,17 +124,14 @@ export function CampaignSelectPage() {
       </Hidden>
       <Hidden smUp>
         <FooterFab
-          onClick={() => setCreateCampaignDialogOpen(true)}
+          component={LinkComponent}
+          href={newCampaignPath}
           color={"primary"}
-          aria-label={"Create a Campaign"}
+          aria-label={"New campaign"}
         >
           <CreateCampaignIcon />
         </FooterFab>
       </Hidden>
-      <CreateCampaignDialog
-        open={createCampaignDialogOpen}
-        handleClose={() => setCreateCampaignDialogOpen(false)}
-      />
     </>
   );
 }

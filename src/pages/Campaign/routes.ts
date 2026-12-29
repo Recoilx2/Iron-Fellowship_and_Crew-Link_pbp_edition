@@ -33,6 +33,9 @@ export interface NewCampaignPathParams {
   type?: string;
   ruleset?: string;
   adventure?: string;
+  /** The campaign step 4 created, so Back or a reload of this address
+   *  never creates a second one (#731). */
+  campaign?: string;
 }
 
 /** The New campaign page's address, with any choices it is opened with
@@ -55,6 +58,9 @@ export function constructCampaignNewPath(
   }
   if (params.adventure) {
     search.set("adventure", params.adventure);
+  }
+  if (params.campaign) {
+    search.set("campaign", params.campaign);
   }
   const query = search.toString();
   return `${constructCampaignPath(CAMPAIGN_ROUTES.NEW)}${

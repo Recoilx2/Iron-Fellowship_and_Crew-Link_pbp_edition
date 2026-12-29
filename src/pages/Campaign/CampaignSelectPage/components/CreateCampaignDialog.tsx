@@ -1,6 +1,7 @@
 import { LoadingButton } from "@mui/lab";
 import {
   Alert,
+  Box,
   Button,
   Dialog,
   DialogActions,
@@ -18,28 +19,9 @@ import { CampaignType } from "api-calls/campaign/_campaign.type";
 import { CampaignTypeChooser } from "components/features/campaigns/CampaignTypeChooser";
 import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
 import { RulesetPicker } from "components/features/rulesets/RulesetPicker";
-import {
-  startFromPlayset,
-  PlaysetImageCopy,
-} from "api-calls/playsets/startFromPlayset";
-import { copyPlaysetStartImages } from "api-calls/playsets/copyPlaysetStartImages";
-import { logError } from "functions/errorReference";
-
-/** A started campaign whose images did not all copy yet (#373): the
- *  GM stays in this form (Cancel and dialog dismissal — Escape or a
- *  backdrop click — are unavailable while incomplete, so the start
- *  cannot be abandoned with its read grant still open), is told
- *  which images are missing, and Retry copies only those before
- *  landing on the campaign. */
-interface PendingImageCopy {
-  campaignId: string;
-  playsetStartId: string;
-  failedCopies: PlaysetImageCopy[];
-}
-
-function imageFileName(path: string): string {
-  return path.split("/").pop() ?? path;
-}
+import { startFromPlayset } from "api-calls/playsets/startFromPlayset";
+import { PlaysetImageCopyRetry } from "../../components/PlaysetImageCopyRetry";
+import { usePlaysetImageCopyRetry } from "../../components/usePlaysetImageCopyRetry";
 
 export interface CreateCampaignDialogProps {
   open: boolean;
@@ -71,41 +53,17 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
     setPickedId: setRulesetId,
   } = useRulesetCatalogue({ enabled: open, hasRowOnly: true });
 
-  const [pendingCopy, setPendingCopy] = useState<PendingImageCopy | null>(
-    null
-  );
-
-  const copyImagesAndLand = async (pending: PendingImageCopy) => {
-    setLoading(true);
-    try {
-      const result = await copyPlaysetStartImages({
-        playsetStartId: pending.playsetStartId,
-        imageCopies: pending.failedCopies,
-      });
-      if (result.completed) {
-        setPendingCopy(null);
-        navigate(
-          constructCampaignSheetPath(pending.campaignId, CAMPAIGN_ROUTES.SHEET)
-        );
-      } else {
-        setPendingCopy({ ...pending, failedCopies: result.failedCopies });
-      }
-    } catch (e) {
-      logError("CreateCampaignDialog", e);
-      // The copy attempt itself blew up before reporting per-image
-      // failures: offer the same copies again rather than landing
-      // on a campaign whose images may be missing.
-      setPendingCopy(pending);
-    } finally {
-      setLoading(false);
-    }
-  };
+  // The picture-copy retry (#373) is shared with the New campaign
+  // steps (#731): while a copy is pending the GM stays in this form
+  // (Cancel and dialog dismissal are unavailable, so the start cannot
+  // be abandoned with its read grant still open), and completing the
+  // copy lands on the campaign.
+  const { pendingCopy, copying, copyImages, retryCopy } =
+    usePlaysetImageCopyRetry((campaignId) =>
+      navigate(constructCampaignSheetPath(campaignId, CAMPAIGN_ROUTES.SHEET))
+    );
 
   const handleCreate = async () => {
-    if (pendingCopy) {
-      await copyImagesAndLand(pendingCopy);
-      return;
-    }
     setLoading(true);
     try {
       if (!playsetId) {
@@ -119,7 +77,7 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
         campaignType: type,
         rulesetId,
       });
-      await copyImagesAndLand({
+      await copyImages({
         campaignId: started.campaignId,
         playsetStartId: started.playsetStartId,
         failedCopies: started.imageCopies,
@@ -178,38 +136,35 @@ export function CreateCampaignDialog(props: CreateCampaignDialogProps) {
           </Alert>
         )}
         {pendingCopy && (
-          <Alert severity={"error"} sx={{ mt: 2 }}>
-            {pendingCopy.failedCopies.length > 0
-              ? `These images did not copy yet: ${[
-                  ...new Set(
-                    pendingCopy.failedCopies.map((copy) =>
-                      imageFileName(copy.targetPath)
-                    )
-                  ),
-                ].join(", ")}.`
-              : "The images copied, but recording that didn't finish."}{" "}
-            Retry copies only what is missing.
-          </Alert>
+          <Box sx={{ mt: 2 }}>
+            <PlaysetImageCopyRetry
+              pendingCopy={pendingCopy}
+              copying={copying}
+              onRetry={retryCopy}
+            />
+          </Box>
         )}
       </DialogContent>
       <DialogActions>
         <Button
           color={"inherit"}
-          disabled={loading || pendingCopy !== null}
+          disabled={loading || copying || pendingCopy !== null}
           onClick={() => handleClose()}
         >
           Cancel
         </Button>
-        <LoadingButton
-          endIcon={<SaveIcon />}
-          loading={loading}
-          loadingPosition={"end"}
-          variant={"contained"}
-          disabled={loadFailed || rulesets === null}
-          onClick={() => handleCreate()}
-        >
-          {pendingCopy ? "Retry" : "Create"}
-        </LoadingButton>
+        {!pendingCopy && (
+          <LoadingButton
+            endIcon={<SaveIcon />}
+            loading={loading}
+            loadingPosition={"end"}
+            variant={"contained"}
+            disabled={loadFailed || rulesets === null}
+            onClick={() => handleCreate()}
+          >
+            {"Create"}
+          </LoadingButton>
+        )}
       </DialogActions>
     </Dialog>
   );
