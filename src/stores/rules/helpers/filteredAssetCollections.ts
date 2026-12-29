@@ -121,11 +121,12 @@ export function selectFilteredAssetCollectionMap(
       filtered[collectionId] = collection;
       continue;
     }
+    // Retired ids are assets' full _ids; a package's contents keys are
+    // short ids, so the check is on the asset, never the key.
     const contents = Object.fromEntries(
       Object.entries(collection.contents).filter(
-        ([assetId, asset]) =>
-          !retired.has(assetId) &&
-          (!parsed || isShown(parsed, asset)),
+        ([, asset]) =>
+          !retired.has(asset._id) && (!parsed || isShown(parsed, asset)),
       ),
     );
     filtered[collectionId] =
