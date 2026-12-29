@@ -63,12 +63,25 @@ interface FakeOptions {
   conversation?: { id: string; campaignId: string } | null;
   history?: Array<{ role: string; content: string }>;
   savedModel?: string | null;
+  /** The model the GM picked for images (#414), null when none. */
+  visionModel?: string | null;
   models?: Array<Record<string, unknown>>;
   modelsStatus?: number;
   chatStatus?: number;
   /** Status for the assistant_messages POST that saves the streamed reply. */
   replySaveStatus?: number;
   chatChunks?: string[];
+  /**
+   * One scripted upstream reply per model call, in order (#402): the
+   * tool loop's later calls answer differently from its first. A reply
+   * may name tool calls, streamed after its text with their arguments
+   * split across two deltas (as a provider fragments them). Calls past
+   * the end repeat the last scripted reply.
+   */
+  chatReplies?: Array<{
+    chunks?: string[];
+    toolCalls?: Array<{ id?: string; name: string; arguments: string }>;
+  }>;
   stallChat?: boolean;
   failChatAfterChunks?: boolean;
   /** Artificial pause between streamed chunks, to let heartbeats fire. */
@@ -86,6 +99,7 @@ function makeFake(options: FakeOptions = {}): {
 } {
   const calls: RecordedCall[] = [];
   const abortedUpstream = { current: false };
+  let chatCallCount = 0;
   const fetchImpl: UpstreamFetch = async (input, init = {}) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const headers = new Headers(init.headers);
@@ -169,10 +183,29 @@ function makeFake(options: FakeOptions = {}): {
         return Response.json([{ id: "new-message-id" }], { status: 201 });
       }
       if (url.includes("assistant_settings")) {
-        if (options.savedModel) return Response.json([{ model: options.savedModel }]);
+        // One row per GM: whichever columns the read asked for, the fake
+        // answers with both, so a read selecting only `model` or only
+        // `vision_model` (#414) still gets its value.
+        if (options.savedModel || options.visionModel) {
+          return Response.json([
+            { model: options.savedModel ?? null, vision_model: options.visionModel ?? null },
+          ]);
+        }
         return Response.json([]);
       }
       return Response.json([]);
+    }
+    // A stored assistant image read back for the vision model (#414):
+    // a PNG's magic bytes, so the shared bytes-sniffing read (#994)
+    // types them as the image they stand in for.
+    if (url.includes("/storage/v1/object/assistant-images/")) {
+      return new Response(
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        },
+      );
     }
     if (url.endsWith("/models")) {
       const status = options.modelsStatus ?? 200;
@@ -197,7 +230,11 @@ function makeFake(options: FakeOptions = {}): {
           { status },
         );
       }
-      const chunks = options.chatChunks ?? ["Hello", " there"];
+      const scripted = options.chatReplies?.length
+        ? options.chatReplies[Math.min(chatCallCount, options.chatReplies.length - 1)]
+        : undefined;
+      chatCallCount += 1;
+      const chunks = scripted?.chunks ?? options.chatChunks ?? ["Hello", " there"];
       if (options.stallChat) {
         // Never responds: the caller must abort.
         await new Promise<void>((resolve, reject) => {
@@ -226,6 +263,29 @@ function makeFake(options: FakeOptions = {}): {
                 setTimeout(resolve, options.chatDelayBetweenChunksMs),
               );
             }
+          }
+          for (const [index, toolCall] of (scripted?.toolCalls ?? []).entries()) {
+            const splitAt = Math.ceil(toolCall.arguments.length / 2);
+            const pieces = [
+              toolCall.arguments.slice(0, splitAt),
+              toolCall.arguments.slice(splitAt),
+            ];
+            pieces.forEach((piece, pieceIndex) => {
+              const delta =
+                pieceIndex === 0
+                  ? {
+                      index,
+                      id: toolCall.id ?? `call-${index}`,
+                      type: "function",
+                      function: { name: toolCall.name, arguments: piece },
+                    }
+                  : { index, function: { arguments: piece } };
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [delta] } }] })}\n\n`,
+                ),
+              );
+            });
           }
           controller.enqueue(encoder.encode("data: [DONE]\n\n"));
           controller.close();
@@ -410,8 +470,30 @@ describe("gm assistant models endpoint", () => {
     expect(await res.json()).toEqual({
       endpointHost: "llm.test",
       models: [
-        { id: "test-chat-model", context_tokens: 4096 },
-        { id: "third-model", context_tokens: 16384 },
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false, supports_tools: true },
+        { id: "third-model", context_tokens: 16384, supports_images: false, supports_tools: true },
+      ],
+    });
+  });
+
+  it("marks the models the server config lists as taking images (#411)", async () => {
+    const { fetchImpl } = makeFake({ rosterRole: "gm" });
+    const handle = createGmAssistantHandler(
+      baseEnv({ imageModels: " third-model " }),
+      fetchImpl,
+    );
+    const res = await handle(
+      new Request(`http://x/gm-assistant/models?campaignId=${CAMPAIGN_ID}`, {
+        headers: { Authorization: `Bearer ${gmToken()}` },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      endpointHost: "llm.test",
+      models: [
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false, supports_tools: true },
+        { id: "other-model", context_tokens: 8192, supports_images: false, supports_tools: true },
+        { id: "third-model", context_tokens: 16384, supports_images: true, supports_tools: true },
       ],
     });
   });
@@ -458,9 +540,9 @@ describe("gm assistant models endpoint", () => {
     expect(await res.json()).toEqual({
       endpointHost: "llm.test",
       models: [
-        { id: "test-chat-model", context_tokens: 4096 },
-        { id: "other-model", context_tokens: 8192 },
-        { id: "third-model", context_tokens: 16384 },
+        { id: "test-chat-model", context_tokens: 4096, supports_images: false, supports_tools: true },
+        { id: "other-model", context_tokens: 8192, supports_images: false, supports_tools: true },
+        { id: "third-model", context_tokens: 16384, supports_images: false, supports_tools: true },
       ],
     });
   });
@@ -474,11 +556,13 @@ describe("gm assistant models endpoint", () => {
       }),
     );
     const body = (await res.json()) as {
-      models: Array<{ id: string; context_tokens: number }>;
+      models: Array<{ id: string; context_tokens: number; supports_images: boolean; supports_tools: boolean }>;
     };
     expect(body.models.find((model) => model.id === "other-model")).toEqual({
       id: "other-model",
       context_tokens: 32768,
+      supports_images: false,
+      supports_tools: true,
     });
   });
 
@@ -616,6 +700,85 @@ describe("gm assistant chat endpoint", () => {
     expect(outgoing[0].content).toContain("Ironsworn");
     expect(outgoing[0].content.toLowerCase()).toContain("draft");
     expect(outgoing.at(-1)).toMatchObject({ role: "user", content: "What next?" });
+  });
+
+  it("offers the search, get, propose and draft tools to the model on a chat turn", async () => {
+    const { fetchImpl, calls } = makeFake();
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "Who is Mira?" }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
+    const body = upstream?.body as {
+      tools: Array<{ type: string; function: { name: string } }>;
+    };
+    expect(body.tools.map((tool) => [tool.type, tool.function.name])).toEqual([
+      ["function", "search_campaign"],
+      ["function", "get_campaign_item"],
+      ["function", "list_plot_steps"],
+      ["function", "get_random_table"],
+      ["function", "roll_random_table"],
+      ["function", "search_ruleset"],
+      ["function", "get_ruleset_move"],
+      ["function", "get_ruleset_oracle"],
+      ["function", "roll_ruleset_oracle"],
+      ["function", "get_recent_posts"],
+      ["function", "propose_campaign_item"],
+      ["function", "draft_channel_post"],
+    ]);
+    const prompt = (upstream?.body as { messages: Array<{ content: string }> }).messages[0].content;
+    expect(prompt).toContain("look up");
+  });
+
+  it("offers no tools for an outline revision, and still saves the marked reply", async () => {
+    const { fetchImpl, calls } = makeFake({ chatChunks: ["<<<OUTLINE-BEGIN>>>\nAct one\n<<<OUTLINE-END>>>"] });
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "Tighten it", mode: "outline-revision" }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
+    expect(upstream?.body).not.toHaveProperty("tools");
+  });
+
+  it("runs a scripted tool call, sends its result to the next model call and streams the final reply", async () => {
+    const { fetchImpl, calls } = makeFake({
+      chatReplies: [
+        {
+          chunks: [],
+          toolCalls: [
+            {
+              id: "call-1",
+              name: "search_campaign",
+              arguments: JSON.stringify({ kind: "npc", query: "mira" }),
+            },
+          ],
+        },
+        { chunks: ["No world ", "is linked."] },
+      ],
+    });
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      chatRequest({ conversationId: CONVERSATION_ID, message: "Who is Mira?" }),
+    );
+    expect(res.status).toBe(200);
+    expect(await readSseContents(res)).toEqual(["No world ", "is linked."]);
+
+    const modelCalls = calls.filter((call) => call.url.endsWith("/chat/completions"));
+    expect(modelCalls).toHaveLength(2);
+    const second = (modelCalls[1].body as {
+      messages: Array<{ role: string; content: string; tool_call_id?: string }>;
+    }).messages;
+    // This fake's campaign has no world, so the world kinds say so.
+    expect(second.at(-1)).toMatchObject({ role: "tool", tool_call_id: "call-1" });
+    expect(second.at(-1)?.content.toLowerCase()).toContain("no world linked");
+    const saves = calls.filter(
+      (call) => call.url.includes("assistant_messages") && call.method === "POST",
+    );
+    expect(saves.at(-1)?.body).toMatchObject({ role: "assistant", content: "No world is linked." });
   });
 
   it("names the campaign's Starforged ruleset in the system prompt", async () => {
@@ -1272,6 +1435,159 @@ describe("gm assistant error logging (ticket #170)", () => {
     );
     for (const forbidden of [CONVERSATION_ID, GM_ID, token, API_KEY]) {
       expect(lines[0]).not.toContain(forbidden);
+    }
+  });
+});
+
+describe("gm assistant image messages", () => {
+  /** An image path in the GM's own folder of this conversation (#413). */
+  const imagePath = `${GM_ID}/${CONVERSATION_ID}/map.png`;
+
+  function postChat(body: unknown): Request {
+    return new Request("http://x/gm-assistant/chat", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${gmToken()}`,
+        "Content-Type": "application/json",
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  }
+
+  function userSavings(calls: RecordedCall[]): Array<Record<string, unknown>> {
+    return restCalls(calls)
+      .filter(
+        (call) =>
+          call.url.includes("assistant_messages") && call.method === "POST",
+      )
+      .map((call) => call.body as Record<string, unknown>)
+      .filter((body) => body.role === "user");
+  }
+
+  /**
+   * An env with one model marked as taking images, and the fake's settings
+   * naming it (#414): an image message only reaches a model the server
+   * marks, so these cases configure one.
+   */
+  function imageEnv(): GmAssistantEnv {
+    return baseEnv({
+      imageModels: "test-chat-model",
+      toolModels: "",
+    });
+  }
+
+  it("saves an image-only message with its images", async () => {
+    const { fetchImpl, calls } = makeFake({ visionModel: "test-chat-model" });
+    const handle = createGmAssistantHandler(imageEnv(), fetchImpl);
+    const res = await handle(
+      postChat({ conversationId: CONVERSATION_ID, message: "", imagePaths: [imagePath] }),
+    );
+    expect(res.status).toBe(200);
+    expect(await readSseContents(res)).toEqual(["Hello", " there"]);
+
+    const [saved] = userSavings(calls);
+    expect(saved).toMatchObject({
+      conversation_id: CONVERSATION_ID,
+      role: "user",
+      content: "",
+      image_paths: [imagePath],
+    });
+
+    // The model is never sent a blank user turn: the note that the GM sent
+    // images rides beside the images themselves (#414).
+    const upstream = calls.find((call) => call.url.endsWith("/chat/completions"));
+    const outgoing = (
+      upstream?.body as {
+        messages: Array<{
+          role: string;
+          content: string | Array<{ type: string; text?: string }>;
+        }>;
+      }
+    ).messages;
+    const last = outgoing.at(-1);
+    expect(last?.role).toBe("user");
+    const text = Array.isArray(last?.content)
+      ? last.content
+          .filter((part) => part.type === "text")
+          .map((part) => part.text ?? "")
+          .join("")
+      : (last?.content ?? "");
+    expect(text.trim().length).toBeGreaterThan(0);
+  });
+
+  it("keeps the images beside the text when a message has both", async () => {
+    const { fetchImpl, calls } = makeFake({ visionModel: "test-chat-model" });
+    const handle = createGmAssistantHandler(imageEnv(), fetchImpl);
+    const res = await handle(
+      postChat({
+        conversationId: CONVERSATION_ID,
+        message: "What is this map?",
+        imagePaths: [imagePath],
+      }),
+    );
+    expect(res.status).toBe(200);
+    await res.text();
+    expect(userSavings(calls)[0]).toMatchObject({
+      content: "What is this map?",
+      image_paths: [imagePath],
+    });
+  });
+
+  it("refuses an image outside the caller's own conversation folder", async () => {
+    const { fetchImpl, calls } = makeFake();
+    const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+    const res = await handle(
+      postChat({
+        conversationId: CONVERSATION_ID,
+        message: "Look at this",
+        // Another GM's folder, and another conversation's folder: neither
+        // is the caller's, so neither path may reach the message row.
+        imagePaths: [
+          `99999999-9999-4999-8999-999999999999/${CONVERSATION_ID}/map.png`,
+          `${GM_ID}/44444444-4444-4444-8444-444444444444/map.png`,
+        ],
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "INVALID_REQUEST" });
+    expect(userSavings(calls)).toEqual([]);
+  });
+
+  it("refuses a path that climbs out of the caller's own folder with dot segments", async () => {
+    // The prefix alone would match a path that escapes the folder by
+    // climbing out of it (#414): the segments must be exactly the caller,
+    // the conversation and one file name.
+    for (const imagePath of [
+      `${GM_ID}/${CONVERSATION_ID}/../../99999999-9999-4999-8999-999999999999/x/map.png`,
+      `${GM_ID}/${CONVERSATION_ID}/./map.png`,
+      `${GM_ID}/${CONVERSATION_ID}/`,
+    ]) {
+      const { fetchImpl, calls } = makeFake({ visionModel: "test-chat-model" });
+      const handle = createGmAssistantHandler(imageEnv(), fetchImpl);
+      const res = await handle(
+        postChat({ conversationId: CONVERSATION_ID, message: "hi", imagePaths: [imagePath] }),
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "INVALID_REQUEST" });
+      expect(
+        calls.filter((call) => call.url.includes("/storage/v1/object/")),
+      ).toEqual([]);
+      expect(userSavings(calls)).toEqual([]);
+    }
+  });
+
+  it("refuses a message with neither text nor images, and malformed image lists", async () => {
+    for (const body of [
+      { conversationId: CONVERSATION_ID, message: "   " },
+      { conversationId: CONVERSATION_ID, message: "", imagePaths: [] },
+      { conversationId: CONVERSATION_ID, message: "hi", imagePaths: "map.png" },
+      { conversationId: CONVERSATION_ID, message: "hi", imagePaths: [7] },
+    ]) {
+      const { fetchImpl, calls } = makeFake();
+      const handle = createGmAssistantHandler(baseEnv(), fetchImpl);
+      const res = await handle(postChat(body));
+      expect(res.status).toBe(400);
+      expect(userSavings(calls)).toEqual([]);
     }
   });
 });

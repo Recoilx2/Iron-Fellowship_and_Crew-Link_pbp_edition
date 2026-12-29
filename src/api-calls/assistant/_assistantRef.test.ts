@@ -7,13 +7,13 @@ import {
   assistantConversationPayloadToChange,
   assistantMessagePayloadToChange,
   assistantSettingsPayloadToChange,
+  assistantSettingsRowToDocument,
   conversationRowToDocument,
   constructAssistantConversationsChannelName,
   constructAssistantConversationsFilter,
   constructAssistantMessagesChannelName,
   constructAssistantMessagesFilter,
   messageRowToDocument,
-  settingsRowToDocument,
   type AssistantConversationRow,
   type AssistantMessageRow,
   type AssistantSettingsRow,
@@ -48,6 +48,8 @@ function messageRow(
     stopped_partway: false,
     proposal_state: null,
     applied_version_id: null,
+    image_paths: [],
+    model_takes_tools: null,
     created_at: "2026-11-14T12:00:00.000Z",
     updated_at: "2026-11-14T12:00:00.000Z",
     ...overrides,
@@ -69,6 +71,8 @@ function settingsRow(
       notes: ["note-1"],
       channels: [{ id: "channel-1", postCount: 10 }],
     },
+    approval_mode: "auto-apply",
+    vision_model: "vision-model",
     created_at: "2026-11-14T12:00:00.000Z",
     updated_at: "2026-11-14T12:00:00.000Z",
     ...overrides,
@@ -114,7 +118,38 @@ describe("assistant refs", () => {
       stoppedPartway: false,
       proposalState: null,
       appliedVersionId: null,
+      imagePaths: [],
+      modelTakesTools: null,
       createdAt: "2026-11-14T12:00:00.000Z",
+    });
+  });
+
+  it("carries whether the model that wrote a reply takes tools (#977)", () => {
+    const row = messageRow({
+      role: "assistant",
+      model_takes_tools: false,
+    });
+    expect(messageRowToDocument(row)).toMatchObject({
+      role: "assistant",
+      modelTakesTools: false,
+    });
+    expect(
+      messageRowToDocument(messageRow({ model_takes_tools: true }))
+    ).toMatchObject({ modelTakesTools: true });
+    expect(
+      messageRowToDocument(messageRow({ model_takes_tools: null }))
+    ).toMatchObject({ modelTakesTools: null });
+  });
+
+  it("carries the images a message holds, as stored paths (#413)", () => {
+    // A message may be images only, so its text can be empty beside them.
+    const row = messageRow({
+      content: "",
+      image_paths: ["gm-1/conversation-1/map.png"],
+    });
+    expect(messageRowToDocument(row)).toMatchObject({
+      content: "",
+      imagePaths: ["gm-1/conversation-1/map.png"],
     });
   });
 
@@ -125,8 +160,8 @@ describe("assistant refs", () => {
     expect(() => messageRowToDocument(bad)).toThrow(/role/i);
   });
 
-  it("reads a settings row with its model and context choice", () => {
-    expect(settingsRowToDocument(settingsRow())).toEqual({
+  it("reads a settings row with its model, context choice and options", () => {
+    expect(assistantSettingsRowToDocument(settingsRow())).toEqual({
       model: "test-model",
       context: {
         includeOutline: true,
@@ -136,8 +171,18 @@ describe("assistant refs", () => {
         notes: ["note-1"],
         channels: [{ id: "channel-1", postCount: 10 }],
       },
+      approvalMode: "auto-apply",
+      visionModel: "vision-model",
       updatedAt: "2026-11-14T12:00:00.000Z",
     });
+  });
+
+  it("reads a settings row with no options as explicit approval and no vision model", () => {
+    expect(
+      assistantSettingsRowToDocument(
+        settingsRow({ approval_mode: null, vision_model: null })
+      )
+    ).toMatchObject({ approvalMode: "explicit", visionModel: null });
   });
 
   it("maps deletes to removals keyed by row id", () => {

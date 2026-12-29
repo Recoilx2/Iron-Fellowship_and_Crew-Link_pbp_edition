@@ -32,11 +32,14 @@ const handleGmAssistant = createGmAssistantHandler({
   endpoint: Deno.env.get("GM_ASSISTANT_ENDPOINT") ?? "",
   apiKey: Deno.env.get("GM_ASSISTANT_API_KEY") ?? "",
   allowedModels: Deno.env.get("GM_ASSISTANT_ALLOWED_MODELS") ?? "",
+  imageModels: Deno.env.get("GM_ASSISTANT_IMAGE_MODELS") ?? "",
+  toolModels: Deno.env.get("GM_ASSISTANT_TOOL_MODELS") ?? "",
   contextTokens: Deno.env.get("GM_ASSISTANT_CONTEXT_TOKENS") ?? "",
   jwtJwks,
   supabaseUrl: Deno.env.get("SUPABASE_URL") ?? "",
   anonKey: Deno.env.get("SUPABASE_ANON_KEY") ?? "",
   siteUrl: Deno.env.get("SITE_URL") ?? "",
+  webContainerUrl: Deno.env.get("WEB_CONTAINER_URL") ?? "",
 });
 
 // The builder routes share the GM assistant's endpoint, key and allowed
