@@ -81,14 +81,16 @@ vi.mock("api-calls/assistant/outlineVersions", () => {
 vi.mock("api-calls/assistant/saveProposalState", () => ({
   saveProposalState: vi.fn(),
 }));
-vi.mock("api-calls/assistant/assistantProposals", () => ({
-  listenToCampaignProposals: vi.fn(() => () => {}),
-  proposalAlreadyApplied: (error: unknown) =>
-    error instanceof Error && /already been applied/i.test(error.message),
-  saveAssistantProposalState: vi.fn(),
-  applyAssistantProposal: vi.fn(),
-  proposalEventToDocument: () => null,
-}));
+vi.mock("api-calls/assistant/assistantProposals", async () => {
+  const { proposalAlreadyApplied } = await import("./assistantProposalMocks");
+  return {
+    listenToCampaignProposals: vi.fn(() => () => {}),
+    proposalAlreadyApplied,
+    saveAssistantProposalState: vi.fn(),
+    applyAssistantProposal: vi.fn(),
+    proposalEventToDocument: () => null,
+  };
+});
 // The upload itself is the storage API's business (its own tests and live
 // tests); here it answers with the path the drop would store, so the panel's
 // own wiring — one conversation for a whole drop (#990), and the paths the
@@ -120,6 +122,7 @@ import {
   emptyAssistantContextChoice,
   type AssistantMessageWithId,
 } from "api-calls/assistant/_assistant.type";
+import { typeMessage } from "components/shared/Conversation/__tests__/testUtils";
 
 const theme = createTheme();
 
@@ -173,21 +176,6 @@ function dropFilesOn(element: HTMLElement, files: File[]): void {
 
 function buttonByLabel(view: HTMLDivElement, label: string): HTMLElement | null {
   return view.querySelector(`[aria-label="${label}"]`) as HTMLElement | null;
-}
-
-function typeMessage(view: HTMLDivElement, text: string): void {
-  const box = view.querySelector("textarea");
-  if (!box) {
-    throw new Error("no assistant input");
-  }
-  const setter = Object.getOwnPropertyDescriptor(
-    HTMLTextAreaElement.prototype,
-    "value"
-  )?.set;
-  act(() => {
-    setter?.call(box, text);
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-  });
 }
 
 const NO_TOOLS_NOTICE =

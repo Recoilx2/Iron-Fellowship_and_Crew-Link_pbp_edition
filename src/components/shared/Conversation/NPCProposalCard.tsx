@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Chip, Stack, Typography } from "@mui/material";
+import { Box, Stack, Typography } from "@mui/material";
 import type { AssistantProposalDocument } from "api-calls/assistant/assistantProposals";
 // The proposal shape check is shared with the server function (ticket
 // #407): the card reads a saved proposal field for field through the
@@ -10,6 +10,7 @@ import {
   type AssistantNPCEditField,
   type AssistantNPCEditProposal,
 } from "../../../../supabase/functions/shared/assistantProposals";
+import { ProposalCardShell } from "./ProposalCardShell";
 import { refusedProposalName } from "./proposalRefusedName";
 
 /** The changed-field labels an NPC edit preview lists (#418). */
@@ -35,7 +36,7 @@ function NPCEditPreview({ edit }: { edit: AssistantNPCEditProposal }) {
     (field) => edit.changes[field] !== undefined
   );
   return (
-    <Box sx={{ mt: 0.5 }}>
+    <Box>
       <Typography variant={"subtitle2"}>{edit.name}</Typography>
       {fields.map((field) => {
         const current = edit.current?.[field];
@@ -70,12 +71,12 @@ function NPCEditPreview({ edit }: { edit: AssistantNPCEditProposal }) {
 
 /**
  * The preview card for one proposed new NPC (ticket #407, spec #251) or
- * one proposed edit to an existing NPC (#418), reusing the outline
- * revision pattern: a preview of what the assistant proposed, with Apply
- * and Dismiss while it is pending, and its saved state once the GM has
- * acted — applied (or applied automatically, the flag a later ticket's
- * auto-apply sets) or dismissed — so a reload shows the same card. An
- * edit previews each changed field beside its current value.
+ * one proposed edit to an existing NPC (#418), through the shared
+ * proposal card shell: a preview of what the assistant proposed, with
+ * Apply and Dismiss while it is pending, and its saved state once the
+ * GM has acted — applied (or applied automatically, the flag a later
+ * ticket's auto-apply sets) or dismissed — so a reload shows the same
+ * card. An edit previews each changed field beside its current value.
  *
  * A proposal the server marked invalid, or one whose apply was refused,
  * shows the problem and no Apply. The card itself writes nothing:
@@ -92,54 +93,21 @@ export function NPCProposalCard(props: {
   const { proposal, onApply, onDismiss, applying = false, applyProblem } = props;
   const checked = checkAssistantProposal(proposal.proposal);
   const item = "ok" in checked ? checked.proposal : null;
-  const refusedName = refusedProposalName(proposal.proposal, "name");
   const isEdit = proposal.kind === "npc-edit";
 
   return (
-    <Box
-      component={"section"}
-      sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1, mt: 1 }}
-      aria-label={"Assistant proposal"}
+    <ProposalCardShell
+      label={isEdit ? "NPC edit" : "New NPC"}
+      proposal={proposal}
+      readable={item !== null && (item.kind === "npc" || item.kind === "npc-edit")}
+      refusedName={refusedProposalName(proposal.proposal, "name")}
+      onApply={onApply}
+      onDismiss={onDismiss}
+      applying={applying}
+      applyProblem={applyProblem}
     >
-      <Stack
-        direction={"row"}
-        spacing={1}
-        alignItems={"center"}
-        sx={{ flexWrap: "wrap" }}
-      >
-        <Typography
-          variant={"caption"}
-          color={"text.secondary"}
-          sx={{ textTransform: "uppercase" }}
-        >
-          {isEdit ? "NPC edit" : "New NPC"}
-        </Typography>
-        {proposal.state === "applied" && (
-          <Chip
-            size={"small"}
-            label={proposal.appliedAutomatically ? "Applied automatically" : "Applied"}
-          />
-        )}
-        {proposal.state === "dismissed" && (
-          <Chip size={"small"} label={"Dismissed"} />
-        )}
-        {proposal.state === "sent" && <Chip size={"small"} label={"Sent"} />}
-      </Stack>
-      {proposal.state === "invalid" || proposal.state === "failed" ? (
-        <>
-          {refusedName && (
-            <Typography variant={"subtitle2"} sx={{ mt: 0.5 }}>
-              {refusedName}
-            </Typography>
-          )}
-          <Alert severity={"error"} sx={{ mt: 1 }}>
-            {proposal.problem?.trim()
-              ? proposal.problem
-              : "The assistant's check refused this proposal."}
-          </Alert>
-        </>
-      ) : item && item.kind === "npc" ? (
-        <Box sx={{ mt: 0.5 }}>
+      {item?.kind === "npc" && (
+        <Box>
           <Typography variant={"subtitle2"}>{item.name}</Typography>
           <Typography variant={"caption"} color={"text.secondary"}>
             Voice
@@ -148,45 +116,8 @@ export function NPCProposalCard(props: {
             {item.voice}
           </Typography>
         </Box>
-      ) : item && item.kind === "npc-edit" ? (
-        <NPCEditPreview edit={item} />
-      ) : (
-        <Alert severity={"error"} sx={{ mt: 1 }}>
-          {"problem" in checked
-            ? checked.problem
-            : "This proposal cannot be read."}
-        </Alert>
       )}
-      {proposal.state === "pending" && applyProblem?.trim() && (
-        <Alert severity={"error"} sx={{ mt: 1 }}>
-          {applyProblem}
-        </Alert>
-      )}
-      {proposal.state === "pending" && (onApply || onDismiss) && (
-        <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
-          {onApply && item && (
-            <Button
-              size={"small"}
-              variant={"contained"}
-              disabled={applying}
-              onClick={onApply}
-              aria-label={"Apply proposal"}
-            >
-              Apply
-            </Button>
-          )}
-          {onDismiss && (
-            <Button
-              size={"small"}
-              disabled={applying}
-              onClick={onDismiss}
-              aria-label={"Dismiss proposal"}
-            >
-              Dismiss
-            </Button>
-          )}
-        </Stack>
-      )}
-    </Box>
+      {item?.kind === "npc-edit" && <NPCEditPreview edit={item} />}
+    </ProposalCardShell>
   );
 }

@@ -439,9 +439,6 @@ async function claimProposalForApply(
  * original refusal to report rather than masking it.
  */
 async function releaseProposalClaim(proposalId: string): Promise<void> {
-  // A claim left applied with no item behind it would read as applied
-  // and lose its retry, so a transient failure gets further attempts
-  // before giving up — the original refusal still reports either way.
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       await updateProposalStateRow({

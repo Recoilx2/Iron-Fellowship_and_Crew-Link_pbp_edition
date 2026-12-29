@@ -60,6 +60,17 @@ function setUpClient(): StubState {
       return channel;
     },
   };
+  // Messages carry their proposals embedded, the way the read fetches
+  // them; every other table resolves to its own rows.
+  const messagesWithProposals = (table: string) =>
+    table === "assistant_messages"
+      ? state.messageRows.map((message) => ({
+          ...message,
+          assistant_proposals: state.proposalRows.filter(
+            (proposal) => proposal.message_id === message.id
+          ),
+        }))
+      : state.messageRows;
   const query = (table: string) => ({
     select: () => ({
       in: (column: string, values: string[]) => {
@@ -67,15 +78,7 @@ function setUpClient(): StubState {
         return {
           order: () =>
             Promise.resolve({
-              data:
-                table === "assistant_messages"
-                  ? state.messageRows.map((message) => ({
-                      ...message,
-                      assistant_proposals: state.proposalRows.filter(
-                        (proposal) => proposal.message_id === message.id
-                      ),
-                    }))
-                  : state.messageRows,
+              data: messagesWithProposals(table),
               error: null,
             }),
         };
@@ -102,15 +105,7 @@ function setUpClient(): StubState {
             return {
               order: () =>
                 Promise.resolve({
-                  data:
-                    table === "assistant_messages"
-                      ? state.messageRows.map((message) => ({
-                          ...message,
-                          assistant_proposals: state.proposalRows.filter(
-                            (proposal) => proposal.message_id === message.id
-                          ),
-                        }))
-                      : state.messageRows,
+                  data: messagesWithProposals(table),
                   error: null,
                 }),
             };
