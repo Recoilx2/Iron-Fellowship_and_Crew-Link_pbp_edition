@@ -344,6 +344,65 @@ describe("shared ConversationThread", () => {
     expect(box?.value).toBe("Second draft");
   });
 
+  function renderBareThread(emptyHistoryText?: string) {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <ConversationThread
+            conversations={[]}
+            selectedId={null}
+            onSelectConversation={() => {}}
+            onNewConversation={() => {}}
+            onDeleteConversation={() => {}}
+            messages={[]}
+            input={""}
+            onInputChange={() => {}}
+            streamingText={null}
+            failure={null}
+            onDismissFailure={() => {}}
+            onSend={() => {}}
+            onStop={() => {}}
+            {...(emptyHistoryText !== undefined ? { emptyHistoryText } : {})}
+          />
+        </ThemeProvider>
+      );
+    });
+    return container as HTMLDivElement;
+  }
+
+  it("says there are no earlier conversations in the history menu when emptyHistoryText is passed and none exist (#773)", async () => {
+    const view = renderBareThread("No earlier conversations yet");
+    act(() => {
+      buttonByLabel(view, "Conversations").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    const entry = Array.from(
+      view.querySelectorAll('[role="menuitem"]')
+    ).find(
+      (candidate) => candidate.textContent?.trim() === "No earlier conversations yet"
+    );
+    expect(entry).toBeTruthy();
+  });
+
+  it("renders the history menu as today with no empty text when no emptyHistoryText is passed (#773)", async () => {
+    const view = renderBareThread();
+    act(() => {
+      buttonByLabel(view, "Conversations").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(view.querySelectorAll('[role="menuitem"]')).toHaveLength(0);
+    expect(view.textContent).not.toContain("No earlier conversations yet");
+  });
+
   it("disables the message box and Send when composerDisabled is set (#732)", () => {
     const view = render(
       async () => ({ text: "unused", aborted: false }),

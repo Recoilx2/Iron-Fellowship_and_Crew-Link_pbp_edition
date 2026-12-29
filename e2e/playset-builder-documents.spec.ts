@@ -140,7 +140,7 @@ test.describe("document and image upload to the builder for a playset", () => {
 
     // The image can be ticked like a document.
     const tick = page.getByRole("checkbox", {
-      name: `Use ${IMAGE_NAME} in conversation`,
+      name: `Use in this conversation: ${IMAGE_NAME}`,
     });
     await tick.check();
     await expect(tick).toBeChecked();

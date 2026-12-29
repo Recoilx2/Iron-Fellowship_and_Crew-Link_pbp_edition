@@ -826,6 +826,7 @@ export function BuilderConversationArea(props: {
               : "Ask the builder about this ruleset to get started."
           }
           renderMessageExtra={renderMessageExtra}
+          emptyHistoryText={"No earlier conversations yet"}
         />
       </Box>
     </Box>
