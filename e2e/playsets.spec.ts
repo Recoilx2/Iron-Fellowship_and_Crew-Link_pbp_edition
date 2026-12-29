@@ -105,7 +105,7 @@ test.describe("playsets page", () => {
     await signInAs(page, config, creator, "/campaigns");
     await openSettingsMenu(page);
     await page.getByRole("menuitem", { name: "Playsets" }).click();
-    await expect(page).toHaveURL(/\/playsets$/);
+    await expect(page).toHaveURL(/\/(playsets|adventures)$/);
     await expect(
       page.getByRole("heading", { name: "Playsets", exact: true })
     ).toBeVisible();

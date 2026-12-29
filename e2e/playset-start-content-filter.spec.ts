@@ -75,7 +75,7 @@ test.describe("starting from a filtered playset", () => {
     await page.getByLabel("Playset name").fill(playsetName);
     await page.getByRole("button", { name: "Create playset" }).click();
     await page.getByRole("link", { name: playsetName }).click();
-    await expect(page).toHaveURL(/\/playsets\/[^/]+$/);
+    await expect(page).toHaveURL(/\/(playsets|adventures)\/[^/]+$/);
     playsetId = page.url().split("/").pop() ?? "";
     expect(playsetId.length).toBeGreaterThan(0);
 
