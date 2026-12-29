@@ -162,7 +162,12 @@ test.describe("a ruleset's creator retires a held asset and restores it", () => 
     await expect(
       page.getByRole("option", { name: HAWK_NAME, exact: true }),
     ).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    // Escape only closes the search dropdown, and exact "Close" also
+    // matches the dropdown's toggle; the title's "Close Dialog" is
+    // the picker's own close (campaign-content-filter.spec.ts).
+    await picker
+      .getByRole("button", { name: "Close Dialog", exact: true })
+      .click();
     await expect(picker).toBeHidden();
 
     // Restore through the module brings Hawk back to the pickers.
@@ -181,10 +186,15 @@ test.describe("a ruleset's creator retires a held asset and restores it", () => 
       page.getByRole("button", { name: `Remove ${HAWK_NAME}` }),
     ).toBeVisible();
 
-    // And the picker offers Hawk again.
+    // And the picker offers Hawk again. Waiting for Hawk's own card
+    // proves the fresh load has built the restored ruleset's assets
+    // before the picker opens.
     await signInAs(page, config, gm, `/characters/${characterId}`);
     await expect(
       page.getByRole("heading", { name: holderName }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: HAWK_NAME, exact: true }),
     ).toBeVisible();
     await page
       .getByRole("button", { name: "Add Asset", exact: true })
