@@ -81,7 +81,7 @@ test.describe("gm journey", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await dialog.getByLabel("Campaign Name", { exact: true }).fill(campaignName);
-    await dialog.getByRole("button", { name: "Guided" }).click();
+    await dialog.getByRole("button", { name: "With a GM" }).click();
     const create = dialog.getByRole("button", { name: "Create", exact: true });
     await expect(create).toBeEnabled();
     await create.click();

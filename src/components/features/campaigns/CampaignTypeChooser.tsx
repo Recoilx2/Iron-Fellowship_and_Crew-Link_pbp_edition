@@ -18,23 +18,23 @@ const campaignTypeConfigs: Record<
   CampaignType,
   { Icon: typeof SoloIcon; title: string; description: string }
 > = {
-  [CampaignType.Solo]: {
-    Icon: SoloIcon,
-    title: "Solo",
+  [CampaignType.Guided]: {
+    Icon: GuidedIcon,
+    title: "With a GM",
     description:
-      "A single player plays one character. Text and content only useful in multiplayer campaigns is hidden.",
+      "A GM takes the role of storyteller and leads characters through the campaign. The GM has access to notes and information that players do not.",
   },
   [CampaignType.Coop]: {
     Icon: CoopIcon,
     title: "Co-op",
     description:
-      "A co-op campaign has multiple players, each playing a character, no guide required. Text and content only useful in guided campaigns is hidden.",
+      "A co-op campaign has multiple players, each playing a character, with no GM required. Text and content only useful in campaigns with a GM is hidden.",
   },
-  [CampaignType.Guided]: {
-    Icon: GuidedIcon,
-    title: "Guided",
+  [CampaignType.Solo]: {
+    Icon: SoloIcon,
+    title: "Solo",
     description:
-      "A guide takes the role of storyteller and leads characters through the campaign. The guide has access to notes and information that players do not.",
+      "A single player plays one character. Text and content only useful in multiplayer campaigns is hidden.",
   },
 };
 
@@ -53,7 +53,7 @@ export function CampaignTypeChooser(props: CampaignTypeChooserProps) {
       <Grid item xs={12}>
         <Alert severity={"info"} sx={{ mb: 1 }}>
           <AlertTitle>Campaign Types</AlertTitle>
-          Campaign types tailor the experience for players and guides in
+          Campaign types tailor the experience for players and GMs in
           campaigns. Solo players do not need to create a campaign, but can if
           the structure is helpful!
         </Alert>
