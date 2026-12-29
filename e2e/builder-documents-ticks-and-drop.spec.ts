@@ -89,7 +89,9 @@ test.describe("builder document ticks and dropped documents", () => {
   let config: StackConfig;
   let creator: E2EPerson;
   let playsetId = "";
-  const playsetName = `E2E Builder Ticks And Drop ${Date.now()}`;
+  // Short on purpose: the header's "Adventure: <name>" line must fit
+  // one line at phone width or Send slips below the fold there.
+  const playsetName = `E2E Ticks ${Date.now()}`;
 
   test.beforeAll(async () => {
     config = stackConfig();
@@ -181,8 +183,12 @@ test.describe("builder document ticks and dropped documents", () => {
     });
     await expect(documents.getByText(DOCUMENT_NAME)).toBeVisible();
 
-    // The tick's visible label sits beside it in the document's row.
-    const label = documents.getByText("Use in this conversation", {
+    // The tick's visible label sits beside it in the document's row
+    // (scoped to that row: the seeded PDF's row carries the same words).
+    const documentRow = documents
+      .locator("li")
+      .filter({ hasText: DOCUMENT_NAME });
+    const label = documentRow.getByText("Use in this conversation", {
       exact: true,
     });
     await expect(label).toBeVisible();
