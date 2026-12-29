@@ -1,8 +1,6 @@
 import { test, expect } from "./test";
 import {
-  adminClient,
   createPerson,
-  deleteCampaignAsAdmin,
   deletePerson,
   signInAs,
   stackConfig,
@@ -10,6 +8,12 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { layoutCheck } from "./layoutCheck";
+import {
+  deleteE2eCampaignAndWorld,
+  deleteE2ePlayset,
+  insertE2ePlayset,
+  insertE2ePlaysetNpc,
+} from "./playsetTestData";
 
 /**
  * The New campaign steps learn adventures' suggested rulesets
@@ -34,77 +38,30 @@ test.describe("new campaign steps follow an adventure's suggested ruleset", () =
   const starforgedAdventureNpcName = `Coast Watcher ${Date.now()}`;
   const createdCampaignIds: string[] = [];
 
-  async function insertSuggestedAdventure(
-    name: string,
-    description: string,
-    suggestedRulesetId: string
-  ): Promise<string> {
-    const { data, error } = await adminClient(config)
-      .from("playsets")
-      .insert({
-        name,
-        creator: gm.userId,
-        description,
-        suggested_ruleset_id: suggestedRulesetId,
-      })
-      .select("id")
-      .single();
-    if (error || !data) {
-      throw new Error(
-        `e2e: could not insert the adventure ${name}: ${error?.message}`
-      );
-    }
-    return data.id;
-  }
-
   test.beforeAll(async () => {
     config = stackConfig();
     gm = await createPerson(config, "e2e-new-campaign-adventure-ruleset");
-    starforgedAdventureId = await insertSuggestedAdventure(
-      starforgedAdventureName,
-      "A coast that drowns twice a day.",
-      "starforged"
-    );
+    starforgedAdventureId = await insertE2ePlayset(config, gm.userId, {
+      name: starforgedAdventureName,
+      description: "A coast that drowns twice a day.",
+      suggestedRulesetId: "starforged",
+    });
 
     // One of the adventure's people: starting a campaign from this
     // adventure must land this NPC in the new campaign's world.
-    const { error: npcError } = await gm.client.from("playset_npcs").insert({
-      playset_id: starforgedAdventureId,
-      name: starforgedAdventureNpcName,
-      voice: "Speaks in tide-table numbers.",
-      shared_with_players: true,
-    });
-    if (npcError) {
-      throw new Error(
-        `e2e: could not insert the adventure's person: ${npcError.message}`
-      );
-    }
+    await insertE2ePlaysetNpc(
+      gm,
+      starforgedAdventureId,
+      starforgedAdventureNpcName
+    );
   });
 
   test.afterAll(async () => {
     for (const campaignId of createdCampaignIds) {
-      const { data } = await adminClient(config)
-        .from("campaigns")
-        .select("world_id")
-        .eq("id", campaignId)
-        .maybeSingle();
-      await deleteCampaignAsAdmin(config, campaignId).catch(() => {});
-      if (data?.world_id) {
-        await adminClient(config)
-          .from("worlds")
-          .delete()
-          .eq("id", data.world_id);
-      }
+      await deleteE2eCampaignAndWorld(config, campaignId);
     }
     if (starforgedAdventureId) {
-      await adminClient(config)
-        .from("playset_npcs")
-        .delete()
-        .eq("playset_id", starforgedAdventureId);
-      await adminClient(config)
-        .from("playsets")
-        .delete()
-        .eq("id", starforgedAdventureId);
+      await deleteE2ePlayset(config, starforgedAdventureId);
     }
     if (gm) {
       await deletePerson(config, gm.userId).catch(() => {});
@@ -129,6 +86,9 @@ test.describe("new campaign steps follow an adventure's suggested ruleset", () =
         level: 1,
       })
     ).toBeVisible();
+    await expect(page).toHaveTitle(
+      new RegExp(`^New campaign from ${starforgedAdventureName} \\|`)
+    );
 
     await page.getByLabel("Campaign name").fill(campaignName);
     await page.getByRole("button", { name: "Next: Rules" }).click();

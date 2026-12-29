@@ -1,8 +1,6 @@
 import { test, expect } from "./test";
 import {
-  adminClient,
   createPerson,
-  deleteCampaignAsAdmin,
   deletePerson,
   signInAs,
   stackConfig,
@@ -10,6 +8,12 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { layoutCheck } from "./layoutCheck";
+import {
+  deleteE2eCampaignAndWorld,
+  deleteE2ePlayset,
+  insertE2ePlayset,
+  insertE2ePlaysetNpc,
+} from "./playsetTestData";
 
 /**
  * New campaign's four steps at /campaigns/new (spec #707, tickets
@@ -43,56 +47,22 @@ test.describe("new campaign steps 1 to 3", () => {
   test.beforeAll(async () => {
     config = stackConfig();
     gm = await createPerson(config, "e2e-new-campaign");
-    const { data, error } = await adminClient(config)
-      .from("playsets")
-      .insert({
-        name: adventureName,
-        creator: gm.userId,
-        description: adventureDescription,
-      })
-      .select("id")
-      .single();
-    if (error || !data) {
-      throw new Error(`e2e: could not insert the adventure: ${error?.message}`);
-    }
-    adventureId = data.id;
+    adventureId = await insertE2ePlayset(config, gm.userId, {
+      name: adventureName,
+      description: adventureDescription,
+    });
 
     // One of the adventure's people: starting a campaign from this
     // adventure must land this NPC in the new campaign's world.
-    const { error: npcError } = await gm.client.from("playset_npcs").insert({
-      playset_id: adventureId,
-      name: adventureNpcName,
-      voice: "Speaks in tide-table numbers.",
-      shared_with_players: true,
-    });
-    if (npcError) {
-      throw new Error(
-        `e2e: could not insert the adventure's person: ${npcError.message}`
-      );
-    }
+    await insertE2ePlaysetNpc(gm, adventureId, adventureNpcName);
   });
 
   test.afterAll(async () => {
     for (const campaignId of createdCampaignIds) {
-      const { data } = await adminClient(config)
-        .from("campaigns")
-        .select("world_id")
-        .eq("id", campaignId)
-        .maybeSingle();
-      await deleteCampaignAsAdmin(config, campaignId).catch(() => {});
-      if (data?.world_id) {
-        await adminClient(config)
-          .from("worlds")
-          .delete()
-          .eq("id", data.world_id);
-      }
+      await deleteE2eCampaignAndWorld(config, campaignId);
     }
     if (adventureId) {
-      await adminClient(config)
-        .from("playset_npcs")
-        .delete()
-        .eq("playset_id", adventureId);
-      await adminClient(config).from("playsets").delete().eq("id", adventureId);
+      await deleteE2ePlayset(config, adventureId);
     }
     if (gm) {
       await deletePerson(config, gm.userId).catch(() => {});

@@ -131,16 +131,17 @@ function ChoiceCard(props: {
           <Typography variant={"subtitle1"} component={"span"} display={"block"}>
             {title}
           </Typography>
-          {description && (
-            <Typography variant={"body2"} color={"text.secondary"}>
-              {description}
-            </Typography>
-          )}
-          {suggestion && (
-            <Typography variant={"body2"} color={"text.secondary"}>
-              {suggestion}
-            </Typography>
-          )}
+          {[description, suggestion]
+            .filter((line) => !!line)
+            .map((line) => (
+              <Typography
+                key={line}
+                variant={"body2"}
+                color={"text.secondary"}
+              >
+                {line}
+              </Typography>
+            ))}
         </Box>
       }
     />
@@ -279,24 +280,17 @@ export function NewCampaignPage() {
     }
   };
 
-  const rulesetNameFor = (id: string) =>
-    rulesets?.find((entry) => entry.id === id)?.name ?? id;
-
   // Adventures suggesting the chosen ruleset come first in step 3,
   // each group keeping the list's own order (#763).
-  const orderedAdventures = [...(adventures ?? [])].sort((a, b) => {
-    const aMatches =
-      a.suggested_ruleset_id !== null &&
-      a.suggested_ruleset_id === rulesetId
-        ? 0
-        : 1;
-    const bMatches =
-      b.suggested_ruleset_id !== null &&
-      b.suggested_ruleset_id === rulesetId
-        ? 0
-        : 1;
-    return aMatches - bMatches;
-  });
+  const suggestsChosenRuleset = (
+    adventure: NonNullable<typeof adventures>[number]
+  ) =>
+    adventure.suggested_ruleset_id !== null &&
+    adventure.suggested_ruleset_id === rulesetId;
+  const orderedAdventures = [...(adventures ?? [])].sort(
+    (a, b) =>
+      Number(!suggestsChosenRuleset(a)) - Number(!suggestsChosenRuleset(b))
+  );
 
   // Step 4's creation (#731). The created campaign's id rides in the
   // address from the moment it exists, so the button becomes Open
@@ -652,7 +646,7 @@ export function NewCampaignPage() {
                         ? rulesets?.find((entry) => entry.id === suggestedId)
                         : undefined;
                       const suggestedName = suggestedId
-                        ? rulesetNameFor(suggestedId)
+                        ? (suggestedEntry?.name ?? suggestedId)
                         : null;
                       const showMismatchNote =
                         adventure.id === adventureId &&

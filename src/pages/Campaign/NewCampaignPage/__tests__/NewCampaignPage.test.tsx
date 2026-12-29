@@ -363,6 +363,21 @@ describe("NewCampaignPage", () => {
     );
   });
 
+  it("lands on step 3 with the plain note when the address adventure cannot be read", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockRejectedValue(new Error("adventures request failed: boom"));
+
+    const view = await renderPage("/campaigns/new?adventure=adventure-1");
+
+    expect(view.textContent).toContain("Step 3 of 4");
+    expect(checkedRadioValue()).toBe("");
+    expect(view.textContent).toContain("Error loading adventures.");
+    expect(view.textContent).toContain(
+      "That adventure isn't available. Pick one below or play without one."
+    );
+    expect(view.textContent).not.toContain("boom");
+  });
+
   it("names the address adventure, starts the rules on its suggestion, and shows it chosen in step 3", async () => {
     listRulesets.mockResolvedValue(catalogueEntries());
     listPlaysets.mockResolvedValue([
