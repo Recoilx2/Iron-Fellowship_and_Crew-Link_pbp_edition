@@ -63,10 +63,15 @@ const initialMessages: ConversationThreadMessage[] = [
  * test hands it: the finished reply lands in the message list the way
  * a messages listener would deliver it.
  */
-function Harness(props: { streamReply: ConversationStreamReply }) {
+function Harness(props: {
+  streamReply: ConversationStreamReply;
+  composerDisabled?: boolean;
+  keepInputOnFailure?: boolean;
+}) {
   const [messages, setMessages] = useState(initialMessages);
   const stream = useConversationStream({
     conversationId: "ruleset-conversation-1",
+    keepInputOnFailure: props.keepInputOnFailure,
     messages,
     streamReply: async (args) => {
       const result = (await props.streamReply(args)) as
@@ -108,6 +113,7 @@ function Harness(props: { streamReply: ConversationStreamReply }) {
       onDismissFailure={stream.clearFailure}
       onSend={() => void stream.send()}
       onStop={stream.stop}
+      composerDisabled={props.composerDisabled}
       inputPlaceholder={"Ask about the ruleset…"}
       caption={"Requests go to builder.example via this server."}
     />
@@ -130,14 +136,17 @@ describe("shared ConversationThread", () => {
     vi.clearAllMocks();
   });
 
-  function render(streamReply: ConversationStreamReply) {
+  function render(
+    streamReply: ConversationStreamReply,
+    options: { composerDisabled?: boolean; keepInputOnFailure?: boolean } = {}
+  ) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <Harness streamReply={streamReply} />
+          <Harness streamReply={streamReply} {...options} />
         </ThemeProvider>
       );
     });
@@ -229,6 +238,123 @@ describe("shared ConversationThread", () => {
     expect(view.textContent).toContain("The request failed.");
     expect(view.textContent).toContain("ZZ9Q12");
     expect(view.textContent).not.toContain("ECONNREFUSED");
+  });
+
+  it("leaves the composer enabled and clears the box on a failed send by default (#732)", async () => {
+    const view = render(async () => {
+      throw new ConversationRequestError(
+        "UPSTREAM_ERROR",
+        "connect ECONNREFUSED secret-host",
+        { status: 502, ref: "ZZ9Q12" }
+      );
+    });
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.disabled).toBe(false);
+
+    typeMessage(view, "Hello?");
+    expect(
+      (buttonByLabel(view, "Send message") as HTMLButtonElement).disabled
+    ).toBe(false);
+    act(() => {
+      buttonByLabel(view, "Send message").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(box?.value).toBe("");
+    expect(view.textContent).toContain("The request failed.");
+  });
+
+  it("keeps the typed text on a failed send when keepInputOnFailure is set (#732)", async () => {
+    const view = render(
+      async () => {
+        throw new ConversationRequestError(
+          "UPSTREAM_ERROR",
+          "connect ECONNREFUSED secret-host",
+          { status: 502, ref: "ZZ9Q12" }
+        );
+      },
+      { keepInputOnFailure: true }
+    );
+
+    typeMessage(view, "Hello?");
+    act(() => {
+      buttonByLabel(view, "Send message").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.value).toBe("Hello?");
+    expect(view.textContent).toContain("The request failed.");
+    expect(view.textContent).toContain("(ref: ZZ9Q12)");
+  });
+
+  it("clears the kept text after a successful send when keepInputOnFailure is set (#732)", async () => {
+    const view = render(
+      async ({ onChunk }) => {
+        onChunk("Done.");
+        return { text: "Done.", aborted: false };
+      },
+      { keepInputOnFailure: true }
+    );
+
+    typeMessage(view, "Hello?");
+    act(() => {
+      buttonByLabel(view, "Send message").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.value).toBe("");
+    expect(view.textContent).toContain("Done.");
+  });
+
+  it("keeps text typed during streaming after a kept send succeeds (#732)", async () => {
+    let finish: ((value: { text: string; aborted: boolean }) => void) | null =
+      null;
+    const view = render(
+      () =>
+        new Promise<{ text: string; aborted: boolean }>((resolve) => {
+          finish = resolve;
+        }),
+      { keepInputOnFailure: true }
+    );
+
+    typeMessage(view, "First draft");
+    act(() => {
+      buttonByLabel(view, "Send message").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+    // While the reply streams, the creator starts a new message.
+    typeMessage(view, "Second draft");
+    act(() => {
+      finish?.({ text: "Reply.", aborted: false });
+    });
+    await flush();
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.value).toBe("Second draft");
+  });
+
+  it("disables the message box and Send when composerDisabled is set (#732)", () => {
+    const view = render(
+      async () => ({ text: "unused", aborted: false }),
+      { composerDisabled: true }
+    );
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.disabled).toBe(true);
+    expect(
+      (buttonByLabel(view, "Send message") as HTMLButtonElement).disabled
+    ).toBe(true);
   });
 });
 
