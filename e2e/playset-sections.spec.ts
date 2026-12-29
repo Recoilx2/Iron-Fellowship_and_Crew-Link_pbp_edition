@@ -114,19 +114,24 @@ test.describe("the adventure page's sections", () => {
       name: "Adventure sections",
     });
     await expect(sectionList).toBeVisible();
-    const entryTexts = await sectionList
-      .getByRole("button")
-      .evaluateAll((buttons) =>
-        buttons.map((b) => b.textContent?.trim().replace(/\s+/g, " "))
-      );
-    expect(entryTexts).toEqual([
-      "Story 2",
-      "NPCs 2",
-      "Locations 0",
-      "Lore 0",
-      "Random tables 0",
-      "Rules and filters",
-    ]);
+    // Counts arrive as each section's list loads; poll until every
+    // entry carries its count.
+    await expect
+      .poll(async () =>
+        sectionList
+          .getByRole("button")
+          .evaluateAll((buttons) =>
+            buttons.map((b) => b.textContent?.trim().replace(/\s+/g, " "))
+          )
+      )
+      .toEqual([
+        "Story 2",
+        "NPCs 2",
+        "Locations 0",
+        "Lore 0",
+        "Random tables 0",
+        "Rules and filters",
+      ]);
 
     const npcsHeading = page.getByRole("heading", {
       name: "NPCs",
@@ -202,10 +207,13 @@ test.describe("the adventure page's sections", () => {
     await expect(
       page.getByRole("textbox", { name: "Introduction" })
     ).toBeVisible();
-    // The editor's visible label is gone: no span carries the word
-    // "Introduction" on its own (the heading is an h2, not a span).
+    // The editor's visible label is gone: no visible span carries
+    // the word "Introduction" on its own (the heading is an h2, not
+    // a span; the hidden label keeps its layout box, invisible).
     await expect(
-      page.locator("span", { hasText: /^Introduction$/ })
+      page.locator("span", { hasText: /^Introduction$/ }).filter({
+        visible: true,
+      })
     ).toHaveCount(0);
 
     const moveButtons = page.getByRole("button", {
@@ -244,19 +252,22 @@ test.describe("the adventure page's sections", () => {
       name: "Adventure section hub",
     });
     await expect(hub).toBeVisible();
-    const tileTexts = await hub
-      .getByRole("button")
-      .evaluateAll((buttons) =>
-        buttons.map((b) => b.textContent?.trim().replace(/\s+/g, " "))
-      );
-    expect(tileTexts).toEqual([
-      "Story 2",
-      "NPCs 2",
-      "Locations 0",
-      "Lore 0",
-      "Random tables 0",
-      "Rules and filters",
-    ]);
+    await expect
+      .poll(async () =>
+        hub
+          .getByRole("button")
+          .evaluateAll((buttons) =>
+            buttons.map((b) => b.textContent?.trim().replace(/\s+/g, " "))
+          )
+      )
+      .toEqual([
+        "Story 2",
+        "NPCs 2",
+        "Locations 0",
+        "Lore 0",
+        "Random tables 0",
+        "Rules and filters",
+      ]);
 
     const startCampaign = page.getByRole("button", {
       name: "Start campaign",

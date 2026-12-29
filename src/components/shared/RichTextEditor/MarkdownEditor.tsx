@@ -42,13 +42,17 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     <Editor
       toolbar={
         <>
-          {!props.hideLabel && (
           <Box
             display={"flex"}
             position={"relative"}
+            aria-hidden={props.hideLabel || undefined}
             sx={(theme) => ({
               top: theme.spacing(-1.5),
               left: theme.spacing(1),
+              // A hidden label keeps its layout box (invisible), so
+              // the toolbar below it stays where it always sat
+              // instead of sliding up over the heading above (#760).
+              visibility: props.hideLabel ? "hidden" : undefined,
             })}
           >
             <Typography
@@ -63,7 +67,6 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
               {label}
             </Typography>
           </Box>
-          )}
           <MarkdownEditorToolbar editor={editor} />
         </>
       }
