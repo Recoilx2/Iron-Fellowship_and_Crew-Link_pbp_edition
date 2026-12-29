@@ -187,7 +187,7 @@ test.describe("images reach the builder's model when it can see them", () => {
     });
     await expect(page.getByText(IMAGE_NAME)).toBeVisible();
     await page
-      .getByRole("checkbox", { name: `Use ${IMAGE_NAME} in conversation` })
+      .getByRole("checkbox", { name: `Use in this conversation: ${IMAGE_NAME}` })
       .check();
 
     // The picker marks the image-capable model and starts on the
