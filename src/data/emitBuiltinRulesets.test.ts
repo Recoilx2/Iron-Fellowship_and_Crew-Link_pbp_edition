@@ -21,9 +21,12 @@ interface EmittedFile {
 }
 
 /** Drives the plugin's generateBundle hook with a capturing emitFile. */
-async function collectEmitted(): Promise<EmittedFile[]> {
+async function collectEmitted(
+  makePlugin: () => ReturnType<typeof emitBuiltinRulesetsPlugin> = () =>
+    emitBuiltinRulesetsPlugin(),
+): Promise<EmittedFile[]> {
   const emitted: EmittedFile[] = [];
-  const plugin = emitBuiltinRulesetsPlugin();
+  const plugin = makePlugin();
   const hook = plugin.generateBundle as (
     this: { emitFile: (file: EmittedFile) => void },
   ) => Promise<void>;
@@ -85,16 +88,7 @@ describe("emitBuiltinRulesetsPlugin", () => {
     const pluginFactory = emitBuiltinRulesetsPlugin as unknown as (
       writer?: unknown
     ) => ReturnType<typeof emitBuiltinRulesetsPlugin>;
-    const plugin = pluginFactory(writer);
-    const hook = plugin.generateBundle as (
-      this: { emitFile: (file: EmittedFile) => void },
-    ) => Promise<void>;
-    const emitted: EmittedFile[] = [];
-    await hook.call({
-      emitFile: (file) => {
-        emitted.push(file);
-      },
-    });
+    const emitted = await collectEmitted(() => pluginFactory(writer));
 
     expect(writer.writeFile).not.toHaveBeenCalled();
     expect(emitted.map((file) => file.fileName).sort()).toEqual([
