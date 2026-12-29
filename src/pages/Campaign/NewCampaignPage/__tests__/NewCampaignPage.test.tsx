@@ -287,6 +287,30 @@ describe("NewCampaignPage", () => {
     expect(stepLinks.some((href) => href?.includes("step=3"))).toBe(true);
   });
 
+  it("falls back to Ironsworn when the address ruleset is no longer in the catalogue", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([adventureRow()]);
+
+    await renderPage(
+      "/campaigns/new?step=2&name=Debts%20of%20Skarn&ruleset=gone-1"
+    );
+
+    expect(checkedRadioValue()).toBe("classic");
+  });
+
+  it("falls back to no adventure when the address adventure is no longer listed", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([adventureRow()]);
+
+    const view = await renderPage(
+      "/campaigns/new?step=3&name=Debts%20of%20Skarn&ruleset=starforged&adventure=gone-1"
+    );
+
+    expect(checkedRadioValue()).toBe("");
+    await clickButton("Next: Invite");
+    expect(view.textContent).toContain("No adventure");
+  });
+
   it("keeps the choices on a reload through the address", async () => {
     listRulesets.mockResolvedValue(catalogueEntries());
     listPlaysets.mockResolvedValue([adventureRow()]);

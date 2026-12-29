@@ -11,7 +11,6 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
-import { useEffect, useState } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
 import { CampaignType } from "api-calls/campaign/_campaign.type";
 import { listPlaysets } from "api-calls/playsets/listPlaysets";
@@ -118,13 +117,32 @@ export function NewCampaignPage() {
   const uid = useStore((store) => store.auth.uid);
 
   const step = readStep(searchParams.get("step"));
-  const [name, setName] = useState(() => searchParams.get("name") ?? "");
-  const [type, setType] = useState<CampaignType>(() =>
-    readType(searchParams.get("type"))
-  );
-  const [adventureId, setAdventureId] = useState(
-    () => searchParams.get("adventure") ?? ""
-  );
+
+  // The address is the one source of truth for the choices: choice
+  // edits replace the current entry and step changes push a new one,
+  // so the browser's Back always shows the choices its own address
+  // carries, and a reload keeps them. There is no local copy to
+  // diverge from the address after a Back.
+  const updateParams = (patch: Record<string, string | null>) =>
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const [key, value] of Object.entries(patch)) {
+          if (value) {
+            next.set(key, value);
+          } else {
+            next.delete(key);
+          }
+        }
+        return next;
+      },
+      { replace: true }
+    );
+
+  const name = searchParams.get("name") ?? "";
+  const setName = (value: string) => updateParams({ name: value || null });
+  const type = readType(searchParams.get("type"));
+  const setType = (value: CampaignType) => updateParams({ type: value });
 
   const {
     entries: rulesets,
@@ -132,48 +150,38 @@ export function NewCampaignPage() {
     loadFailureRef,
     pickedId: cataloguePickedId,
   } = useRulesetCatalogue({ hasRowOnly: true });
-  const [rulesetId, setRulesetId] = useState(
-    () => searchParams.get("ruleset") ?? "classic"
-  );
 
-  // The catalogue read starts the pick on Ironsworn (classic) or its
-  // fallback, unless the address already carries a choice.
-  useEffect(() => {
-    if (rulesets !== null && !searchParams.get("ruleset")) {
-      setRulesetId(cataloguePickedId);
-    }
-    // Only the settled entries and the catalogue's own pick drive this.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rulesets, cataloguePickedId]);
+  // The catalogue's pick starts on Ironsworn (classic) or its
+  // fallback. An address choice the loaded catalogue no longer holds
+  // falls back to that pick too, so a stale address never leaves
+  // step 2 with nothing chosen.
+  const rulesetParam = searchParams.get("ruleset");
+  const rulesetInCatalogue = rulesets?.some(
+    (entry) => entry.id === rulesetParam
+  );
+  const rulesetId =
+    rulesetParam && (rulesets === null || rulesetInCatalogue)
+      ? rulesetParam
+      : cataloguePickedId;
+  const setRulesetId = (value: string) => updateParams({ ruleset: value });
 
   const { items: adventures, loadFailed: adventuresLoadFailed } = useLoadList(
     listPlaysets,
     "NewCampaignPage adventures"
   );
 
-  // Keep the choices in the address (replacing this entry), so a
-  // reload keeps them; the step itself is pushed by goToStep.
-  useEffect(() => {
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (name.trim()) {
-          next.set("name", name);
-        } else {
-          next.delete("name");
-        }
-        next.set("type", type);
-        next.set("ruleset", rulesetId);
-        if (adventureId) {
-          next.set("adventure", adventureId);
-        } else {
-          next.delete("adventure");
-        }
-        return next.toString() === current.toString() ? current : next;
-      },
-      { replace: true }
-    );
-  }, [name, type, rulesetId, adventureId, setSearchParams]);
+  // As with the rules: an adventure the loaded list no longer holds
+  // falls back to no adventure, rather than staying chosen by id.
+  const adventureParam = searchParams.get("adventure") ?? "";
+  const chosenAdventure = adventures?.find(
+    (adventure) => adventure.id === adventureParam
+  );
+  const adventureId =
+    adventureParam && (adventures === null || chosenAdventure)
+      ? adventureParam
+      : "";
+  const setAdventureId = (value: string) =>
+    updateParams({ adventure: value || null });
 
   const goToStep = (nextStep: number) => {
     setSearchParams((current) => {
@@ -200,9 +208,6 @@ export function NewCampaignPage() {
   };
 
   const chosenRuleset = rulesets?.find((entry) => entry.id === rulesetId);
-  const chosenAdventure = adventures?.find(
-    (adventure) => adventure.id === adventureId
-  );
 
   const summaryRows: { label: string; value: string; step: number }[] = [
     { label: "Name", value: name.trim() || "Not set yet", step: 1 },
@@ -224,7 +229,8 @@ export function NewCampaignPage() {
   const nextLabel = ["Next: Rules", "Next: Adventure", "Next: Invite"][step - 1];
   const nextDisabled =
     (step === 1 && name.trim() === "") ||
-    (step === 2 && (rulesetsLoadFailed || rulesets === null));
+    (step === 2 &&
+      (rulesetsLoadFailed || rulesets === null || rulesets.length === 0));
 
   return (
     <>

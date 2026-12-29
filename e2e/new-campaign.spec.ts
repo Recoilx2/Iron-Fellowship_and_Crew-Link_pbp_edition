@@ -133,6 +133,13 @@ test.describe("new campaign steps 1 to 3", () => {
     await expect(page.getByText("Co-op").first()).toBeVisible();
     await expect(page.getByText("Starforged").first()).toBeVisible();
     await expect(page.getByText(adventureName)).toBeVisible();
+
+    // Each summary choice links back to its step.
+    await page.getByRole("link", { name: "Change rules" }).click();
+    await expect(page.getByText("Step 2 of 4")).toBeVisible();
+    await expect(
+      page.getByRole("radio", { name: /^Starforged Built in/ })
+    ).toBeChecked();
   });
 
   test("at 390x844 steps 1 to 3 pass the layout check with Next as the main action", async ({

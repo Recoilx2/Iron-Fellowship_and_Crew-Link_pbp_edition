@@ -58,7 +58,7 @@ export function useRulesetCatalogue(
         if (!cancelled) {
           // ShownReference logs the failure under its ref, so a surface
           // can show the same code instead of the error's own words.
-          setLoadFailureRef(shownReference(e));
+          setLoadFailureRef(shownReference(e, "useRulesetCatalogue"));
           setLoadFailed(true);
         }
       });
