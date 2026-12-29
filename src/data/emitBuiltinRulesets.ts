@@ -44,24 +44,16 @@ const BUILT_IN_PACKAGES: Record<string, () => Promise<unknown>> = {
     import("@datasworn-community/starforged").then((m) => m.starforged),
 };
 
-/** The write seam the plugin uses; tests inject a fake. */
-export interface EmitFileWriter {
-  writeFile(path: string, content: string): void;
-}
-
-/** The default writer: emits into Vite's bundle via `emitFile`. */
+/** The context whose `emitFile` emits into Vite's bundle. */
 interface EmitFileContext {
   emitFile(file: { type: "asset"; fileName: string; source: string }): void;
 }
 
 /**
  * Builds the Vite plugin that writes each built-in ruleset's Datasworn
- * JSON to `rulesets/builtin/<id>.json` in the bundle. The writer seam
- * keeps the test off the real filesystem and the real packages.
+ * JSON to `builtin-rulesets/<id>.json` in the bundle.
  */
-export function emitBuiltinRulesetsPlugin(
-  writer?: EmitFileWriter,
-): Plugin {
+export function emitBuiltinRulesetsPlugin(): Plugin {
   return {
     name: "emit-builtin-rulesets",
     apply: "build",
@@ -70,11 +62,7 @@ export function emitBuiltinRulesetsPlugin(
         const pkg = await load();
         const content = JSON.stringify(pkg);
         const fileName = `builtin-rulesets/${id}.json`;
-        if (writer) {
-          writer.writeFile(fileName, content);
-        } else {
-          this.emitFile({ type: "asset", fileName, source: content });
-        }
+        this.emitFile({ type: "asset", fileName, source: content });
       }
     },
   };
