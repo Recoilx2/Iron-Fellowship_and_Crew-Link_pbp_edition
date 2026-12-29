@@ -27,7 +27,7 @@ export const PLAYSETS_TABLE = "playsets";
 
 /** The playsets-row columns every read selects. */
 export const PLAYSET_ROW_COLUMNS =
-  "id,name,creator,description,introduction,content_filter,created_at,updated_at";
+  "id,name,creator,description,introduction,content_filter,suggested_ruleset_id,created_at,updated_at";
 
 /**
  * A playset's content filter (#375): the selection shape campaigns
@@ -47,6 +47,12 @@ export interface PlaysetTableRow {
   description: string;
   introduction: string;
   content_filter: PlaysetContentFilter;
+  /**
+   * The ruleset a new campaign from this adventure starts on by
+   * default (#742), or null for no suggestion. A default, never
+   * binding; export and import do not carry it yet.
+   */
+  suggested_ruleset_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -63,6 +69,7 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
     description,
     introduction,
     content_filter,
+    suggested_ruleset_id,
     created_at,
     updated_at,
   } = value;
@@ -75,6 +82,16 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
   if (typeof description !== "string" || typeof introduction !== "string") {
     return undefined;
   }
+  // A read without the column (an older select) reads as no
+  // suggestion, like content_filter's tolerance above; any other
+  // non-text value refuses the row.
+  if (
+    suggested_ruleset_id !== undefined &&
+    suggested_ruleset_id !== null &&
+    typeof suggested_ruleset_id !== "string"
+  ) {
+    return undefined;
+  }
   if (typeof created_at !== "string" || typeof updated_at !== "string") {
     return undefined;
   }
@@ -85,6 +102,7 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
     description,
     introduction,
     content_filter: normalizeContentFilterSelection(content_filter),
+    suggested_ruleset_id: (suggested_ruleset_id as string | null) ?? null,
     created_at,
     updated_at,
   };

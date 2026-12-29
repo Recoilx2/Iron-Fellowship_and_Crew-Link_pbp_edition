@@ -7,7 +7,13 @@ import {
   Typography,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useSearchParams } from "react-router-dom";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { MarkdownEditor } from "components/shared/RichTextEditor/MarkdownEditor";
@@ -21,6 +27,7 @@ import { PlaysetLore } from "./PlaysetLore";
 import { PlaysetRandomTables } from "./PlaysetRandomTables";
 import { PlaysetPlotSteps } from "./PlaysetPlotSteps";
 import { PlaysetContentFilters } from "./PlaysetContentFilters";
+import { PlaysetSuggestedRuleset } from "./PlaysetSuggestedRuleset";
 import { PlaysetSectionTitleRow } from "./PlaysetItemSection";
 import { useIsMobile } from "hooks/useIsMobile";
 
@@ -32,6 +39,7 @@ export interface PlaysetContentProps {
     description?: string;
     introduction?: string;
     contentFilter?: PlaysetContentFilter;
+    suggestedRulesetId?: string | null;
   }) => void;
 }
 
@@ -121,9 +129,10 @@ function PhoneBackBar(props: { title: string; onBack: () => void }) {
  *
  * The creator alone sees the sections, in order: Story (the
  * introduction, then the plot steps), NPCs, Locations, Lore, Random
- * tables, and Rules and filters (today's content filters, unchanged).
- * Anyone else sees the Story section's introduction alone, with no
- * section list or hub. On desktop a sticky section list sits beside
+ * tables, and Rules and filters (the suggested ruleset first
+ * (#742), then today's content filters). Anyone else sees the Story
+ * section's introduction alone, with no section list or hub, plus
+ * the suggested ruleset line when the creator set one. On desktop a sticky section list sits beside
  * every section panel: choosing an entry scrolls to its panel, marks
  * it, and puts `section=<key>` in the address; scrolling marks the
  * entry in view. Below the theme's `sm` breakpoint the page opens on
@@ -148,6 +157,12 @@ export function PlaysetContent(props: PlaysetContentProps) {
   const [viewedSection, setViewedSection] = useState<
     SectionKey | undefined
   >(addressSection);
+  // The marked section, mirrored for timers: the settled re-scroll
+  // below reads the latest mark, not the one from when it was set.
+  const viewedSectionRef = useRef(viewedSection);
+  useEffect(() => {
+    viewedSectionRef.current = viewedSection;
+  }, [viewedSection]);
 
   const reportCount = useCallback(
     (key: SectionKey) => (count: number) => {
@@ -200,14 +215,22 @@ export function PlaysetContent(props: PlaysetContentProps) {
     setViewedSection(addressSection);
     // Panels above the target load asynchronously (the editor, the
     // item lists), growing the page after the first scroll; scroll
-    // again once they settle, unless the address moved on meanwhile.
+    // again once they settle, unless the address moved on meanwhile
+    // or the reader has already scrolled to another panel (the
+    // scrollspy's mark moved off the address's section), which the
+    // settled scroll must not yank back.
     const scrollToPanel = () =>
       document
         .getElementById(`playset-section-${addressSection}`)
         ?.scrollIntoView?.({ block: "start" });
     scrollToPanel();
     const frame = requestAnimationFrame(scrollToPanel);
-    const settled = setTimeout(scrollToPanel, 600);
+    const settled = setTimeout(() => {
+      if (viewedSectionRef.current !== addressSection) {
+        return;
+      }
+      scrollToPanel();
+    }, 600);
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(settled);
@@ -220,7 +243,11 @@ export function PlaysetContent(props: PlaysetContentProps) {
   // panel scrolled to the top still leaves the next panel's head in
   // the band), and the observer reports them together, so the mark
   // goes to the topmost panel in the band, recomputed from every
-  // panel's place -- not to the last entry reported.
+  // panel's place -- not to the last entry reported. A short panel
+  // scrolled to the very top (its head at the panels' 16px scroll
+  // margin) may not reach the band at all, leaving the next panel's
+  // head as the band's topmost; the panel straddling the scrollport
+  // top is the one in view then, so it wins over the band.
   useEffect(() => {
     if (!isCreator || typeof IntersectionObserver === "undefined") {
       return;
@@ -229,6 +256,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
       const bandTop = window.innerHeight * 0.2;
       const bandBottom = window.innerHeight * 0.3;
       let topmost: { key: SectionKey; top: number } | undefined;
+      let atTop: { key: SectionKey; top: number } | undefined;
       for (const section of SECTIONS) {
         const el = document.getElementById(
           `playset-section-${section.key}`
@@ -238,6 +266,13 @@ export function PlaysetContent(props: PlaysetContentProps) {
         }
         const rect = el.getBoundingClientRect();
         if (
+          rect.top <= 16 &&
+          rect.bottom > 16 &&
+          (!atTop || rect.top > atTop.top)
+        ) {
+          atTop = { key: section.key, top: rect.top };
+        }
+        if (
           rect.top < bandBottom &&
           rect.bottom > bandTop &&
           (!topmost || rect.top < topmost.top)
@@ -245,8 +280,9 @@ export function PlaysetContent(props: PlaysetContentProps) {
           topmost = { key: section.key, top: rect.top };
         }
       }
-      if (topmost) {
-        setViewedSection(topmost.key);
+      const marked = atTop ?? topmost;
+      if (marked) {
+        setViewedSection(marked.key);
       }
     };
     const observer = new IntersectionObserver(markInView, {
@@ -292,19 +328,31 @@ export function PlaysetContent(props: PlaysetContentProps) {
   );
 
   if (!isCreator) {
+    const panelSx = {
+      bgcolor: "background.paper",
+      border: 1,
+      borderColor: "divider",
+      borderRadius: 1,
+      overflow: "clip" as const,
+      minWidth: 0,
+    };
     return (
-      <Box
-        sx={{
-          bgcolor: "background.paper",
-          border: 1,
-          borderColor: "divider",
-          borderRadius: 1,
-          overflow: "clip",
-          minWidth: 0,
-        }}
-      >
-        <Box sx={{ px: 2, py: 2 }}>{introductionBlock}</Box>
-      </Box>
+      <Stack spacing={3}>
+        <Box sx={panelSx}>
+          <Box sx={{ px: 2, py: 2 }}>{introductionBlock}</Box>
+        </Box>
+        {playset.suggested_ruleset_id && (
+          <Box sx={panelSx}>
+            <PlaysetSectionTitleRow title={"Rules and filters"} />
+            <Box sx={{ px: 2, py: 2 }}>
+              <PlaysetSuggestedRuleset
+                suggestedRulesetId={playset.suggested_ruleset_id}
+                isCreator={false}
+              />
+            </Box>
+          </Box>
+        )}
+      </Stack>
     );
   }
 
@@ -477,10 +525,19 @@ export function PlaysetContent(props: PlaysetContentProps) {
             <PhoneBackBar title={"Rules and filters"} onBack={backToHub} />
             <PlaysetSectionTitleRow title={"Rules and filters"} />
             <Box sx={{ px: 2, py: 2 }}>
-              <PlaysetContentFilters
-                contentFilter={playset.content_filter}
-                onSave={(contentFilter) => onUpdate({ contentFilter })}
-              />
+              <Stack spacing={3}>
+                <PlaysetSuggestedRuleset
+                  suggestedRulesetId={playset.suggested_ruleset_id}
+                  isCreator={true}
+                  onSave={(suggestedRulesetId) =>
+                    onUpdate({ suggestedRulesetId })
+                  }
+                />
+                <PlaysetContentFilters
+                  contentFilter={playset.content_filter}
+                  onSave={(contentFilter) => onUpdate({ contentFilter })}
+                />
+              </Stack>
             </Box>
           </SectionPanel>
         </Stack>
