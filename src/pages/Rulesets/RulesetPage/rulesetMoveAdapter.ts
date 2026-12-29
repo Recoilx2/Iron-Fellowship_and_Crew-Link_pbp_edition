@@ -1,24 +1,30 @@
 import { Datasworn } from "@datasworn-community/core";
 import { MoveType } from "api-calls/homebrew/moves/moves/_homebrewMove.type";
-import {
-  apply as applyThroughChangeModule,
-  type RulesetChangeOutcome,
-  type RulesetSnapshot,
+import type {
+  RulesetChangeOutcome,
+  RulesetSnapshot,
 } from "api-calls/rulesets/rulesetChangeModule";
-import { dataswornPackageProblem } from "data/mountedRulesets";
-import { convertIdPart } from "functions/dataswornIdEncoder";
 import { isRecord } from "functions/isRecord";
-import { License } from "types/Datasworn";
 import type {
   MoveFormChoices,
   MoveFormDraft,
 } from "pages/Homebrew/HomebrewEditorPage/MovesSection/MoveDialog/MoveFormTypes";
-import {
-  applyChange,
-  type RulesetChange,
-  type RulesetChangeObject,
-  type RulesetContent,
+import type {
+  RulesetChange,
+  RulesetChangeObject,
+  RulesetContent,
 } from "../../../../supabase/functions/shared/rulesetChanges";
+import {
+  allocateRulesetItemId,
+  cloneRulesetJson,
+  findRulesetCollection,
+  findRulesetItem,
+  listRulesetCollections,
+  makeRulesetItemSaveCallback,
+  rulesetCollectionSource,
+  walkRulesetCollections,
+  type RulesetAdapterRecord,
+} from "./rulesetAdapterShared";
 
 /**
  * The ruleset move adapter (#737): everything a ruleset's creator needs to
@@ -35,65 +41,21 @@ import {
  * the refusal's own words so the form shows them and nothing is saved.
  */
 
-type MoveRecord = Record<string, unknown>;
+type MoveRecord = RulesetAdapterRecord;
 
 export type RulesetMoveChangeResult =
   | { change: RulesetChange }
   | { refused: string };
 
-const DEFAULT_SOURCE: Datasworn.SourceInfo = {
-  title: "Homebrew Content",
-  authors: [],
-  date: "2000-01-01",
-  url: "",
-  license: License.None,
-};
-
-function cloneRecord<T extends object>(value: T): MoveRecord {
-  return JSON.parse(JSON.stringify(value)) as MoveRecord;
-}
-
 function sameList(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((entry, index) => entry === b[index]);
-}
-
-/** The move categories of a content's moves section, nested ones included. */
-function walkCategories(
-  section: unknown,
-  visit: (category: MoveRecord) => void,
-): void {
-  if (!isRecord(section)) return;
-  for (const node of Object.values(section)) {
-    if (!isRecord(node)) continue;
-    visit(node);
-    walkCategories(node.collections, visit);
-  }
 }
 
 /** Every move category in the ruleset, as the category picker's choices. */
 export function listRulesetMoveCategories(
   content: RulesetContent,
 ): { id: string; label: string }[] {
-  const categories: { id: string; label: string }[] = [];
-  walkCategories(content.moves, (category) => {
-    if (typeof category._id === "string" && typeof category.name === "string") {
-      categories.push({ id: category._id, label: category.name });
-    }
-  });
-  return categories;
-}
-
-function findCategory(
-  content: RulesetContent,
-  categoryId: string,
-): MoveRecord | null {
-  let found: MoveRecord | null = null;
-  walkCategories(content.moves, (category) => {
-    if (!found && category._id === categoryId) {
-      found = category;
-    }
-  });
-  return found;
+  return listRulesetCollections(content.moves);
 }
 
 /** One stored move and the category holding it, by the move's id. */
@@ -101,27 +63,19 @@ export function findRulesetMove(
   content: RulesetContent,
   moveId: string,
 ): { move: Datasworn.Move; categoryId: string } | null {
-  let found: { move: Datasworn.Move; categoryId: string } | null = null;
-  walkCategories(content.moves, (category) => {
-    if (found) return;
-    const contents = isRecord(category.contents) ? category.contents : {};
-    for (const candidate of Object.values(contents)) {
-      if (isRecord(candidate) && candidate._id === moveId) {
-        found = {
-          move: candidate as unknown as Datasworn.Move,
-          categoryId: String(category._id),
-        };
-        return;
+  const found = findRulesetItem(content.moves, moveId);
+  return found
+    ? {
+        move: found.record as unknown as Datasworn.Move,
+        categoryId: found.collectionId,
       }
-    }
-  });
-  return found;
+    : null;
 }
 
 /** Every stored move in the ruleset, nested categories included. */
 function allMoves(content: RulesetContent): MoveRecord[] {
   const moves: MoveRecord[] = [];
-  walkCategories(content.moves, (category) => {
+  walkRulesetCollections(content.moves, (category) => {
     const contents = isRecord(category.contents) ? category.contents : {};
     for (const candidate of Object.values(contents)) {
       if (isRecord(candidate)) moves.push(candidate);
@@ -195,7 +149,7 @@ const FORM_TYPE_BY_ROLL_TYPE: Record<string, MoveType> = {
 
 /** Turn a stored Datasworn move into the draft the form edits. */
 export function rulesetMoveToDraft(move: Datasworn.Move): MoveFormDraft {
-  const record = cloneRecord(move);
+  const record = cloneRulesetJson(move);
   const type =
     FORM_TYPE_BY_ROLL_TYPE[String(record.roll_type)] ?? MoveType.NoRoll;
   const replaces = Array.isArray(record.replaces)
@@ -426,7 +380,7 @@ export function mergeDraftOntoMove(
   stored: Datasworn.Move,
   draft: MoveFormDraft,
 ): RulesetChangeObject {
-  const record = cloneRecord(stored) as MoveRecord;
+  const record = cloneRulesetJson(stored) as MoveRecord;
   const moveId = String(record._id);
   record.name = draft.label;
   record.text = draft.text;
@@ -492,19 +446,13 @@ function buildAddedMove(
     type: "move",
     name: draft.label,
     text: draft.text,
-    _source: cloneRecord(source),
+    _source: cloneRulesetJson(source),
   };
   if (draft.replacesId) {
     record.replaces = [draft.replacesId];
   }
   applyDraftRollParts(record, draft, moveId);
   return record;
-}
-
-function categorySource(category: MoveRecord): Datasworn.SourceInfo {
-  return isRecord(category._source)
-    ? (cloneRecord(category._source) as unknown as Datasworn.SourceInfo)
-    : DEFAULT_SOURCE;
 }
 
 /** The refusal for a progress-roll draft with no progress track category picked. */
@@ -525,46 +473,32 @@ export function rulesetMoveAddChange(
   if (!draft.moveCategoryId) {
     return { refused: "Pick a move category for the new move." };
   }
-  const category = findCategory(content, draft.moveCategoryId);
+  const category = findRulesetCollection(content.moves, draft.moveCategoryId);
   if (!category) {
     return {
       refused: `move category ${draft.moveCategoryId} was not found`,
     };
   }
-  const categoryId = String(category._id);
-  const namespace = categoryId.startsWith("move_category:")
-    ? categoryId.slice("move_category:".length)
-    : null;
-  if (!namespace) {
-    return { refused: `move category ${categoryId} has no move namespace` };
-  }
-  let slug: string;
-  try {
-    slug = convertIdPart(draft.label);
-  } catch (e) {
-    return { refused: e instanceof Error ? e.message : String(e) };
-  }
-  const contents = isRecord(category.contents) ? category.contents : {};
-  const taken = new Set(Object.keys(contents));
-  for (const candidate of Object.values(contents)) {
-    if (isRecord(candidate) && typeof candidate._id === "string") {
-      taken.add(String(candidate._id).split("/").pop() ?? "");
-    }
-  }
-  let candidate = slug;
-  let suffix = 2;
-  while (taken.has(candidate)) {
-    candidate = `${slug}_${suffix}`;
-    suffix += 1;
-  }
-  const moveId = `move:${namespace}/${candidate}`;
+  const allocated = allocateRulesetItemId({
+    collection: category,
+    label: draft.label,
+    idPrefix: "move:",
+    namespacePrefix: "move_category:",
+    parentNoun: "move category",
+    objectNoun: "move",
+  });
+  if ("refused" in allocated) return allocated;
   return {
     change: {
       kind: "move",
       operation: "add",
-      targetId: moveId,
-      parentId: categoryId,
-      object: buildAddedMove(draft, moveId, categorySource(category)),
+      targetId: allocated.targetId,
+      parentId: allocated.parentId,
+      object: buildAddedMove(
+        draft,
+        allocated.targetId,
+        rulesetCollectionSource(category),
+      ),
     },
   };
 }
@@ -631,48 +565,16 @@ export interface RulesetMoveSaveOptions {
 }
 
 /**
- * The save callback the move form calls for a ruleset move. It builds the
- * change, runs the browser's Datasworn validator over the content the
- * change would leave, and only then applies it through the ruleset
- * change module (#717). A refusal at any step throws its own words, so
- * the form shows them, stays open with what was typed, and nothing is
- * saved.
+ * The save callback the move form calls for a ruleset move, over the
+ * shared validate-then-apply machinery (#737).
  */
 export function makeRulesetMoveSaveCallback(
   options: RulesetMoveSaveOptions,
 ): (draft: MoveFormDraft) => Promise<void> {
-  const validate =
-    options.validate ?? ((content: RulesetContent) => dataswornPackageProblem(content));
-  const applyFn = options.applyChangeFn ?? applyThroughChangeModule;
-  return async (draft: MoveFormDraft) => {
-    const built = options.existingMoveId
-      ? rulesetMoveEditChange(
-          options.snapshot.content,
-          options.existingMoveId,
-          draft,
-        )
-      : rulesetMoveAddChange(options.snapshot.content, draft);
-    if ("refused" in built) {
-      throw new Error(built.refused);
-    }
-    const checked = applyChange(
-      {
-        content: options.snapshot.content,
-        settings: options.snapshot.settings,
-      },
-      built.change,
-      validate,
-    );
-    if ("refused" in checked) {
-      throw new Error(checked.refused);
-    }
-    const outcome = await applyFn(options.snapshot, built.change, {
-      rulesetId: options.rulesetId,
-      refresh: options.refresh,
-    });
-    if ("refused" in outcome) {
-      throw new Error(outcome.refused);
-    }
-    options.onApplied?.(outcome.snapshot);
-  };
+  return makeRulesetItemSaveCallback<MoveFormDraft>({
+    ...options,
+    existingItemId: options.existingMoveId,
+    buildAdd: rulesetMoveAddChange,
+    buildEdit: rulesetMoveEditChange,
+  });
 }

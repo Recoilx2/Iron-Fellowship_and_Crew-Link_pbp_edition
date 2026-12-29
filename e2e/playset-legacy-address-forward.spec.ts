@@ -66,7 +66,7 @@ test.describe("legacy /playsets addresses forward to /adventures", () => {
 
     await expect(page).toHaveURL(/\/adventures\?from=legacy#top$/);
     await expect(
-      page.getByRole("heading", { name: "Playsets", exact: true })
+      page.getByRole("heading", { name: "Adventures", exact: true })
     ).toBeVisible();
   });
 

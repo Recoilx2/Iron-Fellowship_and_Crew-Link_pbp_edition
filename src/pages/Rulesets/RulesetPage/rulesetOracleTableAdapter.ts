@@ -1,24 +1,29 @@
 import { Datasworn } from "@datasworn-community/core";
-import {
-  apply as applyThroughChangeModule,
-  type RulesetChangeOutcome,
-  type RulesetSnapshot,
+import type {
+  RulesetChangeOutcome,
+  RulesetSnapshot,
 } from "api-calls/rulesets/rulesetChangeModule";
-import { dataswornPackageProblem } from "data/mountedRulesets";
-import { convertIdPart } from "functions/dataswornIdEncoder";
 import { isRecord } from "functions/isRecord";
-import { License } from "types/Datasworn";
 import type {
   OracleTableFormChoices,
   OracleTableFormDraft,
 } from "pages/Homebrew/HomebrewEditorPage/OracleSection/Sections/OracleTablesSection/OracleTableFormTypes";
 import { checkRanges } from "../../../../supabase/functions/shared/randomTableRanges";
-import {
-  applyChange,
-  type RulesetChange,
-  type RulesetChangeObject,
-  type RulesetContent,
+import type {
+  RulesetChange,
+  RulesetChangeObject,
+  RulesetContent,
 } from "../../../../supabase/functions/shared/rulesetChanges";
+import {
+  allocateRulesetItemId,
+  cloneRulesetJson,
+  findRulesetCollection,
+  findRulesetItem,
+  listRulesetCollections,
+  makeRulesetItemSaveCallback,
+  rulesetCollectionSource,
+  type RulesetAdapterRecord,
+} from "./rulesetAdapterShared";
 
 /**
  * The ruleset oracle table adapter (#738): everything a ruleset's creator
@@ -39,67 +44,22 @@ import {
  * shows them and nothing is saved.
  */
 
-type TableRecord = Record<string, unknown>;
+type TableRecord = RulesetAdapterRecord;
 
 export type RulesetOracleTableChangeResult =
   | { change: RulesetChange }
   | { refused: string };
 
-const DEFAULT_SOURCE: Datasworn.SourceInfo = {
-  title: "Homebrew Content",
-  authors: [],
-  date: "2000-01-01",
-  url: "",
-  license: License.None,
-};
-
 const DEFAULT_DICE = "1d100";
-
-function cloneTableJson<T extends object>(value: T): TableRecord {
-  return JSON.parse(JSON.stringify(value)) as TableRecord;
-}
-
-/** The oracle collections of a content's oracles section, nested ones included. */
-function walkCollections(
-  section: unknown,
-  visit: (collection: TableRecord) => void,
-): void {
-  if (!isRecord(section)) return;
-  for (const node of Object.values(section)) {
-    if (!isRecord(node)) continue;
-    visit(node);
-    walkCollections(node.collections, visit);
-  }
-}
 
 /** Every oracle collection in the ruleset, as the collection picker's choices. */
 export function listRulesetOracleCollections(
   content: RulesetContent,
 ): { id: string; label: string }[] {
-  const collections: { id: string; label: string }[] = [];
-  walkCollections(content.oracles, (collection) => {
-    if (
-      typeof collection._id === "string" &&
-      typeof collection.name === "string" &&
-      collection.oracle_type === "tables"
-    ) {
-      collections.push({ id: collection._id, label: collection.name });
-    }
-  });
-  return collections;
-}
-
-function findCollection(
-  content: RulesetContent,
-  collectionId: string,
-): TableRecord | null {
-  let found: TableRecord | null = null;
-  walkCollections(content.oracles, (collection) => {
-    if (!found && collection._id === collectionId) {
-      found = collection;
-    }
-  });
-  return found;
+  return listRulesetCollections(
+    content.oracles,
+    (collection) => collection.oracle_type === "tables",
+  );
 }
 
 /** One stored oracle table and the collection holding it, by the table's id. */
@@ -107,24 +67,13 @@ export function findRulesetOracleTable(
   content: RulesetContent,
   tableId: string,
 ): { table: Datasworn.OracleRollableTable; collectionId: string } | null {
-  let found: {
-    table: Datasworn.OracleRollableTable;
-    collectionId: string;
-  } | null = null;
-  walkCollections(content.oracles, (collection) => {
-    if (found) return;
-    const contents = isRecord(collection.contents) ? collection.contents : {};
-    for (const candidate of Object.values(contents)) {
-      if (isRecord(candidate) && candidate._id === tableId) {
-        found = {
-          table: candidate as unknown as Datasworn.OracleRollableTable,
-          collectionId: String(collection._id),
-        };
-        return;
+  const found = findRulesetItem(content.oracles, tableId);
+  return found
+    ? {
+        table: found.record as unknown as Datasworn.OracleRollableTable,
+        collectionId: found.collectionId,
       }
-    }
-  });
-  return found;
+    : null;
 }
 
 /** A stored row's roll range, or null where the table carries none. */
@@ -156,7 +105,7 @@ function storedRowsOf(record: TableRecord): TableRecord[] {
 export function rulesetOracleTableToDraft(
   table: Datasworn.OracleRollableTable,
 ): OracleTableFormDraft {
-  const record = cloneTableJson(table);
+  const record = cloneRulesetJson(table);
   const replaces = Array.isArray(record.replaces)
     ? record.replaces.filter((entry): entry is string => typeof entry === "string")
     : [];
@@ -278,7 +227,7 @@ export function mergeDraftOntoTable(
   stored: Datasworn.OracleRollableTable,
   draft: OracleTableFormDraft,
 ): RulesetChangeObject {
-  const record = cloneTableJson(stored) as TableRecord;
+  const record = cloneRulesetJson(stored) as TableRecord;
   const tableId = String(record._id);
   record.name = draft.name;
 
@@ -403,7 +352,7 @@ function buildAddedTable(
     name: draft.name,
     oracle_type: draft.showDetails ? "table_text2" : "table_text",
     dice: draft.dice ?? DEFAULT_DICE,
-    _source: cloneTableJson(source),
+    _source: cloneRulesetJson(source),
     column_labels: draft.showDetails
       ? { roll: "Roll", text: "Result", text2: "Details" }
       : { roll: "Roll", text: "Result" },
@@ -429,12 +378,6 @@ function buildAddedTable(
   return record;
 }
 
-function collectionSource(collection: TableRecord): Datasworn.SourceInfo {
-  return isRecord(collection._source)
-    ? (cloneTableJson(collection._source) as unknown as Datasworn.SourceInfo)
-    : DEFAULT_SOURCE;
-}
-
 /** The add change for a saved draft, in the collection the creator picked. */
 export function rulesetOracleTableAddChange(
   content: RulesetContent,
@@ -445,48 +388,35 @@ export function rulesetOracleTableAddChange(
   if (!draft.oracleCollectionId) {
     return { refused: "Pick an oracle collection for the new table." };
   }
-  const collection = findCollection(content, draft.oracleCollectionId);
+  const collection = findRulesetCollection(
+    content.oracles,
+    draft.oracleCollectionId,
+  );
   if (!collection) {
     return {
       refused: `oracle collection ${draft.oracleCollectionId} was not found`,
     };
   }
-  const collectionId = String(collection._id);
-  const namespace = collectionId.startsWith("oracle_collection:")
-    ? collectionId.slice("oracle_collection:".length)
-    : null;
-  if (!namespace) {
-    return {
-      refused: `oracle collection ${collectionId} has no oracle namespace`,
-    };
-  }
-  let slug: string;
-  try {
-    slug = convertIdPart(draft.name);
-  } catch (e) {
-    return { refused: e instanceof Error ? e.message : String(e) };
-  }
-  const contents = isRecord(collection.contents) ? collection.contents : {};
-  const taken = new Set(Object.keys(contents));
-  for (const candidate of Object.values(contents)) {
-    if (isRecord(candidate) && typeof candidate._id === "string") {
-      taken.add(String(candidate._id).split("/").pop() ?? "");
-    }
-  }
-  let candidate = slug;
-  let suffix = 2;
-  while (taken.has(candidate)) {
-    candidate = `${slug}_${suffix}`;
-    suffix += 1;
-  }
-  const tableId = `oracle_rollable:${namespace}/${candidate}`;
+  const allocated = allocateRulesetItemId({
+    collection,
+    label: draft.name,
+    idPrefix: "oracle_rollable:",
+    namespacePrefix: "oracle_collection:",
+    parentNoun: "oracle collection",
+    objectNoun: "oracle",
+  });
+  if ("refused" in allocated) return allocated;
   return {
     change: {
       kind: "oracle-table",
       operation: "add",
-      targetId: tableId,
-      parentId: collectionId,
-      object: buildAddedTable(draft, tableId, collectionSource(collection)),
+      targetId: allocated.targetId,
+      parentId: allocated.parentId,
+      object: buildAddedTable(
+        draft,
+        allocated.targetId,
+        rulesetCollectionSource(collection),
+      ),
     },
   };
 }
@@ -582,49 +512,18 @@ export interface RulesetOracleTableSaveOptions {
 }
 
 /**
- * The save callback the oracle table form calls for a ruleset table. It
- * builds the change (which refuses a gapped table's ranges in the shared
- * range check's words), runs the browser's Datasworn validator over the
- * content the change would leave, and only then applies it through the
- * ruleset change module (#717). A refusal at any step throws its own
- * words, so the form shows them, stays open with what was typed, and
- * nothing is saved.
+ * The save callback the oracle table form calls for a ruleset table,
+ * over the shared validate-then-apply machinery (#738). The add/edit
+ * builders refuse a gapped table's ranges in the shared range check's
+ * words before the validator runs.
  */
 export function makeRulesetOracleTableSaveCallback(
   options: RulesetOracleTableSaveOptions,
 ): (draft: OracleTableFormDraft) => Promise<void> {
-  const validate =
-    options.validate ?? ((content: RulesetContent) => dataswornPackageProblem(content));
-  const applyFn = options.applyChangeFn ?? applyThroughChangeModule;
-  return async (draft: OracleTableFormDraft) => {
-    const built = options.existingTableId
-      ? rulesetOracleTableEditChange(
-          options.snapshot.content,
-          options.existingTableId,
-          draft,
-        )
-      : rulesetOracleTableAddChange(options.snapshot.content, draft);
-    if ("refused" in built) {
-      throw new Error(built.refused);
-    }
-    const checked = applyChange(
-      {
-        content: options.snapshot.content,
-        settings: options.snapshot.settings,
-      },
-      built.change,
-      validate,
-    );
-    if ("refused" in checked) {
-      throw new Error(checked.refused);
-    }
-    const outcome = await applyFn(options.snapshot, built.change, {
-      rulesetId: options.rulesetId,
-      refresh: options.refresh,
-    });
-    if ("refused" in outcome) {
-      throw new Error(outcome.refused);
-    }
-    options.onApplied?.(outcome.snapshot);
-  };
+  return makeRulesetItemSaveCallback<OracleTableFormDraft>({
+    ...options,
+    existingItemId: options.existingTableId,
+    buildAdd: rulesetOracleTableAddChange,
+    buildEdit: rulesetOracleTableEditChange,
+  });
 }
