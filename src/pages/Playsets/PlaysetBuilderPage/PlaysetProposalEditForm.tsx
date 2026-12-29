@@ -1,10 +1,24 @@
 import { useState, type ChangeEvent } from "react";
-import { Alert, Button, Stack, TextField } from "@mui/material";
 import {
+  Alert,
+  Button,
+  FormControlLabel,
+  Stack,
+  Switch,
+  TextField,
+  Typography,
+  capitalize,
+} from "@mui/material";
+import {
+  PLAYSET_NPC_RANKS,
   checkPlaysetProposal,
+  type PlaysetNPCProposal,
+  type PlaysetNPCRank,
   type PlaysetProposal,
 } from "../../../../supabase/functions/shared/playsetProposals";
 import { refusalText } from "pages/Rulesets/RulesetBuilderPage/useProposalActions";
+import { savePlaysetItem } from "api-calls/playsets/savePlaysetItem";
+import { FormFrame } from "components/shared/FormFrame";
 import {
   PLAYSET_LOCATION_GM_LABELS,
   PLAYSET_NPC_GM_LABELS,
@@ -19,6 +33,24 @@ export interface PlaysetProposalEditFormProps {
    */
   onSave: (edited: PlaysetProposal) => void | Promise<void>;
   onCancel: () => void;
+  /**
+   * Hand mode (#743): the same form, used on the adventure page for
+   * an NPC made or edited by hand. It opens inside the shared form
+   * frame, shows the "Players can see this" switch last (off for a
+   * new NPC), and saves through the adventure item save call under
+   * `itemId` -- the existing NPC's id for an edit, or an id the form
+   * picks when it opens for a new NPC, so saving again after a
+   * failed or lost save updates that one NPC instead of adding a
+   * second. `onSaved` runs once the save lands, for the host to
+   * close the form and reload its list; `onSave` is not called.
+   */
+  handMode?: {
+    playsetId: string;
+    itemId?: string;
+    sharedWithPlayers?: boolean;
+    title: string;
+    onSaved?: () => void;
+  };
 }
 
 /** A text field's value as an optional proposal field: blank means absent. */
@@ -52,7 +84,16 @@ function gmLabelsOf(kind: PlaysetProposal["kind"]): Array<[string, string]> {
  * function. Clearing an optional field saves it as absent.
  */
 export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
-  const { proposal, onSave, onCancel } = props;
+  const { proposal, onSave, onCancel, handMode } = props;
+  // The hand save's id (#743), picked once when the form opens: the
+  // given id for an edit, a fresh uuid for a new NPC, held in state
+  // so every retry of this form's Save writes under the same id.
+  const [handItemId] = useState(
+    () => handMode?.itemId ?? crypto.randomUUID()
+  );
+  const [sharedWithPlayers, setSharedWithPlayers] = useState(
+    handMode?.sharedWithPlayers ?? false
+  );
   // What each kind carries, read once here so the rest of the form
   // asks these and never switches on the kind itself: `named` and
   // `noted` are the proposal when it has a name or notes,
@@ -75,6 +116,9 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
   const [name, setName] = useState(named?.name ?? "");
   const [voice, setVoice] = useState(
     proposal.kind === "npc" ? (proposal.voice ?? "") : ""
+  );
+  const [rank, setRank] = useState<string>(
+    proposal.kind === "npc" ? (proposal.rank ?? "") : ""
   );
   const [gmValues, setGmValues] = useState<Record<string, string>>(() => {
     const values: Record<string, string> = {};
@@ -176,6 +220,7 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
     if (proposal.kind === "npc") {
       const voiceValue = textOrUndefined(voice);
       if (voiceValue !== undefined) candidate.voice = voiceValue;
+      if (rank.length > 0) candidate.rank = rank as PlaysetNPCRank;
     }
     if (proposal.kind === "location") {
       const imageValue = textOrUndefined(mapBackgroundImageFilename);
@@ -232,7 +277,28 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
     }
     setSaving(true);
     try {
-      await onSave(checked.proposal);
+      if (handMode && checked.proposal.kind === "npc") {
+        // The hand save (#743, #771): the checked NPC proposal,
+        // the id this form picked when it opened and the switch's
+        // sharing, through the one adventure item save call. Its
+        // Markdown notes convert to stored content at that call's
+        // edge, as the builder's apply converts them, and the
+        // database writes item, GM details and both notes in one
+        // transaction -- so a failed save writes nothing, and a
+        // retry under the same id updates instead of copying.
+        const npcProposal: PlaysetNPCProposal = checked.proposal;
+        await savePlaysetItem({
+          playsetId: handMode.playsetId,
+          item: {
+            ...npcProposal,
+            id: handItemId,
+            sharedWithPlayers,
+          },
+        });
+        handMode.onSaved?.();
+      } else {
+        await onSave(checked.proposal);
+      }
     } catch (error) {
       setProblem(refusalText(error));
     } finally {
@@ -240,8 +306,8 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
     }
   };
 
-  return (
-    <Stack spacing={1} sx={{ mt: 1 }}>
+  const fields = (
+    <>
       {named && (
         <TextField
           label={"Name"}
@@ -250,6 +316,29 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
           fullWidth
           onChange={(event) => setName(event.currentTarget.value)}
         />
+      )}
+      {proposal.kind === "npc" && (
+        <TextField
+          select
+          label={"Rank"}
+          value={rank}
+          size={"small"}
+          fullWidth
+          onChange={(event) => setRank(event.currentTarget.value)}
+          SelectProps={{ native: true }}
+          sx={
+            handMode
+              ? { "& .MuiOutlinedInput-root": { minHeight: 44 } }
+              : undefined
+          }
+        >
+          <option value={""}>None</option>
+          {PLAYSET_NPC_RANKS.map((oneRank) => (
+            <option key={oneRank} value={oneRank}>
+              {capitalize(oneRank)}
+            </option>
+          ))}
+        </TextField>
       )}
       {proposal.kind === "random-table" && (
         <>
@@ -422,9 +511,48 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
           />
         </>
       )}
-      {problem && (
+      {handMode && (
+        <Stack spacing={0.5}>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={sharedWithPlayers}
+                onChange={(event) =>
+                  setSharedWithPlayers(event.currentTarget.checked)
+                }
+              />
+            }
+            label={"Players can see this"}
+          />
+          <Typography variant={"body2"} color={"text.secondary"}>
+            {"New items start hidden from players."}
+          </Typography>
+        </Stack>
+      )}
+      {problem && !handMode && (
         <Alert severity={"error"}>{problem}</Alert>
       )}
+    </>
+  );
+
+  if (handMode) {
+    return (
+      <FormFrame
+        title={handMode.title}
+        open
+        onSave={() => void save()}
+        onCancel={onCancel}
+        busy={saving}
+        error={problem ?? undefined}
+      >
+        <Stack spacing={2.5}>{fields}</Stack>
+      </FormFrame>
+    );
+  }
+
+  return (
+    <Stack spacing={1} sx={{ mt: 1 }}>
+      {fields}
       <Stack direction={"row"} spacing={1}>
         <Button
           size={"small"}

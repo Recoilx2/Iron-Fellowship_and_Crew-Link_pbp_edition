@@ -9,6 +9,7 @@ import {
 } from "@mui/material";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
+import EditIcon from "@mui/icons-material/Edit";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -81,14 +82,25 @@ export function PlaysetItemNotes(props: {
  * page. The heading carries the `playset-section-title` class so a
  * phone section view can hide it under its back bar.
  */
-export function PlaysetSectionTitleRow(props: { title: string }) {
+export function PlaysetSectionTitleRow(props: {
+  title: string;
+  /**
+   * The header action slot (#743): a section's own action (the
+   * NPCs section's Add person) at the row's right on desktop, full
+   * width under the title on a phone.
+   */
+  action?: ReactNode;
+}) {
   return (
     <Box
       sx={{
         minHeight: 52,
         display: "flex",
-        alignItems: "center",
+        flexDirection: { xs: "column", sm: "row" },
+        alignItems: { xs: "stretch", sm: "center" },
+        gap: 1,
         px: 2,
+        py: props.action ? 1 : 0,
         borderBottom: 1,
         borderColor: "divider",
       }}
@@ -97,9 +109,20 @@ export function PlaysetSectionTitleRow(props: { title: string }) {
         variant={"h6"}
         component={"h2"}
         className={"playset-section-title"}
+        sx={props.action ? { flexGrow: 1 } : undefined}
       >
         {props.title}
       </Typography>
+      {props.action && (
+        <Box
+          sx={{
+            display: "flex",
+            "& > *": { width: { xs: "100%", sm: "auto" } },
+          }}
+        >
+          {props.action}
+        </Box>
+      )}
     </Box>
   );
 }
@@ -235,6 +258,18 @@ export function PlaysetItemSection<View>(props: {
   /** Extra beside the name in the row header, e.g. a plot step's done marker. */
   renderHeaderExtra?: (view: View) => ReactNode;
   /**
+   * The section's header action (#743), shown in the title row's
+   * action slot (right on desktop, full width under the title on a
+   * phone); kinds without hand-adding omit it.
+   */
+  headerAction?: ReactNode;
+  /**
+   * Opens hand-editing for one item (#743): given, each row ends
+   * with an Edit button named for the item ("Edit <name>"), before
+   * its Delete button.
+   */
+  onEditItem?: (view: View) => void;
+  /**
    * Persists the whole new order after a move; returning the views
    * as they now stand (e.g. with positions renumbered) replaces them.
    * Given only by an ordered kind (plot steps); its presence shows
@@ -356,7 +391,7 @@ export function PlaysetItemSection<View>(props: {
 
   return (
     <Box>
-      <PlaysetSectionTitleRow title={props.title} />
+      <PlaysetSectionTitleRow title={props.title} action={props.headerAction} />
       <Box sx={{ px: 2, py: 2 }}>
         {state.status === "loading" && (
           <Typography variant={"body2"} color={"text.secondary"}>
@@ -427,6 +462,14 @@ export function PlaysetItemSection<View>(props: {
                         <ArrowDownwardIcon />
                       </IconButton>
                     </Box>
+                  )}
+                  {props.onEditItem && (
+                    <IconButton
+                      aria-label={`Edit ${props.itemNameOf(view)}`}
+                      onClick={() => props.onEditItem?.(view)}
+                    >
+                      <EditIcon />
+                    </IconButton>
                   )}
                   <Button
                     size={"small"}
