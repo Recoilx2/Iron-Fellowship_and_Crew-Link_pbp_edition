@@ -415,7 +415,11 @@ test.describe("a ruleset's creator adds, edits and removes assets by hand", () =
     expect(noticeFirst).toBe(true);
 
     // An ability's fields fit the phone width: no sideways scroll.
+    // A new ability starts collapsed, as in addGull: expand it first.
     await dialog.getByRole("button", { name: "Add Ability" }).click();
+    await dialog
+      .getByRole("button", { name: "Ability 1", exact: true })
+      .click();
     await expect(dialog.getByLabel("Ability 1 Label")).toBeVisible();
 
     // Move focus to the name field: the description editor's skip link
