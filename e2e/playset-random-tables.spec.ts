@@ -96,7 +96,7 @@ test.describe("playset random tables", () => {
       page.getByRole("heading", { name: "Random tables", exact: true })
     ).toBeVisible();
     await expect(page.getByText(tableName)).toBeVisible();
-    await expect(page.getByText("Not shared with players")).toBeVisible();
+    await expect(page.getByText("Hidden from players")).toBeVisible();
     await expect(page.getByText("Die: d6")).toBeVisible();
     await expect(page.getByText(`1 - 3: ${calmResult}`)).toBeVisible();
     await expect(page.getByText(`4 - 6: ${stormResult}`)).toBeVisible();

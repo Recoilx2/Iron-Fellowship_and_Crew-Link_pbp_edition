@@ -15,11 +15,15 @@ import { PlaysetItemSection } from "./PlaysetItemSection";
  * through the builder or import (later tickets) -- there is no editing
  * by hand, and no rolling here.
  */
-export function PlaysetRandomTables(props: { playsetId: string }) {
+export function PlaysetRandomTables(props: {
+  playsetId: string;
+  onCountChange?: (count: number) => void;
+}) {
   return (
     <PlaysetItemSection<PlaysetRandomTableTableRow>
       playsetId={props.playsetId}
       title={"Random tables"}
+      onCountChange={props.onCountChange}
       loadingText={"Loading random tables…"}
       failedText={"Random tables could not be loaded."}
       emptyText={"No random tables yet."}

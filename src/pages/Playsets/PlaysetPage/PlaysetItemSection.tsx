@@ -1,6 +1,16 @@
-import { Box, Button, IconButton, Stack, Typography } from "@mui/material";
+import {
+  Box,
+  Button,
+  Chip,
+  Divider,
+  IconButton,
+  Stack,
+  Typography,
+} from "@mui/material";
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
+import VisibilityIcon from "@mui/icons-material/Visibility";
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useConfirm } from "material-ui-confirm";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
@@ -136,15 +146,26 @@ export function PlaysetItemImages(props: {
   );
 }
 
-/** The shared-with-players line; nothing for a kind with no sharing flag. */
-function SharedWithPlayersLine(props: { shared: boolean | undefined }) {
+/**
+ * An item row's sharing status chip (#760); nothing for a kind with
+ * no sharing flag. The chip's words come from the item's sharing
+ * setting: shared items read "Players can see this", the rest
+ * "Hidden from players".
+ */
+export function SharedWithPlayersChip(props: {
+  shared: boolean | undefined;
+}) {
   if (props.shared === undefined) {
     return null;
   }
   return (
-    <Typography variant={"body2"} color={"text.secondary"}>
-      {props.shared ? "Shared with players" : "Not shared with players"}
-    </Typography>
+    <Chip
+      size={"small"}
+      variant={"outlined"}
+      icon={props.shared ? <VisibilityIcon /> : <VisibilityOffIcon />}
+      label={props.shared ? "Players can see this" : "Hidden from players"}
+      sx={{ maxWidth: "100%", flexShrink: 0 }}
+    />
   );
 }
 
@@ -177,8 +198,8 @@ export function PlaysetItemSection<View>(props: {
   itemIdOf: (view: View) => string;
   itemNameOf: (view: View) => string;
   /**
-   * The shared-with-players line; return undefined for a creator-only
-   * kind with no sharing flag (plot steps), which omits the line. The
+   * The sharing status chip; return undefined for a creator-only
+   * kind with no sharing flag (plot steps), which omits the chip. The
    * prop stays required so a kind with a flag cannot forget it silently.
    */
   sharedWithPlayersOf: (view: View) => boolean | undefined;
@@ -192,8 +213,14 @@ export function PlaysetItemSection<View>(props: {
    */
   moveItem?: (orderedViews: View[]) => Promise<View[] | void>;
   renderDetails: (view: View, views: View[]) => ReactNode;
+  /**
+   * Reports the loaded item count (#760), so the adventure page's
+   * section list and phone hub can show it beside the section name.
+   * Called whenever the loaded views change (load, move, delete).
+   */
+  onCountChange?: (count: number) => void;
 }) {
-  const { playsetId, listItems, logTag } = props;
+  const { playsetId, listItems, logTag, onCountChange } = props;
   const confirm = useConfirm();
   const [state, setState] = useState<ItemSectionState<View>>({
     status: "loading",
@@ -221,6 +248,12 @@ export function PlaysetItemSection<View>(props: {
     // listItems and logTag are each kind's module-level function and
     // constant, so naming them here never re-runs the effect.
   }, [playsetId, listItems, logTag]);
+
+  useEffect(() => {
+    if (state.status === "ready") {
+      onCountChange?.(state.views.length);
+    }
+  }, [state, onCountChange]);
 
   const handleDelete = useCallback(
     (view: View) => {
@@ -294,74 +327,111 @@ export function PlaysetItemSection<View>(props: {
 
   return (
     <Box>
-      <Typography variant={"h6"} component={"h2"}>
-        {props.title}
-      </Typography>
-      {state.status === "loading" && (
-        <Typography variant={"body2"} color={"text.secondary"}>
-          {props.loadingText}
+      <Box
+        sx={{
+          minHeight: 52,
+          display: "flex",
+          alignItems: "center",
+          px: 2,
+          borderBottom: 1,
+          borderColor: "divider",
+        }}
+      >
+        <Typography
+          variant={"h6"}
+          component={"h2"}
+          className={"playset-section-title"}
+        >
+          {props.title}
         </Typography>
-      )}
-      {state.status === "failed" && (
-        <Typography variant={"body2"} color={"error"}>
-          {props.failedText}
-        </Typography>
-      )}
-      {state.status === "ready" && state.views.length === 0 && (
-        <Typography variant={"body2"} color={"text.secondary"}>
-          {props.emptyText}
-        </Typography>
-      )}
-      {state.status === "ready" && (
-        <Stack spacing={2} sx={{ mt: 1 }}>
-          {state.views.map((view, index) => (
-            <Box key={props.itemIdOf(view)}>
-              <Stack
-                direction={"row"}
-                spacing={1}
-                alignItems={"center"}
-                flexWrap={"wrap"}
-              >
-                <Typography variant={"subtitle1"} component={"h3"}>
-                  {props.itemNameOf(view)}
-                </Typography>
-                {props.renderHeaderExtra?.(view)}
-                <SharedWithPlayersLine
-                  shared={props.sharedWithPlayersOf(view)}
-                />
-                {props.moveItem && (
-                  <>
-                    <IconButton
-                      aria-label={`Move ${props.itemNameOf(view)} up`}
-                      disabled={index === 0 || moving}
-                      onClick={() => handleMove(view, state.views, "up")}
-                    >
-                      <ArrowUpwardIcon />
-                    </IconButton>
-                    <IconButton
-                      aria-label={`Move ${props.itemNameOf(view)} down`}
-                      disabled={index === state.views.length - 1 || moving}
-                      onClick={() => handleMove(view, state.views, "down")}
-                    >
-                      <ArrowDownwardIcon />
-                    </IconButton>
-                  </>
-                )}
-                <Button
-                  size={"small"}
-                  color={"error"}
-                  aria-label={`Delete ${props.noun} ${props.itemNameOf(view)}`}
-                  disabled={deletingId === props.itemIdOf(view)}
-                  onClick={() => handleDelete(view)}
+      </Box>
+      <Box sx={{ px: 2, py: 2 }}>
+        {state.status === "loading" && (
+          <Typography variant={"body2"} color={"text.secondary"}>
+            {props.loadingText}
+          </Typography>
+        )}
+        {state.status === "failed" && (
+          <Typography variant={"body2"} color={"error"}>
+            {props.failedText}
+          </Typography>
+        )}
+        {state.status === "ready" && state.views.length === 0 && (
+          <Typography variant={"body2"} color={"text.secondary"}>
+            {props.emptyText}
+          </Typography>
+        )}
+        {state.status === "ready" && (
+          <Stack>
+            {state.views.map((view, index) => (
+              <Box key={props.itemIdOf(view)}>
+                {index > 0 && <Divider sx={{ my: 2 }} />}
+                <Stack
+                  direction={"row"}
+                  spacing={1}
+                  alignItems={props.moveItem ? "flex-start" : "center"}
+                  flexWrap={"wrap"}
                 >
-                  Delete {props.noun}
-                </Button>
-              </Stack>
-              {props.renderDetails(view, state.views)}
-            </Box>
-          ))}
-        </Stack>
-      )}
+                  <Stack
+                    direction={"row"}
+                    spacing={1}
+                    alignItems={"center"}
+                    flexWrap={"wrap"}
+                    sx={{ flex: "1 1 180px", minWidth: 0 }}
+                  >
+                    <Typography
+                      variant={"subtitle1"}
+                      component={"h3"}
+                      sx={{ minWidth: 0 }}
+                    >
+                      {props.itemNameOf(view)}
+                    </Typography>
+                    {props.renderHeaderExtra?.(view)}
+                    <SharedWithPlayersChip
+                      shared={props.sharedWithPlayersOf(view)}
+                    />
+                  </Stack>
+                  {props.moveItem && (
+                    <Box
+                      sx={{
+                        display: "flex",
+                        flexDirection: "column",
+                        flexShrink: 0,
+                        width: 44,
+                      }}
+                    >
+                      <IconButton
+                        aria-label={`Move ${props.itemNameOf(view)} up`}
+                        disabled={index === 0 || moving}
+                        onClick={() => handleMove(view, state.views, "up")}
+                      >
+                        <ArrowUpwardIcon />
+                      </IconButton>
+                      <IconButton
+                        aria-label={`Move ${props.itemNameOf(view)} down`}
+                        disabled={index === state.views.length - 1 || moving}
+                        onClick={() => handleMove(view, state.views, "down")}
+                      >
+                        <ArrowDownwardIcon />
+                      </IconButton>
+                    </Box>
+                  )}
+                  <Button
+                    size={"small"}
+                    color={"error"}
+                    aria-label={`Delete ${props.noun} ${props.itemNameOf(view)}`}
+                    disabled={deletingId === props.itemIdOf(view)}
+                    onClick={() => handleDelete(view)}
+                  >
+                    Delete {props.noun}
+                  </Button>
+                </Stack>
+                {props.renderDetails(view, state.views)}
+              </Box>
+            ))}
+          </Stack>
+        )}
+      </Box>
     </Box>
   );
 }

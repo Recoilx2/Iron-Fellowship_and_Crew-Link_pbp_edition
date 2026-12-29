@@ -12,6 +12,9 @@ export interface MarkdownEditorProps {
   content: string;
   onChange: (markdown: string) => void;
   onBlur: () => void;
+  /** Hides the visible label over the editor; the label stays the
+   * editable area's accessible name. */
+  hideLabel?: boolean;
 }
 
 export function MarkdownEditor(props: MarkdownEditorProps) {
@@ -39,6 +42,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     <Editor
       toolbar={
         <>
+          {!props.hideLabel && (
           <Box
             display={"flex"}
             position={"relative"}
@@ -59,6 +63,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
               {label}
             </Typography>
           </Box>
+          )}
           <MarkdownEditorToolbar editor={editor} />
         </>
       }
