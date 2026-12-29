@@ -134,9 +134,7 @@ test.describe("a ruleset's creator retires a held asset and restores it", () => 
     await retireHawk(page, holderName);
 
     expect(await storedRetiredIds(rulesetId)).toContain(HAWK_ID);
-    const retiredSection = page
-      .locator("section")
-      .filter({ has: page.getByRole("heading", { name: "Retired" }) });
+    const retiredSection = page.getByRole("region", { name: "Retired" });
     await expect(retiredSection).toBeVisible();
     await expect(retiredSection).toContainText(HAWK_NAME);
     await expect(retiredSection).toContainText("Retired");
