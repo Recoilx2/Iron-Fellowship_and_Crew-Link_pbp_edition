@@ -67,10 +67,10 @@ test.describe("gm journey", () => {
     const campaignName = `E2E Journey GM ${Date.now()}`;
     const characterName = "E2E Journey Kira";
 
-    // Sign in as the new user and land on the campaign list.
+    // Sign in as the new user and land on the campaigns home (#749).
     await signInAs(page, config, gm, "/campaigns");
     await expect(
-      page.getByRole("heading", { name: "Your Campaigns" })
+      page.getByRole("heading", { name: /Welcome back/ })
     ).toBeVisible();
 
     // Create a guided campaign through the New campaign steps, the
