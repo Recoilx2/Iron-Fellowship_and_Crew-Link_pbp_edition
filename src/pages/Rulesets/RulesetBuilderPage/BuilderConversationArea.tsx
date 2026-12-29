@@ -55,6 +55,7 @@ import { logError } from "functions/errorReference";
 import { toBuilderFailure } from "./builderFailure";
 import { constructRulesetPath } from "pages/Rulesets/routes";
 import { constructPlaysetPath } from "pages/Playsets/routes";
+import { Link } from "react-router-dom";
 
 // The builder server saves the reply as the stream closes (a partial
 // one as stopped partway when the caller hangs up), so the read-back
@@ -329,6 +330,9 @@ export function BuilderConversationArea(props: {
 
   useEffect(() => {
     let cancelled = false;
+    // A new target starts unsettled: any notice from the previous
+    // target drops at once, not when this fetch lands (#732 review).
+    setNotSetUp(false);
     Promise.all([
       fetchBuilderModels(targetForCalls),
       // A settings read that fails counts as no saved pick (the GM
@@ -757,8 +761,8 @@ export function BuilderConversationArea(props: {
           sx={{ mb: 1 }}
           action={
             <Button
-              component={"a"}
-              href={
+              component={Link}
+              to={
                 targetKind === "playset"
                   ? constructPlaysetPath(playsetId ?? "")
                   : constructRulesetPath(rulesetId ?? "")

@@ -293,6 +293,57 @@ describe("shared ConversationThread", () => {
     expect(view.textContent).toContain("(ref: ZZ9Q12)");
   });
 
+  it("clears the kept text after a successful send when keepInputOnFailure is set (#732)", async () => {
+    const view = render(
+      async ({ onChunk }) => {
+        onChunk("Done.");
+        return { text: "Done.", aborted: false };
+      },
+      { keepInputOnFailure: true }
+    );
+
+    typeMessage(view, "Hello?");
+    act(() => {
+      buttonByLabel(view, "Send message").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.value).toBe("");
+    expect(view.textContent).toContain("Done.");
+  });
+
+  it("keeps text typed during streaming after a kept send succeeds (#732)", async () => {
+    let finish: ((value: { text: string; aborted: boolean }) => void) | null =
+      null;
+    const view = render(
+      () =>
+        new Promise<{ text: string; aborted: boolean }>((resolve) => {
+          finish = resolve;
+        }),
+      { keepInputOnFailure: true }
+    );
+
+    typeMessage(view, "First draft");
+    act(() => {
+      buttonByLabel(view, "Send message").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+    // While the reply streams, the creator starts a new message.
+    typeMessage(view, "Second draft");
+    act(() => {
+      finish?.({ text: "Reply.", aborted: false });
+    });
+    await flush();
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.value).toBe("Second draft");
+  });
+
   it("disables the message box and Send when composerDisabled is set (#732)", () => {
     const view = render(
       async () => ({ text: "unused", aborted: false }),

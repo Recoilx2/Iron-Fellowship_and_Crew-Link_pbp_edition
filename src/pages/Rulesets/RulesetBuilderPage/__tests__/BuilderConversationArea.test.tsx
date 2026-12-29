@@ -15,6 +15,7 @@ import type {
   RulesetSettings,
 } from "../../../../../supabase/functions/shared/rulesetChanges";
 import { BuilderRequestError } from "api-calls/builder/builderClient";
+import { MemoryRouter } from "react-router-dom";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -257,19 +258,21 @@ describe("BuilderConversationArea", () => {
     root = createRoot(container);
     act(() => {
       root?.render(
-        <ThemeProvider theme={theme}>
-          <BuilderConversationArea
-            uid={"me"}
-            target={snapshot.target ?? { rulesetId: "ruleset-1" }}
-            rulesetContent={snapshot.content ?? {}}
-            rulesetSettings={snapshot.settings ?? {}}
-            rulesetUpdatedAt={
-              snapshot.updatedAt ?? "2026-12-15T12:00:00.000Z"
-            }
-            onRulesetApplied={snapshot.onRulesetApplied}
-            documentIds={snapshot.documentIds}
-          />
-        </ThemeProvider>
+        <MemoryRouter>
+          <ThemeProvider theme={theme}>
+            <BuilderConversationArea
+              uid={"me"}
+              target={snapshot.target ?? { rulesetId: "ruleset-1" }}
+              rulesetContent={snapshot.content ?? {}}
+              rulesetSettings={snapshot.settings ?? {}}
+              rulesetUpdatedAt={
+                snapshot.updatedAt ?? "2026-12-15T12:00:00.000Z"
+              }
+              onRulesetApplied={snapshot.onRulesetApplied}
+              documentIds={snapshot.documentIds}
+            />
+          </ThemeProvider>
+        </MemoryRouter>
       );
     });
     await flush();
@@ -1151,6 +1154,65 @@ describe("BuilderConversationArea", () => {
     expect(streamBuilderChat.mock.calls[1]?.[0]).toEqual(
       expect.objectContaining({ message: "Add a harbour master" })
     );
+    // The retry succeeded, so the kept text is cleared once the
+    // stream settles (the reply text lands a beat before that).
+    await vi.waitFor(() => {
+      expect(box?.value).toBe("");
+    });
+  });
+
+  it("drops the not-set-up notice at once when the target changes, before the new model list loads (#732)", async () => {
+    stubServerReads([conversationRow()]);
+    fetchBuilderModels.mockRejectedValueOnce(
+      new BuilderRequestError("NOT_SET_UP", "The builder request failed.", {
+        status: 503,
+        ref: "srv-ref-1",
+      })
+    );
+    // The next target's model list never resolves in this test: the
+    // notice must still go the moment the target changes, not when
+    // that fetch settles.
+    fetchBuilderModels.mockImplementationOnce(
+      () => new Promise(() => {})
+    );
+    const pendingSettings = fetchBuilderSettings.mockResolvedValue(null);
+
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const view = container;
+    const renderTarget = (rulesetId: string) => {
+      act(() => {
+        root?.render(
+          <MemoryRouter>
+            <ThemeProvider theme={theme}>
+              <BuilderConversationArea
+                uid={"me"}
+                target={{ rulesetId }}
+                rulesetContent={{}}
+                rulesetSettings={{}}
+                rulesetUpdatedAt={""}
+              />
+            </ThemeProvider>
+          </MemoryRouter>
+        );
+      });
+    };
+    renderTarget("ruleset-1");
+    await flush();
+    await pendingSettings;
+    expect(view.textContent).toContain(
+      "The builder isn't set up on this server"
+    );
+
+    renderTarget("ruleset-2");
+    await flush();
+
+    expect(view.textContent).not.toContain(
+      "The builder isn't set up on this server"
+    );
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.disabled).toBe(false);
   });
 
   it("hosts a pending proposal card and applies it through the apply function", async () => {
