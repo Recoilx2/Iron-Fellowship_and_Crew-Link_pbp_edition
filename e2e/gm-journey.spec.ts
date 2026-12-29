@@ -9,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { createCampaignThroughSteps } from "./newCampaignSteps";
 
 /**
  * The GM's journey from sign-in to first post, and a player's join by
@@ -17,7 +18,8 @@ import {
  * found 19 problems, two of them blockers the browser tests missed:
  * every test used co-op campaigns or an existing GM, so no test ever
  * followed the real first steps of a GM. This spec follows them. A new
- * user signs in, creates a guided campaign through the dialog, finds the
+ * user signs in, creates a guided campaign through the New campaign
+ * steps, finds the
  * GM tools the creator must have -- bug #699 made the guided founder a
  * player, so the GM tools never appeared and the one control offered,
  * "Mark self as Guide", always ended in an error toast the database
@@ -71,27 +73,12 @@ test.describe("gm journey", () => {
       page.getByRole("heading", { name: "Your Campaigns" })
     ).toBeVisible();
 
-    // Create a guided campaign through the dialog, the way the app offers
-    // it. Create stays disabled until the ruleset catalogue's first read
-    // settles (#523), so wait for it rather than clicking into that window.
-    await page
-      .getByRole("button", { name: "Create a Campaign" })
-      .first()
-      .click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Campaign Name", { exact: true }).fill(campaignName);
-    await dialog.getByRole("button", { name: "With a GM" }).click();
-    const create = dialog.getByRole("button", { name: "Create", exact: true });
-    await expect(create).toBeEnabled();
-    await create.click();
-    await expect(page).toHaveURL(/\/campaigns\/[^/]+$/);
-    await expect(
-      page.getByRole("heading", { name: campaignName })
-    ).toBeVisible();
-    // The campaign page adds ?tab=chat to the URL; the id is its last
-    // path segment.
-    const campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
+    // Create a guided campaign through the New campaign steps, the
+    // way the Campaigns page now offers it (#731): With a GM,
+    // Ironsworn and no adventure are the steps' starting choices.
+    const campaignId = await createCampaignThroughSteps(page, {
+      name: campaignName,
+    });
     campaignIds.push(campaignId);
 
     // The creator has the GM tools. The Assistant button renders only for
