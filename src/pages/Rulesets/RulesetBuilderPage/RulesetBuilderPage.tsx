@@ -12,6 +12,7 @@ import {
   BuilderConversationArea,
   type AppliedRulesetSnapshot,
 } from "./BuilderConversationArea";
+import { constructRulesetPath } from "../routes";
 import { BuilderPageFrame } from "./BuilderPageFrame";
 import { BuilderDocumentsArea } from "./BuilderDocumentsArea";
 import { BuilderRulesetViewArea } from "./BuilderRulesetViewArea";
@@ -195,11 +196,15 @@ export function RulesetBuilderPage() {
 
   return (
     <BuilderPageFrame
-      headTitle={"Ruleset builder"}
-      headerLabel={"Ruleset builder"}
-      targetName={
-        pageState.status === "ready" ? pageState.rulesetName : undefined
+      headTitle={"Builder"}
+      headerLabel={"Builder"}
+      targetLine={
+        pageState.status === "ready"
+          ? `Ruleset: ${pageState.rulesetName}`
+          : undefined
       }
+      backPath={rulesetId ? constructRulesetPath(rulesetId) : undefined}
+      backLabel={"Back to the ruleset"}
       status={pageState.status}
       refusedText={"Only this ruleset's creator can open its builder."}
       failedText={"Error loading this ruleset."}
