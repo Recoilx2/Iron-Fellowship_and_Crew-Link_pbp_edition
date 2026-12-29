@@ -53,6 +53,13 @@ export interface ReceivedChatRequest {
   body: { model?: unknown; messages?: unknown } & Record<string, unknown>;
   /** True when the caller aborted before the reply finished. */
   aborted: boolean;
+  /**
+   * How many image parts this request carried (#414): 0 for a plain text
+   * turn, and one per image the GM attached. Read it off the request the
+   * fake received to prove an image reached the model that was asked for,
+   * rather than parsing the body again in each test.
+   */
+  imageParts: number;
 }
 
 export interface FakeAssistantUpstream {
@@ -87,6 +94,26 @@ function readBody(req: IncomingMessage): Promise<string> {
     req.on("end", () => resolve(Buffer.concat(parts).toString("utf8")));
     req.on("error", reject);
   });
+}
+
+/**
+ * How many `image_url` parts a request's messages carry (#414): 0 for a
+ * plain text turn, one per image the caller attached.
+ */
+function countImageParts(messages: unknown): number {
+  if (!Array.isArray(messages)) return 0;
+  let count = 0;
+  for (const message of messages) {
+    if (!message || typeof message !== "object") continue;
+    const content = (message as { content?: unknown }).content;
+    if (!Array.isArray(content)) continue;
+    for (const part of content) {
+      if (part && typeof part === "object" && part.type === "image_url") {
+        count += 1;
+      }
+    }
+  }
+  return count;
 }
 
 export function startFakeAssistantUpstream(port: number): Promise<FakeAssistantUpstream> {
@@ -133,6 +160,9 @@ export function startFakeAssistantUpstream(port: number): Promise<FakeAssistantU
         authorization: req.headers.authorization ?? null,
         body: parsed,
         aborted: false,
+        // Counted from the parts of each message (#414): an image reaches
+        // the model as an `image_url` part on the GM's own turn.
+        imageParts: countImageParts(parsed.messages),
       };
       receivedChats.push(record);
       if (state.mode === "fail") {
@@ -174,12 +204,10 @@ export function startFakeAssistantUpstream(port: number): Promise<FakeAssistantU
         : undefined;
       chatIndex += 1;
       const replyToolCalls = step?.toolCalls ?? state.toolCalls;
-      // An unscripted request carrying an image part (#382) reports
+      // An unscripted request carrying an image part (#382, #414) reports
       // the image, as a vision model would answer about it.
       const receivedImage =
-        !step &&
-        replyToolCalls.length === 0 &&
-        raw.includes('"image_url"');
+        !step && replyToolCalls.length === 0 && record.imageParts > 0;
       const replyChunks = receivedImage
         ? ["I can see the image you sent."]
         : (step?.chunks ?? state.chunks);

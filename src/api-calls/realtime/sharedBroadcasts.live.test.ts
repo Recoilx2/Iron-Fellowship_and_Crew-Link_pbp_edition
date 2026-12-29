@@ -13,6 +13,7 @@ import {
   campaignSharedTopic,
 } from "api-calls/realtime/sharedTopics";
 import { listenToTokens } from "api-calls/world/tokens/listenToTokens";
+import { listenToCampaignProposals } from "api-calls/assistant/assistantProposals";
 import type { Token } from "api-calls/world/tokens/_token.type";
 
 import {
@@ -836,6 +837,103 @@ describe.skipIf(!config)("private broadcast topics against the local stack", () 
         .eq("user_id", player.userId);
       expect(revoked.error).toBeNull();
       await waitFor(() => (seen.at(-1)?.length === 0 ? seen : null), 6000);
+    } finally {
+      stop();
+      await getSupabaseClient()
+        .auth.signOut()
+        .catch(() => {});
+    }
+  });
+
+  it("publishes no assistant row content to a co-GM, and the owner's listener still refreshes (#1233)", { timeout: 90000 }, async () => {
+    await setUpRoster();
+    const coGm = await createPerson(cfg, "cogm");
+    people.push(coGm);
+    await grantMembership(cfg, campaignId, coGm.userId, "gm");
+
+    // The co-GM may join the campaign's assistant topic (any campaign
+    // GM may), so whatever the trigger publishes there reaches them.
+    const coGmJoined = track(
+      join(coGm.client, campaignGmTopic(campaignId, "assistant"), "*")
+    );
+    expect(await settle(coGmJoined)).toBe("SUBSCRIBED");
+
+    // The owning GM's production proposals listener, signed in as
+    // that GM through the data-layer singleton it reads.
+    const { error: signInError } =
+      await getSupabaseClient().auth.signInWithPassword({
+        email: gm.email,
+        password: gm.password,
+      });
+    expect(signInError).toBeNull();
+    const seenProposals: string[][] = [];
+    const stop = listenToCampaignProposals(
+      campaignId,
+      {
+        onProposals: (proposals) =>
+          seenProposals.push(proposals.map((proposal) => proposal.id)),
+        onLoaded: () => {},
+      },
+      () => {}
+    );
+    try {
+      await waitFor(() => (seenProposals.length > 0 ? seenProposals : null));
+
+      const admin = adminClient(cfg);
+      const conversationId = randomCampaignId();
+      const messageId = randomCampaignId();
+      const proposalId = randomCampaignId();
+      const secretTitle = "Co-GM must never see this title";
+      const secretContent = "Co-GM must never see this chat text";
+      const secretNpc = "Co-GM must never see this NPC";
+      const insert = async (
+        table: string,
+        row: Record<string, unknown>
+      ): Promise<void> => {
+        const { error } = await admin.from(table).insert(row);
+        expect(error).toBeNull();
+      };
+      await insert("assistant_conversations", {
+        id: conversationId,
+        campaign_id: campaignId,
+        owner_id: gm.userId,
+        title: secretTitle,
+      });
+      await insert("assistant_messages", {
+        id: messageId,
+        conversation_id: conversationId,
+        role: "assistant",
+        content: secretContent,
+      });
+      await insert("assistant_proposals", {
+        id: proposalId,
+        message_id: messageId,
+        kind: "npc",
+        proposal: { kind: "npc", name: secretNpc, voice: "Low." },
+        state: "pending",
+      });
+
+      // The owner's own listener still refreshes live and re-reads
+      // the proposal through the access rules.
+      await waitFor(() =>
+        seenProposals.at(-1)?.includes(proposalId) ? seenProposals : null
+      );
+
+      // The co-GM received the refresh signal (the publish happened)
+      // but no row content at all: no text, no proposal, not even an
+      // id. On the old trigger this leg carried the full rows.
+      await waitFor(() =>
+        coGmJoined.messages.some((message) => message.event === "refresh")
+          ? coGmJoined.messages
+          : null
+      );
+      const received = JSON.stringify(coGmJoined.messages);
+      expect(received).not.toContain(secretTitle);
+      expect(received).not.toContain(secretContent);
+      expect(received).not.toContain(secretNpc);
+      expect(received).not.toContain(conversationId);
+      expect(received).not.toContain(messageId);
+      expect(received).not.toContain(proposalId);
     } finally {
       stop();
       await getSupabaseClient()

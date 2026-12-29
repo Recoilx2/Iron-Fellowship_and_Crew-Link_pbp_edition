@@ -21,9 +21,11 @@ export interface RemoveConfirmationProps {
   /** What removing the item means for those games, in the caller's words. */
   consequence: string;
   /**
-   * Sentences refusing the removal outright (#739, a held asset):
-   * shown instead of the usage list, with no confirm -- only an OK
-   * that closes. Nothing is removed while they stand.
+   * Sentences refusing the removal outright (an asset whose holders
+   * could not be read, #739): shown instead of the usage list, with
+   * no confirm -- only an OK that closes. Nothing is removed while
+   * they stand. A held asset is not refused here (#772): its holders
+   * are named in the consequence and confirming retires it.
    */
   refusalSentences?: string[];
   /** The confirm button's text. Defaults to "Remove". */

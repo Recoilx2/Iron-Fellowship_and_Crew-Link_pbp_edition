@@ -21,7 +21,32 @@ describe("toAssistantFailure", () => {
     ["CONVERSATION_NOT_FOUND", "That conversation wasn't found."],
     ["UPSTREAM_ERROR", "The assistant request failed."],
     ["PAYLOAD_TOO_LARGE", "That request was too large."],
+    // Images with no model set up to see them (#414): the shared wire
+    // text that asks the GM to pick one in the options screen, pinned
+    // here as the words the GM reads, not as the constant behind them.
+    [
+      "VISION_MODEL_REQUIRED",
+      "Pick a vision model in the assistant options, then send the image again.",
+    ],
   ];
+
+  it("asks the GM to pick a vision model when images had no model to go to", () => {
+    // Behaviour, not a constant's wording (#994): a refusal carrying
+    // the server's code reaches the GM as an instruction to pick a
+    // vision model in the options, with the server's own wording and
+    // no other text shown beside the reference.
+    const failure = toAssistantFailure(
+      new AssistantRequestError(
+        "VISION_MODEL_REQUIRED",
+        "server wording that must not show",
+        { status: 400, ref: "SRV123" }
+      )
+    );
+    expect(failure.message).toMatch(/pick a vision model/i);
+    expect(failure.message).toMatch(/options/i);
+    expect(failure.message).not.toContain("server wording");
+    expect(failure.ref).toBe("SRV123");
+  });
 
   it.each(fixed)("maps %s to its fixed text", (code, text) => {
     const failure = toAssistantFailure(

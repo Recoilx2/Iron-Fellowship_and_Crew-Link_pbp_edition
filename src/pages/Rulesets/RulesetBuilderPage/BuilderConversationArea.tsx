@@ -1,4 +1,13 @@
-import { Alert, Box, Button, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  List,
+  ListItemButton,
+  ListItemText,
+  Stack,
+  Typography,
+} from "@mui/material";
 import {
   useCallback,
   useEffect,
@@ -56,6 +65,8 @@ import { toBuilderFailure } from "./builderFailure";
 import { constructRulesetPath } from "pages/Rulesets/routes";
 import { constructPlaysetPath } from "pages/Playsets/routes";
 import { Link } from "react-router-dom";
+import { useIsMobile } from "hooks/useIsMobile";
+import type { BuilderPanelId } from "./BuilderPageFrame";
 
 // The builder server saves the reply as the stream closes (a partial
 // one as stopped partway when the caller hangs up), so the read-back
@@ -220,6 +231,20 @@ export function BuilderConversationArea(props: {
    * request from here, never saved on the conversation.
    */
   documentIds?: string[];
+  /**
+   * The phone tab showing (#776) in the builder page frame. On a
+   * phone, "earlier" shows this area's earlier-conversations
+   * list in place of the thread; anything else (and every wider
+   * screen) shows the thread as today.
+   */
+  phonePanel?: BuilderPanelId;
+  /**
+   * Called when an earlier conversation is pressed in the phone
+   * list (#776), so the page can bring the Conversation tab --
+   * and this area's thread, now showing the pressed
+   * conversation -- back into view.
+   */
+  onOpenConversationPanel?: () => void;
 }) {
   const {
     uid,
@@ -231,7 +256,14 @@ export function BuilderConversationArea(props: {
     onPlaysetApplied,
     refreshRulesetSnapshot,
     documentIds,
+    phonePanel,
+    onOpenConversationPanel,
   } = props;
+  const isMobile = useIsMobile();
+  // The phone's Earlier conversations tab (#776): the list this
+  // area builds from the conversations it already loads, in place
+  // of the thread. Both stay mounted, so typed text survives.
+  const showEarlierConversations = isMobile && phonePanel === "earlier";
   // The target's kind and id as primitives, so the effects below key
   // off the target itself rather than a fresh object each render.
   const rulesetId = "rulesetId" in target ? target.rulesetId : undefined;
@@ -736,7 +768,9 @@ export function BuilderConversationArea(props: {
         flex: "2 1 320px",
         display: "flex",
         flexDirection: "column",
-        height: "min(720px, 72vh)",
+        // Shorter on a phone (#776) by the tab row's height, so
+        // the message box and Send stay in view on load.
+        height: { xs: "min(720px, calc(72vh - 88px))", sm: "min(720px, 72vh)" },
         minHeight: 320,
       }}
     >
@@ -798,8 +832,16 @@ export function BuilderConversationArea(props: {
           overflow: "hidden",
         }}
       >
-        <ConversationThread
-          conversations={conversations}
+        <Box
+          sx={{
+            display: showEarlierConversations ? "none" : "flex",
+            flexDirection: "column",
+            flexGrow: 1,
+            minHeight: 0,
+          }}
+        >
+          <ConversationThread
+            conversations={conversations}
           selectedId={selectedId}
           onSelectConversation={selectConversation}
           onNewConversation={() => void startConversation()}
@@ -826,8 +868,45 @@ export function BuilderConversationArea(props: {
               : "Ask the builder about this ruleset to get started."
           }
           renderMessageExtra={renderMessageExtra}
-          emptyHistoryText={"No earlier conversations yet"}
-        />
+            emptyHistoryText={"No earlier conversations yet"}
+          />
+        </Box>
+        <Box
+          aria-label={"Earlier conversations"}
+          sx={{
+            display: showEarlierConversations ? "flex" : "none",
+            flexDirection: "column",
+            flexGrow: 1,
+            minHeight: 0,
+            overflowY: "auto",
+          }}
+        >
+          {conversations.length === 0 ? (
+            <Typography sx={{ p: 2 }}>
+              {"No earlier conversations yet"}
+            </Typography>
+          ) : (
+            <List disablePadding>
+              {conversations.map((entry) => (
+                <ListItemButton
+                  key={entry.id}
+                  selected={entry.id === selectedId}
+                  onClick={() => {
+                    selectConversation(entry.id);
+                    stream.clearFailure();
+                    onOpenConversationPanel?.();
+                  }}
+                  sx={{ minHeight: 44 }}
+                >
+                  <ListItemText
+                    primary={entry.title}
+                    sx={{ overflowWrap: "anywhere" }}
+                  />
+                </ListItemButton>
+              ))}
+            </List>
+          )}
+        </Box>
       </Box>
     </Box>
   );

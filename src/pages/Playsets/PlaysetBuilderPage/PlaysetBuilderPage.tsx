@@ -5,7 +5,11 @@ import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
 import { BuilderConversationArea } from "pages/Rulesets/RulesetBuilderPage/BuilderConversationArea";
 import { BuilderDocumentsArea } from "pages/Rulesets/RulesetBuilderPage/BuilderDocumentsArea";
-import { BuilderPageFrame } from "pages/Rulesets/RulesetBuilderPage/BuilderPageFrame";
+import {
+  BuilderPageFrame,
+  type BuilderPanelId,
+  type BuilderPanels,
+} from "pages/Rulesets/RulesetBuilderPage/BuilderPageFrame";
 import { constructPlaysetPath } from "../routes";
 import { AdventureContentsPanel } from "./AdventureContentsPanel";
 
@@ -39,8 +43,15 @@ export function PlaysetBuilderPage() {
     []
   );
 
+  // The phone tab showing (#776), as on the ruleset page: the
+  // frame's tab row drives it on a phone and the conversation
+  // area reads it for its earlier-conversations list.
+  const [activePanel, setActivePanel] =
+    useState<BuilderPanelId>("conversation");
+
   useEffect(() => {
     setSelectedDocumentIds([]);
+    setActivePanel("conversation");
   }, [playsetId]);
 
   const handleSelectedDocumentIdsChange = useCallback((ids: string[]) => {
@@ -86,28 +97,36 @@ export function PlaysetBuilderPage() {
     };
   }, [playsetId, uid]);
 
-  const readyAreas =
-    pageState.status === "ready" ? (
-      <>
-        <BuilderConversationArea
-          uid={uid}
-          target={{ playsetId: pageState.playsetId }}
-          documentIds={selectedDocumentIds}
-          onPlaysetApplied={handlePlaysetApplied}
-        />
-        <BuilderDocumentsArea
-          uid={uid}
-          playsetId={pageState.playsetId}
-          selectedDocumentIds={selectedDocumentIds}
-          onSelectedDocumentIdsChange={handleSelectedDocumentIdsChange}
-        />
-        <AdventureContentsPanel
-          playsetId={pageState.playsetId}
-          playsetName={pageState.playsetName}
-          refreshToken={contentsRefreshToken}
-        />
-      </>
-    ) : undefined;
+  const readyPanels: BuilderPanels | undefined =
+    pageState.status === "ready"
+      ? {
+          conversation: (
+            <BuilderConversationArea
+              uid={uid}
+              target={{ playsetId: pageState.playsetId }}
+              documentIds={selectedDocumentIds}
+              onPlaysetApplied={handlePlaysetApplied}
+              phonePanel={activePanel}
+              onOpenConversationPanel={() => setActivePanel("conversation")}
+            />
+          ),
+          documents: (
+            <BuilderDocumentsArea
+              uid={uid}
+              playsetId={pageState.playsetId}
+              selectedDocumentIds={selectedDocumentIds}
+              onSelectedDocumentIdsChange={handleSelectedDocumentIdsChange}
+            />
+          ),
+          contents: (
+            <AdventureContentsPanel
+              playsetId={pageState.playsetId}
+              playsetName={pageState.playsetName}
+              refreshToken={contentsRefreshToken}
+            />
+          ),
+        }
+      : undefined;
 
   return (
     <BuilderPageFrame
@@ -123,8 +142,9 @@ export function PlaysetBuilderPage() {
       status={pageState.status}
       refusedText={"Only this adventure's creator can open its builder."}
       failedText={"Error loading this adventure."}
-    >
-      {readyAreas}
-    </BuilderPageFrame>
+      panels={readyPanels}
+      activePanel={activePanel}
+      onActivePanelChange={setActivePanel}
+    />
   );
 }

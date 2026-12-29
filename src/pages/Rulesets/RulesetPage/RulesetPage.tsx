@@ -52,6 +52,7 @@ import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
 import { renameRuleset } from "api-calls/rulesets/renameRuleset";
 import {
   apply as applyRulesetChange,
+  restore as restoreRulesetChange,
   snapshotFromRow,
   type RulesetSnapshot,
 } from "api-calls/rulesets/rulesetChangeModule";
@@ -63,9 +64,11 @@ import {
 } from "api-calls/rulesets/getRulesetUsage";
 import { useStore } from "stores/store";
 import { logError, shownReference } from "functions/errorReference";
+import { rulesetSourceFromRules, settingFor } from "config/rulesetSettings";
 import {
   assetHolderSentences,
   isUsed,
+  namesInWords,
   usageSentences,
 } from "functions/usageInWords";
 import {
@@ -211,6 +214,11 @@ function RulesetPageBody(props: { rulesetId: string }) {
   const navigate = useNavigate();
 
   const uid = useStore((store) => store.auth.uid);
+  const loadedRulesetSettings = useStore(
+    (store) => store.rules.rulesetSettings,
+  );
+  const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
+  const baseRuleset = useStore((store) => store.rules.baseRuleset);
   const setRuleset = useStore((store) => store.rules.setRuleset);
   const setExpansionIds = useStore((store) => store.rules.setExpansionIds);
 
@@ -298,6 +306,10 @@ function RulesetPageBody(props: { rulesetId: string }) {
   } | null>(null);
   const [assetRemoveBusy, setAssetRemoveBusy] = useState(false);
   const [assetRemoveError, setAssetRemoveError] = useState<string | undefined>();
+  // Restoring a retired asset (#772): the asset being restored and any
+  // refusal, shown under the Retired heading.
+  const [restoringAssetId, setRestoringAssetId] = useState<string | null>(null);
+  const [restoreAssetError, setRestoreAssetError] = useState<string | undefined>();
   const assetChoices = useMemo(
     () => (snapshot ? buildRulesetAssetChoices(snapshot.content) : null),
     [snapshot],
@@ -640,9 +652,9 @@ function RulesetPageBody(props: { rulesetId: string }) {
   // Assets by hand (#739) land through the ruleset change module and
   // then take the same path a move, a table or an Undo takes
   // (`handleUndoApplied` above). Removing an asset first asks the
-  // usage function who holds it: while somebody holds it the shared
-  // confirmation refuses, naming the holders, and nothing is removed;
-  // only an unheld asset reaches the confirmable removal.
+  // usage function who holds it: the confirmation names the holders
+  // either way, and confirming a remove of a held asset retires it
+  // through the module (#772), while an unheld asset is removed.
   const startRemoveAsset = (asset: Datasworn.Asset) => {
     setAssetRemoveError(undefined);
     setAssetRemove({
@@ -684,13 +696,9 @@ function RulesetPageBody(props: { rulesetId: string }) {
     if (!snapshot || !assetRemove || assetRemoveBusy) {
       return;
     }
-    // A held asset is never deleted here (#772 turns held-remove into
-    // retiring), and an unread holder list removes nothing either.
-    if (
-      assetRemove.usageFailed ||
-      !assetRemove.assetUsage ||
-      isUsed(assetRemove.assetUsage)
-    ) {
+    // An unread holder list removes nothing; a held asset goes through
+    // the module, which retires it instead of deleting it (#772).
+    if (assetRemove.usageFailed || !assetRemove.assetUsage) {
       return;
     }
     setAssetRemoveError(undefined);
@@ -720,6 +728,34 @@ function RulesetPageBody(props: { rulesetId: string }) {
       );
     } finally {
       setAssetRemoveBusy(false);
+    }
+  };
+
+  // Restoring a retired asset (#772) goes through the module's restore
+  // and then takes the same path a retire takes (`handleUndoApplied`
+  // above), so the pickers offer it again at once.
+  const restoreRetiredAsset = async (asset: Datasworn.Asset) => {
+    if (!snapshot || restoringAssetId) {
+      return;
+    }
+    setRestoreAssetError(undefined);
+    setRestoringAssetId(asset._id);
+    try {
+      const outcome = await restoreRulesetChange(snapshot, asset._id, {
+        rulesetId,
+        refresh: refreshSnapshot,
+      });
+      if ("refused" in outcome) {
+        setRestoreAssetError(outcome.refused);
+        return;
+      }
+      handleUndoApplied(outcome.snapshot);
+    } catch (e) {
+      setRestoreAssetError(
+        `Could not restore this asset. (ref: ${shownReference(e)})`,
+      );
+    } finally {
+      setRestoringAssetId(null);
     }
   };
 
@@ -887,18 +923,53 @@ function RulesetPageBody(props: { rulesetId: string }) {
     : "";
   // A failed holder read refuses too, dismissably: the creator can
   // always close, and confirmation stays blocked until a read answers.
-  const assetHolderSentencesForRemove = assetRemove?.usageFailed
+  // A held asset's confirmation names its holders through the shared
+  // usage list instead: "Mara keeps Hawk; no one else can pick it"
+  // (#772) -- the module retires it, so holders keep the asset.
+  const assetRemoveRefusalSentences = assetRemove?.usageFailed
     ? ["Could not read who holds this asset. Nothing was removed."]
-    : assetRemove?.assetUsage
-      ? assetHolderSentences(assetRemove.assetUsage, assetRemove.asset.name)
-      : [];
+    : undefined;
+  const heldAssetUsage =
+    assetRemove?.assetUsage && isUsed(assetRemove.assetUsage)
+      ? assetRemove.assetUsage
+      : null;
+  const holderNames = heldAssetUsage
+    ? [
+        ...heldAssetUsage.campaigns.named.map((row) => row.name),
+        ...heldAssetUsage.characters.named.map((row) => row.name),
+      ]
+    : [];
+  const holderOthers = heldAssetUsage
+    ? heldAssetUsage.campaigns.others + heldAssetUsage.characters.others
+    : 0;
+  const heldAssetWords = heldAssetUsage
+    ? namesInWords(holderNames, holderOthers, "holder")
+    : null;
+  const heldAssetCount = holderNames.length + holderOthers;
   const assetRemoveConsequence = assetRemove
-    ? assetHolderSentencesForRemove.length > 0
+    ? assetRemoveRefusalSentences
       ? ""
-      : assetRemove.usage && isUsed(assetRemove.usage)
-        ? `${assetRemove.asset.name} leaves their games. Past rolls keep their text.`
-        : "Past rolls keep their text."
+      : heldAssetUsage && heldAssetWords
+        ? `${assetHolderSentences(heldAssetUsage, assetRemove.asset.name).join(" ")} ` +
+          `${heldAssetWords} ${heldAssetCount === 1 ? "keeps" : "keep"} ` +
+          `${assetRemove.asset.name}; no one else can pick it.`
+        : assetRemove.usage && isUsed(assetRemove.usage)
+          ? `${assetRemove.asset.name} leaves their games. Past rolls keep their text.`
+          : "Past rolls keep their text."
     : "";
+  // The snapshot's settings carry the retired list for the creator;
+  // without one (reading someone else's ruleset) the loaded ruleset's
+  // settings do (#772).
+  const retiredAssetIds = settingFor(
+    rulesetSourceFromRules({
+      loadedRulesetId,
+      baseRuleset,
+      rulesetSettings: snapshot
+        ? snapshot.settings
+        : loadedRulesetSettings,
+    }),
+    "retiredAssets",
+  );
 
   return (
     <RulesetPageIdContext.Provider value={rulesetId}>
@@ -1124,6 +1195,14 @@ function RulesetPageBody(props: { rulesetId: string }) {
                 onRemoveAsset={
                   isCreator && snapshot ? startRemoveAsset : undefined
                 }
+                retiredAssetIds={retiredAssetIds}
+                onRestoreAsset={
+                  isCreator && snapshot
+                    ? (asset) => void restoreRetiredAsset(asset)
+                    : undefined
+                }
+                restoringAssetId={restoringAssetId}
+                restoreError={restoreAssetError}
               />
               <RulesetTermsPanel />
               <RulesetSettingsPanel />
@@ -1346,13 +1425,10 @@ function RulesetPageBody(props: { rulesetId: string }) {
             <RemoveConfirmation
               open
               itemName={assetRemove.asset.name}
-              usage={assetRemove.usage}
+              usage={heldAssetUsage ? null : assetRemove.usage}
               consequence={assetRemoveConsequence}
-              refusalSentences={
-                assetHolderSentencesForRemove.length > 0
-                  ? assetHolderSentencesForRemove
-                  : undefined
-              }
+              confirmLabel={heldAssetUsage ? "Retire" : "Remove"}
+              refusalSentences={assetRemoveRefusalSentences}
               busy={assetRemoveBusy || !assetRemove.usageReady}
               error={assetRemoveError}
               onConfirm={() => void confirmRemoveAsset()}

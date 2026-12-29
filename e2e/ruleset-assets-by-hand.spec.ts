@@ -2,7 +2,6 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./test";
 import {
   adminClient,
-  createCampaignAs,
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
@@ -11,7 +10,14 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
-import { copyRulesetKeepingName } from "./rulesetCopyHelper";
+import {
+  createCharacterOnRuleset,
+  createRulesetCampaign,
+  openAssetsTab,
+  openRulesetCopy,
+  storedAssetAbilityTexts,
+  type RulesetAssetsWorld,
+} from "./rulesetAssetsHelper";
 import { layoutCheck } from "./layoutCheck";
 
 /**
@@ -20,9 +26,9 @@ import { layoutCheck } from "./layoutCheck";
  * shared asset form, edits an ability, sees both in the page history
  * and undoes the edit; a character on the ruleset finds the added
  * asset in its asset picker; removing an unheld asset confirms and
- * deletes it, while removing Hawk while Mara holds it is refused in
- * her name and the asset stays; and on a phone the form opens full
- * screen with the usage notice at its top.
+ * deletes it, while removing Hawk while Mara holds it retires it in
+ * her name and its definition stays (#772); and on a phone the form
+ * opens full screen with the usage notice at its top.
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
@@ -40,6 +46,7 @@ const HAWK_ID = "asset:classic/companion/hawk";
 test.describe("a ruleset's creator adds, edits and removes assets by hand", () => {
   let config: StackConfig;
   let gm: E2EPerson;
+  let world: RulesetAssetsWorld;
   const rulesetIds: string[] = [];
   const campaignIds: string[] = [];
   const characterIds: string[] = [];
@@ -48,6 +55,7 @@ test.describe("a ruleset's creator adds, edits and removes assets by hand", () =
   test.beforeAll(async () => {
     config = stackConfig();
     gm = await createPerson(config, "e2e-assets-by-hand-gm");
+    world = { config, gm, rulesetIds, campaignIds, characterIds };
   });
 
   test.afterAll(async () => {
@@ -68,135 +76,6 @@ test.describe("a ruleset's creator adds, edits and removes assets by hand", () =
       await deletePerson(config, gm.userId).catch(() => {});
     }
   });
-
-  /** Copies a built-in ruleset as the GM and opens the copy's page. */
-  async function openCopy(
-    page: Page,
-    sourceName: "Ironsworn" | "Starforged",
-  ): Promise<string> {
-    await signInAs(page, config, gm, "/rulesets");
-    await expect(
-      page.getByRole("heading", { name: sourceName, exact: true }),
-    ).toBeVisible();
-    await copyRulesetKeepingName(page, sourceName);
-    const { data: copies, error } = await gm.client
-      .from("rulesets")
-      .select("id")
-      .eq("name", `Copy of ${sourceName}`)
-      .eq("creator", gm.userId)
-      .order("created_at", { ascending: false })
-      .limit(1);
-    if (error || !copies || copies.length === 0) {
-      throw new Error(`e2e: could not read the copy: ${error?.message}`);
-    }
-    const id = (copies[0] as { id: string }).id;
-    rulesetIds.push(id);
-    await page.goto(`/rulesets/${id}`);
-    await expect(page.getByRole("button", { name: "Add move" })).toBeVisible();
-    return id;
-  }
-
-  async function playBy(
-    name: string,
-    rulesetId: string,
-  ): Promise<string> {
-    const id = await createCampaignAs(gm, name, "co-op", rulesetId);
-    campaignIds.push(id);
-    return id;
-  }
-
-  /** Creates a character on the ruleset through the API, optionally holding an asset. */
-  async function createCharacter(
-    name: string,
-    rulesetId: string,
-    campaignId: string,
-    heldAssetId?: string,
-  ): Promise<string> {
-    // Generate the id locally: INSERT ... RETURNING re-checks the row
-    // through characters' self-referencing SELECT policy and fails
-    // RLS (#69), as in campaign-content-filter.spec.ts.
-    const characterId = crypto.randomUUID();
-    const { error: characterError } = await gm.client
-      .from("characters")
-      .insert({
-        id: characterId,
-        owner_id: gm.userId,
-        name,
-        campaign_id: campaignId,
-        ruleset_id: rulesetId,
-      });
-    if (characterError) {
-      throw new Error(
-        `e2e: could not create character: ${characterError.message}`,
-      );
-    }
-    characterIds.push(characterId);
-    if (heldAssetId) {
-      const { error: assetError } = await gm.client
-        .from("character_assets")
-        .insert({ character_id: characterId, datasworn_id: heldAssetId });
-      if (assetError) {
-        throw new Error(
-          `e2e: could not give the character its asset: ${assetError.message}`,
-        );
-      }
-    }
-    return characterId;
-  }
-
-  /** Opens the Assets tab, where Add asset is the main action. */
-  async function openAssetsTab(page: Page) {
-    await page.getByRole("tab", { name: /Assets/ }).click();
-    await expect(
-      page.getByRole("button", { name: "Add asset" }),
-    ).toBeVisible();
-  }
-
-  /** The stored ability texts of the named asset in a ruleset copy's content. */
-  async function storedAssetAbilityTexts(
-    rulesetId: string,
-    assetName: string,
-  ): Promise<string | null> {
-    const { data, error } = await gm.client
-      .from("rulesets")
-      .select("content")
-      .eq("id", rulesetId)
-      .single();
-    if (error || !data) {
-      throw new Error(`e2e: could not read the copy: ${error?.message}`);
-    }
-    type Rec = Record<string, unknown>;
-    const find = (value: unknown): string | null => {
-      if (Array.isArray(value)) {
-        for (const entry of value) {
-          const hit = find(entry);
-          if (hit !== null) return hit;
-        }
-        return null;
-      }
-      if (!value || typeof value !== "object") return null;
-      const record = value as Rec;
-      if (
-        record.type === "asset" &&
-        record.name === assetName &&
-        Array.isArray(record.abilities)
-      ) {
-        return record.abilities
-          .map((ability) =>
-            ability && typeof ability === "object" && "text" in ability
-              ? String((ability as Rec).text)
-              : "",
-          )
-          .join(" | ");
-      }
-      for (const entry of Object.values(record)) {
-        const hit = find(entry);
-        if (hit !== null) return hit;
-      }
-      return null;
-    };
-    return find(data.content);
-  }
 
   /** Adds Gull (three abilities) through the form, in a companion collection. */
   async function addGull(page: Page) {
@@ -257,15 +136,15 @@ test.describe("a ruleset's creator adds, edits and removes assets by hand", () =
     test(`on a copy of ${sourceName}, the creator adds an asset, edits an ability, finds both in the history and undoes the edit`, async ({
       page,
     }) => {
-      const rulesetId = await openCopy(page, sourceName);
+      const rulesetId = await openRulesetCopy(page, world, sourceName);
 
       await addGull(page);
-      expect(await storedAssetAbilityTexts(rulesetId, ASSET_NAME)).toContain(
+      expect(await storedAssetAbilityTexts(world, rulesetId, ASSET_NAME)).toContain(
         ABILITY_TEXTS[0],
       );
 
       await editFirstAbilityText(page);
-      expect(await storedAssetAbilityTexts(rulesetId, ASSET_NAME)).toContain(
+      expect(await storedAssetAbilityTexts(world, rulesetId, ASSET_NAME)).toContain(
         "add +2",
       );
 
@@ -279,10 +158,10 @@ test.describe("a ruleset's creator adds, edits and removes assets by hand", () =
       await editedEntry.getByRole("button", { name: "Undo" }).click();
 
       await expect
-        .poll(() => storedAssetAbilityTexts(rulesetId, ASSET_NAME))
+        .poll(() => storedAssetAbilityTexts(world, rulesetId, ASSET_NAME))
         .toContain(ABILITY_TEXTS[0]);
       await expect
-        .poll(() => storedAssetAbilityTexts(rulesetId, ASSET_NAME))
+        .poll(() => storedAssetAbilityTexts(world, rulesetId, ASSET_NAME))
         .not.toContain("add +2");
     });
   }
@@ -290,13 +169,13 @@ test.describe("a ruleset's creator adds, edits and removes assets by hand", () =
   test("a character on the ruleset finds the added asset in its asset picker", async ({
     page,
   }) => {
-    const rulesetId = await openCopy(page, "Ironsworn");
-    const campaignId = await playBy(
+    const rulesetId = await openRulesetCopy(page, world, "Ironsworn");
+    const campaignId = await createRulesetCampaign(world, 
       `Gull-watch sessions ${stamp}`,
       rulesetId,
     );
     const characterName = `Gullnie ${stamp}`;
-    const characterId = await createCharacter(
+    const characterId = await createCharacterOnRuleset(world, 
       characterName,
       rulesetId,
       campaignId,
@@ -319,9 +198,9 @@ test.describe("a ruleset's creator adds, edits and removes assets by hand", () =
   });
 
   test("removing an unheld asset confirms and deletes it", async ({ page }) => {
-    const rulesetId = await openCopy(page, "Ironsworn");
+    const rulesetId = await openRulesetCopy(page, world, "Ironsworn");
     const campaignName = `Gullhaven sessions ${stamp}`;
-    await playBy(campaignName, rulesetId);
+    await createRulesetCampaign(world, campaignName, rulesetId);
     await addGull(page);
 
     // Nobody holds Gull; the confirmation names the campaign playing
@@ -340,19 +219,19 @@ test.describe("a ruleset's creator adds, edits and removes assets by hand", () =
     await expect(
       page.getByRole("button", { name: `Edit ${ASSET_NAME}` }),
     ).toHaveCount(0);
-    expect(await storedAssetAbilityTexts(rulesetId, ASSET_NAME)).toBeNull();
+    expect(await storedAssetAbilityTexts(world, rulesetId, ASSET_NAME)).toBeNull();
   });
 
-  test("removing an asset Mara holds is refused in her name and the asset stays", async ({
+  test("removing an asset Mara holds retires it in her name and its definition stays (#772)", async ({
     page,
   }) => {
-    const rulesetId = await openCopy(page, "Ironsworn");
-    const campaignId = await playBy(
+    const rulesetId = await openRulesetCopy(page, world, "Ironsworn");
+    const campaignId = await createRulesetCampaign(world, 
       `Hawkwatch sessions ${stamp}`,
       rulesetId,
     );
     const holderName = `Mara ${stamp}`;
-    await createCharacter(holderName, rulesetId, campaignId, HAWK_ID);
+    await createCharacterOnRuleset(world, holderName, rulesetId, campaignId, HAWK_ID);
 
     await openAssetsTab(page);
     await page.getByRole("button", { name: "Remove Hawk" }).click();
@@ -360,17 +239,21 @@ test.describe("a ruleset's creator adds, edits and removes assets by hand", () =
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText(holderName);
     await expect(dialog).toContainText("holds Hawk");
-    // Refused: there is no confirm, only OK, and nothing is removed.
-    await expect(
-      dialog.getByRole("button", { name: "Remove", exact: true }),
-    ).toHaveCount(0);
-    await dialog.getByRole("button", { name: "OK", exact: true }).click();
+    await expect(dialog).toContainText(
+      `${holderName} keeps Hawk; no one else can pick it.`,
+    );
+    await dialog.getByRole("button", { name: "Retire", exact: true }).click();
     await expect(dialog).toBeHidden();
 
+    // Retired, not deleted: no Edit/Remove in the main list, its
+    // definition stays, and Restore is offered under Retired.
     await expect(
       page.getByRole("button", { name: "Edit Hawk" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Restore Hawk" }),
     ).toBeVisible();
-    expect(await storedAssetAbilityTexts(rulesetId, "Hawk")).not.toBeNull();
+    expect(await storedAssetAbilityTexts(world, rulesetId, "Hawk")).not.toBeNull();
   });
 
   test("on a phone the form opens full screen with the usage notice at its top and the layout check passes", async ({
@@ -379,8 +262,8 @@ test.describe("a ruleset's creator adds, edits and removes assets by hand", () =
     // Copy at desktop width: on a phone the catalogue row's Copy hides
     // behind the row's menu. Then shrink and reload so the page reads
     // the usage it now has.
-    const rulesetId = await openCopy(page, "Ironsworn");
-    await playBy(`Phone-gull sessions ${stamp}`, rulesetId);
+    const rulesetId = await openRulesetCopy(page, world, "Ironsworn");
+    await createRulesetCampaign(world, `Phone-gull sessions ${stamp}`, rulesetId);
     await page.setViewportSize(PHONE);
     await page.goto(`/rulesets/${rulesetId}`);
     await openAssetsTab(page);
