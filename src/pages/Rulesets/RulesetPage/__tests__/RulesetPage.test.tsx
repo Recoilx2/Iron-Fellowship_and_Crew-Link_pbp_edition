@@ -56,8 +56,11 @@ vi.mock("components/shared/MarkdownRenderer", () => ({
   MarkdownRenderer: (props: { markdown: string }) => <p>{props.markdown}</p>,
 }));
 vi.mock("components/features/assets/AssetCard", () => ({
-  AssetCard: (props: { assetId: string }) => (
-    <div>{`card ${props.assetId}`}</div>
+  AssetCard: (props: { assetId: string; headerActions?: React.ReactNode }) => (
+    <div>
+      {`card ${props.assetId}`}
+      {props.headerActions}
+    </div>
   ),
 }));
 // The Rules page's displays, stubbed to show whether they sit inside
@@ -971,6 +974,151 @@ describe("RulesetPage", () => {
         /Could not delete this ruleset\. \(ref: [A-Z0-9]{6}\)/
       );
       expect(view.textContent).not.toContain("rulesets_pkey");
+    });
+  });
+
+  // Removing an asset (#739): the holder read failing must refuse
+  // dismissably -- the creator can always close, and nothing is removed.
+  describe("removing an asset by hand", () => {
+    const ASSET_ROW = {
+      id: "own-1",
+      copied_from: null,
+      content: {
+        _id: "hearth",
+        assets: {
+          path: {
+            _id: "asset_collection:hearth/path",
+            name: "Path",
+            contents: {
+              ritualist: {
+                _id: "asset:hearth/path/ritualist",
+                type: "asset",
+                name: "Ritualist",
+                abilities: [],
+                options: {},
+                controls: {},
+              },
+            },
+          },
+        },
+      },
+      settings: {},
+      updated_at: "2026-12-27T09:00:00.000Z",
+    };
+
+    const dialogButton = (name: string) =>
+      Array.from(document.body.querySelectorAll('[role="dialog"] button')).find(
+        (candidate) => candidate.textContent === name
+      ) as HTMLElement | undefined;
+
+    async function renderWithAsset() {
+      state.rules.assetMaps = {
+        assetCollectionMap: {
+          "hearth/collections/assets/path": {
+            _id: "asset_collection:hearth/path",
+            name: "Path",
+            contents: {
+              ritualist: { _id: "asset:hearth/path/ritualist" },
+            },
+          },
+        },
+        assetMap: {
+          "asset:hearth/path/ritualist": {
+            _id: "asset:hearth/path/ritualist",
+            name: "Ritualist",
+          },
+        },
+      };
+      getRulesetRow.mockResolvedValue(ASSET_ROW);
+      const view = await renderAt("/rulesets/own-1");
+      await act(async () => {
+        (button("Assets (1)") as HTMLElement).click();
+      });
+      await settle();
+      return view;
+    }
+
+    it("refuses dismissably, removing nothing, when who holds the asset cannot be read", async () => {
+      getRulesetUsage.mockImplementation(
+        async (params: { assetId?: string }) => {
+          if (params.assetId) throw new Error("refused");
+          return {
+            campaigns: { named: [], others: 0 },
+            characters: { named: [], others: 0 },
+            asset: null,
+          };
+        }
+      );
+      await renderWithAsset();
+
+      await act(async () => {
+        document
+          .body.querySelector('button[aria-label="Remove Ritualist"]')
+          ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await settle();
+      await settle();
+
+      expect(getRulesetUsage).toHaveBeenCalledWith({
+        rulesetId: "own-1",
+        assetId: "asset:hearth/path/ritualist",
+      });
+      const dialog = document.body.querySelector('[role="dialog"]');
+      expect(dialog?.textContent).toContain(
+        "Could not read who holds this asset. Nothing was removed."
+      );
+      expect(dialogButton("Remove")).toBeUndefined();
+      const ok = dialogButton("OK");
+      expect(ok).toBeTruthy();
+      expect((ok as HTMLButtonElement).disabled).toBe(false);
+
+      await act(async () => {
+        ok?.click();
+      });
+      await settle();
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+      // The asset was never removed: its card and buttons stand.
+      expect(
+        document.body.querySelector('button[aria-label="Remove Ritualist"]')
+      ).toBeTruthy();
+    });
+
+    it("refuses a held asset in the holder's name, with nothing to confirm", async () => {
+      getRulesetUsage.mockImplementation(
+        async (params: { assetId?: string }) => {
+          const lists = {
+            campaigns: { named: [], others: 0 },
+            characters: { named: [], others: 0 },
+          };
+          return params.assetId
+            ? {
+                ...lists,
+                asset: {
+                  campaigns: { named: [], others: 0 },
+                  characters: {
+                    named: [{ id: "h1", name: "Mara", campaignId: null }],
+                    others: 0,
+                  },
+                },
+              }
+            : { ...lists, asset: null };
+        }
+      );
+      await renderWithAsset();
+
+      await act(async () => {
+        document
+          .body.querySelector('button[aria-label="Remove Ritualist"]')
+          ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await settle();
+      await settle();
+
+      const dialog = document.body.querySelector('[role="dialog"]');
+      expect(dialog?.textContent).toContain("Can't remove Ritualist");
+      expect(dialog?.textContent).toContain("Mara holds Ritualist.");
+      expect(dialogButton("Remove")).toBeUndefined();
+      expect(dialogButton("OK")).toBeTruthy();
     });
   });
 });

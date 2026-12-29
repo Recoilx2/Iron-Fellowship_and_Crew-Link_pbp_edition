@@ -13,14 +13,23 @@ import type { Locator, Page } from "@playwright/test";
  * 3. a visible control is under 44 px either way. A control is a button,
  *    icon button, toggle button, tab, switch, checkbox, radio, list item
  *    or menu item (the kinds the theme's phone touch rule sizes), or a
- *    standalone link. A link inside running text is not one: screens size
- *    standalone links themselves. A checkbox or radio with a label is
- *    measured by its label, since tapping the label works;
+ *    standalone link. A link inside running text is not one — including
+ *    a link rendered as a button (MUI Link as a button, for Datasworn
+ *    references in asset text): screens size standalone links
+ *    themselves. A checkbox or radio with a label is measured by its
+ *    label, since tapping the label works. A control covered by an
+ *    open dialog is behind its backdrop, so it is not measured either
+ *    (as with overlaps in 4); inside the dialog still counts. A
+ *    disabled control cannot be tapped at all, so it is not measured
+ *    either (read-only meter segments on the assets tab, #739);
  * 4. a label or heading is clipped (its scroll width exceeds its client
  *    width under overflow clipping) or overlaps a neighbouring label,
- *    heading or control. A fixed bar (the phone bottom navigation) over
- *    page text does not count: it covers whatever scrolls under it by
- *    design, so only overlaps among the page's own content do.
+ *    heading or control, comparing the rects as painted (clipped by
+ *    the viewport and clipping ancestors, so a heading straddling a
+ *    scroll box's edge does not "overlap" the bar below the box). A
+ *    fixed bar (the phone bottom navigation) over page text does not
+ *    count: it covers whatever scrolls under it by design, so only
+ *    overlaps among the page's own content do.
  *
  * `touchSize: false` skips check 3, for the 1440x900 run where desktop
  * controls keep their desktop size. The other checks still run.
@@ -115,37 +124,42 @@ export async function layoutCheck(
         "a[href]",
       ].join(", ");
 
-      // A link is "inside running text" when its nearest block ancestor
-      // holds text or other inline content of its own beside it.
+      // A link is "inside running text" when text or other inline
+      // content of its own sits beside it — in its nearest block
+      // ancestor, or in an inline ancestor on the way up (an inline
+      // paragraph holds the text beside the link, while its block
+      // ancestor holds only the paragraph: #739, "Face Death").
       const isInRunningText = (link: Element): boolean => {
+        const inlineChain: Element[] = [];
         let block: Element | null = link.parentElement;
         while (block) {
           const display = getComputedStyle(block).display;
           if (display !== "inline" && display !== "contents") {
             break;
           }
+          inlineChain.push(block);
           block = block.parentElement;
         }
-        if (!block) {
-          return false;
-        }
-        for (const node of Array.from(block.childNodes)) {
-          if (node === link || node.contains(link)) {
-            continue;
-          }
-          if (node.nodeType === Node.TEXT_NODE) {
-            if ((node.textContent ?? "").trim() !== "") {
-              return true;
+        const holders = block ? [...inlineChain, block] : inlineChain;
+        for (const holder of holders) {
+          for (const node of Array.from(holder.childNodes)) {
+            if (node === link || node.contains(link)) {
+              continue;
             }
-          } else if (node instanceof Element) {
-            const display = getComputedStyle(node).display;
-            const isOtherLink = node.matches("a[href]");
-            if (
-              display === "inline" &&
-              !isOtherLink &&
-              (node.textContent ?? "").trim() !== ""
-            ) {
-              return true;
+            if (node.nodeType === Node.TEXT_NODE) {
+              if ((node.textContent ?? "").trim() !== "") {
+                return true;
+              }
+            } else if (node instanceof Element) {
+              const display = getComputedStyle(node).display;
+              const isOtherLink = node.matches("a[href]");
+              if (
+                display === "inline" &&
+                !isOtherLink &&
+                (node.textContent ?? "").trim() !== ""
+              ) {
+                return true;
+              }
             }
           }
         }
@@ -164,16 +178,38 @@ export async function layoutCheck(
         return el.getBoundingClientRect();
       };
 
+      // A control on the page covered by an open dialog sits behind
+      // its backdrop: not tappable, and not part of the screen being
+      // checked (the form). Controls inside the dialog still count.
+      const openDialogs = Array.from(
+        document.querySelectorAll('[role="dialog"]')
+      ).filter(isVisible);
+      const coveredByDialog = (el: Element): boolean =>
+        openDialogs.length > 0 &&
+        !openDialogs.some((dialog) => dialog.contains(el));
+
       if (checkTouchSize) {
         for (const el of Array.from(document.querySelectorAll(controlSelector))) {
-          if (!isVisible(el)) {
+          if (!isVisible(el) || coveredByDialog(el)) {
             continue;
           }
+          // A disabled control cannot be tapped, so its size is not a
+          // touch target (read-only track segments, #739).
           if (
-            el.matches("a[href]") &&
-            !el.matches(".MuiButton-root, .MuiIconButton-root, [role='button']") &&
-            isInRunningText(el)
+            el.hasAttribute("disabled") ||
+            el.getAttribute("aria-disabled") === "true"
           ) {
+            continue;
+          }
+          const isTextLink =
+            el.matches("a[href]") &&
+            !el.matches(".MuiButton-root, .MuiIconButton-root, [role='button']");
+          // Datasworn references render as a link-button (MUI Link
+          // component="button"): a link in running text, not a control.
+          const isLinkButton =
+            el.matches(".MuiLink-root") &&
+            !el.matches(".MuiButton-root, .MuiIconButton-root");
+          if ((isTextLink || isLinkButton) && isInRunningText(el)) {
             continue;
           }
           const rect = touchRect(el);
@@ -235,8 +271,66 @@ export async function layoutCheck(
       // the full-screen phone form under the shell's top bar).
       const dialogOf = (el: Element): Element | null =>
         el.closest('[role="dialog"]');
-      for (const el of texts) {
+      // Painting is clipped by the viewport and by any ancestor with
+      // clipping overflow, but a raw bounding rect is not: a heading
+      // straddling the bottom of a scroll box extends (invisibly)
+      // into the sibling bar below it (#739, "Abilities" over the
+      // form footer). Compare the rects that are actually painted.
+      const clippedRect = (el: Element) => {
         const rect = el.getBoundingClientRect();
+        let top = Math.max(rect.top, 0);
+        let bottom = Math.min(rect.bottom, window.innerHeight);
+        let left = Math.max(rect.left, 0);
+        let right = Math.min(rect.right, window.innerWidth);
+        // An absolutely positioned element is clipped only by its
+        // containing block (the nearest positioned ancestor), and a
+        // fixed one only by the viewport: ancestors beyond that do
+        // not clip it, however they overflow.
+        const position = getComputedStyle(el).position;
+        for (
+          let node: Element | null = el.parentElement;
+          node;
+          node = node.parentElement
+        ) {
+          if (position === "fixed") {
+            break;
+          }
+          const style = getComputedStyle(node);
+          const isContainingBlock = style.position !== "static";
+          if (position === "absolute" && !isContainingBlock) {
+            continue;
+          }
+          const clipsY = /hidden|scroll|auto|clip/.test(style.overflowY);
+          const clipsX = /hidden|scroll|auto|clip/.test(style.overflowX);
+          if (clipsX || clipsY) {
+            const box = node.getBoundingClientRect();
+            if (clipsY) {
+              top = Math.max(top, box.top);
+              bottom = Math.min(bottom, box.bottom);
+            }
+            if (clipsX) {
+              left = Math.max(left, box.left);
+              right = Math.min(right, box.right);
+            }
+          }
+          if (position === "absolute" && isContainingBlock) {
+            break;
+          }
+        }
+        return { top, bottom, left, right };
+      };
+      const clippedCache = new Map<Element, ReturnType<typeof clippedRect>>();
+      const paintedRect = (el: Element) => {
+        const cached = clippedCache.get(el);
+        if (cached) {
+          return cached;
+        }
+        const rect = clippedRect(el);
+        clippedCache.set(el, rect);
+        return rect;
+      };
+      for (const el of texts) {
+        const rect = paintedRect(el);
         const own = el instanceof HTMLLabelElement ? el.control : null;
         for (const other of neighbours) {
           if (
@@ -251,7 +345,7 @@ export async function layoutCheck(
           if (isInFixedBar(other) && !isInFixedBar(el)) {
             continue;
           }
-          const otherRect = other.getBoundingClientRect();
+          const otherRect = paintedRect(other);
           const overlapX =
             Math.min(rect.right, otherRect.right) -
             Math.max(rect.left, otherRect.left);

@@ -13,6 +13,8 @@ export interface AssetFormDraft {
   label: string;
   requirement?: string;
   replacesId?: string;
+  /** The asset collection a new asset joins; set only when adding. */
+  assetCollectionId?: string;
   abilities: HomebrewAssetAbility[];
   options: HomebrewAssetOption[];
   controls: HomebrewAssetControl[];
@@ -27,4 +29,9 @@ export interface AssetFormChoices {
   existingAssetIds: string[];
   /** Assets the "replaces" picker offers, keyed by asset id. */
   assets: Record<string, Datasworn.Asset>;
+  /**
+   * The asset collections a new asset may join, offered only when
+   * adding and only when the host gives them.
+   */
+  collections?: { id: string; label: string }[];
 }

@@ -14,6 +14,8 @@ export interface AssetCardProps {
   assetId: string;
   storedAsset?: AssetDocument;
   actions?: ReactNode;
+  /** Actions shown in the header's top-right corner (e.g. Edit/Remove). */
+  headerActions?: ReactNode;
 
   onAssetRemove?: () => void;
   onAssetAbilityToggle?: (abilityIndex: number, checked: boolean) => void;
@@ -36,6 +38,7 @@ const AssetCardComponent = (
     assetId,
     storedAsset,
     actions,
+    headerActions,
     onAssetRemove,
     onAssetAbilityToggle,
     onAssetOptionChange,
@@ -101,7 +104,11 @@ const AssetCardComponent = (
       }}
     >
       <Box sx={{ filter: disabled ? "grayscale(30%) opacity(70%)" : undefined }}>
-        <AssetHeader asset={asset} onAssetRemove={onAssetRemove} />
+        <AssetHeader
+          asset={asset}
+          onAssetRemove={onAssetRemove}
+          actions={headerActions}
+        />
       </Box>
       <Box
         flexGrow={1}

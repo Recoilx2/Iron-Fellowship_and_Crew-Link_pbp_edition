@@ -20,6 +20,12 @@ export interface RemoveConfirmationProps {
   usage: UsageInWordsInput | null;
   /** What removing the item means for those games, in the caller's words. */
   consequence: string;
+  /**
+   * Sentences refusing the removal outright (#739, a held asset):
+   * shown instead of the usage list, with no confirm -- only an OK
+   * that closes. Nothing is removed while they stand.
+   */
+  refusalSentences?: string[];
   /** The confirm button's text. Defaults to "Remove". */
   confirmLabel?: string;
   /** The removal is running: both buttons are disabled. */
@@ -35,7 +41,9 @@ export interface RemoveConfirmationProps {
  * names the item, lists the campaigns and characters on the ruleset in
  * the shared usage wording, says what the removal means for them, and
  * removes only on Confirm. The move, oracle table and asset hand edits
- * share it, so each names who is affected the same way.
+ * share it, so each names who is affected the same way. Given refusal
+ * sentences (#739) it refuses instead: the sentences stand in place of
+ * the list and there is nothing to confirm.
  */
 export function RemoveConfirmation(props: RemoveConfirmationProps) {
   const {
@@ -43,13 +51,19 @@ export function RemoveConfirmation(props: RemoveConfirmationProps) {
     itemName,
     usage,
     consequence,
+    refusalSentences,
     confirmLabel = "Remove",
     busy = false,
     error,
     onConfirm,
     onCancel,
   } = props;
-  const sentences = usage ? usageSentences(usage) : [];
+  const refused = !!refusalSentences && refusalSentences.length > 0;
+  const sentences = refused
+    ? refusalSentences
+    : usage
+      ? usageSentences(usage)
+      : [];
 
   return (
     <Dialog
@@ -58,7 +72,9 @@ export function RemoveConfirmation(props: RemoveConfirmationProps) {
       fullWidth
       maxWidth={"xs"}
     >
-      <DialogTitle>{`Remove ${itemName}?`}</DialogTitle>
+      <DialogTitle>
+        {refused ? `Can't remove ${itemName}` : `Remove ${itemName}?`}
+      </DialogTitle>
       <DialogContent>
         {sentences.map((sentence) => (
           <DialogContentText
@@ -78,23 +94,36 @@ export function RemoveConfirmation(props: RemoveConfirmationProps) {
         ) : null}
       </DialogContent>
       <DialogActions>
-        <Button
-          color={"inherit"}
-          disabled={busy}
-          sx={{ minHeight: 44, minWidth: 44 }}
-          onClick={onCancel}
-        >
-          Cancel
-        </Button>
-        <Button
-          variant={"contained"}
-          color={"error"}
-          disabled={busy}
-          sx={{ minHeight: 44, minWidth: 44 }}
-          onClick={onConfirm}
-        >
-          {confirmLabel}
-        </Button>
+        {refused ? (
+          <Button
+            variant={"contained"}
+            disabled={busy}
+            sx={{ minHeight: 44, minWidth: 44 }}
+            onClick={onCancel}
+          >
+            OK
+          </Button>
+        ) : (
+          <>
+            <Button
+              color={"inherit"}
+              disabled={busy}
+              sx={{ minHeight: 44, minWidth: 44 }}
+              onClick={onCancel}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant={"contained"}
+              color={"error"}
+              disabled={busy}
+              sx={{ minHeight: 44, minWidth: 44 }}
+              onClick={onConfirm}
+            >
+              {confirmLabel}
+            </Button>
+          </>
+        )}
       </DialogActions>
     </Dialog>
   );

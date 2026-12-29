@@ -45,6 +45,7 @@ export function AssetAbilities(props: AssetAbilitiesProps) {
           <Button
             variant={"outlined"}
             color={"inherit"}
+            sx={{ minHeight: 44 }}
             onClick={() =>
               append({
                 text: "",
@@ -86,6 +87,7 @@ export function AssetAbilities(props: AssetAbilitiesProps) {
                   )}
                 />
                 <FormControlLabel
+                  sx={{ minHeight: 44, mr: 0 }}
                   disabled={disabled}
                   control={
                     <Controller
@@ -108,6 +110,7 @@ export function AssetAbilities(props: AssetAbilitiesProps) {
               <Button
                 variant={"outlined"}
                 color={"inherit"}
+                sx={{ minHeight: 44 }}
                 onClick={() => remove(index)}
                 aria-label={`Remove Ability ${index + 1}`}
               >
