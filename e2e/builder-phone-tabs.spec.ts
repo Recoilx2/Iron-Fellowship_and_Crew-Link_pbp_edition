@@ -212,17 +212,17 @@ test.describe("the builder phone tabs", () => {
       // at least 44 px tall and inside the phone width (#776).
       await expect
         .poll(async () =>
-          tabs.nth(index).evaluate((el) => {
+          tabs.nth(index).evaluate((el, phoneWidth) => {
             const box = el.getBoundingClientRect();
             return (
               box.height >= 44 &&
               box.left >= 0 &&
-              box.right <= PHONE.width + 1 &&
+              box.right <= phoneWidth + 1 &&
               // The label is not clipped by the tab's hidden
               // overflow (#776 review).
               el.scrollWidth <= el.clientWidth + 1
             );
-          })
+          }, PHONE.width)
         )
         .toBe(true);
     }

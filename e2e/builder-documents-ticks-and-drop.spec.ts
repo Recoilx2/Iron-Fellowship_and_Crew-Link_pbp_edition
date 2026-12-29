@@ -153,12 +153,27 @@ test.describe("builder document ticks and dropped documents", () => {
     }
   });
 
-  /** Opens this adventure's builder as its creator, documents area shown. */
+  /**
+   * Opens this adventure's builder as its creator, documents area
+   * shown. On a phone (#776) the builder opens on the Conversation
+   * tab, so the Documents tab is pressed first; on desktop the
+   * panels sit beside the conversation with no tabs.
+   */
   async function openBuilder(page: Page) {
     await signInAs(page, config, creator, `/playsets/${playsetId}/builder`);
     await expect(page).toHaveURL(
       new RegExp(`/(playsets|adventures)/${playsetId}/builder$`)
     );
+    await expect(
+      page.getByRole("heading", { name: "Conversation", exact: true })
+    ).toBeVisible();
+    const documentsTab = page.getByRole("tab", {
+      name: "Documents",
+      exact: true,
+    });
+    if (await documentsTab.count()) {
+      await documentsTab.click();
+    }
     await expect(
       page.getByRole("heading", { name: "Documents", exact: true })
     ).toBeVisible();
@@ -271,13 +286,23 @@ test.describe("builder document ticks and dropped documents", () => {
     page,
   }) => {
     await page.setViewportSize(PHONE);
-    const documents = await openBuilder(page);
-    await expect(documents.getByText(DOCUMENT_NAME)).toBeVisible();
-    await expect(documents.getByText(PDF_NAME)).toBeVisible();
-
+    // On a phone (#776) the builder opens on the Conversation tab
+    // with Send in view: the layout check runs there first, then
+    // the Documents tab shows the documents.
+    await signInAs(page, config, creator, `/playsets/${playsetId}/builder`);
+    await expect(
+      page.getByRole("heading", { name: "Conversation", exact: true })
+    ).toBeVisible();
     const send = page.getByRole("button", { name: "Send to builder" });
     await expect(send).toBeVisible();
     await layoutCheck(page, send);
+
+    await page
+      .getByRole("tab", { name: "Documents", exact: true })
+      .click();
+    const documents = page.getByRole("region", { name: "Documents" });
+    await expect(documents.getByText(DOCUMENT_NAME)).toBeVisible();
+    await expect(documents.getByText(PDF_NAME)).toBeVisible();
 
     await page.setViewportSize(DESKTOP);
     await expect(documents.getByText(PDF_NAME)).toBeVisible();
