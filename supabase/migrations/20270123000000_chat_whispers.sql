@@ -10,8 +10,8 @@
 -- private.can_read_post_as(post, person) requires reading the channel,
 -- narrows GM-only posts to GMs, and narrows a whisper to its author, its
 -- recipients and the campaign's GMs. Like the campaign helpers it takes an
--- explicit person, so the email candidates and later rules read a post
--- for somebody else through the same rule. The post read rule runs
+-- explicit person, so the email candidates (#435) and later rules can
+-- read a post for somebody else through the same rule. The post read rule runs
 -- through it, and the stored-image read check -- which restated the post
 -- rule for a post's image files -- now calls it too, so a whisper's
 -- images read exactly when the whisper reads. Chat search needs no new

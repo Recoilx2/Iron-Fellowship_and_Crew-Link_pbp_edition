@@ -116,7 +116,7 @@ describe.skipIf(!config)("chat whispers end to end", () => {
     text: string,
     extra: Record<string, unknown> = {}
   ): Promise<{ id: string; error: { message: string } | null }> {
-    const id = crypto.randomUUID();
+    const id = typeof extra.id === "string" ? extra.id : crypto.randomUUID();
     const { error } = await person.client.from(CHAT_POSTS_TABLE).insert({
       id,
       channel_id: channelId,
