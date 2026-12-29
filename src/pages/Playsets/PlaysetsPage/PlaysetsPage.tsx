@@ -19,6 +19,7 @@ import { DropTarget } from "components/shared/DropTarget";
 import { createPlayset } from "api-calls/playsets/createPlayset";
 import {
   MAX_PLAYSET_ZIP_SIZE,
+  MAX_PLAYSET_ZIP_SIZE_LABEL,
   PLAYSET_ZIP_ACCEPT,
   importPlaysetZip,
 } from "api-calls/playsets/importPlayset";
@@ -185,7 +186,7 @@ export function PlaysetsPage() {
             <DropTarget
               accept={PLAYSET_ZIP_ACCEPT}
               maxSizeBytes={MAX_PLAYSET_ZIP_SIZE}
-              maxSizeLabel={`${MAX_PLAYSET_ZIP_SIZE / (1024 * 1024)} MB`}
+              maxSizeLabel={MAX_PLAYSET_ZIP_SIZE_LABEL}
               acceptDescription={"an adventure zip"}
               subjectNoun={"adventure zip"}
               onFile={handleDroppedFile}
@@ -313,7 +314,6 @@ export function PlaysetsPage() {
                         <Typography
                           variant={"body2"}
                           color={"text.secondary"}
-                          noWrap
                         >
                           {playset.description}
                         </Typography>

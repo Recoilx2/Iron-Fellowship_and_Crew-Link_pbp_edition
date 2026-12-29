@@ -216,7 +216,8 @@ describe("PlaysetsPage", () => {
     // The page's main action and the empty state's offer.
     expect(newAdventureButtons.length).toBeGreaterThanOrEqual(2);
     await act(async () => {
-      newAdventureButtons[0].dispatchEvent(
+      // The empty state's own offer is the later button in the page.
+      newAdventureButtons[newAdventureButtons.length - 1].dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true })
       );
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -263,6 +264,94 @@ describe("PlaysetsPage", () => {
     expect(view.textContent).toContain("Error loading adventures.");
     expect(view.textContent).not.toContain(
       "Your first adventure will hold"
+    );
+    expect(view.textContent?.toLowerCase()).not.toContain("playset");
+  });
+
+  it("Import adventure opens the picker on click and on Enter", async () => {
+    listPlaysets.mockResolvedValue([playsetRow({})]);
+
+    const view = await renderPage();
+
+    const fileInput = view.querySelector<HTMLInputElement>(
+      "input[aria-label='Import adventure file']"
+    );
+    expect(fileInput).not.toBeNull();
+    const inputClick = vi.spyOn(fileInput!, "click");
+
+    const importButton = [...view.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Import adventure"
+    );
+    expect(importButton).not.toBeUndefined();
+    await act(async () => {
+      importButton!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(inputClick).toHaveBeenCalledTimes(1);
+
+    const zone = view.querySelector("[data-testid='drop-target-zone']");
+    expect(zone).not.toBeNull();
+    await act(async () => {
+      zone!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(inputClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the dialog open with a generic ref failure when creating fails", async () => {
+    listPlaysets.mockResolvedValue([]);
+    createPlayset.mockRejectedValue(new Error("create failed: boom"));
+
+    const view = await renderPage();
+
+    const newButton = [...view.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "New adventure"
+    );
+    await act(async () => {
+      newButton!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const dialog = document.body.querySelector("[role='dialog']");
+    const input = dialog?.querySelector("input");
+    const valueSetter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set;
+    await act(async () => {
+      valueSetter?.call(input, "The Drowned Coast");
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    await act(async () => {
+      dialog
+        ?.querySelector("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true })
+        );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(createPlayset).toHaveBeenCalledWith({
+      name: "The Drowned Coast",
+    });
+    expect(document.body.querySelector("[role='dialog']")).not.toBeNull();
+    expect(document.body.textContent).toContain(
+      "Failed to create adventure. (ref:"
+    );
+    expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
+      "/"
     );
   });
 
