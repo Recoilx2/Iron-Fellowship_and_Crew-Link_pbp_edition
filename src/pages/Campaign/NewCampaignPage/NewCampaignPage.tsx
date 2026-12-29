@@ -440,6 +440,10 @@ export function NewCampaignPage() {
   const pageTitle = chosenAdventure
     ? `New campaign from ${chosenAdventure.name}`
     : "New campaign";
+  // A long "New campaign from <adventure>" title wraps to a second
+  // line on narrow screens, pushing the steps' bottom bar below
+  // the viewport; the content height gives that line back (#763).
+  const wrappedTitleOffset = pageTitle.length > 28 ? 60 : 0;
 
   return (
     <>
@@ -454,7 +458,10 @@ export function NewCampaignPage() {
         sx={{
           display: "flex",
           flexDirection: "column",
-          height: { xs: "calc(100dvh - 140px)", sm: "calc(100dvh - 96px)" },
+          height: {
+            xs: `calc(100dvh - ${140 + wrappedTitleOffset}px)`,
+            sm: `calc(100dvh - ${96 + wrappedTitleOffset}px)`,
+          },
           minHeight: 320,
         }}
       >
