@@ -362,6 +362,22 @@ describe("BuilderConversationArea", () => {
     );
   }
 
+  it("says there are no earlier conversations when the conversations button is pressed and none exist (#773)", async () => {
+    stubServerReads([]);
+
+    const view = await renderArea();
+    click(view, "Conversations");
+    await flush();
+
+    const entry = Array.from(
+      view.querySelectorAll('[role="menuitem"]')
+    ).find(
+      (candidate) =>
+        candidate.textContent?.trim() === "No earlier conversations yet"
+    );
+    expect(entry).toBeTruthy();
+  });
+
   it("sends the ticked document ids with each message (#326)", async () => {
     stubServerReads([conversationRow()]);
     stubReply("Here it is.");

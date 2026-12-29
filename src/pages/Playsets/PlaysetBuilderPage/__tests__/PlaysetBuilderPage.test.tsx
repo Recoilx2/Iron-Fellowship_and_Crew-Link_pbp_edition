@@ -13,6 +13,11 @@ const listPlaysetBuilderDocuments = vi.hoisted(() => vi.fn());
 const listBuilderConversations = vi.hoisted(() => vi.fn());
 const fetchBuilderModels = vi.hoisted(() => vi.fn());
 const fetchBuilderSettings = vi.hoisted(() => vi.fn());
+const listPlaysetNPCs = vi.hoisted(() => vi.fn());
+const listPlaysetLocations = vi.hoisted(() => vi.fn());
+const listPlaysetLore = vi.hoisted(() => vi.fn());
+const listPlaysetRandomTables = vi.hoisted(() => vi.fn());
+const listPlaysetPlotSteps = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ playsetId: "playset-1" }),
@@ -60,6 +65,25 @@ vi.mock("api-calls/builder/builderClient", async (importOriginal) => {
 vi.mock("api-calls/builder/builderSettings", () => ({
   fetchBuilderSettings,
   saveBuilderSettings: vi.fn(),
+}));
+// The contents panel reads what the adventure holds on open; this
+// suite proves the page's header, areas and creator gate, so the
+// reads are empty boundary stubs (the panel's own suite covers
+// its behaviour).
+vi.mock("api-calls/playsets/listPlaysetNPCs", () => ({
+  listPlaysetNPCs,
+}));
+vi.mock("api-calls/playsets/listPlaysetLocations", () => ({
+  listPlaysetLocations,
+}));
+vi.mock("api-calls/playsets/listPlaysetLore", () => ({
+  listPlaysetLore,
+}));
+vi.mock("api-calls/playsets/playsetRandomTables", () => ({
+  listPlaysetRandomTables,
+}));
+vi.mock("api-calls/playsets/playsetPlotSteps", () => ({
+  listPlaysetPlotSteps,
 }));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
@@ -131,6 +155,11 @@ describe("PlaysetBuilderPage", () => {
     listBuilderConversations.mockResolvedValue([]);
     fetchBuilderModels.mockResolvedValue({ endpointHost: null, models: [] });
     fetchBuilderSettings.mockResolvedValue(null);
+    listPlaysetNPCs.mockResolvedValue([]);
+    listPlaysetLocations.mockResolvedValue([]);
+    listPlaysetLore.mockResolvedValue([]);
+    listPlaysetRandomTables.mockResolvedValue([]);
+    listPlaysetPlotSteps.mockResolvedValue([]);
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -170,6 +199,8 @@ describe("PlaysetBuilderPage", () => {
       "playset-1"
     );
     expect(view.textContent).toContain("Documents");
+    expect(view.textContent).toContain("Adventure contents");
+    expect(view.textContent).toContain("People (0)");
     expect(view.textContent).not.toContain("Ruleset view");
     expect(view.textContent).not.toContain(
       "Only this adventure's creator can open its builder."

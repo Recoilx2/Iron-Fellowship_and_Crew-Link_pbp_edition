@@ -67,6 +67,12 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     caption?: ReactNode;
     noConversationMessage?: string;
     emptyConversationMessage?: string;
+    /**
+     * Shown in the history menu when there are no earlier conversations
+     * to list (#773, the builder). Without it the menu is simply empty,
+     * as before.
+     */
+    emptyHistoryText?: string;
     /** Extra buttons beside Copy on an assistant reply. */
     renderAssistantActions?: (message: Message) => ReactNode;
     /** Extra content under a message (a preview, say). */
@@ -100,6 +106,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     caption,
     noConversationMessage = "Start a new conversation.",
     emptyConversationMessage = "Ask a question to get started.",
+    emptyHistoryText,
     renderAssistantActions,
     renderMessageExtra,
     composerExtra,
@@ -170,6 +177,9 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
           anchorEl={historyAnchor}
           onClose={() => setHistoryAnchor(null)}
         >
+          {conversations.length === 0 && emptyHistoryText !== undefined && (
+            <MenuItem disabled>{emptyHistoryText}</MenuItem>
+          )}
           {conversations.map((entry) => (
             <MenuItem
               key={entry.id}

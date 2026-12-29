@@ -166,6 +166,25 @@ describe("BuilderDocumentsArea", () => {
     await flush();
   }
 
+  function dropZone(view: HTMLElement): HTMLElement {
+    const found = view.querySelector('[data-testid="drop-target-zone"]');
+    if (!found) {
+      throw new Error("no drop target zone");
+    }
+    return found as HTMLElement;
+  }
+
+  async function dropFile(view: HTMLElement, file: File) {
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+      value: { files: [file] },
+    });
+    act(() => {
+      dropZone(view).dispatchEvent(event);
+    });
+    await flush();
+  }
+
   function button(view: HTMLElement, ariaLabel: string): HTMLButtonElement {
     const found = Array.from(view.querySelectorAll("button")).find(
       (candidate) => candidate.getAttribute("aria-label") === ariaLabel
@@ -318,7 +337,7 @@ describe("BuilderDocumentsArea", () => {
       onSelectedDocumentIdsChange,
     });
 
-    const box = tickCheckbox(view, "Use invented-rules.md in conversation");
+    const box = tickCheckbox(view, "Use in this conversation: invented-rules.md");
     expect(box.checked).toBe(false);
     act(() => {
       box.click();
@@ -326,6 +345,153 @@ describe("BuilderDocumentsArea", () => {
     await flush();
 
     expect(onSelectedDocumentIdsChange).toHaveBeenCalledWith([RULES_MD.path]);
+  });
+
+  it("shows the visible tick label beside each tick, and ticking by that label works (#773)", async () => {
+    listBuilderDocuments.mockResolvedValue([RULES_MD]);
+    const onSelectedDocumentIdsChange = vi.fn();
+
+    const view = await renderArea({
+      selectedDocumentIds: [],
+      onSelectedDocumentIdsChange,
+    });
+
+    const label = Array.from(view.querySelectorAll("label")).find(
+      (entry) => entry.textContent?.trim() === "Use in this conversation"
+    );
+    if (!label) {
+      throw new Error("no visible tick label");
+    }
+    // The label sits beside the tick in the document's row.
+    expect(label.closest("li")?.textContent).toContain("invented-rules.md");
+    act(() => {
+      label.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flush();
+
+    expect(onSelectedDocumentIdsChange).toHaveBeenCalledWith([RULES_MD.path]);
+  });
+
+  it("uploads a dropped PDF down the same path as a picked file (#773)", async () => {
+    listBuilderDocuments
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([
+        {
+          name: "harbour-notes.pdf",
+          path: "user-1/ruleset-1/harbour-notes.pdf",
+          size: 2048,
+        },
+      ]);
+    uploadBuilderDocument.mockResolvedValue(RULES_MD);
+
+    const view = await renderArea();
+    const file = new File(["%PDF invented text bytes"], "harbour-notes.pdf", {
+      type: "application/pdf",
+    });
+    await dropFile(view, file);
+
+    expect(uploadBuilderDocument).toHaveBeenCalledWith(
+      "user-1",
+      "ruleset-1",
+      file
+    );
+    expect(view.textContent).toContain("harbour-notes.pdf");
+  });
+
+  it("refuses a dropped file of a refused type in plain words, uploading nothing (#773)", async () => {
+    listBuilderDocuments.mockResolvedValue([]);
+
+    const view = await renderArea();
+    await dropFile(
+      view,
+      new File(["word"], "house-rules.docx", {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      })
+    );
+
+    expect(view.textContent).toContain(
+      "That file is a DOCX; pick a Markdown (.md), plain text (.txt) or PDF (.pdf) file"
+    );
+    expect(uploadBuilderDocument).not.toHaveBeenCalled();
+  });
+
+  it("refuses a dropped document over the size limit in plain words, uploading nothing (#773)", async () => {
+    listBuilderDocuments.mockResolvedValue([]);
+
+    const view = await renderArea();
+    const huge = new File(["%PDF invented text bytes"], "huge-notes.pdf", {
+      type: "application/pdf",
+    });
+    Object.defineProperty(huge, "size", { value: 11 * 1024 * 1024 });
+    await dropFile(view, huge);
+
+    expect(view.textContent).toContain(
+      "That document is 11 MB; the limit is 10 MB"
+    );
+    expect(uploadBuilderDocument).not.toHaveBeenCalled();
+  });
+
+  it("still opens the file picker on click and on Enter on the Upload document button (#773)", async () => {
+    listBuilderDocuments.mockResolvedValue([]);
+
+    const view = await renderArea();
+    const uploadButton = button(view, "Upload document");
+    expect(dropZone(view).contains(uploadButton)).toBe(true);
+    const clickSpy = vi
+      .spyOn(HTMLInputElement.prototype, "click")
+      .mockImplementation(() => {});
+    // Clicking the button itself and pressing Enter with it focused
+    // each open the picker once: the events bubble to the drop target,
+    // whose Enter handler keeps the button's own activation from also
+    // firing.
+    act(() => {
+      uploadButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    act(() => {
+      uploadButton.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      );
+    });
+
+    expect(clickSpy).toHaveBeenCalledTimes(2);
+    // Restore the real click: clearAllMocks does not restore spies, and
+    // later tests click checkbox inputs.
+    clickSpy.mockRestore();
+  });
+
+  it("starts no second upload and opens no picker while an upload is under way (#773)", async () => {
+    listBuilderDocuments.mockResolvedValue([]);
+    uploadBuilderDocument.mockImplementation(
+      () => new Promise(() => undefined)
+    );
+
+    const view = await renderArea();
+    await pickFile(
+      view,
+      new File(["# Invented rules\n"], "invented-rules.md", {
+        type: "text/markdown",
+      })
+    );
+    expect(uploadBuilderDocument).toHaveBeenCalledTimes(1);
+
+    await dropFile(
+      view,
+      new File(["%PDF invented text bytes"], "harbour-notes.pdf", {
+        type: "application/pdf",
+      })
+    );
+    expect(uploadBuilderDocument).toHaveBeenCalledTimes(1);
+
+    const clickSpy = vi
+      .spyOn(HTMLInputElement.prototype, "click")
+      .mockImplementation(() => {});
+    act(() => {
+      dropZone(view).dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    expect(clickSpy).not.toHaveBeenCalled();
+    clickSpy.mockRestore();
   });
 
   it("shows a ticked document as ticked", async () => {
@@ -336,7 +502,7 @@ describe("BuilderDocumentsArea", () => {
       onSelectedDocumentIdsChange: () => undefined,
     });
 
-    const box = tickCheckbox(view, "Use invented-rules.md in conversation");
+    const box = tickCheckbox(view, "Use in this conversation: invented-rules.md");
     expect(box.checked).toBe(true);
   });
 
@@ -350,7 +516,7 @@ describe("BuilderDocumentsArea", () => {
     });
 
     act(() => {
-      tickCheckbox(view, "Use invented-rules.md in conversation").click();
+      tickCheckbox(view, "Use in this conversation: invented-rules.md").click();
     });
     await flush();
 
@@ -427,7 +593,7 @@ describe("BuilderDocumentsArea", () => {
 
     // Ticking the image offers it like a document.
     act(() => {
-      tickCheckbox(view, "Use harbour-map.png in conversation").click();
+      tickCheckbox(view, "Use in this conversation: harbour-map.png").click();
     });
     await flush();
     expect(onSelectedDocumentIdsChange).toHaveBeenCalledWith([

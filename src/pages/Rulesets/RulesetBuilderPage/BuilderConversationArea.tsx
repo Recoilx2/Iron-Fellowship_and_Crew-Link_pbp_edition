@@ -204,6 +204,11 @@ export function BuilderConversationArea(props: {
   /** Called after an apply lands, with the snapshot it leaves. */
   onRulesetApplied?: (applied: AppliedRulesetSnapshot) => void;
   /**
+   * Called after a playset proposal applies (#752), so the page can
+   * re-read what the adventure holds for its contents panel.
+   */
+  onPlaysetApplied?: () => void;
+  /**
    * Re-reads the ruleset row and hands the page's refreshed snapshot
    * back, or null when the refresh fails or cannot be trusted. Called
    * after a refused apply so a retry computes against current
@@ -223,6 +228,7 @@ export function BuilderConversationArea(props: {
     rulesetSettings,
     rulesetUpdatedAt,
     onRulesetApplied,
+    onPlaysetApplied,
     refreshRulesetSnapshot,
     documentIds,
   } = props;
@@ -576,6 +582,7 @@ export function BuilderConversationArea(props: {
     showEditedProposal,
     uid,
     playsetId,
+    onApplied: onPlaysetApplied,
   });
 
   const replyGroups = groupIdenticalAssistantReplies(messages);
@@ -819,6 +826,7 @@ export function BuilderConversationArea(props: {
               : "Ask the builder about this ruleset to get started."
           }
           renderMessageExtra={renderMessageExtra}
+          emptyHistoryText={"No earlier conversations yet"}
         />
       </Box>
     </Box>
