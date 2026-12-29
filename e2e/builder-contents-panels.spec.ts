@@ -388,6 +388,10 @@ test.describe("the builder side panels", () => {
     await page.setViewportSize(PHONE);
     await layoutCheck(page, adventureMessageBox);
 
+    // The copy takes the desktop width: at phone width the Copy
+    // button collapses into the row's menu on the Rulesets page,
+    // and only the layout checks below belong at phone size.
+    await page.setViewportSize(DESKTOP);
     await copyAndOpenRulesetBuilder(page);
     const rulesetMessageBox = page.getByPlaceholder(/Ask the builder/);
     await expect(rulesetMessageBox).toBeVisible();
