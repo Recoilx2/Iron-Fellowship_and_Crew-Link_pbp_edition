@@ -220,15 +220,17 @@ test.describe("rules page", () => {
     const drawer = page.getByRole("navigation", { name: "Main menu" });
     await expect(drawer).toBeVisible();
 
-    // The signed-in drawer carries five items (Characters, Campaigns,
-    // Worlds, Homebrew, Rules); at the narrowest supported width each
-    // stays visible and the drawer does not overflow sideways (#764).
+    // The signed-in drawer carries six items (Campaigns, Characters,
+    // Adventures, Rulesets, Rules, Worlds); at the narrowest supported
+    // width each stays visible and the drawer does not overflow
+    // sideways (#764, #750).
     for (const name of [
-      "Characters",
       "Campaigns",
-      "Worlds",
-      "Homebrew",
+      "Characters",
+      "Adventures",
+      "Rulesets",
       "Rules",
+      "Worlds",
     ]) {
       await expect(
         drawer.getByRole("link", { name, exact: true })

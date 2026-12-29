@@ -1,52 +1,52 @@
-import { Box, Card, CardActionArea, Typography } from "@mui/material";
+import {
+  Box,
+  Button,
+  Card,
+  CardActionArea,
+  Chip,
+  Stack,
+  Typography,
+} from "@mui/material";
 import {
   CAMPAIGN_ROUTES,
   constructCampaignSheetPath,
 } from "pages/Campaign/routes";
 import { useEffect } from "react";
-import { Link } from "react-router-dom";
+import { LinkComponent } from "components/shared/LinkComponent";
 import { useStore } from "stores/store";
-import {
-  CampaignDocument,
-  CampaignType,
-} from "api-calls/campaign/_campaign.type";
-import OpenIcon from "@mui/icons-material/ChevronRight";
-import SoloIcon from "@mui/icons-material/Person4";
-import CoopIcon from "@mui/icons-material/Group";
-import GuidedIcon from "@mui/icons-material/Groups2";
+import { CampaignDocument } from "api-calls/campaign/_campaign.type";
 
-export interface CampaignCard {
+export interface CampaignCardProps {
   campaign: CampaignDocument;
   campaignId: string;
+  /** The ruleset's catalogue name, resolved by the campaigns home. */
+  rulesetName?: string;
+  /** The campaign opened last: a larger card, its Continue the filled primary. */
+  hero?: boolean;
 }
 
-export function CampaignCard(props: CampaignCard) {
-  const { campaign, campaignId } = props;
+const NO_GMS: string[] = [];
 
-  const campaignType = campaign.type ?? CampaignType.Guided;
+const BUILT_IN_RULESET_NAMES: Record<string, string> = {
+  classic: "Ironsworn",
+  starforged: "Starforged",
+};
 
-  const gmIds = campaign.gmIds;
+export function CampaignCard(props: CampaignCardProps) {
+  const { campaign, campaignId, rulesetName, hero = false } = props;
+
+  const gmIds = campaign.gmIds ?? NO_GMS;
   const playerIds = campaign.users;
 
+  const uid = useStore((store) => store.auth.uid);
   const loadUserDocuments = useStore((store) => store.users.loadUserDocuments);
   useEffect(() => {
-    loadUserDocuments([...(gmIds ?? []), ...(playerIds ?? [])]);
+    loadUserDocuments([...gmIds, ...(playerIds ?? [])]);
   }, [gmIds, playerIds, loadUserDocuments]);
-
-  const playerNameString = useStore((store) => {
-    const playerNames: string[] = [];
-    playerIds?.forEach((playerId) => {
-      const displayName = store.users.userMap[playerId]?.doc?.displayName;
-      if (displayName) {
-        playerNames.push(displayName);
-      }
-    });
-    return playerNames.join(", ");
-  });
 
   const gmNameString = useStore((store) => {
     const gmNames: string[] = [];
-    gmIds?.forEach((gmId) => {
+    gmIds.forEach((gmId) => {
       const displayName = store.users.userMap[gmId]?.doc?.displayName;
       if (displayName) {
         gmNames.push(displayName);
@@ -55,85 +55,81 @@ export function CampaignCard(props: CampaignCard) {
     return gmNames.join(", ");
   });
 
+  const role = uid && gmIds.includes(uid) ? "GM" : "Player";
+  const gmLine = gmIds.length === 0 ? "No GM yet" : `GM: ${gmNameString}`;
+  const rulesetLabel =
+    rulesetName ??
+    (campaign.rulesetId
+      ? (BUILT_IN_RULESET_NAMES[campaign.rulesetId] ?? campaign.rulesetId)
+      : undefined);
+  const campaignPath = constructCampaignSheetPath(
+    campaignId,
+    CAMPAIGN_ROUTES.SHEET
+  );
+
   return (
-    <Card elevation={2} sx={{ height: "100%" }}>
-      <CardActionArea
-        component={Link}
-        to={constructCampaignSheetPath(campaignId, CAMPAIGN_ROUTES.SHEET)}
-        sx={{
-          p: 2,
-          height: "100%",
-          display: "flex",
-          alignItems: "flex-start",
-        }}
-      >
-        <Box
-          flexShrink={0}
-          alignSelf={"flex-start"}
-          mr={1}
-          borderRadius={999}
-          color={"primary.contrastText"}
-          bgcolor={"primary.main"}
-          p={1}
-          display={"flex"}
-          alignItems={"center"}
-          justifyContent={"center"}
+    <Card elevation={hero ? 3 : 2} sx={{ height: "100%" }}>
+      <Box display={"flex"} flexDirection={"column"} height={"100%"}>
+        <CardActionArea
+          component={LinkComponent}
+          href={campaignPath}
+          sx={{ textAlign: "left" }}
         >
-          {campaignType === CampaignType.Solo && <SoloIcon />}
-          {campaignType === CampaignType.Coop && <CoopIcon />}
-          {campaignType === CampaignType.Guided && <GuidedIcon />}
-        </Box>
-        <Box flexGrow={1} overflow={"hidden"}>
-          <Typography variant={"h6"} component={"p"} lineHeight={1.1}>
-            {campaign.name}
-          </Typography>
-          {campaignType === CampaignType.Solo && (
+          <Box p={2} pb={1}>
+            <Typography
+              variant={hero ? "h5" : "h6"}
+              component={"p"}
+              lineHeight={1.15}
+            >
+              {campaign.name}
+            </Typography>
+            <Stack
+              direction={"row"}
+              flexWrap={"wrap"}
+              spacing={1}
+              mt={1}
+              useFlexGap
+            >
+              {rulesetLabel && <Chip size={"small"} label={rulesetLabel} />}
+              <Chip size={"small"} variant={"outlined"} label={role} />
+            </Stack>
             <Typography
               color={"textSecondary"}
               component={"p"}
-              textOverflow={"ellipsis"}
-              whiteSpace={"nowrap"}
-              overflow={"hidden"}
+              mt={1}
+              sx={{
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+              }}
             >
-              Solo Campaign
+              {gmLine}
             </Typography>
-          )}
-          {campaignType === CampaignType.Coop && (
-            <Typography
-              color={"textSecondary"}
-              component={"p"}
-              textOverflow={"ellipsis"}
-              whiteSpace={"nowrap"}
-              overflow={"hidden"}
-            >
-              Players: {playerNameString}
-            </Typography>
-          )}
-          {campaignType === CampaignType.Guided && (
-            <Typography
-              color={"textSecondary"}
-              component={"p"}
-              textOverflow={"ellipsis"}
-              whiteSpace={"nowrap"}
-              overflow={"hidden"}
-            >
-              {(!campaign.gmIds || campaign.gmIds.length === 0) &&
-                "No Guide Found"}
-              {(gmIds ?? []).length > 1 ? "Guides:" : "Guide: "}
-              {gmNameString}
-            </Typography>
-          )}
-        </Box>
+          </Box>
+        </CardActionArea>
         <Box
+          px={2}
+          pb={2}
+          mt={"auto"}
           display={"flex"}
-          alignItems={"center"}
-          justifyContent={"flex-end"}
-          alignSelf={"stretch"}
-          ml={1}
+          justifyContent={hero ? { xs: "stretch", sm: "flex-end" } : "flex-end"}
         >
-          <OpenIcon aria-hidden />
+          <Button
+            component={LinkComponent}
+            href={campaignPath}
+            color={"primary"}
+            variant={hero ? "contained" : "outlined"}
+            size={"large"}
+            sx={
+              hero
+                ? { width: { xs: "100%", sm: "auto" }, minWidth: { sm: 180 } }
+                : undefined
+            }
+          >
+            Continue
+          </Button>
         </Box>
-      </CardActionArea>
+      </Box>
     </Card>
   );
 }

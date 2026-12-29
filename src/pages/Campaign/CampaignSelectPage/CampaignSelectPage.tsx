@@ -1,10 +1,11 @@
 import {
   Box,
   Button,
-  Hidden,
   LinearProgress,
   Alert,
   AlertTitle,
+  Stack,
+  Typography,
 } from "@mui/material";
 import { EmptyState } from "components/shared/EmptyState/EmptyState";
 import { LinkComponent } from "components/shared/LinkComponent";
@@ -15,32 +16,109 @@ import { CampaignCard } from "./components/CampaignCard";
 import { Head } from "providers/HeadProvider/Head";
 import { useStore } from "stores/store";
 import { useAppName } from "hooks/useAppName";
-import { FooterFab } from "components/shared/Layout/FooterFab";
+import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
+import { readLastOpenedCampaignId } from "../lastOpenedCampaign";
 
+/**
+ * The campaigns home (#749): the same screen at / (signed in) and at
+ * /campaigns. The campaign opened last on this device leads in a hero
+ * card; the rest follow, the ones you run before the ones you play in.
+ */
 export function CampaignSelectPage() {
-  const sortedCampaignIds = useStore((store) =>
-    Object.keys(store.campaigns.campaignMap).sort((key1, key2) => {
-      const name1 = store.campaigns.campaignMap[key1].name;
-      const name2 = store.campaigns.campaignMap[key2].name;
-
-      if (name1 < name2) {
-        return -1;
-      } else if (name1 > name2) {
-        return 1;
-      }
-      return 0;
-    })
-  );
+  const uid = useStore((store) => store.auth.uid);
+  const displayName = useStore((store) => store.auth.user?.displayName);
   const campaignMap = useStore((store) => store.campaigns.campaignMap);
   const loading = useStore((store) => store.campaigns.loading);
   const error = useStore((store) => store.campaigns.error);
+  const { entries } = useRulesetCatalogue();
 
   const appName = useAppName();
   const newCampaignPath = constructCampaignPath(CAMPAIGN_ROUTES.NEW);
+  const greeting = `Welcome back, ${displayName || "there"}`;
+
+  const sortedCampaignIds = Object.keys(campaignMap).sort((key1, key2) => {
+    const name1 = campaignMap[key1].name;
+    const name2 = campaignMap[key2].name;
+
+    if (name1 < name2) {
+      return -1;
+    } else if (name1 > name2) {
+      return 1;
+    }
+    return 0;
+  });
+
+  // A recorded campaign that is no longer in the loaded campaigns -
+  // left, or another person's device record - leads nothing.
+  const lastOpenedId = readLastOpenedCampaignId();
+  const heroId =
+    lastOpenedId && campaignMap[lastOpenedId] ? lastOpenedId : undefined;
+
+  const isRunByUser = (campaignId: string) =>
+    !!uid && (campaignMap[campaignId].gmIds ?? []).includes(uid);
+
+  const runIds = sortedCampaignIds.filter(
+    (campaignId) => campaignId !== heroId && isRunByUser(campaignId)
+  );
+  const playIds = sortedCampaignIds.filter(
+    (campaignId) => campaignId !== heroId && !isRunByUser(campaignId)
+  );
+
+  const rulesetNameFor = (campaignId: string) => {
+    const rulesetId = campaignMap[campaignId].rulesetId;
+    return entries?.find((entry) => entry.id === rulesetId)?.name;
+  };
 
   if (loading) {
     return <LinearProgress color={"primary"} />;
   }
+
+  const renderCard = (campaignId: string, hero = false) => (
+    <CampaignCard
+      key={campaignId}
+      campaignId={campaignId}
+      campaign={campaignMap[campaignId]}
+      rulesetName={rulesetNameFor(campaignId)}
+      hero={hero}
+    />
+  );
+
+  const renderGroup = (title: string, campaignIds: string[]) =>
+    campaignIds.length === 0 ? null : (
+      <Box component={"section"}>
+        <Typography
+          variant={"h5"}
+          component={"h2"}
+          fontFamily={(theme) => theme.fontFamilyTitle}
+          mb={2}
+        >
+          {title}
+        </Typography>
+        <Box
+          component={"ul"}
+          display={"grid"}
+          gridTemplateColumns={"repeat(12, 1fr)"}
+          gap={2}
+          pl={0}
+          my={0}
+          sx={{ listStyle: "none" }}
+        >
+          {campaignIds.map((campaignId) => (
+            <Box
+              component={"li"}
+              gridColumn={{
+                xs: "span 12",
+                sm: "span 6",
+                md: "span 4",
+              }}
+              key={campaignId}
+            >
+              {renderCard(campaignId)}
+            </Box>
+          ))}
+        </Box>
+      </Box>
+    );
 
   return (
     <>
@@ -49,22 +127,22 @@ export function CampaignSelectPage() {
         description={`A list of all the campaigns you have joined in ${appName}`}
       />
       <PageHeader
-        label={"Your Campaigns"}
+        label={greeting}
         actions={
-          <Hidden smDown>
+          <Box sx={{ display: { xs: "none", sm: "block" } }}>
             <Button
-              LinkComponent={LinkComponent}
+              component={LinkComponent}
               href={newCampaignPath}
               color={"primary"}
-              variant={"contained"}
+              variant={"outlined"}
               endIcon={<CreateCampaignIcon aria-hidden />}
             >
               New campaign
             </Button>
-          </Hidden>
+          </Box>
         }
       />
-      <PageContent isPaper={sortedCampaignIds.length === 0}>
+      <PageContent setup isPaper={sortedCampaignIds.length === 0}>
         {error && (
           <Alert severity="error">
             <AlertTitle>Error Loading Campaigns</AlertTitle>
@@ -74,13 +152,15 @@ export function CampaignSelectPage() {
         {sortedCampaignIds.length === 0 ? (
           <EmptyState
             showImage
-            title={"No Campaigns Found"}
+            title={"No campaigns yet"}
             message={
-              "Campaigns allow you to share tracks, worlds, and more between guides and players"
+              "A campaign is where you play together: it holds your " +
+              "characters, tracks and world under one ruleset, for one " +
+              "adventure you share."
             }
             callToAction={
               <Button
-                LinkComponent={LinkComponent}
+                component={LinkComponent}
                 href={newCampaignPath}
                 variant={"contained"}
                 endIcon={<CreateCampaignIcon />}
@@ -90,48 +170,32 @@ export function CampaignSelectPage() {
             }
           />
         ) : (
-          <Box
-            component={"ul"}
-            display={"grid"}
-            gridTemplateColumns={"repeat(12, 1fr)"}
-            gap={2}
-            pl={0}
-            my={0}
-            sx={{ listStyle: "none" }}
-          >
-            {sortedCampaignIds.map((campaignId) => (
-              <Box
-                component={"li"}
-                gridColumn={{
-                  xs: "span 12",
-                  sm: "span 6",
-                  md: "span 4",
+          <Stack spacing={4} pt={1}>
+            {heroId && renderCard(heroId, true)}
+            {renderGroup("Your campaigns", runIds)}
+            {renderGroup("Campaigns you play in", playIds)}
+            <Box sx={{ display: { xs: "block", sm: "none" } }}>
+              <Button
+                component={LinkComponent}
+                href={newCampaignPath}
+                color={"primary"}
+                variant={"outlined"}
+                sx={{
+                  borderStyle: "dashed",
+                  borderWidth: 2,
+                  py: 2,
+                  width: "100%",
                 }}
-                key={campaignId}
               >
-                <CampaignCard
-                  campaignId={campaignId}
-                  campaign={campaignMap[campaignId]}
-                />
-              </Box>
-            ))}
-          </Box>
+                <Stack alignItems={"center"} spacing={0.5}>
+                  <CreateCampaignIcon aria-hidden />
+                  <span>New campaign</span>
+                </Stack>
+              </Button>
+            </Box>
+          </Stack>
         )}
       </PageContent>
-
-      <Hidden smUp>
-        <Box height={80} />
-      </Hidden>
-      <Hidden smUp>
-        <FooterFab
-          component={LinkComponent}
-          href={newCampaignPath}
-          color={"primary"}
-          aria-label={"New campaign"}
-        >
-          <CreateCampaignIcon />
-        </FooterFab>
-      </Hidden>
     </>
   );
 }

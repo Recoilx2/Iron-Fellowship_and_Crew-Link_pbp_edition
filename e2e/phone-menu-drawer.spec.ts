@@ -28,14 +28,12 @@ const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
 
 const SIGNED_IN_ITEMS = [
-  ["Characters", "/characters"],
   ["Campaigns", "/campaigns"],
-  ["Worlds", "/worlds"],
-  // The homebrew list page is retired (#729): its address forwards to the
-  // Rulesets page, so the Homebrew item lands there until the main-menu
-  // ticket removes the item.
-  ["Homebrew", "/rulesets"],
+  ["Characters", "/characters"],
+  ["Adventures", "/adventures"],
+  ["Rulesets", "/rulesets"],
   ["Rules", "/rules"],
+  ["Worlds", "/worlds"],
 ] as const;
 
 test.describe("the phone menu drawer", () => {
@@ -175,7 +173,7 @@ test.describe("the phone menu drawer", () => {
     await expect(openDrawer).toBeVisible();
 
     const firstItem = openDrawer.getByRole("link", {
-      name: "Characters",
+      name: "Campaigns",
       exact: true,
     });
     await expect(firstItem).toBeVisible();

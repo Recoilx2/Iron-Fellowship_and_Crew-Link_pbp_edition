@@ -24,13 +24,8 @@ import { useStore } from "stores/store";
 import { AUTH_STATE } from "stores/auth/auth.slice.type";
 import { UserNameDialog } from "components/shared/UserNameDialog";
 import UsernameIcon from "@mui/icons-material/AccountCircle";
-import RulesetsIcon from "@mui/icons-material/MenuBook";
-import PlaysetsIcon from "@mui/icons-material/LibraryBooks";
-import { useNavigate } from "react-router-dom";
-import { BASE_ROUTES, basePaths } from "routes";
 
 export function SettingsMenu() {
-  const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
@@ -128,32 +123,6 @@ export function SettingsMenu() {
               <AccessibilityIcon />
             </ListItemIcon>
             <ListItemText>Accessibility Settings</ListItemText>
-          </MenuItem>
-        )}
-        {isLoggedIn && (
-          <MenuItem
-            onClick={() => {
-              setMenuOpen(false);
-              navigate(basePaths[BASE_ROUTES.RULESETS]);
-            }}
-          >
-            <ListItemIcon>
-              <RulesetsIcon />
-            </ListItemIcon>
-            <ListItemText>Rulesets</ListItemText>
-          </MenuItem>
-        )}
-        {isLoggedIn && (
-          <MenuItem
-            onClick={() => {
-              setMenuOpen(false);
-              navigate(basePaths[BASE_ROUTES.PLAYSETS]);
-            }}
-          >
-            <ListItemIcon>
-              <PlaysetsIcon />
-            </ListItemIcon>
-            <ListItemText>Playsets</ListItemText>
           </MenuItem>
         )}
         <MenuItem

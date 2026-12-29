@@ -194,7 +194,7 @@ test.describe("new campaign steps 1 to 3", () => {
     await page.setViewportSize(DESKTOP);
     await signInAs(page, config, gm, "/campaigns");
     await expect(
-      page.getByRole("heading", { name: "Your Campaigns" })
+      page.getByRole("heading", { name: /Welcome back/ })
     ).toBeVisible();
 
     await page.getByRole("link", { name: "New campaign" }).first().click();

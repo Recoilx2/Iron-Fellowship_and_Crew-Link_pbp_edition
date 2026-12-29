@@ -175,13 +175,6 @@ test.describe("rulesets page", () => {
     }
   });
 
-  async function openSettingsMenu(page: Page): Promise<void> {
-    await page.getByRole("button", { name: "User Settings" }).first().click();
-    await expect(
-      page.getByRole("menuitem", { name: "Rulesets" })
-    ).toBeVisible();
-  }
-
   test("lists the catalogue, offers delete only to the creator, and refuses an in-use ruleset", async ({
     page,
   }) => {
@@ -396,10 +389,13 @@ test.describe("rulesets page", () => {
     }
   });
 
-  test("the settings menu links to the rulesets page", async ({ page }) => {
+  test("the main menu links to the rulesets page", async ({ page }) => {
     await signInAs(page, config, gm, "/campaigns");
-    await openSettingsMenu(page);
-    await page.getByRole("menuitem", { name: "Rulesets" }).click();
+    await page
+      .locator("nav")
+      .first()
+      .getByRole("link", { name: "Rulesets", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/rulesets$/);
     await expect(
       page.getByRole("heading", { name: "Rulesets", exact: true })
