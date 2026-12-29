@@ -1186,9 +1186,10 @@ describe("RulesetPage", () => {
       );
       expect(retiredHeading).toBeTruthy();
       expect(view.textContent).toContain("card asset:hearth/path/ritualist");
+      // A retired card also offers Remove beside Restore (#762).
       expect(
         document.body.querySelector('button[aria-label="Remove Ritualist"]')
-      ).toBeNull();
+      ).toBeTruthy();
 
       await act(async () => {
         button("Restore")?.click();
@@ -1209,6 +1210,119 @@ describe("RulesetPage", () => {
       expect(
         document.body.querySelector('button[aria-label="Remove Ritualist"]')
       ).toBeTruthy();
+    });
+
+    it("refuses removing a held retired asset, naming the holder and deleting nothing (#762)", async () => {
+      getRulesetUsage.mockImplementation(
+        async (params: { assetId?: string }) => {
+          const lists = {
+            campaigns: { named: [], others: 0 },
+            characters: { named: [], others: 0 },
+          };
+          return params.assetId
+            ? {
+                ...lists,
+                asset: {
+                  campaigns: { named: [], others: 0 },
+                  characters: {
+                    named: [{ id: "h1", name: "Mara", campaignId: null }],
+                    others: 0,
+                  },
+                },
+              }
+            : { ...lists, asset: null };
+        }
+      );
+      await renderWithAsset(true);
+
+      await act(async () => {
+        document
+          .body.querySelector('button[aria-label="Remove Ritualist"]')
+          ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await settle();
+      await settle();
+
+      const dialog = document.body.querySelector('[role="dialog"]');
+      expect(dialog?.textContent).toContain("Can't remove Ritualist");
+      expect(dialog?.textContent).toContain("Mara holds Ritualist.");
+      expect(dialogButton("Remove")).toBeUndefined();
+      const ok = dialogButton("OK");
+      expect(ok).toBeTruthy();
+
+      await act(async () => {
+        ok?.click();
+      });
+      await settle();
+
+      expect(applyThroughModule).not.toHaveBeenCalled();
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+      // Nothing was deleted: the card still stands under Retired.
+      expect(
+        Array.from(document.body.querySelectorAll("h3")).some(
+          (heading) => heading.textContent === "Retired"
+        )
+      ).toBe(true);
+      expect(button("Restore")).toBeTruthy();
+    });
+
+    it("removing an unheld retired asset deletes it through the module and it leaves Retired (#762)", async () => {
+      getRulesetUsage.mockResolvedValue({
+        campaigns: { named: [], others: 0 },
+        characters: { named: [], others: 0 },
+        asset: {
+          campaigns: { named: [], others: 0 },
+          characters: { named: [], others: 0 },
+        },
+      });
+      applyThroughModule.mockResolvedValue({
+        snapshot: {
+          content: ASSET_ROW.content,
+          settings: {},
+          updatedAt: "2026-12-27T12:00:00.000Z",
+        },
+        changeId: "remove-1",
+      });
+      const view = await renderWithAsset(true);
+
+      await act(async () => {
+        document
+          .body.querySelector('button[aria-label="Remove Ritualist"]')
+          ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+      await settle();
+      await settle();
+
+      const dialog = document.body.querySelector('[role="dialog"]');
+      expect(dialog?.textContent).toContain("Remove Ritualist?");
+      const remove = dialogButton("Remove");
+      expect(remove).toBeTruthy();
+      const setRulesetCallsBeforeRemove = setRuleset.mock.calls.length;
+
+      await act(async () => {
+        remove?.click();
+      });
+      await settle();
+      await settle();
+
+      expect(applyThroughModule).toHaveBeenCalledTimes(1);
+      const [, change] = applyThroughModule.mock.calls[0] ?? [];
+      expect(change).toMatchObject({
+        kind: "asset",
+        operation: "remove",
+        targetId: "asset:hearth/path/ritualist",
+      });
+      expect(setRuleset.mock.calls.length).toBeGreaterThan(
+        setRulesetCallsBeforeRemove
+      );
+      expect(setRuleset).toHaveBeenLastCalledWith("own-1");
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+      expect(
+        Array.from(view.querySelectorAll("h3")).some(
+          (heading) => heading.textContent === "Retired"
+        )
+      ).toBe(false);
+      expect(button("Restore")).toBeUndefined();
     });
 
     it("shows why a restore was refused, under Retired, and keeps the asset retired (#772)", async () => {
