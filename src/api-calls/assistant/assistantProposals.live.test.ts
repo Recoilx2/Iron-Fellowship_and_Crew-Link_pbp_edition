@@ -214,6 +214,36 @@ describe.skipIf(!config)("gm assistant proposals data layer", () => {
     return (inserted as { id: string }).id;
   }
 
+  async function collectHeardProposalIds(
+    campaignId: string,
+    requiredIds: string[]
+  ): Promise<string[]> {
+    const seen: AssistantProposalDocument[][] = [];
+    let loaded = false;
+    const unsubscribe = listenToCampaignProposals(
+      campaignId,
+      {
+        onProposals: (proposals) => seen.push(proposals),
+        onLoaded: () => {
+          loaded = true;
+        },
+      },
+      (error) => {
+        throw error;
+      }
+    );
+    try {
+      return await waitFor(() => {
+        const latest = seen.at(-1);
+        if (!loaded || !latest) return null;
+        const heard = latest.map((proposal) => proposal.id);
+        return requiredIds.every((id) => heard.includes(id)) ? heard : null;
+      });
+    } finally {
+      unsubscribe();
+    }
+  }
+
   it(
     "claims a pending proposal conditionally, and a second claim matches nothing (#980)",
     { timeout: 120000 },
@@ -288,35 +318,12 @@ describe.skipIf(!config)("gm assistant proposals data layer", () => {
         "Tomás Reed"
       );
 
-      const seen: AssistantProposalDocument[][] = [];
-      let loaded = false;
-      const unsubscribe = listenToCampaignProposals(
-        campaignId,
-        {
-          onProposals: (proposals) => seen.push(proposals),
-          onLoaded: () => {
-            loaded = true;
-          },
-        },
-        (error) => {
-          throw error;
-        }
-      );
-      try {
-        const ids = await waitFor(() => {
-          const latest = seen.at(-1);
-          if (!loaded || !latest) return null;
-          const heard = latest.map((proposal) => proposal.id);
-          return heard.includes(firstProposalId) &&
-            heard.includes(secondProposalId)
-            ? heard
-            : null;
-        });
-        expect(ids).toContain(firstProposalId);
-        expect(ids).toContain(secondProposalId);
-      } finally {
-        unsubscribe();
-      }
+      const ids = await collectHeardProposalIds(campaignId, [
+        firstProposalId,
+        secondProposalId,
+      ]);
+      expect(ids).toContain(firstProposalId);
+      expect(ids).toContain(secondProposalId);
       await signOut();
     }
   );
@@ -363,32 +370,9 @@ describe.skipIf(!config)("gm assistant proposals data layer", () => {
         "Tomás Reed"
       );
 
-      const seen: AssistantProposalDocument[][] = [];
-      let loaded = false;
-      const unsubscribe = listenToCampaignProposals(
-        campaignId,
-        {
-          onProposals: (proposals) => seen.push(proposals),
-          onLoaded: () => {
-            loaded = true;
-          },
-        },
-        (error) => {
-          throw error;
-        }
-      );
-      try {
-        const ids = await waitFor(() => {
-          const latest = seen.at(-1);
-          if (!loaded || !latest) return null;
-          const heard = latest.map((proposal) => proposal.id);
-          return heard.includes(ownProposalId) ? heard : null;
-        });
-        expect(ids).toContain(ownProposalId);
-        expect(ids).not.toContain(foreignProposalId);
-      } finally {
-        unsubscribe();
-      }
+      const ids = await collectHeardProposalIds(campaignId, [ownProposalId]);
+      expect(ids).toContain(ownProposalId);
+      expect(ids).not.toContain(foreignProposalId);
       await signOut();
     }
   );
