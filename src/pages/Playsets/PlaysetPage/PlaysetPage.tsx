@@ -1,4 +1,5 @@
-import { Alert, Button } from "@mui/material";
+import { Alert, Button, Container } from "@mui/material";
+import LockIcon from "@mui/icons-material/Lock";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useConfirm } from "material-ui-confirm";
@@ -30,11 +31,12 @@ type PageState =
   | { status: "ready"; playset: PlaysetTableRow };
 
 /**
- * One playset's page (#362): its header (name and the creator's
- * actions) over its content area (description and introduction).
- * Every signed-in user reads the name, description and introduction
- * and may start a campaign from the playset (#391); only the creator
- * edits them or deletes the playset, which returns to the playsets list.
+ * One adventure's page (#362, #734): its header (name and
+ * description, one main action, the creator's actions) over its
+ * content area (the introduction and below). Every signed-in user
+ * reads the name, description and introduction and may start a
+ * campaign from the adventure (#391); only the creator edits them
+ * or deletes the adventure, which returns to the adventures list.
  */
 export function PlaysetPage() {
   const { playsetId } = useParams();
@@ -117,7 +119,7 @@ export function PlaysetPage() {
     confirm({
       title: `Delete ${playset.name}`,
       description:
-        "Are you sure you want to delete this playset? This cannot be undone.",
+        "Are you sure you want to delete this adventure? This cannot be undone.",
       confirmationText: "Delete",
       confirmationButtonProps: {
         variant: "contained",
@@ -149,8 +151,8 @@ export function PlaysetPage() {
         <Head
           title={
             pageState.status === "missing"
-              ? "Playset not found"
-              : "Playset could not be loaded"
+              ? "Adventure not found"
+              : "Adventure could not be loaded"
           }
         />
         <PageContent isPaper>
@@ -159,13 +161,13 @@ export function PlaysetPage() {
             showImage
             title={
               pageState.status === "missing"
-                ? "Playset not found"
-                : "Playset could not be loaded"
+                ? "Adventure not found"
+                : "Adventure could not be loaded"
             }
             message={
               pageState.status === "missing"
-                ? "No playset stands at this address."
-                : "The playset could not be read."
+                ? "No adventure stands at this address."
+                : "The adventure could not be read."
             }
             callToAction={
               <Button
@@ -174,13 +176,13 @@ export function PlaysetPage() {
                 variant={"contained"}
                 size={"large"}
               >
-                Playsets
+                Adventures
               </Button>
             }
           />
           {pageState.status === "failed" && (
             <Alert severity={"error"} sx={{ mt: 2 }}>
-              Error loading playset.
+              Error loading adventure.
             </Alert>
           )}
         </PageContent>
@@ -195,28 +197,39 @@ export function PlaysetPage() {
     <>
       <Head
         title={playset.name}
-        description={`Playset page for ${playset.name}`}
+        description={`Adventure page for ${playset.name}`}
       />
       <PlaysetHeader
-        // Remount on a save (or a failed one) so the name field shows
+        // Remount on a save (or a failed one) so the header shows
         // the row as it stands.
         key={`header-${playset.id}-${playset.updated_at}-${saveRevision}`}
         playset={playset}
         isCreator={isCreator}
         deleting={deleting}
         onDelete={handleDelete}
-        onRename={(name) => handleUpdate({ name })}
+        onSaveDetails={(fields) => handleUpdate(fields)}
         onStartCampaign={uid ? () => setStartCampaignOpen(true) : undefined}
         onExport={uid ? () => setExportDialogOpen(true) : undefined}
       />
+      {isCreator && (
+        <Container maxWidth={"xl"}>
+          <Alert
+            severity={"info"}
+            icon={<LockIcon fontSize={"small"} />}
+            sx={{ mb: 2 }}
+          >
+            {"New people, places, lore entries and tables start hidden from your players."}
+          </Alert>
+        </Container>
+      )}
       <ExportDialog
         open={exportDialogOpen}
         onClose={() => setExportDialogOpen(false)}
         title={`Export ${playset.name}`}
-        filenameStem={`playset-${playset.name || playset.id}`.replace(/\s+/g, "-").toLowerCase()}
+        filenameStem={`adventure-${playset.name || playset.id}`.replace(/\s+/g, "-").toLowerCase()}
         appVersion={APP_VERSION}
         source={{ type: "playset", id: playset.id }}
-        options={[{ key: "playset", label: "Playset" }]}
+        options={[{ key: "playset", label: "Adventure" }]}
         buildExporters={(keys): Exporter[] =>
           keys.has("playset") && uid
             ? [new PlaysetExporter({ playsetId: playset.id, userId: uid })]
@@ -229,7 +242,7 @@ export function PlaysetPage() {
         handleClose={() => setStartCampaignOpen(false)}
         playsetId={playset.id}
       />
-      <PageContent isPaper>
+      <PageContent isPaper setup>
         <PlaysetContent
           // Remount on a save so the editors show the row as it stands.
           key={`${playset.id}-${playset.updated_at}-${saveRevision}`}

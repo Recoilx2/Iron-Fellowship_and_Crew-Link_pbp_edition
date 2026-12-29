@@ -145,17 +145,22 @@ test.describe("adventures page", () => {
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
 
     await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
-    await expect(page.getByLabel("Playset name")).toHaveValue(createdName);
+    await expect(
+      page.getByRole("heading", { name: createdName, exact: true })
+    ).toBeVisible();
   });
 
   test("a dropped adventure zip imports as picking it would", async ({
     page,
   }) => {
     await signInAs(page, config, gm, `/adventures/${sourceId}`);
-    await expect(page.getByLabel("Playset name")).toHaveValue(sourceName);
+    await expect(
+      page.getByRole("heading", { name: sourceName, exact: true })
+    ).toBeVisible();
 
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export playset" }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Export" }).click();
     const download = await downloadPromise;
     const path = await download.path();
     if (!path) {
