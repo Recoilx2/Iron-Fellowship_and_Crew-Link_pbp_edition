@@ -27,6 +27,8 @@ const updateRuleset = vi.hoisted(() => vi.fn());
 const deleteRuleset = vi.hoisted(() => vi.fn());
 const listRulesetChanges = vi.hoisted(() => vi.fn());
 const undoThroughModule = vi.hoisted(() => vi.fn());
+const applyThroughModule = vi.hoisted(() => vi.fn());
+const restoreThroughModule = vi.hoisted(() => vi.fn());
 vi.mock("data/rulesetCatalogue", () => catalogue);
 vi.mock("api-calls/rulesets/getRulesetRow", () => ({ getRulesetRow }));
 vi.mock("api-calls/rulesets/copyRuleset", () => ({ copyRuleset }));
@@ -49,6 +51,8 @@ vi.mock("api-calls/rulesets/rulesetChangeModule", async (importOriginal) => ({
     typeof import("api-calls/rulesets/rulesetChangeModule")
   >()),
   undo: undoThroughModule,
+  apply: applyThroughModule,
+  restore: restoreThroughModule,
 }));
 vi.mock("file-saver", () => ({ saveAs }));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
@@ -56,10 +60,15 @@ vi.mock("components/shared/MarkdownRenderer", () => ({
   MarkdownRenderer: (props: { markdown: string }) => <p>{props.markdown}</p>,
 }));
 vi.mock("components/features/assets/AssetCard", () => ({
-  AssetCard: (props: { assetId: string; headerActions?: React.ReactNode }) => (
+  AssetCard: (props: {
+    assetId: string;
+    headerActions?: React.ReactNode;
+    actions?: React.ReactNode;
+  }) => (
     <div>
       {`card ${props.assetId}`}
       {props.headerActions}
+      {props.actions}
     </div>
   ),
 }));
@@ -1011,7 +1020,7 @@ describe("RulesetPage", () => {
         (candidate) => candidate.textContent === name
       ) as HTMLElement | undefined;
 
-    async function renderWithAsset() {
+    async function renderWithAsset(retired = false) {
       state.rules.assetMaps = {
         assetCollectionMap: {
           "hearth/collections/assets/path": {
@@ -1029,7 +1038,14 @@ describe("RulesetPage", () => {
           },
         },
       };
-      getRulesetRow.mockResolvedValue(ASSET_ROW);
+      getRulesetRow.mockResolvedValue(
+        retired
+          ? {
+              ...ASSET_ROW,
+              settings: { retiredAssets: ["asset:hearth/path/ritualist"] },
+            }
+          : ASSET_ROW,
+      );
       const view = await renderAt("/rulesets/own-1");
       await act(async () => {
         (button("Assets (1)") as HTMLElement).click();
@@ -1083,7 +1099,7 @@ describe("RulesetPage", () => {
       ).toBeTruthy();
     });
 
-    it("refuses a held asset in the holder's name, with nothing to confirm", async () => {
+    it("confirms retiring a held asset in the holder's name, through the module (#772)", async () => {
       getRulesetUsage.mockImplementation(
         async (params: { assetId?: string }) => {
           const lists = {
@@ -1104,6 +1120,14 @@ describe("RulesetPage", () => {
             : { ...lists, asset: null };
         }
       );
+      applyThroughModule.mockResolvedValue({
+        snapshot: {
+          content: ASSET_ROW.content,
+          settings: { retiredAssets: ["asset:hearth/path/ritualist"] },
+          updatedAt: "2026-12-27T10:00:00.000Z",
+        },
+        changeId: "retire-1",
+      });
       await renderWithAsset();
 
       await act(async () => {
@@ -1115,10 +1139,76 @@ describe("RulesetPage", () => {
       await settle();
 
       const dialog = document.body.querySelector('[role="dialog"]');
-      expect(dialog?.textContent).toContain("Can't remove Ritualist");
+      expect(dialog?.textContent).toContain("Remove Ritualist?");
       expect(dialog?.textContent).toContain("Mara holds Ritualist.");
-      expect(dialogButton("Remove")).toBeUndefined();
-      expect(dialogButton("OK")).toBeTruthy();
+      expect(dialog?.textContent).toContain(
+        "Mara keeps Ritualist; no one else can pick it."
+      );
+      expect(dialogButton("OK")).toBeUndefined();
+      const retire = dialogButton("Retire");
+      expect(retire).toBeTruthy();
+
+      await act(async () => {
+        retire?.click();
+      });
+      await settle();
+      await settle();
+
+      // The remove goes through the module, which retires a held asset;
+      // the page then refreshes its displays through setRuleset.
+      expect(applyThroughModule).toHaveBeenCalledTimes(1);
+      const [, change] = applyThroughModule.mock.calls[0] ?? [];
+      expect(change).toMatchObject({
+        kind: "asset",
+        operation: "remove",
+        targetId: "asset:hearth/path/ritualist",
+      });
+      expect(setRuleset).toHaveBeenCalledWith("own-1");
+      // The retired asset is listed apart under Retired, with Restore.
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.body.textContent).toContain("Retired");
+      expect(button("Restore")).toBeTruthy();
+    });
+
+    it("restores a retired asset through the module and lists it with the rest again (#772)", async () => {
+      restoreThroughModule.mockResolvedValue({
+        snapshot: {
+          content: ASSET_ROW.content,
+          settings: { retiredAssets: [] },
+          updatedAt: "2026-12-27T11:00:00.000Z",
+        },
+        changeId: "restore-1",
+      });
+      const view = await renderWithAsset(true);
+
+      const retiredHeading = Array.from(view.querySelectorAll("h3")).find(
+        (heading) => heading.textContent === "Retired"
+      );
+      expect(retiredHeading).toBeTruthy();
+      expect(view.textContent).toContain("card asset:hearth/path/ritualist");
+      expect(
+        document.body.querySelector('button[aria-label="Remove Ritualist"]')
+      ).toBeNull();
+
+      await act(async () => {
+        button("Restore")?.click();
+      });
+      await settle();
+      await settle();
+
+      expect(restoreThroughModule).toHaveBeenCalledTimes(1);
+      const [, assetId, options] = restoreThroughModule.mock.calls[0] ?? [];
+      expect(assetId).toBe("asset:hearth/path/ritualist");
+      expect(options).toMatchObject({ rulesetId: "own-1" });
+      expect(setRuleset).toHaveBeenCalledWith("own-1");
+      expect(
+        Array.from(view.querySelectorAll("h3")).some(
+          (heading) => heading.textContent === "Retired"
+        )
+      ).toBe(false);
+      expect(
+        document.body.querySelector('button[aria-label="Remove Ritualist"]')
+      ).toBeTruthy();
     });
   });
 });

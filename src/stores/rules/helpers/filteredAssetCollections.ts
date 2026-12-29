@@ -95,20 +95,23 @@ export function parseCampaignFilter(
 /**
  * The filtered asset collections a picker offers: every collection of
  * the rules store's asset map, with the assets the campaign's content
- * filter hides removed (#374). Id lookups stay unfiltered — the rules
- * store's asset map is untouched, so an asset a character already has
- * still resolves by id and shows on their sheet. With no filter (or a
- * filter resolving to no lines) the input map is returned as-is.
+ * filter hides removed (#374) and the ruleset's retired assets removed
+ * (#772). Id lookups stay unfiltered — the rules store's asset map is
+ * untouched, so an asset a character already has still resolves by id
+ * and shows on their sheet. With no filter (or a filter resolving to
+ * no lines) and no retired assets the input map is returned as-is.
  */
 export function selectFilteredAssetCollectionMap(
   assetCollectionMap: Record<string, Datasworn.AssetCollection>,
   filter: CampaignContentFilter | undefined,
   ruleset?: ContentFilterRulesetSource,
+  retiredAssetIds: readonly string[] = [],
 ): Record<string, Datasworn.AssetCollection> {
   const parsed = parseCampaignFilter(filter, ruleset);
-  if (!parsed) {
+  if (!parsed && retiredAssetIds.length === 0) {
     return assetCollectionMap;
   }
+  const retired = new Set(retiredAssetIds);
 
   const filtered: Record<string, Datasworn.AssetCollection> = {};
   for (const [collectionId, collection] of Object.entries(
@@ -119,8 +122,10 @@ export function selectFilteredAssetCollectionMap(
       continue;
     }
     const contents = Object.fromEntries(
-      Object.entries(collection.contents).filter(([, asset]) =>
-        isShown(parsed, asset),
+      Object.entries(collection.contents).filter(
+        ([assetId, asset]) =>
+          !retired.has(assetId) &&
+          (!parsed || isShown(parsed, asset)),
       ),
     );
     filtered[collectionId] =

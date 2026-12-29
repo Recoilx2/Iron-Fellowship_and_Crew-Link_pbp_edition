@@ -15,6 +15,7 @@ import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithClo
 import { AssetCardSearch } from "./AssetCardSearch";
 import { AssetCardDialogCard } from "./AssetCardDialogCard";
 import { Datasworn } from "@datasworn-community/core";
+import { settingFor } from "config/rulesetSettings";
 import { useStore } from "stores/store";
 import {
   contentFilterPresetSource,
@@ -38,6 +39,7 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
   );
   const loadedRulesetId = useStore((store) => store.rules.loadedRulesetId);
   const baseRuleset = useStore((store) => store.rules.baseRuleset);
+  const rulesetSettings = useStore((store) => store.rules.rulesetSettings);
   const currentCampaign = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign
   );
@@ -51,6 +53,14 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
     (campaignId ? campaigns[campaignId] : undefined) ?? currentCampaign;
   const hiddenAssets = pickerCampaign?.hiddenAssetIds;
   const contentFilter = pickerCampaign?.contentFilter;
+
+  // The loaded ruleset's retired assets (#772) are skipped by the one
+  // filter helper too, beside the content filter below; what a
+  // character already holds still resolves by id elsewhere.
+  const retiredAssetIds = useMemo(
+    () => settingFor({ settings: rulesetSettings }, "retiredAssets"),
+    [rulesetSettings],
+  );
 
   // The campaign's content filter hides matching assets from this
   // picker (and its search), on top of the hidden-asset list above;
@@ -68,7 +78,8 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
           pickerCampaign?.rulesetId,
           loadedRulesetId,
           baseRuleset
-        )
+        ),
+        retiredAssetIds
       ),
     [
       allAssetGroups,
@@ -76,6 +87,7 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
       pickerCampaign?.rulesetId,
       loadedRulesetId,
       baseRuleset,
+      retiredAssetIds,
     ]
   );
 

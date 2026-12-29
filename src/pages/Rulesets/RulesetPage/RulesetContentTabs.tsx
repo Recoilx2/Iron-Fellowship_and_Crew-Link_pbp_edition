@@ -30,6 +30,14 @@ export interface RulesetContentTabsProps {
   onEditAsset?: (asset: Datasworn.Asset) => void;
   /** Removes an asset; given only for the creator. */
   onRemoveAsset?: (asset: Datasworn.Asset) => void;
+  /** The ruleset's retired asset ids (#772), listed apart on the Assets tab. */
+  retiredAssetIds?: string[];
+  /** Restores a retired asset; given only for the creator (#772). */
+  onRestoreAsset?: (asset: Datasworn.Asset) => void;
+  /** The asset being restored, if any (#772). */
+  restoringAssetId?: string | null;
+  /** Why a restore was refused, shown under Retired (#772). */
+  restoreError?: string;
 }
 
 /**
@@ -56,6 +64,10 @@ export function RulesetContentTabs(props: RulesetContentTabsProps) {
     onAddAsset,
     onEditAsset,
     onRemoveAsset,
+    retiredAssetIds,
+    onRestoreAsset,
+    restoringAssetId,
+    restoreError,
   } = props;
   const idBase = useId();
   const [tab, setTab] = useState<TabKey>("moves");
@@ -217,6 +229,10 @@ export function RulesetContentTabs(props: RulesetContentTabsProps) {
             <RulesetAssets
               onEditAsset={onEditAsset}
               onRemoveAsset={onRemoveAsset}
+              retiredAssetIds={retiredAssetIds}
+              onRestoreAsset={onRestoreAsset}
+              restoringAssetId={restoringAssetId}
+              restoreError={restoreError}
             />
           </>
         )}

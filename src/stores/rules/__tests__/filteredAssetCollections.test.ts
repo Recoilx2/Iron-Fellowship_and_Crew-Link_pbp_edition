@@ -236,6 +236,37 @@ describe("filtered asset selector (#374)", () => {
     expect(listedAssetIds(filteredWith)).toEqual([plainAsset._id]);
   });
 
+  it("skips retired assets beside the hidden ones, and changes nothing with none retired (#772)", () => {
+    const retired = [plainAsset._id];
+
+    // Retired alone (no campaign filter) is still skipped.
+    expect(
+      listedAssetIds(
+        selectFilteredAssetCollectionMap(assetCollectionMap, undefined, undefined, retired),
+      ),
+    ).toEqual([supernaturalAsset._id]);
+
+    // Beside a rule line hiding the supernatural asset, both are out.
+    expect(
+      listedAssetIds(
+        selectFilteredAssetCollectionMap(
+          assetCollectionMap,
+          { lines: ["!asset:** [_core.supernatural=true]"] },
+          undefined,
+          retired,
+        ),
+      ),
+    ).toEqual([]);
+
+    // With no retired ids the map is returned as-is, as before.
+    expect(
+      selectFilteredAssetCollectionMap(assetCollectionMap, undefined, undefined, []),
+    ).toBe(assetCollectionMap);
+    expect(
+      selectFilteredAssetCollectionMap(assetCollectionMap, undefined, undefined),
+    ).toBe(assetCollectionMap);
+  });
+
   it("changes nothing for an empty or missing filter", () => {
     expect(
       selectFilteredAssetCollectionMap(assetCollectionMap, undefined),
