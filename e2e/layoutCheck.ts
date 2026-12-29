@@ -13,9 +13,13 @@ import type { Locator, Page } from "@playwright/test";
  * 3. a visible control is under 44 px either way. A control is a button,
  *    icon button, toggle button, tab, switch, checkbox, radio, list item
  *    or menu item (the kinds the theme's phone touch rule sizes), or a
- *    standalone link. A link inside running text is not one: screens size
- *    standalone links themselves. A checkbox or radio with a label is
- *    measured by its label, since tapping the label works;
+ *    standalone link. A link inside running text is not one — including
+ *    a link rendered as a button (MUI Link as a button, for Datasworn
+ *    references in asset text): screens size standalone links
+ *    themselves. A checkbox or radio with a label is measured by its
+ *    label, since tapping the label works. A control covered by an
+ *    open dialog is behind its backdrop, so it is not measured either
+ *    (as with overlaps in 4); inside the dialog still counts;
  * 4. a label or heading is clipped (its scroll width exceeds its client
  *    width under overflow clipping) or overlaps a neighbouring label,
  *    heading or control. A fixed bar (the phone bottom navigation) over
@@ -164,16 +168,30 @@ export async function layoutCheck(
         return el.getBoundingClientRect();
       };
 
+      // A control on the page covered by an open dialog sits behind
+      // its backdrop: not tappable, and not part of the screen being
+      // checked (the form). Controls inside the dialog still count.
+      const openDialogs = Array.from(
+        document.querySelectorAll('[role="dialog"]')
+      ).filter(isVisible);
+      const coveredByDialog = (el: Element): boolean =>
+        openDialogs.length > 0 &&
+        !openDialogs.some((dialog) => dialog.contains(el));
+
       if (checkTouchSize) {
         for (const el of Array.from(document.querySelectorAll(controlSelector))) {
-          if (!isVisible(el)) {
+          if (!isVisible(el) || coveredByDialog(el)) {
             continue;
           }
-          if (
+          const isTextLink =
             el.matches("a[href]") &&
-            !el.matches(".MuiButton-root, .MuiIconButton-root, [role='button']") &&
-            isInRunningText(el)
-          ) {
+            !el.matches(".MuiButton-root, .MuiIconButton-root, [role='button']");
+          // Datasworn references render as a link-button (MUI Link
+          // component="button"): a link in running text, not a control.
+          const isLinkButton =
+            el.matches(".MuiLink-root") &&
+            !el.matches(".MuiButton-root, .MuiIconButton-root");
+          if ((isTextLink || isLinkButton) && isInRunningText(el)) {
             continue;
           }
           const rect = touchRect(el);

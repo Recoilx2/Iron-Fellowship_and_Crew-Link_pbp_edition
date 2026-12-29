@@ -100,6 +100,27 @@ test.describe("the shared layout check", () => {
     );
   });
 
+  test("fails a standalone link-button under 44 px but not one in running text", async ({
+    page,
+  }) => {
+    // A Datasworn reference in asset text renders as a link-button
+    // (MUI Link as a button, #739): in running text it is a link, not
+    // a touch control; standing alone it must meet the size.
+    const inText = await mainAction(
+      page,
+      `${clean}<p>When you <button id="ref" class="MuiLink-root" style="display:inline;height:20px">Face Death</button>, roll.</p>`
+    );
+    await layoutCheck(page, inText);
+
+    const alone = await mainAction(
+      page,
+      `${clean}<div><button id="ref" class="MuiLink-root" style="height:20px">Face Death</button></div>`
+    );
+    await expect(layoutCheck(page, alone)).rejects.toThrow(
+      /control <button#ref> "Face Death" is/
+    );
+  });
+
   test("fails a clipped heading, naming it", async ({ page }) => {
     const go = await mainAction(
       page,
@@ -170,6 +191,34 @@ test.describe("the shared layout check", () => {
     );
     await expect(layoutCheck(page, overlapped)).rejects.toThrow(
       /text <h2#dialog-title> "Add move" overlaps <button#over-title>/
+    );
+  });
+
+  test("ignores a small control covered by an open dialog but fails one inside it", async ({
+    page,
+  }) => {
+    // The covered page's controls are behind the backdrop (#739, the
+    // phone asset form over the assets tab): their size is the page's
+    // own check when no dialog is open, not the form's.
+    const covered = await mainAction(
+      page,
+      `${clean}
+       <button id="under-dialog" style="height:20px">Menu</button>
+       <div role="dialog" style="position:absolute;top:0;left:0;right:0;height:700px">
+         <h2>Add asset</h2>
+       </div>`
+    );
+    await layoutCheck(page, covered);
+
+    const inside = await mainAction(
+      page,
+      `${clean}
+       <div role="dialog" style="position:absolute;top:0;left:0;right:0;height:700px">
+         <button id="tiny-in-dialog" style="height:20px">Tiny</button>
+       </div>`
+    );
+    await expect(layoutCheck(page, inside)).rejects.toThrow(
+      /control <button#tiny-in-dialog> "Tiny" is/
     );
   });
 
