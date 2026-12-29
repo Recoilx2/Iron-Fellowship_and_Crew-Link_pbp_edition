@@ -105,9 +105,10 @@ function ChoiceCard(props: {
   value: string;
   title: string;
   description?: string;
+  suggestion?: string;
   selected: boolean;
 }) {
-  const { value, title, description, selected } = props;
+  const { value, title, description, suggestion, selected } = props;
   return (
     <FormControlLabel
       value={value}
@@ -130,11 +131,17 @@ function ChoiceCard(props: {
           <Typography variant={"subtitle1"} component={"span"} display={"block"}>
             {title}
           </Typography>
-          {description && (
-            <Typography variant={"body2"} color={"text.secondary"}>
-              {description}
-            </Typography>
-          )}
+          {[description, suggestion]
+            .filter((line) => !!line)
+            .map((line, index) => (
+              <Typography
+                key={`${index}-${line}`}
+                variant={"body2"}
+                color={"text.secondary"}
+              >
+                {line}
+              </Typography>
+            ))}
         </Box>
       }
     />
@@ -155,9 +162,15 @@ function ChoiceCard(props: {
 export function NewCampaignPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  // The adventure the address opened with (#763), if any: only that
+  // adventure's suggestion becomes step 2's starting rules. An
+  // adventure picked later in step 3 never moves the rules by
+  // itself — picking one that suggests another ruleset shows the
+  // mismatch note instead.
+  const openingAdventureRef = useRef(searchParams.get("adventure") ?? "");
   const uid = useStore((store) => store.auth.uid);
 
-  const step = readStep(searchParams.get("step"));
+  const rawStep = readStep(searchParams.get("step"));
 
   // The address is the one source of truth for the choices: choice
   // edits replace the current entry and step changes push a new one,
@@ -214,24 +227,6 @@ export function NewCampaignPage() {
     pickedId: cataloguePickedId,
   } = useRulesetCatalogue({ hasRowOnly: true });
 
-  // The catalogue's pick starts on Ironsworn (classic) or its
-  // fallback. An address choice the loaded catalogue no longer holds
-  // falls back to that pick too, so a stale address never leaves
-  // step 2 with nothing chosen.
-  const rulesetParam = searchParams.get("ruleset");
-  const rulesetInCatalogue = rulesets?.some(
-    (entry) => entry.id === rulesetParam
-  );
-  const rulesetId =
-    rulesetParam && (rulesets === null || rulesetInCatalogue)
-      ? rulesetParam
-      : cataloguePickedId;
-  const setRulesetId = (value: string) => {
-    if (!createdCampaignId) {
-      updateParams({ ruleset: value });
-    }
-  };
-
   const { items: adventures, loadFailed: adventuresLoadFailed } = useLoadList(
     listPlaysets,
     "NewCampaignPage adventures"
@@ -239,10 +234,20 @@ export function NewCampaignPage() {
 
   // As with the rules: an adventure the loaded list no longer holds
   // falls back to no adventure, rather than staying chosen by id.
+  // An adventure named in the address but unknown or unreadable
+  // (the loaded list does not hold it, including a failed read)
+  // lands an address that names no step on step 3, where the plain
+  // note below offers a pick from the list or open play (#763).
   const adventureParam = searchParams.get("adventure") ?? "";
   const chosenAdventure = adventures?.find(
     (adventure) => adventure.id === adventureParam
   );
+  const adventureIsUnavailable =
+    adventureParam !== "" && adventures !== null && !chosenAdventure;
+  const step =
+    adventureIsUnavailable && searchParams.get("step") === null
+      ? 3
+      : rawStep;
   const adventureId =
     adventureParam && (adventures === null || chosenAdventure)
       ? adventureParam
@@ -252,6 +257,48 @@ export function NewCampaignPage() {
       updateParams({ adventure: value || null });
     }
   };
+
+  // The catalogue's pick starts on Ironsworn (classic) or its
+  // fallback — unless the adventure the address opened with
+  // suggests a ruleset the catalogue holds, which is where step 2
+  // starts instead (#763). An explicit address choice still wins
+  // over the suggestion, and an address choice the loaded catalogue
+  // no longer holds falls back the same way, so a stale address
+  // never leaves step 2 with nothing chosen.
+  const suggestedRulesetId = chosenAdventure?.suggested_ruleset_id ?? null;
+  const suggestedRulesetEntry = suggestedRulesetId
+    ? rulesets?.find((entry) => entry.id === suggestedRulesetId)
+    : undefined;
+  const rulesetParam = searchParams.get("ruleset");
+  const rulesetInCatalogue = rulesets?.some(
+    (entry) => entry.id === rulesetParam
+  );
+  const rulesetId =
+    rulesetParam && (rulesets === null || rulesetInCatalogue)
+      ? rulesetParam
+      : suggestedRulesetId &&
+          adventureParam !== "" &&
+          adventureParam === openingAdventureRef.current &&
+          (rulesets === null || suggestedRulesetEntry)
+        ? suggestedRulesetId
+        : cataloguePickedId;
+  const setRulesetId = (value: string) => {
+    if (!createdCampaignId) {
+      updateParams({ ruleset: value });
+    }
+  };
+
+  // Adventures suggesting the chosen ruleset come first in step 3,
+  // each group keeping the list's own order (#763).
+  const suggestsChosenRuleset = (
+    adventure: NonNullable<typeof adventures>[number]
+  ) =>
+    adventure.suggested_ruleset_id !== null &&
+    adventure.suggested_ruleset_id === rulesetId;
+  const orderedAdventures = [...(adventures ?? [])].sort(
+    (a, b) =>
+      Number(!suggestsChosenRuleset(a)) - Number(!suggestsChosenRuleset(b))
+  );
 
   // Step 4's creation (#731). The created campaign's id rides in the
   // address from the moment it exists, so the button becomes Open
@@ -390,20 +437,31 @@ export function NewCampaignPage() {
     rulesets.length === 0 ||
     rulesetId === "";
 
+  const pageTitle = chosenAdventure
+    ? `New campaign from ${chosenAdventure.name}`
+    : "New campaign";
+  // A long "New campaign from <adventure>" title wraps to a second
+  // line on narrow screens, pushing the steps' bottom bar below
+  // the viewport; the content height gives that line back (#763).
+  const wrappedTitleOffset = pageTitle.length > 28 ? 60 : 0;
+
   return (
     <>
       <Head
-        title={"New campaign"}
+        title={pageTitle}
         description={"Set up a new campaign in four steps"}
       />
-      <PageHeader label={"New campaign"} />
+      <PageHeader label={pageTitle} />
       <PageContent
         isPaper
         setup
         sx={{
           display: "flex",
           flexDirection: "column",
-          height: { xs: "calc(100dvh - 140px)", sm: "calc(100dvh - 96px)" },
+          height: {
+            xs: `calc(100dvh - ${140 + wrappedTitleOffset}px)`,
+            sm: `calc(100dvh - ${96 + wrappedTitleOffset}px)`,
+          },
           minHeight: 320,
         }}
       >
@@ -569,6 +627,13 @@ export function NewCampaignPage() {
               {adventuresLoadFailed && (
                 <Alert severity={"error"}>Error loading adventures.</Alert>
               )}
+              {adventureIsUnavailable && (
+                <Alert severity={"info"}>
+                  {
+                    "That adventure isn't available. Pick one below or play without one."
+                  }
+                </Alert>
+              )}
               <FormControl component={"fieldset"} disabled={!!createdCampaignId}>
                 <RadioGroup
                   value={adventureId}
@@ -589,15 +654,63 @@ export function NewCampaignPage() {
                         Loading adventures…
                       </Typography>
                     )}
-                    {(adventures ?? []).map((adventure) => (
-                      <ChoiceCard
-                        key={adventure.id}
-                        value={adventure.id}
-                        title={adventure.name}
-                        description={adventure.description || undefined}
-                        selected={adventure.id === adventureId}
-                      />
-                    ))}
+                    {orderedAdventures.map((adventure) => {
+                      const suggestedId =
+                        adventure.suggested_ruleset_id ?? null;
+                      const suggestedEntry = suggestedId
+                        ? rulesets?.find((entry) => entry.id === suggestedId)
+                        : undefined;
+                      const suggestedName = suggestedId
+                        ? (suggestedEntry?.name ?? suggestedId)
+                        : null;
+                      const showMismatchNote =
+                        adventure.id === adventureId &&
+                        suggestedId !== null &&
+                        suggestedId !== rulesetId &&
+                        suggestedEntry !== undefined &&
+                        suggestedName !== null;
+                      return (
+                        <Box
+                          key={adventure.id}
+                          sx={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 1.5,
+                          }}
+                        >
+                          <ChoiceCard
+                            value={adventure.id}
+                            title={adventure.name}
+                            description={adventure.description || undefined}
+                            suggestion={
+                              suggestedId && rulesets !== null
+                                ? `Suggests ${suggestedName}`
+                                : undefined
+                            }
+                            selected={adventure.id === adventureId}
+                          />
+                          {showMismatchNote && (
+                            <Alert
+                              severity={"info"}
+                              action={
+                                <Button
+                                  variant={"text"}
+                                  disabled={!!createdCampaignId}
+                                  onClick={() =>
+                                    suggestedId && setRulesetId(suggestedId)
+                                  }
+                                  sx={{ minHeight: 44, minWidth: 44 }}
+                                >
+                                  {`Switch to ${suggestedName}`}
+                                </Button>
+                              }
+                            >
+                              {`${adventure.name} suggests ${suggestedName}.`}
+                            </Alert>
+                          )}
+                        </Box>
+                      );
+                    })}
                   </Stack>
                 </RadioGroup>
               </FormControl>
