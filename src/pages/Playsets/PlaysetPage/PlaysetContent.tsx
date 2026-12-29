@@ -22,6 +22,7 @@ import { PlaysetLore } from "./PlaysetLore";
 import { PlaysetRandomTables } from "./PlaysetRandomTables";
 import { PlaysetPlotSteps } from "./PlaysetPlotSteps";
 import { PlaysetContentFilters } from "./PlaysetContentFilters";
+import { PlaysetSectionTitleRow } from "./PlaysetItemSection";
 
 export interface PlaysetContentProps {
   playset: PlaysetTableRow;
@@ -55,7 +56,10 @@ function isSectionKey(value: string | null): value is SectionKey {
  * (its back bar shows); the others are out of the layout until the
  * hub names them. The panel's own title row (52 px, the
  * `playset-section-title` heading) hides on a phone, where the back
- * bar carries the title instead.
+ * bar carries the title instead. The panel clips with
+ * `overflow: clip`, not `hidden`, so content inside that sticks
+ * while scrolling (the introduction editor's toolbar) keeps
+ * sticking.
  */
 function SectionPanel(props: {
   sectionKey: SectionKey;
@@ -70,7 +74,7 @@ function SectionPanel(props: {
         border: 1,
         borderColor: "divider",
         borderRadius: 1,
-        overflow: "hidden",
+        overflow: "clip",
         minWidth: 0,
         scrollMarginTop: 16,
         display: { xs: props.phoneActive ? "block" : "none", sm: "block" },
@@ -80,30 +84,6 @@ function SectionPanel(props: {
       }}
     >
       {props.children}
-    </Box>
-  );
-}
-
-/** A panel's 52 px title row on desktop (#760). */
-function SectionTitleRow(props: { title: string }) {
-  return (
-    <Box
-      sx={{
-        minHeight: 52,
-        display: "flex",
-        alignItems: "center",
-        px: 2,
-        borderBottom: 1,
-        borderColor: "divider",
-      }}
-    >
-      <Typography
-        variant={"h6"}
-        component={"h2"}
-        className={"playset-section-title"}
-      >
-        {props.title}
-      </Typography>
     </Box>
   );
 }
@@ -210,9 +190,20 @@ export function PlaysetContent(props: PlaysetContentProps) {
       window.scrollTo(0, 0);
       return;
     }
-    document
-      .getElementById(`playset-section-${addressSection}`)
-      ?.scrollIntoView?.({ block: "start" });
+    // Panels above the target load asynchronously (the editor, the
+    // item lists), growing the page after the first scroll; scroll
+    // again once they settle, unless the address moved on meanwhile.
+    const scrollToPanel = () =>
+      document
+        .getElementById(`playset-section-${addressSection}`)
+        ?.scrollIntoView?.({ block: "start" });
+    scrollToPanel();
+    const frame = requestAnimationFrame(scrollToPanel);
+    const settled = setTimeout(scrollToPanel, 600);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(settled);
+    };
   }, [addressSection, isCreator, theme]);
 
   // Desktop scrollspy: the entry for the panel in view is marked as
@@ -282,7 +273,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
           border: 1,
           borderColor: "divider",
           borderRadius: 1,
-          overflow: "hidden",
+          overflow: "clip",
           minWidth: 0,
         }}
       >
@@ -414,7 +405,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
         <Stack spacing={3}>
           <SectionPanel sectionKey={"story"} phoneActive={addressSection === "story"}>
             <PhoneBackBar title={"Story"} onBack={backToHub} />
-            <SectionTitleRow title={"Story"} />
+            <PlaysetSectionTitleRow title={"Story"} />
             <Box sx={{ px: 2, py: 2 }}>{introductionBlock}</Box>
             <Divider />
             <PlaysetPlotSteps
@@ -458,7 +449,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
           </SectionPanel>
           <SectionPanel sectionKey={"rules"} phoneActive={addressSection === "rules"}>
             <PhoneBackBar title={"Rules and filters"} onBack={backToHub} />
-            <SectionTitleRow title={"Rules and filters"} />
+            <PlaysetSectionTitleRow title={"Rules and filters"} />
             <Box sx={{ px: 2, py: 2 }}>
               <PlaysetContentFilters
                 contentFilter={playset.content_filter}

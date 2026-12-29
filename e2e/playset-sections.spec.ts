@@ -128,6 +128,19 @@ test.describe("the adventure page's sections", () => {
       "Rules and filters",
     ]);
 
+    const npcsHeading = page.getByRole("heading", {
+      name: "NPCs",
+      exact: true,
+    });
+    await expect(npcsHeading).toBeVisible();
+    // Before choosing, the page sits unscrolled and the NPCs panel
+    // starts well down it; choosing must scroll it to the top area.
+    const topBefore = await npcsHeading.evaluate((el) =>
+      el.getBoundingClientRect().top
+    );
+    expect(topBefore).toBeGreaterThan(400);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
     await sectionList.getByRole("button", { name: /^NPCs/ }).click();
 
     await expect
@@ -136,18 +149,13 @@ test.describe("the adventure page's sections", () => {
     await expect(
       sectionList.getByRole("button", { name: /^NPCs/ })
     ).toHaveAttribute("aria-current", "true");
-
-    const npcsHeading = page.getByRole("heading", {
-      name: "NPCs",
-      exact: true,
-    });
-    await expect(npcsHeading).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     await expect
       .poll(async () => {
         const top = await npcsHeading.evaluate((el) =>
           el.getBoundingClientRect().top
         );
-        return top >= 0 && top < DESKTOP.height;
+        return top >= 0 && top < 250;
       })
       .toBe(true);
 
@@ -166,9 +174,20 @@ test.describe("the adventure page's sections", () => {
         const top = await npcsHeading.evaluate((el) =>
           el.getBoundingClientRect().top
         );
-        return top >= 0 && top < DESKTOP.height;
+        return top >= 0 && top < 350;
       })
       .toBe(true);
+
+    // Scrolling to the Lore panel marks Lore's entry, without the
+    // address implying a choice was made there.
+    await page.getByRole("heading", { name: "Lore", exact: true }).evaluate(
+      (el) => el.scrollIntoView({ block: "start" })
+    );
+    await expect(
+      page
+        .getByRole("navigation", { name: "Adventure sections" })
+        .getByRole("button", { name: /^Lore/ })
+    ).toHaveAttribute("aria-current", "true");
   });
 
   test("the introduction has one heading and no visible editor label, and the plot step arrows share one left edge", async ({
@@ -267,6 +286,9 @@ test.describe("the adventure page's sections", () => {
       await hub.getByRole("button", { name: section.tile }).click();
 
       await expect(backButton).toBeVisible();
+      await expect(
+        backButton.locator("xpath=following-sibling::*")
+      ).toBeVisible();
       await expect(backButton.locator("xpath=following-sibling::*")).toHaveText(
         section.title
       );
@@ -276,6 +298,17 @@ test.describe("the adventure page's sections", () => {
       await backButton.click();
       await expect(hub).toBeVisible();
     }
+
+    // A shared link naming a section opens that section's view on a
+    // phone, with no tap on the hub first.
+    await signInAs(
+      page,
+      config,
+      creator,
+      `/adventures/${adventureId}?section=lore`
+    );
+    await expect(backButton).toBeVisible();
+    await expect(page.getByText("No lore yet.")).toBeVisible();
   });
 
   test("at 1440x900 the layout check passes without the touch-size part", async ({

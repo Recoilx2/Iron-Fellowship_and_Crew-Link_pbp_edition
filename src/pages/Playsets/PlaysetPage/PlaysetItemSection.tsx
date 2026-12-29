@@ -75,6 +75,35 @@ export function PlaysetItemNotes(props: {
   );
 }
 
+/**
+ * A section panel's 52 px title row (#760): every item section's
+ * heading row, and the Story and Rules panels' row on the adventure
+ * page. The heading carries the `playset-section-title` class so a
+ * phone section view can hide it under its back bar.
+ */
+export function PlaysetSectionTitleRow(props: { title: string }) {
+  return (
+    <Box
+      sx={{
+        minHeight: 52,
+        display: "flex",
+        alignItems: "center",
+        px: 2,
+        borderBottom: 1,
+        borderColor: "divider",
+      }}
+    >
+      <Typography
+        variant={"h6"}
+        component={"h2"}
+        className={"playset-section-title"}
+      >
+        {props.title}
+      </Typography>
+    </Box>
+  );
+}
+
 /** GM detail lines under one heading; nothing shows when there are none. */
 export function PlaysetItemGMDetails(props: { lines: string[] }) {
   if (props.lines.length === 0) {
@@ -327,24 +356,7 @@ export function PlaysetItemSection<View>(props: {
 
   return (
     <Box>
-      <Box
-        sx={{
-          minHeight: 52,
-          display: "flex",
-          alignItems: "center",
-          px: 2,
-          borderBottom: 1,
-          borderColor: "divider",
-        }}
-      >
-        <Typography
-          variant={"h6"}
-          component={"h2"}
-          className={"playset-section-title"}
-        >
-          {props.title}
-        </Typography>
-      </Box>
+      <PlaysetSectionTitleRow title={props.title} />
       <Box sx={{ px: 2, py: 2 }}>
         {state.status === "loading" && (
           <Typography variant={"body2"} color={"text.secondary"}>
