@@ -403,6 +403,42 @@ describe("NewCampaignPage", () => {
     expect(view.textContent).toContain("Suggests Starforged");
   });
 
+  it("shows the mismatch note when an adventure suggesting another ruleset is picked by hand with no rules in the address", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    listPlaysets.mockResolvedValue([
+      adventureRow({
+        id: "adventure-starforged",
+        name: "The Drowned Coast",
+        description: "A coast that drowns twice a day.",
+        suggested_ruleset_id: "starforged",
+      }),
+    ]);
+
+    // No ruleset in the address and no adventure the address opened
+    // with: step 2 starts on Ironsworn, and picking a
+    // Starforged-suggesting adventure must not move the rules by
+    // itself — the note offers the switch instead (#763).
+    const view = await renderPage(
+      "/campaigns/new?step=3&name=Debts%20of%20Skarn"
+    );
+
+    await chooseByValue("adventure-starforged");
+    expect(view.textContent).toContain(
+      "The Drowned Coast suggests Starforged."
+    );
+    expect(
+      view.querySelector('[data-testid="location"]')?.textContent
+    ).not.toContain("ruleset=");
+
+    await clickButton("Switch to Starforged");
+    expect(
+      view.querySelector('[data-testid="location"]')?.textContent
+    ).toContain("ruleset=starforged");
+
+    await clickButton("Back");
+    expect(checkedRadioValue()).toBe("starforged");
+  });
+
   it("lists adventures suggesting the chosen ruleset first, and Switch on the mismatch note changes the rules choice", async () => {
     listRulesets.mockResolvedValue(catalogueEntries());
     listPlaysets.mockResolvedValue([

@@ -162,6 +162,12 @@ function ChoiceCard(props: {
 export function NewCampaignPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  // The adventure the address opened with (#763), if any: only that
+  // adventure's suggestion becomes step 2's starting rules. An
+  // adventure picked later in step 3 never moves the rules by
+  // itself — picking one that suggests another ruleset shows the
+  // mismatch note instead.
+  const openingAdventureRef = useRef(searchParams.get("adventure") ?? "");
   const uid = useStore((store) => store.auth.uid);
 
   const rawStep = readStep(searchParams.get("step"));
@@ -253,12 +259,12 @@ export function NewCampaignPage() {
   };
 
   // The catalogue's pick starts on Ironsworn (classic) or its
-  // fallback — unless the chosen adventure suggests a ruleset the
-  // catalogue holds, which is where step 2 starts instead (#763).
-  // An explicit address choice still wins over the suggestion, and
-  // an address choice the loaded catalogue no longer holds falls
-  // back the same way, so a stale address never leaves step 2 with
-  // nothing chosen.
+  // fallback — unless the adventure the address opened with
+  // suggests a ruleset the catalogue holds, which is where step 2
+  // starts instead (#763). An explicit address choice still wins
+  // over the suggestion, and an address choice the loaded catalogue
+  // no longer holds falls back the same way, so a stale address
+  // never leaves step 2 with nothing chosen.
   const suggestedRulesetId = chosenAdventure?.suggested_ruleset_id ?? null;
   const suggestedRulesetEntry = suggestedRulesetId
     ? rulesets?.find((entry) => entry.id === suggestedRulesetId)
@@ -271,6 +277,8 @@ export function NewCampaignPage() {
     rulesetParam && (rulesets === null || rulesetInCatalogue)
       ? rulesetParam
       : suggestedRulesetId &&
+          adventureParam !== "" &&
+          adventureParam === openingAdventureRef.current &&
           (rulesets === null || suggestedRulesetEntry)
         ? suggestedRulesetId
         : cataloguePickedId;

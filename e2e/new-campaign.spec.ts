@@ -147,7 +147,11 @@ test.describe("new campaign steps 1 to 3", () => {
     await expect(page.getByText(campaignName)).toBeVisible();
     await expect(page.getByText("Co-op").first()).toBeVisible();
     await expect(page.getByText("Starforged").first()).toBeVisible();
-    await expect(page.getByText(adventureName)).toBeVisible();
+    // The heading names the picked adventure too (#763), so the
+    // summary value is matched exactly.
+    await expect(
+      page.getByText(adventureName, { exact: true })
+    ).toBeVisible();
 
     // Each summary choice links back to its step.
     await page.getByRole("link", { name: "Change rules" }).click();
