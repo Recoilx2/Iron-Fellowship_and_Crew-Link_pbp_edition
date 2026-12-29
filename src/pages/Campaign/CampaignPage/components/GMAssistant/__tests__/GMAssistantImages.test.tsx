@@ -635,6 +635,39 @@ describe("GM assistant panel images", () => {
     await flush();
   });
 
+  it("removes the stored file when a picture's upload finishes after the panel closes (#1259)", async () => {
+    // The upload resolves only after the panel has closed: the file it
+    // stored belongs to no message, so closing must mark the picture
+    // cancelled and its arrival must delete the stored bytes.
+    let releaseUpload: (path: string) => void = () => {};
+    vi.mocked(uploadAssistantImage).mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          releaseUpload = resolve;
+        })
+    );
+    const view = await render();
+
+    dropFiles(view, [imageFile("a.png")]);
+    await flush();
+    expect(vi.mocked(uploadAssistantImage)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(removeAssistantImage)).not.toHaveBeenCalled();
+
+    act(() => root?.unmount());
+    root = undefined;
+
+    await act(async () => {
+      releaseUpload("gm-1/conversation-1/a.png");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await flush();
+
+    expect(vi.mocked(removeAssistantImage)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(removeAssistantImage)).toHaveBeenCalledWith(
+      "gm-1/conversation-1/a.png"
+    );
+  });
+
   it("removes a picture that was attached but never sent when the panel closes (#1231)", async () => {
     const view = await render();
 
