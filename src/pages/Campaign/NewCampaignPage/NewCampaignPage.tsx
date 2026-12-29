@@ -526,10 +526,9 @@ export function NewCampaignPage() {
                   Loading the rules…
                 </Typography>
               )}
-              <FormControl component={"fieldset"}>
+              <FormControl component={"fieldset"} disabled={!!createdCampaignId}>
                 <RadioGroup
                   value={rulesetId}
-                  disabled={!!createdCampaignId}
                   onChange={(evt) => setRulesetId(evt.target.value)}
                   aria-label={"Rules"}
                 >
@@ -570,10 +569,9 @@ export function NewCampaignPage() {
               {adventuresLoadFailed && (
                 <Alert severity={"error"}>Error loading adventures.</Alert>
               )}
-              <FormControl component={"fieldset"}>
+              <FormControl component={"fieldset"} disabled={!!createdCampaignId}>
                 <RadioGroup
                   value={adventureId}
-                  disabled={!!createdCampaignId}
                   onChange={(evt) => setAdventureId(evt.target.value)}
                   aria-label={"Adventure"}
                 >
