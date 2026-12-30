@@ -8,6 +8,7 @@ import { ConversationThread, type ConversationThreadMessage } from "../Conversat
 import { useConversationStream, type ConversationStreamReply } from "../useConversationStream";
 import { toConversationFailure } from "../conversationFailure";
 import { ConversationModelPicker } from "../ConversationModelPicker";
+import { typeMessage } from "./testUtils";
 
 const theme = createTheme();
 
@@ -44,21 +45,6 @@ function pressEnter(view: HTMLDivElement) {
     box.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
     );
-  });
-}
-
-function typeMessage(view: HTMLDivElement, text: string) {
-  const box = view.querySelector("textarea");
-  if (!box) {
-    throw new Error("no conversation input");
-  }
-  const setter = Object.getOwnPropertyDescriptor(
-    HTMLTextAreaElement.prototype,
-    "value"
-  )?.set;
-  act(() => {
-    setter?.call(box, text);
-    box.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
@@ -298,6 +284,56 @@ describe("shared ConversationThread", () => {
     expect(streaming.indexOf(notice)).toBeLessThan(
       streaming.indexOf("Hello there.")
     );
+  });
+
+  it("a saved reply's own notice, null included, beats the thread notice (#977)", async () => {
+    const threadNotice = "THREADNOTICE the chosen model cannot look things up.";
+    const ownNotice = "OWNNOTICE this reply's model could not look things up.";
+    const view = render(async () => ({ text: "Hi.", aborted: false }), {
+      assistantReplyNotice: threadNotice,
+      extraMessages: [
+        {
+          id: "m-a-own",
+          role: "assistant",
+          content: "Own-notice reply.",
+          stoppedPartway: false,
+          assistantReplyNotice: ownNotice,
+        },
+        {
+          id: "m-a-null",
+          role: "assistant",
+          content: "Null-notice reply.",
+          stoppedPartway: false,
+          assistantReplyNotice: null,
+        },
+        {
+          id: "m-a-absent",
+          role: "assistant",
+          content: "Fallback-notice reply.",
+          stoppedPartway: false,
+        },
+      ],
+    });
+
+    const saved = view.textContent ?? "";
+    // The reply carrying its own words shows them, ahead of its text,
+    // and the thread's notice is not shown for it.
+    expect(saved.indexOf(ownNotice)).toBeGreaterThanOrEqual(0);
+    expect(saved.indexOf(ownNotice)).toBeLessThan(
+      saved.indexOf("Own-notice reply.")
+    );
+    // The null-carrying reply shows neither notice: the thread's
+    // notice first appears at the reply with none of its own.
+    expect(saved.indexOf(threadNotice)).toBeGreaterThan(
+      saved.indexOf("Null-notice reply.")
+    );
+    expect(saved.indexOf(threadNotice)).toBeLessThan(
+      saved.indexOf("Fallback-notice reply.")
+    );
+    // Exactly one thread notice (the fallback reply's) and one own
+    // notice are shown in the whole thread.
+    expect(saved.split(threadNotice)).toHaveLength(2);
+    expect(saved.split(ownNotice)).toHaveLength(2);
   });
 
   it("shows no notice when the thread is given none", async () => {

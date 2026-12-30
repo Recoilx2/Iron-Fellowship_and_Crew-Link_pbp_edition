@@ -98,36 +98,38 @@ vi.mock("api-calls/assistant/outlineVersions", () => {
 vi.mock("api-calls/assistant/saveProposalState", () => ({
   saveProposalState: vi.fn(),
 }));
-vi.mock("api-calls/assistant/assistantProposals", () => ({
-  listenToCampaignProposals: vi.fn(() => () => {}),
-  proposalAlreadyApplied: (error: unknown) =>
-    error instanceof Error && /already been applied/i.test(error.message),
-  saveAssistantProposalState: vi.fn(),
-  applyAssistantProposal: vi.fn(),
-  // Faithful copy of the event mapping: an event with both ids saved
-  // becomes a document, one without them is dropped.
-  proposalEventToDocument: (event: {
-    type: string;
-    proposalId: string | null;
-    messageId: string | null;
-    kind: string;
-    state: "pending" | "invalid";
-    proposal: unknown;
-    problem?: string;
-  }) =>
-    event.type === "proposal" && event.proposalId && event.messageId
-      ? {
-          id: event.proposalId,
-          messageId: event.messageId,
-          kind: event.kind,
-          proposal: event.proposal,
-          state: event.state,
-          problem: event.problem ?? null,
-          appliedAutomatically: false,
-          createdAt: "",
-        }
-      : null,
-}));
+vi.mock("api-calls/assistant/assistantProposals", async () => {
+  const { proposalAlreadyApplied } = await import("./assistantProposalMocks");
+  return {
+    listenToCampaignProposals: vi.fn(() => () => {}),
+    proposalAlreadyApplied,
+    saveAssistantProposalState: vi.fn(),
+    applyAssistantProposal: vi.fn(),
+    // Faithful copy of the event mapping: an event with both ids saved
+    // becomes a document, one without them is dropped.
+    proposalEventToDocument: (event: {
+      type: string;
+      proposalId: string | null;
+      messageId: string | null;
+      kind: string;
+      state: "pending" | "invalid";
+      proposal: unknown;
+      problem?: string;
+    }) =>
+      event.type === "proposal" && event.proposalId && event.messageId
+        ? {
+            id: event.proposalId,
+            messageId: event.messageId,
+            kind: event.kind,
+            proposal: event.proposal,
+            state: event.state,
+            problem: event.problem ?? null,
+            appliedAutomatically: false,
+            createdAt: "",
+          }
+        : null,
+  };
+});
 
 import { GMAssistant } from "../GMAssistant";
 import {
@@ -152,6 +154,7 @@ import {
   undoOutlineRevision,
 } from "api-calls/assistant/outlineVersions";
 import { saveProposalState } from "api-calls/assistant/saveProposalState";
+import { typeMessage } from "components/shared/Conversation/__tests__/testUtils";
 
 const theme = createTheme();
 
@@ -1201,19 +1204,38 @@ describe("GMAssistant streaming", () => {
     return found as HTMLButtonElement;
   }
 
-  function typeMessage(view: HTMLDivElement, text: string) {
-    const box = view.querySelector("textarea");
-    if (!box) {
-      throw new Error("no assistant input");
-    }
-    const setter = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value"
-    )?.set;
+  async function mockNpcProposalStream() {
+    const { streamAssistantChat } = await import(
+      "api-calls/assistant/gmAssistantClient"
+    );
+    vi.mocked(streamAssistantChat).mockImplementation(
+      ({ onChunk, onEvent }) => {
+        onChunk("Here is an NPC.");
+        onEvent?.({
+          type: "proposal",
+          proposalId: "p-1",
+          messageId: "m-a",
+          kind: "npc",
+          state: "pending",
+          proposal: {
+            kind: "npc",
+            name: "Mara Fenwick",
+            voice: "Low and unhurried.",
+          },
+        });
+        return Promise.resolve({ text: "Here is an NPC.", aborted: false });
+      }
+    );
+  }
+
+  async function sendNpcProposal(view: HTMLDivElement) {
+    typeMessage(view, "Make an NPC");
     act(() => {
-      setter?.call(box, text);
-      box.dispatchEvent(new Event("input", { bubbles: true }));
+      buttonByLabel(view, "Send to assistant").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
     });
+    await flush();
   }
 
   it("shows the Stop button while a reply streams and stops on click", async () => {
@@ -1272,39 +1294,13 @@ describe("GMAssistant streaming", () => {
   });
 
   it("shows a streamed proposal as a card and applies it through the GM's own call", async () => {
-    const { streamAssistantChat } = await import(
-      "api-calls/assistant/gmAssistantClient"
-    );
     const { applyAssistantProposal } = await import(
       "api-calls/assistant/assistantProposals"
     );
-    vi.mocked(streamAssistantChat).mockImplementation(
-      ({ onChunk, onEvent }) => {
-        onChunk("Here is an NPC.");
-        onEvent?.({
-          type: "proposal",
-          proposalId: "p-1",
-          messageId: "m-a",
-          kind: "npc",
-          state: "pending",
-          proposal: {
-            kind: "npc",
-            name: "Mara Fenwick",
-            voice: "Low and unhurried.",
-          },
-        });
-        return Promise.resolve({ text: "Here is an NPC.", aborted: false });
-      }
-    );
+    await mockNpcProposalStream();
     vi.mocked(applyAssistantProposal).mockResolvedValue(undefined);
     const view = await renderAndOpen();
-    typeMessage(view, "Make an NPC");
-    act(() => {
-      buttonByLabel(view, "Send to assistant").dispatchEvent(
-        new MouseEvent("click", { bubbles: true })
-      );
-    });
-    await flush();
+    await sendNpcProposal(view);
 
     // The streamed event renders the proposal card under its reply.
     expect(view.textContent).toContain("Mara Fenwick");
@@ -1407,42 +1403,16 @@ describe("GMAssistant streaming", () => {
   });
 
   it("shows fixed text plus a reference, never the refusal's own wording, when Apply is refused", async () => {
-    const { streamAssistantChat } = await import(
-      "api-calls/assistant/gmAssistantClient"
-    );
     const { applyAssistantProposal } = await import(
       "api-calls/assistant/assistantProposals"
     );
-    vi.mocked(streamAssistantChat).mockImplementation(
-      ({ onChunk, onEvent }) => {
-        onChunk("Here is an NPC.");
-        onEvent?.({
-          type: "proposal",
-          proposalId: "p-1",
-          messageId: "m-a",
-          kind: "npc",
-          state: "pending",
-          proposal: {
-            kind: "npc",
-            name: "Mara Fenwick",
-            voice: "Low and unhurried.",
-          },
-        });
-        return Promise.resolve({ text: "Here is an NPC.", aborted: false });
-      }
-    );
+    await mockNpcProposalStream();
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(applyAssistantProposal).mockRejectedValue(
       new Error("DISTINCTIVEAPPLYREFUSAL database row 42 denied by policy")
     );
     const view = await renderAndOpen();
-    typeMessage(view, "Make an NPC");
-    act(() => {
-      buttonByLabel(view, "Send to assistant").dispatchEvent(
-        new MouseEvent("click", { bubbles: true })
-      );
-    });
-    await flush();
+    await sendNpcProposal(view);
 
     act(() => {
       buttonByLabel(view, "Apply proposal").dispatchEvent(
@@ -1456,6 +1426,44 @@ describe("GMAssistant streaming", () => {
     expect(view.textContent).not.toContain("DISTINCTIVEAPPLYREFUSAL");
     expect(view.textContent).toContain("The proposal could not be applied.");
     expect(view.textContent).toMatch(/ref: [A-Z0-9]{6}/);
+  });
+
+  it("settles the card as Applied, with no problem, when Apply finds it already applied (#980)", async () => {
+    const { applyAssistantProposal } = await import(
+      "api-calls/assistant/assistantProposals"
+    );
+    const { PROPOSAL_ALREADY_APPLIED_MESSAGE } = await vi.importActual<
+      typeof import("api-calls/assistant/assistantProposals")
+    >("api-calls/assistant/assistantProposals");
+    await mockNpcProposalStream();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // Another tab applied it first: the apply refuses as already
+    // applied (the mock's predicate reads that wording, as the real
+    // proposalAlreadyApplied does), and the card must settle on the
+    // applied state rather than showing a problem.
+    vi.mocked(applyAssistantProposal).mockRejectedValue(
+      new Error(PROPOSAL_ALREADY_APPLIED_MESSAGE)
+    );
+    const view = await renderAndOpen();
+    await sendNpcProposal(view);
+
+    act(() => {
+      buttonByLabel(view, "Apply proposal").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(view.textContent).toContain("Applied");
+    expect(view.textContent).not.toContain(
+      "The proposal could not be applied."
+    );
+    expect(view.textContent).not.toMatch(/ref: [A-Z0-9]{6}/);
+    expect(
+      Array.from(view.querySelectorAll("button")).find(
+        (entry) => entry.getAttribute("aria-label") === "Apply proposal"
+      )
+    ).toBeUndefined();
   });
 
   it("shows fixed text plus a reference, never the failure's own wording, when sending a draft fails", async () => {
@@ -1765,21 +1773,6 @@ describe("GMAssistant outline revisions", () => {
       throw new Error(`no button labelled ${label}`);
     }
     return found as HTMLButtonElement;
-  }
-
-  function typeMessage(view: HTMLDivElement, text: string) {
-    const box = view.querySelector("textarea");
-    if (!box) {
-      throw new Error("no assistant input");
-    }
-    const setter = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value"
-    )?.set;
-    act(() => {
-      setter?.call(box, text);
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
   }
 
   it("arms the next send in outline-revision mode from the composer", async () => {

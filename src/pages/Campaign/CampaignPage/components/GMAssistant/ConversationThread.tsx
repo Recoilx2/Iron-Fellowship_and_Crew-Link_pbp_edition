@@ -839,8 +839,11 @@ export function ConversationThread(props: {  campaignId: string;
   // wrote it, not the model chosen now. The reply streaming now
   // follows the model serving this send (#994): the vision model when
   // the send carried images, the chat model otherwise. Captured at
-  // send, it holds while the reply streams and leaves the chat answer
-  // to a saved reply with no mark of its own once streaming ends.
+  // send, it holds while the reply streams. The two answers travel
+  // apart (#1239): the chat model's answers for a saved reply with no
+  // mark of its own, the serving model's for the streaming reply, so
+  // an image turn's notice never flickers onto that old reply while
+  // it streams.
   const NO_TOOLS_NOTICE =
     "This model can't look things up or propose changes.";
   const streamingModelTakesTools =
@@ -897,7 +900,10 @@ export function ConversationThread(props: {  campaignId: string;
       renderAssistantActions={renderAssistantActions}
       renderMessageExtra={renderMessageExtra}
       assistantReplyNotice={
-        streamingModelTakesTools ? undefined : NO_TOOLS_NOTICE
+        chatModelTakesTools ? undefined : NO_TOOLS_NOTICE
+      }
+      streamingAssistantReplyNotice={
+        streamingModelTakesTools ? null : NO_TOOLS_NOTICE
       }
       images={{
         pending: pendingImages,
