@@ -15,6 +15,7 @@ import {
   type PlaysetLocationProposal,
   type PlaysetLoreProposal,
   type PlaysetNPCProposal,
+  type PlaysetRandomTableProposal,
   type PlaysetNPCRank,
   type PlaysetProposal,
 } from "../../../../supabase/functions/shared/playsetProposals";
@@ -36,9 +37,10 @@ export interface PlaysetProposalEditFormProps {
   onSave: (edited: PlaysetProposal) => void | Promise<void>;
   onCancel: () => void;
   /**
-   * Hand mode (#743, #744): the same form, used on the adventure
-   * page for an NPC, a place or a lore entry made or edited by
-   * hand. It opens inside the shared form frame, shows the
+   * Hand mode (#743, #744, #745): the same form, used on the
+   * adventure page for an NPC, a place, a lore entry or a random
+   * table made or edited by hand. It opens inside the shared form
+   * frame, shows the
    * "Players can see this" switch last (off for a new item), and
    * saves through the adventure item save call under `itemId` --
    * the existing item's id for an edit, or an id the form picks
@@ -288,9 +290,10 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
         handMode &&
         (checked.proposal.kind === "npc" ||
           checked.proposal.kind === "location" ||
-          checked.proposal.kind === "lore")
+          checked.proposal.kind === "lore" ||
+          checked.proposal.kind === "random-table")
       ) {
-        // The hand save (#743, #744, #771): the checked proposal,
+        // The hand save (#743, #744, #745, #771): the checked proposal,
         // the id this form picked when it opened and the switch's
         // sharing, through the one adventure item save call. Its
         // Markdown notes convert to stored content at that call's
@@ -301,7 +304,8 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
         const handProposal:
           | PlaysetNPCProposal
           | PlaysetLocationProposal
-          | PlaysetLoreProposal = checked.proposal;
+          | PlaysetLoreProposal
+          | PlaysetRandomTableProposal = checked.proposal;
         await savePlaysetItem({
           playsetId: handMode.playsetId,
           item: {
@@ -365,7 +369,13 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
             onChange={(event) => setDieSizeText(event.currentTarget.value)}
           />
           {tableRows.map((row, index) => (
-            <Stack key={index} direction={"row"} spacing={1}>
+            <Stack
+              key={index}
+              direction={
+                handMode ? { xs: "column", sm: "row" } : "row"
+              }
+              spacing={1}
+            >
               <TextField
                 label={`Row ${index + 1} low`}
                 value={row.low}
@@ -393,6 +403,7 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
                   )
                 }
                 aria-label={`Remove row ${index + 1}`}
+                sx={handMode ? { minHeight: 44, minWidth: 44 } : undefined}
               >
                 Remove
               </Button>
@@ -407,6 +418,7 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
               ])
             }
             aria-label={"Add random table row"}
+            sx={handMode ? { minHeight: 44 } : undefined}
           >
             Add row
           </Button>
