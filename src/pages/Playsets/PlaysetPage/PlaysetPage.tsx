@@ -21,7 +21,7 @@ import { ExportDialog } from "components/features/export/ExportDialog";
 import { PlaysetExporter } from "services/export/exporters/exportPlayset";
 import type { Exporter } from "services/export";
 import { PlaysetHeader } from "./PlaysetHeader";
-import { PlaysetContent } from "./PlaysetContent";
+import { PlaysetContent, type SectionKey } from "./PlaysetContent";
 
 type PageState =
   | { status: "loading" }
@@ -48,6 +48,18 @@ export function PlaysetPage() {
   // Bumped when a save fails, so the editors remount showing the row
   // as it stands instead of the text that never landed.
   const [saveRevision, setSaveRevision] = useState(0);
+  // The item sections' loaded counts, reported up by the content
+  // (#748) so emptiness is worked out once, here, for the header
+  // and the content alike.
+  const [sectionCounts, setSectionCounts] = useState<
+    Partial<Record<SectionKey, number>>
+  >({});
+  const handleSectionCounts = useCallback(
+    (counts: Partial<Record<SectionKey, number>>) => {
+      setSectionCounts(counts);
+    },
+    []
+  );
   // The newest save started: only its answer may replace the page's
   // row, so an earlier save answering late cannot undo a later one.
   const latestSave = useRef(0);
@@ -191,6 +203,30 @@ export function PlaysetPage() {
 
   const playset = pageState.playset;
   const isCreator = playset.creator !== null && playset.creator === uid;
+  // Empty (#748): the creator's adventure, with no introduction and
+  // no items in any section (the Story count is its plot steps).
+  // Known only once every item section has reported its count, so
+  // the panel and Start campaign's disabled state never flash on
+  // counts that have not landed yet. No data change: the counts
+  // and the introduction are what the page already reads.
+  const itemSectionKeys: SectionKey[] = [
+    "story",
+    "npcs",
+    "locations",
+    "lore",
+    "tables",
+  ];
+  const itemCountsKnown = itemSectionKeys.every(
+    (key) => typeof sectionCounts[key] === "number"
+  );
+  const hasAnyItem = itemSectionKeys.some(
+    (key) => (sectionCounts[key] ?? 0) > 0
+  );
+  const isEmptyAdventure =
+    isCreator &&
+    !playset.introduction?.trim() &&
+    itemCountsKnown &&
+    !hasAnyItem;
 
   return (
     <>
@@ -208,6 +244,7 @@ export function PlaysetPage() {
         onDelete={handleDelete}
         onSaveDetails={(fields) => handleUpdate(fields)}
         canStartCampaign={Boolean(uid)}
+        isEmptyAdventure={isEmptyAdventure}
         onExport={uid ? () => setExportDialogOpen(true) : undefined}
       />
       {isCreator && (
@@ -242,6 +279,8 @@ export function PlaysetPage() {
           key={`${playset.id}-${playset.updated_at}-${saveRevision}`}
           playset={playset}
           isCreator={isCreator}
+          isEmptyAdventure={isEmptyAdventure}
+          onSectionCountsChange={handleSectionCounts}
           onUpdate={handleUpdate}
         />
       </PageContent>

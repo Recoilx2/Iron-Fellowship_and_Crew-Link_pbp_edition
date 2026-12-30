@@ -7,6 +7,7 @@ import {
   Typography,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import AddIcon from "@mui/icons-material/Add";
 import {
   useCallback,
   useEffect,
@@ -28,12 +29,27 @@ import { PlaysetRandomTables } from "./PlaysetRandomTables";
 import { PlaysetPlotSteps } from "./PlaysetPlotSteps";
 import { PlaysetContentFilters } from "./PlaysetContentFilters";
 import { PlaysetSuggestedRuleset } from "./PlaysetSuggestedRuleset";
-import { PlaysetSectionTitleRow } from "./PlaysetItemSection";
+import {
+  HidePlaysetItemHeaderActionsContext,
+  PlaysetSectionTitleRow,
+} from "./PlaysetItemSection";
 import { useIsMobile } from "hooks/useIsMobile";
 
 export interface PlaysetContentProps {
   playset: PlaysetTableRow;
   isCreator: boolean;
+  /**
+   * The page has worked out that the creator's adventure holds
+   * nothing yet (#748): the content leads with the empty-state
+   * panel and the item sections hide their own Add buttons while
+   * it shows. Omitted (other pages, other users) means not empty.
+   */
+  isEmptyAdventure?: boolean;
+  /** Reports every section's loaded count upward (#748), so the
+   * page can work out emptiness once and pass it to the header. */
+  onSectionCountsChange?: (
+    counts: Partial<Record<SectionKey, number>>
+  ) => void;
   onUpdate: (fields: {
     name?: string;
     description?: string;
@@ -43,7 +59,15 @@ export interface PlaysetContentProps {
   }) => void;
 }
 
-type SectionKey = "story" | "npcs" | "locations" | "lore" | "tables" | "rules";
+export type SectionKey =
+  | "story"
+  | "npcs"
+  | "locations"
+  | "lore"
+  | "tables"
+  | "rules";
+
+type AddSectionKey = "npcs" | "locations" | "lore" | "tables";
 
 const SECTIONS: Array<{ key: SectionKey; title: string }> = [
   { key: "story", title: "Story" },
@@ -141,9 +165,19 @@ function PhoneBackBar(props: { title: string; onBack: () => void }) {
  * view (the hub when absent), so Back, reload and shared links keep
  * the place. Item sections report their loaded counts, shown beside
  * their names in the list and on the hub tiles.
+ *
+ * While the page reports the creator's adventure empty (#748), the
+ * content leads with the empty-state panel above the list and the
+ * sections: its Add buttons bump the owning section's add signal
+ * (each section still owns and opens its one form), Write the
+ * introduction chooses the Story section, and the sections' own
+ * header actions hide through the frame's context so each Add name
+ * appears once. The counts the sections report go back up to the
+ * page, which works out emptiness once for header and content.
  */
 export function PlaysetContent(props: PlaysetContentProps) {
   const { playset, isCreator, onUpdate } = props;
+  const isEmptyAdventure = Boolean(props.isEmptyAdventure);
   const isPhone = useIsMobile();
   const [introduction, setIntroduction] = useState(playset.introduction);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -172,6 +206,22 @@ export function PlaysetContent(props: PlaysetContentProps) {
     },
     []
   );
+
+  // The page works out emptiness from the sections' counts (#748);
+  // report the whole set upward whenever a count lands.
+  const onSectionCountsChange = props.onSectionCountsChange;
+  useEffect(() => {
+    onSectionCountsChange?.(counts);
+  }, [counts, onSectionCountsChange]);
+
+  // The empty-state panel's Add buttons (#748) open each section's
+  // own add form by bumping its signal; the sections own the forms.
+  const [addSignals, setAddSignals] = useState<
+    Record<AddSectionKey, number>
+  >({ npcs: 0, locations: 0, lore: 0, tables: 0 });
+  const openAdd = useCallback((key: AddSectionKey) => {
+    setAddSignals((current) => ({ ...current, [key]: current[key] + 1 }));
+  }, []);
 
   const chooseSection = useCallback(
     (key: SectionKey) => {
@@ -359,7 +409,75 @@ export function PlaysetContent(props: PlaysetContentProps) {
   const activeEntry = viewedSection ?? addressSection ?? "story";
   const countFor = (key: SectionKey) => counts[key];
 
+  const panelButtonSx = {
+    minHeight: 44,
+    width: { xs: "100%", sm: "auto" },
+  };
   return (
+    <HidePlaysetItemHeaderActionsContext.Provider value={isEmptyAdventure}>
+        {isEmptyAdventure && (
+          <Box
+            sx={{
+              bgcolor: "background.paper",
+              border: 1,
+              borderColor: "divider",
+              borderRadius: 1,
+              p: 2,
+              mb: 3,
+            }}
+          >
+            <Typography variant={"body1"}>
+              {
+                "This adventure is empty. Add a person, a place, a lore entry or a table, or write the introduction."
+              }
+            </Typography>
+            <Stack
+              direction={{ xs: "column", sm: "row" }}
+              spacing={1}
+              sx={{ mt: 2, flexWrap: "wrap" }}
+            >
+              <Button
+                variant={"contained"}
+                startIcon={<AddIcon />}
+                onClick={() => openAdd("npcs")}
+                sx={panelButtonSx}
+              >
+                Add person
+              </Button>
+              <Button
+                variant={"outlined"}
+                startIcon={<AddIcon />}
+                onClick={() => openAdd("locations")}
+                sx={panelButtonSx}
+              >
+                Add place
+              </Button>
+              <Button
+                variant={"outlined"}
+                startIcon={<AddIcon />}
+                onClick={() => openAdd("lore")}
+                sx={panelButtonSx}
+              >
+                Add lore entry
+              </Button>
+              <Button
+                variant={"outlined"}
+                startIcon={<AddIcon />}
+                onClick={() => openAdd("tables")}
+                sx={panelButtonSx}
+              >
+                Add table
+              </Button>
+              <Button
+                variant={"outlined"}
+                onClick={() => chooseSection("story")}
+                sx={panelButtonSx}
+              >
+                Write the introduction
+              </Button>
+            </Stack>
+          </Box>
+        )}
     <Box
       sx={{
         display: "flex",
@@ -492,6 +610,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
             <PlaysetNPCs
               playsetId={playset.id}
               onCountChange={reportCount("npcs")}
+              addSignal={addSignals.npcs}
             />
           </SectionPanel>
           <SectionPanel
@@ -502,6 +621,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
             <PlaysetLocations
               playsetId={playset.id}
               onCountChange={reportCount("locations")}
+              addSignal={addSignals.locations}
             />
           </SectionPanel>
           <SectionPanel sectionKey={"lore"} phoneActive={addressSection === "lore"}>
@@ -509,6 +629,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
             <PlaysetLore
               playsetId={playset.id}
               onCountChange={reportCount("lore")}
+              addSignal={addSignals.lore}
             />
           </SectionPanel>
           <SectionPanel
@@ -519,6 +640,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
             <PlaysetRandomTables
               playsetId={playset.id}
               onCountChange={reportCount("tables")}
+              addSignal={addSignals.tables}
             />
           </SectionPanel>
           <SectionPanel sectionKey={"rules"} phoneActive={addressSection === "rules"}>
@@ -543,5 +665,6 @@ export function PlaysetContent(props: PlaysetContentProps) {
         </Stack>
       </Box>
     </Box>
+    </HidePlaysetItemHeaderActionsContext.Provider>
   );
 }
