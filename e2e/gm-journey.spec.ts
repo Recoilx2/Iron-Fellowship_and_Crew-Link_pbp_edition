@@ -103,12 +103,14 @@ test.describe("gm journey", () => {
       // so it must go before cleanupWorld deletes that ruleset and
       // the GM: left behind, the ruleset survives as a second
       // "creator removed" row and breaks the rulesets spec's
-      // strict-mode text match (run 52741209308). Deleted by owner
-      // and campaign filters, not by id: an insert returning its
-      // row trips the characters select policy (run 52752485298),
-      // where the plain insert passes.
+      // strict-mode text match (run 52741209308). Deleted with the
+      // service-role client by owner and campaign filters: an
+      // insert returning its row trips the characters select
+      // policy (run 52752485298), and the GM client's own delete
+      // silently matched nothing under the same policy (run
+      // 52757800878), where the plain insert passes.
       if (world.campaignId) {
-        await world.gm.client
+        await adminClient(config)
           .from("characters")
           .delete()
           .eq("owner_id", world.gm.userId)
