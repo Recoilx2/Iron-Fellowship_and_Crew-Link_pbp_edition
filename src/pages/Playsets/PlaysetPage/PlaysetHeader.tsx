@@ -31,6 +31,10 @@ export interface PlaysetHeaderProps {
   /** Shows Start campaign, opening the New campaign steps for this
    * adventure (#746); set for any signed-in user, creator or not. */
   canStartCampaign?: boolean;
+  /** The creator's adventure is still empty (#748): Start campaign
+   * is disabled and says to add something first, so Add person in
+   * the empty-state panel is the page's filled action instead. */
+  isEmptyAdventure?: boolean;
   /** Opens the export dialog for this playset (#385); shown to the
    * creator only, like the other creator actions. */
   onExport?: () => void;
@@ -40,7 +44,9 @@ export interface PlaysetHeaderProps {
  * The adventure page's header (#734, audit F16/F18): a back link to
  * the adventures list, the "Adventure" kicker, the adventure's name
  * as the heading with its description as the subtitle under it, and
- * its actions. Start campaign is the one filled primary; Open
+ * its actions. Start campaign is the one filled primary, except on
+ * the creator's still-empty adventure (#748), where it is disabled
+ * outlined and says to add something first; Open
  * builder is outlined for the creator; Export and (apart, in red)
  * Delete live in the "More actions" menu. The creator's pencil
  * opens the name and description for editing in a dialog and saves
@@ -54,6 +60,7 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
     onDelete,
     onSaveDetails,
     canStartCampaign,
+    isEmptyAdventure,
     onExport,
   } = props;
 
@@ -158,20 +165,46 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
                 width: { xs: "100%", sm: "auto" },
               }}
             >
-              {canStartCampaign && (
-                <Button
-                  component={Link}
-                  to={constructCampaignNewPath({ adventure: playset.id })}
-                  variant={"contained"}
-                  aria-label={"Start campaign"}
-                  sx={{
-                    flexGrow: { xs: 1, sm: 0 },
-                    flexBasis: { xs: "100%", sm: "auto" },
-                  }}
-                >
-                  Start campaign
-                </Button>
-              )}
+              {canStartCampaign &&
+                (isEmptyAdventure ? (
+                  <Box
+                    sx={{
+                      flexGrow: { xs: 1, sm: 0 },
+                      flexBasis: { xs: "100%", sm: "auto" },
+                    }}
+                  >
+                    <Button
+                      disabled
+                      variant={"outlined"}
+                      aria-label={"Start campaign"}
+                      fullWidth
+                    >
+                      Start campaign
+                    </Button>
+                    <Typography
+                      variant={"body2"}
+                      color={"text.secondary"}
+                      sx={{ mt: 0.5 }}
+                    >
+                      {
+                        "Add something to this adventure before starting a campaign"
+                      }
+                    </Typography>
+                  </Box>
+                ) : (
+                  <Button
+                    component={Link}
+                    to={constructCampaignNewPath({ adventure: playset.id })}
+                    variant={"contained"}
+                    aria-label={"Start campaign"}
+                    sx={{
+                      flexGrow: { xs: 1, sm: 0 },
+                      flexBasis: { xs: "100%", sm: "auto" },
+                    }}
+                  >
+                    Start campaign
+                  </Button>
+                ))}
               {isCreator && (
                 <Button
                   component={Link}

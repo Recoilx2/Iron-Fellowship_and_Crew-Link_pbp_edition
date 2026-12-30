@@ -12,7 +12,14 @@ import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import EditIcon from "@mui/icons-material/Edit";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 import { useConfirm } from "material-ui-confirm";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import { yjsUpdateToMarkdown } from "services/export/yjsToMarkdown";
@@ -37,6 +44,15 @@ type ItemSectionState<View> =
 interface ItemNoteView {
   content: Uint8Array | null;
 }
+
+/**
+ * Set by the adventure page's content while its empty-state panel
+ * shows (#748): item sections then hide their header action (their
+ * own Add button), so each Add name appears once on the page, in
+ * the panel. Defaults to showing the action everywhere else.
+ */
+export const HidePlaysetItemHeaderActionsContext =
+  createContext(false);
 
 /** A note's saved Yjs bytes as Markdown (the helper logs undecodable bytes itself). */
 function noteMarkdown(content: Uint8Array | null): string {
@@ -285,6 +301,9 @@ export function PlaysetItemSection<View>(props: {
   onCountChange?: (count: number) => void;
 }) {
   const { playsetId, listItems, logTag, onCountChange } = props;
+  const hideHeaderAction = useContext(
+    HidePlaysetItemHeaderActionsContext
+  );
   const confirm = useConfirm();
   const [state, setState] = useState<ItemSectionState<View>>({
     status: "loading",
@@ -391,7 +410,10 @@ export function PlaysetItemSection<View>(props: {
 
   return (
     <Box>
-      <PlaysetSectionTitleRow title={props.title} action={props.headerAction} />
+      <PlaysetSectionTitleRow
+        title={props.title}
+        action={hideHeaderAction ? undefined : props.headerAction}
+      />
       <Box sx={{ px: 2, py: 2 }}>
         {state.status === "loading" && (
           <Typography variant={"body2"} color={"text.secondary"}>

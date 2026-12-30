@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import { listPlaysetLocations } from "api-calls/playsets/listPlaysetLocations";
@@ -56,11 +56,21 @@ function locationGMDetailLines(
 export function PlaysetLocations(props: {
   playsetId: string;
   onCountChange?: (count: number) => void;
+  /**
+   * Bumped by the empty-state panel's Add place (#748) to open the
+   * add form here, reusing this section's own Add action.
+   */
+  addSignal?: number;
 }) {
   // The place being added (no view) or edited, or null while closed.
   const [editing, setEditing] = useState<{ view?: PlaysetLocationView } | null>(
     null
   );
+  useEffect(() => {
+    if (props.addSignal) {
+      setEditing({});
+    }
+  }, [props.addSignal]);
   // Bumped on a landed save so the section reloads its list.
   const [refreshKey, setRefreshKey] = useState(0);
 

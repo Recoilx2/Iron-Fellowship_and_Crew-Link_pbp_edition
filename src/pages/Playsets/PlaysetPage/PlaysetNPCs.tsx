@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Chip, Typography, capitalize } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import { listPlaysetNPCs } from "api-calls/playsets/listPlaysetNPCs";
@@ -33,11 +33,21 @@ import {
 export function PlaysetNPCs(props: {
   playsetId: string;
   onCountChange?: (count: number) => void;
+  /**
+   * Bumped by the empty-state panel's Add person (#748) to open the
+   * add form here, reusing this section's own Add action.
+   */
+  addSignal?: number;
 }) {
   // The NPC being added (no view) or edited, or null while closed.
   const [editing, setEditing] = useState<{ view?: PlaysetNPCView } | null>(
     null
   );
+  useEffect(() => {
+    if (props.addSignal) {
+      setEditing({});
+    }
+  }, [props.addSignal]);
   // Bumped on a landed save so the section reloads its list.
   const [refreshKey, setRefreshKey] = useState(0);
 
