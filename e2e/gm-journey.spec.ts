@@ -13,8 +13,14 @@ import {
   driveAdventurePlace,
   driveAdventureRandomTable,
   driveAdventuresPageToFirstNpc,
+  driveNewCampaignSteps,
   driveRulesetMove,
   driveRulesetsPageAndNewRuleset,
+  LORE_NAME,
+  MOVE_NAME,
+  NPC_NAME,
+  PLACE_NAME,
+  RANDOM_TABLE_NAME,
   type SetupPassWorld,
 } from "./setupPassSteps";
 
@@ -43,18 +49,16 @@ import {
  * screen visited the page text must show no Guide and no playset
  * (#724, #753). The hand steps are the setup passes' proven
  * drivers (#754, e2e/setupPassSteps.ts), reused rather than
- * rewritten; the suggested-ruleset, introduction, campaign-steps
- * and held-join glue is this spec's own, from the specs that
- * proved each screen alone.
+ * rewritten; the suggested-ruleset, introduction, campaign
+ * outcome (ruleset from the adventure, link copied) and held-join
+ * glue is this spec's own, from the specs that proved each screen
+ * alone.
  *
  * Nothing here may skip: setup throws without a running stack
  * copy, so a misconfigured run fails instead of passing silently.
  */
 
 const DESKTOP = { width: 1440, height: 900 };
-const MOVE_NAME = "Read the Tides";
-const TABLE_NAME = "Harbour rumours";
-const NPC_NAME = "Harbour master Ilse";
 const INTRODUCTION_TEXT =
   "Saltmere keeps its lights lit for boats that owe the harbour " +
   "a favour, and collects every debt at the tide gate.";
@@ -67,8 +71,9 @@ const INTRODUCTION_TEXT =
  */
 async function expectNoGuideOrPlayset(page: Page): Promise<void> {
   const text = await page.locator("body").innerText();
-  expect(text).not.toMatch(/\bGuide\b/);
-  expect(text.toLowerCase()).not.toContain("playset");
+  // The project's wording gate bans guide/guides/guided and
+  // playset/playsets, case-insensitively (#753); mirror it here.
+  expect(text).not.toMatch(/\b(guides?|guided|playsets?)\b/i);
 }
 
 /** No app error toast is showing (the #699 symptom). */
@@ -106,6 +111,9 @@ test.describe("gm journey", () => {
     test.setTimeout(600_000);
     await page.setViewportSize(DESKTOP);
     const opts = { touchSize: false, viewport: DESKTOP };
+    // Guard every screen a reused driver settles on (list page,
+    // dialog, panel), not only the screens between drivers.
+    const onScreen = () => expectNoGuideOrPlayset(page);
 
     // 1. The fresh GM signs in and lands on the campaigns home.
     await signInAs(page, config, world.gm, "/");
@@ -116,9 +124,9 @@ test.describe("gm journey", () => {
 
     // 2. A ruleset made with New ruleset, and a move added by hand
     // on its page (the setup pass's proven drive).
-    await driveRulesetsPageAndNewRuleset(page, world, opts);
+    await driveRulesetsPageAndNewRuleset(page, world, opts, onScreen);
     await expectNoGuideOrPlayset(page);
-    await driveRulesetMove(page, world, opts);
+    await driveRulesetMove(page, world, opts, onScreen);
     await expect(
       page.getByRole("button", { name: MOVE_NAME, exact: true }),
     ).toBeVisible();
@@ -128,7 +136,7 @@ test.describe("gm journey", () => {
     // saves its first NPC (Harbour master Ilse, with rank and
     // voice) from the empty state; then the creator sets its
     // suggested ruleset to the new ruleset, saving on change.
-    await driveAdventuresPageToFirstNpc(page, world, opts);
+    await driveAdventuresPageToFirstNpc(page, world, opts, onScreen);
     const npcsPanel = page.locator("#playset-section-npcs");
     await expect(
       npcsPanel.getByRole("heading", { name: NPC_NAME }),
@@ -161,25 +169,25 @@ test.describe("gm journey", () => {
 
     // The place, the lore entry and the random table, each saved
     // by hand through its form.
-    await driveAdventurePlace(page, world, opts);
+    await driveAdventurePlace(page, world, opts, onScreen);
     await expect(
       page
         .locator("#playset-section-locations")
-        .getByRole("heading", { name: "Saltmere harbour" }),
+        .getByRole("heading", { name: PLACE_NAME }),
     ).toBeVisible();
     await expectNoGuideOrPlayset(page);
-    await driveAdventureLore(page, world, opts);
+    await driveAdventureLore(page, world, opts, onScreen);
     await expect(
       page
         .locator("#playset-section-lore")
-        .getByRole("heading", { name: "The drowned bell" }),
+        .getByRole("heading", { name: LORE_NAME }),
     ).toBeVisible();
     await expectNoGuideOrPlayset(page);
-    await driveAdventureRandomTable(page, world, opts);
+    await driveAdventureRandomTable(page, world, opts, onScreen);
     await expect(
       page
         .locator("#playset-section-tables")
-        .getByRole("heading", { name: TABLE_NAME, exact: true }),
+        .getByRole("heading", { name: RANDOM_TABLE_NAME, exact: true }),
     ).toBeVisible();
     await expectNoGuideOrPlayset(page);
 
@@ -208,58 +216,35 @@ test.describe("gm journey", () => {
         { timeout: 15_000 },
       )
       .toBe(INTRODUCTION_TEXT);
-    await expectNoGuideOrPlayset(page);
-
-    // 4. A campaign from the adventure, in the four steps: the
-    // title names the adventure, the rules step starts on the
-    // suggested ruleset, and step 4's join link is copied.
-    await signInAs(page, config, world.gm, `/adventures/${world.adventureId}`);
-    const startCampaign = page.getByRole("link", {
-      name: "Start campaign",
-      exact: true,
-    });
-    await expect(startCampaign).toBeVisible();
-    await startCampaign.click();
+    // And read back on the screen after a reload.
+    await page.reload();
     await expect(
-      page.getByRole("heading", {
-        name: `New campaign from ${world.adventureName}`,
-        level: 1,
-      }),
+      page.getByRole("heading", { name: world.adventureName, exact: true }),
     ).toBeVisible();
-    await expect(page).toHaveURL(/\/campaigns\/new\?adventure=[^&]+/);
-    await expectNoGuideOrPlayset(page);
-
-    await page.getByLabel("Campaign name").fill(world.campaignName);
-    await page.getByRole("button", { name: "Next: Rules" }).click();
-    await expect(page.getByText("Step 2 of 4")).toBeVisible();
-    const rulesetRadio = page.getByRole("radio", {
-      name: new RegExp(world.rulesetName),
-    });
-    await expect(rulesetRadio).toBeChecked();
-    await expectNoGuideOrPlayset(page);
-    await page.getByRole("button", { name: "Next: Adventure" }).click();
-
-    await expect(page.getByText("Step 3 of 4")).toBeVisible();
-    const adventureRadio = page.getByRole("radio", {
-      name: new RegExp(world.adventureName),
-    });
-    await expect(adventureRadio).toBeChecked();
     await expect(
-      page.getByText(new RegExp(`Suggests ${world.rulesetName}`)),
-    ).toBeVisible();
+      page.getByRole("textbox", { name: "Introduction" }),
+    ).toContainText(INTRODUCTION_TEXT);
     await expectNoGuideOrPlayset(page);
-    await page.getByRole("button", { name: "Next: Invite" }).click();
 
-    await expect(page.getByText("Step 4 of 4")).toBeVisible();
-    await page.getByRole("button", { name: "Create campaign" }).click();
+    // 4. A campaign from the adventure, in the four steps (the
+    // setup pass's proven driver): the title names the adventure
+    // ("New campaign from …") and step 4 shows the join link. The
+    // driver leaves the page on step 4, so the journey's own
+    // outcome asserts follow here: the created campaign's ruleset
+    // is the adventure's suggested ruleset -- which only holds if
+    // the rules step started on it (#763) -- and the join link is
+    // actually copied.
+    await driveNewCampaignSteps(page, world, opts);
+    await expectNoGuideOrPlayset(page);
     const joinField = page.getByLabel("Join link");
-    await expect(joinField).toHaveValue(/\/campaigns\/[^/]+\/join$/, {
-      timeout: 30_000,
-    });
     const joinLink = await joinField.inputValue();
-    world.campaignId = new URL(joinLink).pathname.split("/")[2] ?? "";
-    expect(world.campaignId).not.toBe("");
-    world.campaignIds.push(world.campaignId);
+    const { data: campaignRow, error: campaignRowError } = await world.gm.client
+      .from("campaigns")
+      .select("ruleset_id")
+      .eq("id", world.campaignId)
+      .single();
+    expect(campaignRowError).toBeNull();
+    expect(campaignRow?.ruleset_id).toBe(world.rulesetId);
 
     await page
       .context()
@@ -354,10 +339,10 @@ test.describe("gm journey", () => {
     await page.getByRole("button", { name: "Oracles", exact: true }).click();
     const oracles = page.getByRole("dialog");
     await expect(oracles).toBeVisible();
-    await oracles.getByPlaceholder("Search oracles").fill(TABLE_NAME);
-    await expect(oracles.getByText(TABLE_NAME)).toBeVisible();
+    await oracles.getByPlaceholder("Search oracles").fill(RANDOM_TABLE_NAME);
+    await expect(oracles.getByText(RANDOM_TABLE_NAME)).toBeVisible();
     await expectNoGuideOrPlayset(page);
-    await oracles.getByText(TABLE_NAME).click();
+    await oracles.getByText(RANDOM_TABLE_NAME).click();
     await expect(page.getByText("Rolled. Add text, then send.")).toBeVisible();
 
     const stamp = Date.now();
@@ -400,10 +385,15 @@ test.describe("gm journey", () => {
     await expect(joining).toBeVisible();
     await expect(joining).toBeDisabled();
     releaseJoin();
-    await expect(page).toHaveURL(new RegExp(`/campaigns/${world.campaignId}`));
+    // Anchored and exact, so the join page itself (/join, heading
+    // "Join <campaign>") cannot pass for the campaign landing.
+    await expect(page).toHaveURL(
+      new RegExp(`/campaigns/${world.campaignId}(\\?|$)`),
+    );
     await expect(
-      page.getByRole("heading", { name: world.campaignName }),
+      page.getByRole("heading", { name: world.campaignName, exact: true }),
     ).toBeVisible();
+    await expect(joining).toHaveCount(0);
     await expectNoGuideOrPlayset(page);
 
     // The player finds the campaign first on their own campaigns
