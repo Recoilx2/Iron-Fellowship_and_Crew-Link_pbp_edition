@@ -36,7 +36,10 @@ import {
  * global/panel locators; scoped locators are only for assertions
  * after a save. The introduction editor is not driven as an item
  * form: the ticket's path list (NPC, place, lore entry, random
- * table) governs.
+ * table) governs. The drivers the GM journey (#755) reuses take an
+ * optional `onScreen` callback, run on each screen they settle on
+ * (list page, dialog, panel), so the journey can guard the wording
+ * of screens visited inside a driver, not only between drivers.
  */
 
 export interface SetupPassOptions {
@@ -99,9 +102,18 @@ export async function createSetupWorld(
 const DESKTOP_VIEWPORT = { width: 1440, height: 900 };
 const PANEL_TEXT =
   "This adventure is empty. Add a person, a place, a lore entry or a table, or write the introduction.";
-const MOVE_NAME = "Read the Tides";
+/** The hand-saved move's name, shared with the GM journey (#755) so the two specs cannot drift. */
+export const MOVE_NAME = "Read the Tides";
+/** The adventure NPC's name, shared with the GM journey (#755). */
+export const NPC_NAME = "Harbour master Ilse";
+/** The adventure place's name, shared with the GM journey (#755). */
+export const PLACE_NAME = "Saltmere harbour";
+/** The adventure lore entry's name, shared with the GM journey (#755). */
+export const LORE_NAME = "The drowned bell";
+/** The adventure random table's name, shared with the GM journey (#755). */
+export const RANDOM_TABLE_NAME = "Harbour rumours";
 const MOVE_TEXT = "When you read the tides, roll +wits.";
-const TABLE_NAME = "Harbour Rumours";
+const RULESET_ORACLE_TABLE_NAME = "Harbour Rumours";
 const ROW_TEXTS = [
   "A ship is overdue",
   "The lighthouse is dark",
@@ -147,12 +159,15 @@ async function checkLayout(
 async function createPlaysetThroughUi(
   page: Page,
   playsetName: string,
+  onScreen?: () => Promise<void>,
 ): Promise<string> {
   await page
     .getByRole("button", { name: "New adventure", exact: true })
     .first()
     .click();
   const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await onScreen?.();
   await dialog.getByLabel("Adventure name").fill(playsetName);
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
@@ -255,11 +270,13 @@ export async function driveRulesetsPageAndNewRuleset(
   page: Page,
   world: SetupPassWorld,
   opts: SetupPassOptions,
+  onScreen?: () => Promise<void>,
 ): Promise<void> {
   await signInAs(page, world.config, world.gm, "/rulesets");
   await expect(
     page.getByRole("heading", { name: "Rulesets", exact: true }),
   ).toBeVisible();
+  await onScreen?.();
   const newRuleset = page.getByRole("button", {
     name: "New ruleset",
     exact: true,
@@ -270,6 +287,7 @@ export async function driveRulesetsPageAndNewRuleset(
   await newRuleset.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
+  await onScreen?.();
   await expect(dialog.getByText("Start from", { exact: true })).toBeVisible();
   const create = dialog.getByRole("button", { name: "Create", exact: true });
   await expect(create).toBeDisabled();
@@ -313,10 +331,12 @@ async function addMoveThroughForm(
   world: SetupPassWorld,
   opts: SetupPassOptions,
   allowCopyFallback: boolean,
+  onScreen?: () => Promise<void>,
 ): Promise<void> {
   await page.getByRole("button", { name: "Add move" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
+  await onScreen?.();
   await checkLayout(
     page,
     dialog.getByRole("button", { name: "Save", exact: true }),
@@ -356,10 +376,12 @@ async function addMoveThroughForm(
     await expect(
       page.getByRole("heading", { name: "Starforged", exact: true }),
     ).toBeVisible();
+    await onScreen?.();
     const copyId = await copyRulesetKeepingNameAndGetId(
       page,
       world.gm,
       "Starforged",
+      onScreen,
     );
     world.rulesetIds.push(copyId);
     world.rulesetId = copyId;
@@ -367,7 +389,7 @@ async function addMoveThroughForm(
     await page.setViewportSize(opts.viewport);
     await signInAs(page, world.config, world.gm, `/rulesets/${copyId}`);
     await expect(page.getByRole("button", { name: "Add move" })).toBeVisible();
-    await addMoveThroughForm(page, world, opts, false);
+    await addMoveThroughForm(page, world, opts, false, onScreen);
     return;
   }
   await adventureOptions.first().click();
@@ -395,9 +417,10 @@ export async function driveRulesetMove(
   page: Page,
   world: SetupPassWorld,
   opts: SetupPassOptions,
+  onScreen?: () => Promise<void>,
 ): Promise<void> {
   await openPassRulesetPage(page, world, opts);
-  await addMoveThroughForm(page, world, opts, true);
+  await addMoveThroughForm(page, world, opts, true, onScreen);
 }
 
 /** Saves an oracle table by hand on the pass ruleset's page. */
@@ -423,7 +446,7 @@ export async function driveRulesetOracleTable(
   // The textbox role: the collection picker's label also ends in "Name".
   await dialog
     .getByRole("textbox", { name: "Name", exact: true })
-    .fill(TABLE_NAME);
+    .fill(RULESET_ORACLE_TABLE_NAME);
   await dialog.getByLabel("Dice").fill("1d100");
 
   for (let i = 0; i < ROW_TEXTS.length; i++) {
@@ -447,9 +470,9 @@ export async function driveRulesetOracleTable(
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toBeHidden();
   const filter = page.getByRole("textbox", { name: "Filter Oracles" });
-  await filter.fill(TABLE_NAME);
+  await filter.fill(RULESET_ORACLE_TABLE_NAME);
   await expect(
-    page.getByRole("button", { name: TABLE_NAME, exact: true }),
+    page.getByRole("button", { name: RULESET_ORACLE_TABLE_NAME, exact: true }),
   ).toBeVisible();
 }
 
@@ -523,6 +546,7 @@ export async function driveAdventuresPageToFirstNpc(
   page: Page,
   world: SetupPassWorld,
   opts: SetupPassOptions,
+  onScreen?: () => Promise<void>,
 ): Promise<void> {
   await signInAs(page, world.config, world.gm, "/adventures");
   const newAdventure = page
@@ -532,9 +556,15 @@ export async function driveAdventuresPageToFirstNpc(
   await checkLayout(page, newAdventure, opts);
 
   world.playsetNames.push(world.adventureName);
-  world.adventureId = await createPlaysetThroughUi(page, world.adventureName);
+  await onScreen?.();
+  world.adventureId = await createPlaysetThroughUi(
+    page,
+    world.adventureName,
+    onScreen,
+  );
 
   await expect(page.getByText(PANEL_TEXT, { exact: true })).toBeVisible();
+  await onScreen?.();
   const addPerson = page.getByRole("button", {
     name: "Add person",
     exact: true,
@@ -547,13 +577,14 @@ export async function driveAdventuresPageToFirstNpc(
   await addPerson.click();
   const form = page.getByRole("dialog");
   await expect(form).toBeVisible();
+  await onScreen?.();
   // First (panel-opened) form: check Save with no pre-scrolling.
   await checkLayout(
     page,
     form.getByRole("button", { name: "Save", exact: true }),
     opts,
   );
-  await form.getByLabel("Name", { exact: true }).fill("Harbour master Ilse");
+  await form.getByLabel("Name", { exact: true }).fill(NPC_NAME);
   await form.getByLabel("Rank", { exact: true }).selectOption("formidable");
   await form
     .getByLabel("Voice", { exact: true })
@@ -591,7 +622,7 @@ export async function driveAdventuresPageToFirstNpc(
   }
   const npcsPanel = page.locator("#playset-section-npcs");
   await expect(
-    npcsPanel.getByRole("heading", { name: "Harbour master Ilse" }),
+    npcsPanel.getByRole("heading", { name: NPC_NAME }),
   ).toBeVisible();
   await expect(npcsPanel.getByText("Hidden from players")).toBeVisible();
   await expect(page.getByText(PANEL_TEXT, { exact: true })).toHaveCount(0);
@@ -602,6 +633,7 @@ export async function driveAdventurePlace(
   page: Page,
   world: SetupPassWorld,
   opts: SetupPassOptions,
+  onScreen?: () => Promise<void>,
 ): Promise<void> {
   await signInAs(
     page,
@@ -616,12 +648,13 @@ export async function driveAdventurePlace(
   await addPlace.click();
   const form = page.getByRole("dialog");
   await expect(form).toBeVisible();
+  await onScreen?.();
   await checkLayout(
     page,
     form.getByRole("button", { name: "Save", exact: true }),
     opts,
   );
-  await form.getByLabel("Name", { exact: true }).fill("Saltmere harbour");
+  await form.getByLabel("Name", { exact: true }).fill(PLACE_NAME);
   await form
     .getByLabel("Descriptor", { exact: true })
     .fill("Lantern-lit quay where the tide bells ring");
@@ -641,7 +674,7 @@ export async function driveAdventurePlace(
 
   const locationsPanel = page.locator("#playset-section-locations");
   await expect(
-    locationsPanel.getByRole("heading", { name: "Saltmere harbour" }),
+    locationsPanel.getByRole("heading", { name: PLACE_NAME }),
   ).toBeVisible();
   await expect(locationsPanel.getByText("Hidden from players")).toBeVisible();
   await expect(
@@ -656,6 +689,7 @@ export async function driveAdventureLore(
   page: Page,
   world: SetupPassWorld,
   opts: SetupPassOptions,
+  onScreen?: () => Promise<void>,
 ): Promise<void> {
   await signInAs(
     page,
@@ -670,12 +704,13 @@ export async function driveAdventureLore(
   await addLore.click();
   const form = page.getByRole("dialog");
   await expect(form).toBeVisible();
+  await onScreen?.();
   await checkLayout(
     page,
     form.getByRole("button", { name: "Save", exact: true }),
     opts,
   );
-  await form.getByLabel("Name", { exact: true }).fill("The drowned bell");
+  await form.getByLabel("Name", { exact: true }).fill(LORE_NAME);
   await form
     .getByLabel("Public note", { exact: true })
     .fill("It rings under the harbour at low tide.");
@@ -686,7 +721,7 @@ export async function driveAdventureLore(
 
   const lorePanel = page.locator("#playset-section-lore");
   await expect(
-    lorePanel.getByRole("heading", { name: "The drowned bell" }),
+    lorePanel.getByRole("heading", { name: LORE_NAME }),
   ).toBeVisible();
   await expect(lorePanel.getByText("Hidden from players")).toBeVisible();
   await expect(
@@ -699,6 +734,7 @@ export async function driveAdventureRandomTable(
   page: Page,
   world: SetupPassWorld,
   opts: SetupPassOptions,
+  onScreen?: () => Promise<void>,
 ): Promise<void> {
   await signInAs(
     page,
@@ -713,12 +749,13 @@ export async function driveAdventureRandomTable(
   await addTable.click();
   const form = page.getByRole("dialog");
   await expect(form).toBeVisible();
+  await onScreen?.();
   await checkLayout(
     page,
     form.getByRole("button", { name: "Save", exact: true }),
     opts,
   );
-  await form.getByLabel("Name", { exact: true }).fill("Harbour rumours");
+  await form.getByLabel("Name", { exact: true }).fill(RANDOM_TABLE_NAME);
   await form.getByLabel("Die size", { exact: true }).fill("6");
   const switchControl = form.getByRole("checkbox", {
     name: "Players can see this",
@@ -747,7 +784,7 @@ export async function driveAdventureRandomTable(
 
   const tablesPanel = page.locator("#playset-section-tables");
   await expect(
-    tablesPanel.getByRole("heading", { name: "Harbour rumours", exact: true }),
+    tablesPanel.getByRole("heading", { name: RANDOM_TABLE_NAME, exact: true }),
   ).toBeVisible();
   await expect(tablesPanel.getByText("Hidden from players")).toBeVisible();
   await expect(tablesPanel.getByText("Die: d6")).toBeVisible();
@@ -835,6 +872,8 @@ export async function driveNewCampaignSteps(
   page: Page,
   world: SetupPassWorld,
   opts: SetupPassOptions,
+  onScreen?: () => Promise<void>,
+  onRulesStep?: () => Promise<void>,
 ): Promise<void> {
   await signInAs(
     page,
@@ -856,6 +895,7 @@ export async function driveNewCampaignSteps(
     }),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/campaigns\/new\?adventure=[^&]+/);
+  await onScreen?.();
 
   const nextRules = page.getByRole("button", { name: "Next: Rules" });
   await expect(nextRules).toBeVisible();
@@ -864,6 +904,8 @@ export async function driveNewCampaignSteps(
   await nextRules.click();
 
   await expect(page.getByText("Step 2 of 4")).toBeVisible();
+  await onScreen?.();
+  await onRulesStep?.();
   const nextAdventure = page.getByRole("button", {
     name: "Next: Adventure",
   });
@@ -872,6 +914,7 @@ export async function driveNewCampaignSteps(
   await nextAdventure.click();
 
   await expect(page.getByText("Step 3 of 4")).toBeVisible();
+  await onScreen?.();
   const adventureRadio = page.getByRole("radio", {
     name: new RegExp(world.adventureName),
   });
@@ -885,6 +928,7 @@ export async function driveNewCampaignSteps(
   await nextInvite.click();
 
   await expect(page.getByText("Step 4 of 4")).toBeVisible();
+  await onScreen?.();
   const createCampaign = page.getByRole("button", {
     name: "Create campaign",
   });
