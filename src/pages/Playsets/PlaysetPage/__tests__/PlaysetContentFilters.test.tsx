@@ -159,6 +159,7 @@ describe("PlaysetContentFilters", () => {
     );
     expect(view.textContent).toContain("hides every supernatural asset");
     expect(view.textContent).toContain("hides every technological oracle table");
+    expect(view.textContent).toContain("hides every Starforged asset");
   });
 
   it("shows every preset grouped by ruleset when no ruleset is suggested (#747)", () => {
@@ -195,7 +196,9 @@ describe("PlaysetContentFilters", () => {
     });
 
     expect(rulesField(view)).not.toBeNull();
-    expect(view.textContent).toContain("Line 1:");
+    expect(view.textContent).toContain(
+      'Line 1: expected [!]type:path-glob, got "not a rule"'
+    );
   });
 
   it("keeps Save content filters outlined (#747)", () => {

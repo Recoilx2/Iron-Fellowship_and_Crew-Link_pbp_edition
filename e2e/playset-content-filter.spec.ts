@@ -270,8 +270,11 @@ test.describe("playset content filters", () => {
     const rules = page.getByLabel("Content filter rules");
     await rules.fill(`${ruleLines[0]}\nnot a rule`);
 
-    // No save is clicked: the flag appears as the line is typed.
-    await expect(page.getByText(/Line 2:/)).toBeVisible();
+    // No save is clicked: the flag appears as the line is typed,
+    // with its number and the reason.
+    await expect(
+      page.getByText(/Line 2: expected \[!\]type:path-glob, got "not a rule"/)
+    ).toBeVisible();
   });
 
   test("another signed-in user sees no Content filters section", async ({
