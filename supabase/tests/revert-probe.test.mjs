@@ -64,8 +64,62 @@ function buildRepo({
   return { dir, base, head };
 }
 
-function runProbe(repo) {
-  const r = spawnSync("node", [probePath, "--base", repo.base, "--head", repo.head], {
+// A forked history: `base` starts at the fork, then another ticket advances
+// it (foo and its test), while `head` branches from the fork (bar and its
+// test, which passes on the old bar). Judging head against the fork is
+// NOT RED; judging it against the advanced base tip drags in the other
+// ticket's foo test and can print a false RED.
+function buildForkRepo() {
+  const dir = mkdtempSync(join(tmpdir(), "revert-probe-fork-"));
+  git(dir, ["init", "-q"]);
+  write(dir, "package.json", '{\n  "name": "revert-probe-fixture",\n  "private": true,\n  "type": "module"\n}\n');
+  write(dir, ".gitignore", "node_modules/\n.work/\n");
+  write(dir, "src/foo.js", "export const value = 1;\n");
+  write(dir, "src/bar.js", "export const value = 1;\n");
+  write(dir, "src/foo.test.js", testSource(`
+import { value } from "./foo.js";
+describe("foo", () => {
+  it("is one", () => {
+    expect(value).toBe(1);
+  });
+});
+`));
+  symlinkSync(join(repoRoot, "node_modules"), join(dir, "node_modules"), "dir");
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "fork"]);
+  const fork = git(dir, ["rev-parse", "HEAD"]);
+  git(dir, ["checkout", "-q", "-b", "other"]);
+  write(dir, "src/foo.js", "export const value = 2;\n");
+  write(dir, "src/foo.test.js", testSource(`
+import { value } from "./foo.js";
+describe("foo", () => {
+  it("is two", () => {
+    expect(value).toBe(2);
+  });
+});
+`));
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "other ticket"]);
+  const baseTip = git(dir, ["rev-parse", "HEAD"]);
+  git(dir, ["checkout", "-q", fork]);
+  git(dir, ["checkout", "-q", "-b", "headwork"]);
+  write(dir, "src/bar.js", "export const value = 2;\n");
+  write(dir, "src/bar.test.js", testSource(`
+import { value } from "./bar.js";
+describe("bar", () => {
+  it("is at least one", () => {
+    expect(value).toBeGreaterThanOrEqual(1);
+  });
+});
+`));
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "head"]);
+  const head = git(dir, ["rev-parse", "HEAD"]);
+  return { dir, base: fork, baseTip, head };
+}
+
+function runProbe(repo, base = repo.base) {
+  const r = spawnSync("node", [probePath, "--base", base, "--head", repo.head], {
     cwd: repo.dir,
     encoding: "utf8",
     env: gitEnv,
@@ -215,6 +269,68 @@ describe("foo", () => {
       const { status, out } = runProbe(repo);
       assert.equal(status, 2, out);
       assert.match(out, /^INCONCLUSIVE: .*newmod/m, out);
+    } finally {
+      rmSync(repo.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("judges only this change when the base advanced after the fork", () => {
+    const repo = buildForkRepo();
+    try {
+      const { status, out } = runProbe(repo, repo.baseTip);
+      assert.equal(status, 1, out);
+      assert.match(out, /^NOT RED: the changed tests pass on the old code \(src\/bar\.test\.js\)/m, out);
+      assert.ok(!out.includes("src/foo.test.js"), `output names the other ticket's test: ${out}`);
+    } finally {
+      rmSync(repo.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("prints RED for a changed node:test file that fails on the old code", () => {
+    const repo = buildRepo({
+      headFoo: "export const value = 2;\n",
+      headFiles: {
+        "supabase/tests/foo.test.mjs": `
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { value } from "../../src/foo.js";
+describe("foo", () => {
+  it("is two", () => {
+    assert.equal(value, 2);
+  });
+});
+`,
+      },
+    });
+    try {
+      const { status, out } = runProbe(repo);
+      assert.equal(status, 0, out);
+      assert.match(out, /^RED: 1 failed, first: .*is two/m, out);
+    } finally {
+      rmSync(repo.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("prints NOT RED for a changed node:test file that passes on the old code", () => {
+    const repo = buildRepo({
+      headFoo: "export const value = 2;\n",
+      headFiles: {
+        "supabase/tests/foo.test.mjs": `
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { value } from "../../src/foo.js";
+describe("foo", () => {
+  it("is at least one", () => {
+    assert.ok(value >= 1);
+  });
+});
+`,
+      },
+    });
+    try {
+      const { status, out } = runProbe(repo);
+      assert.equal(status, 1, out);
+      assert.match(out, /^NOT RED: the changed tests pass on the old code \(supabase\/tests\/foo\.test\.mjs\)/m, out);
     } finally {
       rmSync(repo.dir, { recursive: true, force: true });
     }

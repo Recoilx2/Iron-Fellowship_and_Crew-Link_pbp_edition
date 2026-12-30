@@ -1,7 +1,10 @@
 // A targeted "do the changed tests fail on the old code" probe: check `head`
 // out in a scratch worktree under .work/, put every changed non-test file
-// back as it is on `base`, then run only the changed test files with
-// `npx vitest run`. Prints RED (exit 0) when they fail with an assertion,
+// back as it is at the fork point (the merge-base of `base` and `head`, so a
+// base that moved on after this change branched does not drag in other
+// tickets' files, matching `job.py revert-check`), then run only the changed
+// test files (`npx vitest run`, plus `node --test` for node:test files).
+// Prints RED (exit 0) when they fail with an assertion,
 // NOT RED (exit 1) when they all pass, and INCONCLUSIVE (exit 2) when the
 // old code does not load or compile, so a crash is never mistaken for proof.
 // Seconds to minutes, no verify. The scratch worktree is removed on exit and
@@ -19,8 +22,9 @@ import { parseSourceFile } from "./source-scan.mjs";
 const HELP = `Usage: node scripts/revert-probe.mjs --base <ref> [--head <ref>]
 
 Checks out <head> (default HEAD) in a scratch worktree under .work/, restores
-every non-test file changed since <base> from <base>, and runs only the changed
-test files with \`npx vitest run\`.
+every non-test file changed since the fork point (merge-base of <base> and
+<head>) from that fork point, and runs only the changed test files with
+\`npx vitest run\` (changed node:test files with \`node --test\`).
 
   RED: <n> failed, first: <test name and assertion>   (exit 0)
   NOT RED: the changed tests pass on the old code     (exit 1)
@@ -48,7 +52,11 @@ function parseArgs(argv) {
 
 // The default test-path rule (docs/agents/project.md, `test_paths` unset): a
 // test, tests, spec or __tests__ folder at any depth, or a test-shaped file
-// name (test_*, *_test.*, *.test.*, *.spec.*).
+// name (test_*, *_test.*, *.test.*, *.spec.*). This re-implements
+// `is_test_path` in tools/agents/ticketlib/model.py, which `job.py
+// revert-check` uses via `is_test_file`; if `test_paths` is ever set in
+// docs/agents/project.json, this probe's file set will drift from that one
+// until it learns to read it too. Keep the two in step.
 const TEST_PARTS = new Set(["test", "tests", "spec", "__tests__"]);
 const TEST_NAME = /^(test_.*|.*_test\..*|.*\.test\..*|.*\.spec\..*)$/;
 
@@ -236,7 +244,7 @@ function findMissingImport(scratch, testFiles) {
   return null;
 }
 
-function classify(status, output, scratch, testFiles) {
+function classifyVitest(status, output, scratch, testFiles) {
   if (status === 0) {
     return {
       code: 1,
@@ -286,13 +294,92 @@ function classify(status, output, scratch, testFiles) {
       : testName;
     const assertion = clip(lines[assertionAt]);
     const shown = [nameOnly, assertion].filter(Boolean).join(" — ");
-    return { code: 0, line: `RED: ${failed} failed, first: ${shown}` };
+    return { code: 0, failed, shown, line: `RED: ${failed} failed, first: ${shown}` };
   }
   if (buildAt !== -1) {
     return { code: 2, line: `INCONCLUSIVE: ${clip(lines[buildAt])}` };
   }
   const shown = failLines[0]?.l || lines.filter((l) => l.trim()).at(-1) || "vitest failed";
   return { code: 2, line: `INCONCLUSIVE: vitest failed without an assertion or a load error: ${clip(shown)}` };
+}
+
+const NODE_ASSERTION = /AssertionError|ERR_ASSERTION|Expected values to be/;
+
+function classifyNode(status, output, scratch, testFiles) {
+  if (status === 0) {
+    return {
+      code: 1,
+      line: `NOT RED: the changed tests pass on the old code (${testFiles.join(", ")})`,
+    };
+  }
+  // A missing module/export fails to load under node too (a SyntaxError, not
+  // an assertion), so it is never proof; name it like the vitest path does.
+  const missing = findMissingImport(scratch, testFiles);
+  if (missing?.module) {
+    return {
+      code: 2,
+      line: `INCONCLUSIVE: old code lacks imported module "${missing.spec}" (imported by ${missing.file})`,
+    };
+  }
+  if (missing) {
+    return {
+      code: 2,
+      line: `INCONCLUSIVE: old code lacks imported export "${missing.name}" from "${missing.spec}" (${missing.file})`,
+    };
+  }
+  const lines = output.split("\n");
+  const assertionAt = lines.findIndex((l) => NODE_ASSERTION.test(l));
+  const buildAt = lines.findIndex((l) => BUILD_ERROR.test(l) && !NODE_ASSERTION.test(l));
+  if (assertionAt !== -1) {
+    const summary = output.match(/^# fail (\d+)/m) || output.match(/fail (\d+)/);
+    const failed = summary ? Number(summary[1]) : 1;
+    // TAP prints `not ok 1 - <name>`; the spec reporter (piped output) prints
+    // `✖ <name>`, with a duration after the name.
+    const firstLine = lines.find((l) => /not ok\s+\d+\s+-/.test(l) || /✖/.test(l)) || "";
+    const testName = firstLine
+      .replace(/.*not ok\s+\d+\s+-\s*/, "")
+      .replace(/^.*✖\s*/, "")
+      .replace(/\s*\(\d+(\.\d+)?ms\)\s*$/, "")
+      .trim();
+    let assertion = clip(lines[assertionAt]);
+    if (/Expected values to be/.test(lines[assertionAt])) {
+      const next = lines.slice(assertionAt + 1).find((l) => l.trim() && !/^\s*code:/.test(l));
+      if (next) assertion = clip(`${assertion} ${next.trim()}`);
+    }
+    const shown = [testName, assertion].filter(Boolean).join(" — ");
+    return { code: 0, failed, shown, line: `RED: ${failed} failed, first: ${shown}` };
+  }
+  if (buildAt !== -1) {
+    return { code: 2, line: `INCONCLUSIVE: ${clip(lines[buildAt])}` };
+  }
+  const shown = lines.find((l) => /not ok\s+\d+\s+-/.test(l) || /✖/.test(l)) || lines.filter((l) => l.trim()).at(-1) || "node --test failed";
+  return { code: 2, line: `INCONCLUSIVE: node --test failed without an assertion or a load error: ${clip(shown)}` };
+}
+
+// Changed tests may split across both runners. An inconclusive group makes
+// the whole probe inconclusive (a crash beside an assertion is not proof);
+// otherwise any RED group is RED, and NOT RED names every file that ran.
+function combineVerdicts(results, testFiles) {
+  const inconclusive = results.find((r) => r.code === 2);
+  if (inconclusive) return inconclusive;
+  const reds = results.filter((r) => r.code === 0);
+  if (reds.length > 0) {
+    const failed = reds.reduce((sum, r) => sum + (r.failed || 1), 0);
+    return { code: 0, line: `RED: ${failed} failed, first: ${reds[0].shown}` };
+  }
+  return {
+    code: 1,
+    line: `NOT RED: the changed tests pass on the old code (${testFiles.join(", ")})`,
+  };
+}
+
+// A changed test file that uses node:test must run under `node --test` (the
+// verify command's other runner); vitest's `include` may not cover it, and
+// handing it to vitest would report a file that never ran as passing.
+function isNodeTestFile(scratch, path) {
+  const full = join(scratch, path);
+  if (!existsSync(full)) return false;
+  return /(?:from\s+|require\(\s*|import\s+)["']node:test["']/.test(readFileSync(full, "utf8"));
 }
 
 function main() {
@@ -330,13 +417,18 @@ function main() {
   try {
     const baseOid = resolveRef(repoRoot, args.base);
     const headOid = resolveRef(repoRoot, args.head);
-    const changed = changedFiles(repoRoot, baseOid, headOid);
+    // Judge only this change: diff and restore from the fork point, not the
+    // base tip, which may have moved ahead with other tickets after this
+    // change branched (the same three-dot rule as `job.py revert-check`).
+    const forkOid = gitOut(repoRoot, ["merge-base", baseOid, headOid]).trim();
+    if (!forkOid) throw new Error(`no merge-base between ${args.base} and ${args.head}`);
+    const changed = changedFiles(repoRoot, forkOid, headOid);
     const testFiles = changed
       .filter((c) => c.status !== "D" && isTestPath(c.path))
       .map((c) => c.path);
     const sourceChanged = changed.filter((c) => !isTestPath(c.path));
     if (testFiles.length === 0) {
-      verdict = { code: 2, line: `INCONCLUSIVE: no changed test files to run between ${args.base} and ${args.head}` };
+      verdict = { code: 2, line: `INCONCLUSIVE: no changed test files to run between the fork point of ${args.base} and ${args.head}` };
     } else {
       mkdirSync(join(repoRoot, ".work"), { recursive: true });
       scratch = join(repoRoot, ".work", `revert-probe-${process.pid}`);
@@ -344,11 +436,27 @@ function main() {
       if (added.status !== 0) {
         throw new Error(`could not create scratch worktree: ${(added.stderr || "").trim().split("\n")[0]}`);
       }
-      restoreBaseFiles(scratch, baseOid, sourceChanged);
-      const run = spawnSync("npx", ["vitest", "run", ...testFiles], { cwd: scratch, encoding: "utf8" });
-      if (run.error) throw new Error(`could not run npx vitest: ${run.error.message}`);
-      const output = stripAnsi(`${run.stdout || ""}\n${run.stderr || ""}`);
-      verdict = classify(run.status ?? 1, output, scratch, testFiles);
+      restoreBaseFiles(scratch, forkOid, sourceChanged);
+      const nodeFiles = testFiles.filter((f) => isNodeTestFile(scratch, f));
+      const vitestFiles = testFiles.filter((f) => !nodeFiles.includes(f));
+      const results = [];
+      if (vitestFiles.length > 0) {
+        const run = spawnSync("npx", ["vitest", "run", ...vitestFiles], { cwd: scratch, encoding: "utf8" });
+        if (run.error) throw new Error(`could not run npx vitest: ${run.error.message}`);
+        const output = stripAnsi(`${run.stdout || ""}\n${run.stderr || ""}`);
+        results.push(classifyVitest(run.status ?? 1, output, scratch, vitestFiles));
+      }
+      if (nodeFiles.length > 0) {
+        // Drop the outer test runner's context: inherited NODE_TEST_CONTEXT
+        // makes a nested `node --test` skip its files and still exit 0.
+        const env = { ...process.env };
+        delete env.NODE_TEST_CONTEXT;
+        const run = spawnSync("node", ["--test", ...nodeFiles], { cwd: scratch, encoding: "utf8", env });
+        if (run.error) throw new Error(`could not run node --test: ${run.error.message}`);
+        const output = stripAnsi(`${run.stdout || ""}\n${run.stderr || ""}`);
+        results.push(classifyNode(run.status ?? 1, output, scratch, nodeFiles));
+      }
+      verdict = combineVerdicts(results, testFiles);
     }
   } catch (error) {
     verdict = { code: 2, line: `INCONCLUSIVE: ${clip(error.message)}` };
