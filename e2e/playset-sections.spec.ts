@@ -275,7 +275,7 @@ test.describe("the adventure page's sections", () => {
         "Rules and filters",
       ]);
 
-    const startCampaign = page.getByRole("button", {
+    const startCampaign = page.getByRole("link", {
       name: "Start campaign",
     });
     await expect(startCampaign).toBeVisible();
@@ -334,7 +334,7 @@ test.describe("the adventure page's sections", () => {
     await page.setViewportSize(DESKTOP);
     await signInAs(page, config, creator, `/adventures/${adventureId}`);
 
-    const startCampaign = page.getByRole("button", {
+    const startCampaign = page.getByRole("link", {
       name: "Start campaign",
     });
     await expect(startCampaign).toBeVisible();

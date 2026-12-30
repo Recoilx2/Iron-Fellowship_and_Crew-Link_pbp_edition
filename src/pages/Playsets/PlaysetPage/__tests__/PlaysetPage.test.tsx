@@ -113,18 +113,6 @@ vi.mock("hooks/useRulesetCatalogue", () => ({
     setPickedId: vi.fn(),
   }),
 }));
-// The create-campaign dialog is a boundary here (#391): this suite proves
-// the playset page offers it the playset, the dialog's own suite proves
-// what its Create does with one.
-vi.mock(
-  "pages/Campaign/CampaignSelectPage/components/CreateCampaignDialog",
-  () => ({
-    CreateCampaignDialog: (props: { open: boolean; playsetId?: string }) =>
-      props.open ? (
-        <div>Create-campaign dialog for {props.playsetId}</div>
-      ) : null,
-  })
-);
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
   PageHeader: (props: {
@@ -233,7 +221,12 @@ describe("PlaysetPage", () => {
   // (it would not).
   function LocationProbe() {
     const location = useLocation();
-    return <div data-testid="location">{location.pathname}</div>;
+    return (
+      <div data-testid="location">
+        {location.pathname}
+        {location.search}
+      </div>
+    );
   }
 
   function deferred<T>() {
@@ -383,7 +376,7 @@ describe("PlaysetPage", () => {
 
     const view = await renderPage();
 
-    const filled = [...view.querySelectorAll("button")].filter((b) =>
+    const filled = [...view.querySelectorAll("button, a")].filter((b) =>
       b.className.includes("MuiButton-contained")
     );
     expect(filled).toHaveLength(1);
@@ -1106,31 +1099,31 @@ describe("PlaysetPage", () => {
     expect(view.textContent).toContain("Error loading adventure.");
   });
 
-  it("offers any signed-in user Start campaign in the header, opening the create-campaign form for this playset (#391)", async () => {
+  it("offers any signed-in user Start campaign in the header, opening the New campaign steps for this adventure (#746)", async () => {
     state.auth.uid = "someone-else";
     getPlaysetRow.mockResolvedValue(playsetRow());
 
     const view = await renderPage();
 
-    const startButton = [...view.querySelectorAll("button")].find(
-      (b) =>
-        b.getAttribute("aria-label") === "Start campaign" ||
-        b.textContent?.trim() === "Start campaign"
+    const startLink = [...view.querySelectorAll("a")].find(
+      (a) =>
+        a.getAttribute("aria-label") === "Start campaign" ||
+        a.textContent?.trim() === "Start campaign"
     );
-    expect(startButton).not.toBeUndefined();
-    expect(view.textContent).not.toContain(
-      "Create-campaign dialog for playset-1"
+    expect(startLink).not.toBeUndefined();
+    expect(startLink!.getAttribute("href")).toBe(
+      "/campaigns/new?adventure=playset-1"
     );
 
     await act(async () => {
-      startButton!.dispatchEvent(
+      startLink!.dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true })
       );
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    expect(view.textContent).toContain(
-      "Create-campaign dialog for playset-1"
+    expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
+      "/campaigns/new?adventure=playset-1"
     );
   });
 
@@ -1139,7 +1132,7 @@ describe("PlaysetPage", () => {
 
     const view = await renderPage();
 
-    const buttons = [...view.querySelectorAll("button")].map(
+    const buttons = [...view.querySelectorAll("button, a")].map(
       (b) => b.getAttribute("aria-label") ?? b.textContent?.trim()
     );
     expect(buttons).toContain("Start campaign");
@@ -1153,7 +1146,7 @@ describe("PlaysetPage", () => {
 
     const view = await renderPage();
 
-    const buttons = [...view.querySelectorAll("button")].map(
+    const buttons = [...view.querySelectorAll("button, a")].map(
       (b) => b.getAttribute("aria-label") ?? b.textContent?.trim()
     );
     expect(buttons).not.toContain("Start campaign");

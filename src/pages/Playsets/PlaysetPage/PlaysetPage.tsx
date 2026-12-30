@@ -17,7 +17,6 @@ import type {
 import { basePaths, BASE_ROUTES } from "routes";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
-import { CreateCampaignDialog } from "pages/Campaign/CampaignSelectPage/components/CreateCampaignDialog";
 import { ExportDialog } from "components/features/export/ExportDialog";
 import { PlaysetExporter } from "services/export/exporters/exportPlayset";
 import type { Exporter } from "services/export";
@@ -45,7 +44,6 @@ export function PlaysetPage() {
   const confirm = useConfirm();
   const [pageState, setPageState] = useState<PageState>({ status: "loading" });
   const [deleting, setDeleting] = useState(false);
-  const [startCampaignOpen, setStartCampaignOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   // Bumped when a save fails, so the editors remount showing the row
   // as it stands instead of the text that never landed.
@@ -209,7 +207,7 @@ export function PlaysetPage() {
         deleting={deleting}
         onDelete={handleDelete}
         onSaveDetails={(fields) => handleUpdate(fields)}
-        onStartCampaign={uid ? () => setStartCampaignOpen(true) : undefined}
+        canStartCampaign={Boolean(uid)}
         onExport={uid ? () => setExportDialogOpen(true) : undefined}
       />
       {isCreator && (
@@ -237,11 +235,6 @@ export function PlaysetPage() {
             : []
         }
         autoStart
-      />
-      <CreateCampaignDialog
-        open={startCampaignOpen}
-        handleClose={() => setStartCampaignOpen(false)}
-        playsetId={playset.id}
       />
       <PageContent isPaper setup>
         <PlaysetContent
