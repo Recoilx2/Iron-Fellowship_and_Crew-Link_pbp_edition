@@ -73,10 +73,15 @@ export async function openCreatedCampaign(page: Page): Promise<string> {
   await expect(joinField).toHaveValue(/\/campaigns\/[^/]+\/join$/, {
     timeout: 30000,
   });
-  await page.getByRole("button", { name: "Open the campaign" }).click();
-  await expect(page).toHaveURL(/\/campaigns\/[^/]+/, { timeout: 30000 });
-  const campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
+  // The id rides in the join link: reading the address after the
+  // click could still catch the steps' own /campaigns/new address.
+  const joinValue = await joinField.inputValue();
+  const campaignId = new URL(joinValue).pathname.split("/")[2] ?? "";
   expect(campaignId).not.toBe("");
+  await page.getByRole("button", { name: "Open the campaign" }).click();
+  await expect(page).toHaveURL(new RegExp(`/campaigns/${campaignId}`), {
+    timeout: 30000,
+  });
   return campaignId;
 }
 
