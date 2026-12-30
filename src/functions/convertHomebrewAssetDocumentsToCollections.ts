@@ -101,7 +101,11 @@ export function buildAssetOptionField(
   };
 }
 
-/** The Datasworn control field a stored control becomes (#1298). */
+/**
+ * The Datasworn control field a stored control becomes (#1298). A
+ * select's value is null when no choice is selected, as in
+ * `buildAssetOptionField` above, never the empty string.
+ */
 export function buildAssetControlField(
   control: HomebrewAssetControl,
 ): Datasworn.AssetControlField {
