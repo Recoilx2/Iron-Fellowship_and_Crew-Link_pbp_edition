@@ -13,12 +13,13 @@ import { startCampaignFromPlaysetThroughSteps } from "./playsetStartSteps";
 
 /**
  * Starting a campaign from a playset copies its content filter onto
- * the campaign (ticket #488, spec #250): the playset's creator sets
- * the preset excluding supernatural assets (#375), a GM who did not
- * create the playset starts a Starforged campaign from it (#391),
- * and the new campaign's asset picker lacks the supernatural
- * Devotant asset while still offering Demolitionist — the copied
- * campaign filter at work (#374). The Devotant asset is
+ * the campaign (ticket #488, spec #250): the playset suggests
+ * Starforged (#742), its creator picks the preset excluding
+ * supernatural assets from the fitting presets offered (#747), a GM
+ * who did not create the playset starts a Starforged campaign from
+ * it (#391), and the new campaign's asset picker lacks the
+ * supernatural Devotant asset while still offering Demolitionist —
+ * the copied campaign filter at work (#374). The Devotant asset is
  * supernatural-tagged in Starforged; the (merely technological)
  * Demolitionist asset stays offered, as the positive control that
  * the picker still works.
@@ -88,6 +89,18 @@ test.describe("starting from a filtered playset", () => {
 
     await expect(
       page.getByRole("heading", { name: "Content filters" }),
+    ).toBeVisible();
+
+    // The adventure suggests Starforged (#742); the fitting presets
+    // are the ones offered under the plain-words explanation (#747).
+    const { error: suggestError } = await creator.client
+      .from("playsets")
+      .update({ suggested_ruleset_id: "starforged" })
+      .eq("id", playsetId);
+    expect(suggestError).toBeNull();
+    await page.reload();
+    await expect(
+      page.getByText(/nobody loses anything they already have/),
     ).toBeVisible();
     await page.getByRole("radio", { name: "No supernatural" }).click();
     await page
