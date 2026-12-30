@@ -99,24 +99,53 @@ test.describe("gm journey", () => {
 
   test.afterAll(async () => {
     if (world) {
-      // The seeded GM character references the journey's ruleset,
-      // so it must go before cleanupWorld deletes that ruleset and
-      // the GM: left behind, the ruleset survives as a second
-      // "creator removed" row and breaks the rulesets spec's
-      // strict-mode text match (run 52741209308). Deleted with the
-      // service-role client by owner and campaign filters: an
-      // insert returning its row trips the characters select
-      // policy (run 52752485298), and the GM client's own delete
-      // silently matched nothing under the same policy (run
-      // 52757800878), where the plain insert passes.
-      if (world.campaignId) {
-        await adminClient(config)
-          .from("characters")
+      // The seeded GM character and the journey campaign both
+      // reference the journey's ruleset with ON DELETE RESTRICT,
+      // so the ruleset delete inside cleanupWorld fails silently
+      // while either remains, and the orphaned ruleset then breaks
+      // the rulesets spec's strict-mode text match (runs
+      // 52741209308, 52757800878, 52768604878). Sweep in FK order
+      // with the service-role client first: an insert returning
+      // its row trips the characters select policy (run
+      // 52752485298), and the GM client's own deletes silently
+      // matched nothing under the same policy, where the plain
+      // insert passes and the service role bypasses both.
+      const admin = adminClient(config);
+      await admin
+        .from("characters")
+        .delete()
+        .eq("owner_id", world.gm.userId)
+        .then(() => undefined, () => undefined);
+      for (const campaignId of world.campaignIds) {
+        const { data } = await admin
+          .from("campaigns")
+          .select("world_id")
+          .eq("id", campaignId)
+          .maybeSingle();
+        await admin
+          .from("campaigns")
           .delete()
-          .eq("owner_id", world.gm.userId)
-          .eq("campaign_id", world.campaignId)
+          .eq("id", campaignId)
           .then(() => undefined, () => undefined);
+        const sweepWorldId = data?.world_id as string | undefined;
+        if (sweepWorldId) {
+          await admin
+            .from("worlds")
+            .delete()
+            .eq("id", sweepWorldId)
+            .then(() => undefined, () => undefined);
+        }
       }
+      await admin
+        .from("playsets")
+        .delete()
+        .eq("creator", world.gm.userId)
+        .then(() => undefined, () => undefined);
+      await admin
+        .from("rulesets")
+        .delete()
+        .eq("creator", world.gm.userId)
+        .then(() => undefined, () => undefined);
       await cleanupWorld(world);
     }
   });
