@@ -336,6 +336,31 @@ describe("foo", () => {
     }
   });
 
+  it("prints INCONCLUSIVE for a node:test file when the old code lacks an imported export", () => {
+    const repo = buildRepo({
+      headFoo: "export const value = 1;\nexport const extra = 9;\n",
+      headFiles: {
+        "supabase/tests/foo.test.mjs": `
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { extra } from "../../src/foo.js";
+describe("foo", () => {
+  it("has extra", () => {
+    assert.equal(extra, 9);
+  });
+});
+`,
+      },
+    });
+    try {
+      const { status, out } = runProbe(repo);
+      assert.equal(status, 2, out);
+      assert.match(out, /^INCONCLUSIVE: .*extra/m, out);
+    } finally {
+      rmSync(repo.dir, { recursive: true, force: true });
+    }
+  });
+
   it("does not run a deleted test file", () => {
     const repo = buildRepo({
       headFoo: "export const value = 2;\n",
