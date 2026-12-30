@@ -8,6 +8,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { createPlaysetThroughUi } from "./playsetSteps";
 
 /**
  * A playset's Content filters section (#375, spec #250; plain-words
@@ -55,24 +56,6 @@ async function expectStoredFilter(
 async function openAdvanced(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: /^Advanced/ }).click();
   await expect(page.getByLabel("Content filter rules")).toBeVisible();
-}
-
-/** Creates a playset through the UI as the signed-in creator and returns its id. */
-async function createPlaysetThroughUi(
-  page: import("@playwright/test").Page,
-  playsetName: string
-): Promise<string> {
-  await page
-    .getByRole("button", { name: "New adventure", exact: true })
-    .first()
-    .click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Adventure name").fill(playsetName);
-  await dialog.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
-  const playsetId = page.url().split("/").pop() ?? "";
-  expect(playsetId.length).toBeGreaterThan(0);
-  return playsetId;
 }
 
 test.describe("playset content filters", () => {
