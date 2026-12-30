@@ -134,54 +134,61 @@ test.describe("gm journey", () => {
           );
         }
       };
-      await sweepDelete(
-        "characters",
-        admin.from("characters").delete().eq("owner_id", world.gm.userId),
-      );
-      for (const campaignId of world.campaignIds) {
-        const { data } = await admin
-          .from("campaigns")
-          .select("world_id")
-          .eq("id", campaignId)
-          .maybeSingle();
+      // Two passes: if a delete raced a still-visible referencing
+      // row's own cascade, the second pass sees the settled state.
+      for (let pass = 0; pass < 2; pass++) {
         await sweepDelete(
-          "campaigns",
-          admin.from("campaigns").delete().eq("id", campaignId),
+          "characters",
+          admin.from("characters").delete().eq("owner_id", world.gm.userId),
         );
-        const sweepWorldId = data?.world_id as string | undefined;
-        if (sweepWorldId) {
+        for (const campaignId of world.campaignIds) {
+          const { data } = await admin
+            .from("campaigns")
+            .select("world_id")
+            .eq("id", campaignId)
+            .maybeSingle();
           await sweepDelete(
-            "worlds",
-            admin.from("worlds").delete().eq("id", sweepWorldId),
+            "campaigns",
+            admin.from("campaigns").delete().eq("id", campaignId),
+          );
+          const sweepWorldId = data?.world_id as string | undefined;
+          if (sweepWorldId) {
+            await sweepDelete(
+              "worlds",
+              admin.from("worlds").delete().eq("id", sweepWorldId),
+            );
+          }
+        }
+        await sweepDelete(
+          "playsets",
+          admin.from("playsets").delete().eq("creator", world.gm.userId),
+        );
+        await sweepDelete(
+          "rulesets",
+          admin.from("rulesets").delete().eq("creator", world.gm.userId),
+        );
+        // Verify the sweep landed. Fail here, at the journey, with
+        // the sweep errors named, instead of orphaning a ruleset
+        // into the rulesets spec.
+        const { data: leftovers, error: leftoverError } = await admin
+          .from("rulesets")
+          .select("id,name")
+          .eq("creator", world.gm.userId);
+        if (leftoverError) {
+          throw leftoverError;
+        }
+        if (!leftovers || leftovers.length === 0) {
+          break;
+        }
+        if (pass === 1) {
+          const names = (leftovers as { name: string }[])
+            .map((row) => row.name)
+            .join(", ");
+          throw new Error(
+            `e2e: journey cleanup left rulesets behind: ${names}; ` +
+              `sweep errors: ${sweepErrors.join("; ") || "none"}`,
           );
         }
-      }
-      await sweepDelete(
-        "playsets",
-        admin.from("playsets").delete().eq("creator", world.gm.userId),
-      );
-      await sweepDelete(
-        "rulesets",
-        admin.from("rulesets").delete().eq("creator", world.gm.userId),
-      );
-      // Verify the sweep landed. Fail here, at the journey, with
-      // the sweep errors named, instead of orphaning a ruleset
-      // into the rulesets spec.
-      const { data: leftovers, error: leftoverError } = await admin
-        .from("rulesets")
-        .select("id,name")
-        .eq("creator", world.gm.userId);
-      if (leftoverError) {
-        throw leftoverError;
-      }
-      if (leftovers && leftovers.length > 0) {
-        const names = (leftovers as { name: string }[])
-          .map((row) => row.name)
-          .join(", ");
-        throw new Error(
-          `e2e: journey cleanup left rulesets behind: ${names}; ` +
-            `sweep errors: ${sweepErrors.join("; ") || "none"}`,
-        );
       }
       await cleanupWorld(world);
     }
