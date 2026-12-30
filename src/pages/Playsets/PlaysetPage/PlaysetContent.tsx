@@ -244,10 +244,13 @@ export function PlaysetContent(props: PlaysetContentProps) {
   // the band), and the observer reports them together, so the mark
   // goes to the topmost panel in the band, recomputed from every
   // panel's place -- not to the last entry reported. A short panel
-  // scrolled to the very top (its head at the panels' 16px scroll
-  // margin) may not reach the band at all, leaving the next panel's
-  // head as the band's topmost; the panel straddling the scrollport
-  // top is the one in view then, so it wins over the band.
+  // scrolled to the top may not reach the band at all (its head
+  // lands below the panels' 16px scroll margin whenever the page
+  // cannot scroll it fully there, #747), leaving the next panel's
+  // head as the band's topmost; the first panel still showing at
+  // the scrollport top (starting at or above the band, ending
+  // below the viewport top) is the one in view then, so it wins
+  // over the band.
   useEffect(() => {
     if (!isCreator || typeof IntersectionObserver === "undefined") {
       return;
@@ -265,11 +268,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
           continue;
         }
         const rect = el.getBoundingClientRect();
-        if (
-          rect.top <= 16 &&
-          rect.bottom > 16 &&
-          (!atTop || rect.top > atTop.top)
-        ) {
+        if (rect.top <= bandTop && rect.bottom > 16 && !atTop) {
           atTop = { key: section.key, top: rect.top };
         }
         if (
