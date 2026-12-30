@@ -86,7 +86,6 @@ async function expectNoErrorToast(page: Page): Promise<void> {
 test.describe("gm journey", () => {
   let config: StackConfig;
   let world: SetupPassWorld;
-  let journeyCharacterId = "";
 
   test.beforeAll(async () => {
     config = stackConfig();
@@ -104,12 +103,16 @@ test.describe("gm journey", () => {
       // so it must go before cleanupWorld deletes that ruleset and
       // the GM: left behind, the ruleset survives as a second
       // "creator removed" row and breaks the rulesets spec's
-      // strict-mode text match (run 52741209308).
-      if (journeyCharacterId) {
+      // strict-mode text match (run 52741209308). Deleted by owner
+      // and campaign filters, not by id: an insert returning its
+      // row trips the characters select policy (run 52752485298),
+      // where the plain insert passes.
+      if (world.campaignId) {
         await world.gm.client
           .from("characters")
           .delete()
-          .eq("id", journeyCharacterId)
+          .eq("owner_id", world.gm.userId)
+          .eq("campaign_id", world.campaignId)
           .then(() => undefined, () => undefined);
       }
       await cleanupWorld(world);
@@ -332,22 +335,19 @@ test.describe("gm journey", () => {
     // ruleset, which the database refuses to mismatch (#285) --
     // here the hand-made ruleset itself.
     const characterName = "E2E Journey Kira";
-    const { data: characterRow, error: characterError } = await world.gm.client
+    const { error: characterError } = await world.gm.client
       .from("characters")
       .insert({
         owner_id: world.gm.userId,
         name: characterName,
         campaign_id: world.campaignId,
         ruleset_id: world.rulesetId,
-      })
-      .select("id")
-      .single();
-    if (characterError || !characterRow) {
+      });
+    if (characterError) {
       throw new Error(
-        `e2e: could not create the GM's character: ${characterError?.message}`,
+        `e2e: could not create the GM's character: ${characterError.message}`,
       );
     }
-    journeyCharacterId = characterRow.id as string;
     await page.reload();
     await expect(
       page.getByRole("heading", { name: world.campaignName }),
