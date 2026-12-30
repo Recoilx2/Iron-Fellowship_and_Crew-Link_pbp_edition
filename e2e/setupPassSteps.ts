@@ -11,6 +11,7 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { layoutCheck } from "./layoutCheck";
+import { createPlaysetThroughUi } from "./playsetSteps";
 import { copyRulesetKeepingNameAndGetId } from "./rulesetCopyHelper";
 import {
   startFakeAssistantUpstream,
@@ -153,27 +154,6 @@ async function checkLayout(
     mainAction,
     opts.touchSize ? {} : { touchSize: false },
   );
-}
-
-/** Creates an adventure through the UI as the signed-in creator and returns its id. */
-async function createPlaysetThroughUi(
-  page: Page,
-  playsetName: string,
-  onScreen?: () => Promise<void>,
-): Promise<string> {
-  await page
-    .getByRole("button", { name: "New adventure", exact: true })
-    .first()
-    .click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-  await onScreen?.();
-  await dialog.getByLabel("Adventure name").fill(playsetName);
-  await dialog.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
-  const playsetId = page.url().split("/").pop() ?? "";
-  expect(playsetId.length).toBeGreaterThan(0);
-  return playsetId;
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { createPlaysetThroughUi } from "./playsetSteps";
 
 /**
  * An adventure's Suggested ruleset field (#742, spec #707): in the
@@ -43,24 +44,6 @@ async function expectStoredSuggestion(
       { timeout: 15_000 }
     )
     .toEqual(expected);
-}
-
-/** Creates a playset through the UI as the signed-in creator and returns its id. */
-async function createPlaysetThroughUi(
-  page: import("@playwright/test").Page,
-  playsetName: string
-): Promise<string> {
-  await page
-    .getByRole("button", { name: "New adventure", exact: true })
-    .first()
-    .click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Adventure name").fill(playsetName);
-  await dialog.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
-  const playsetId = page.url().split("/").pop() ?? "";
-  expect(playsetId.length).toBeGreaterThan(0);
-  return playsetId;
 }
 
 test.describe("playset suggested ruleset", () => {

@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import type { Locator } from "@playwright/test";
 import { test, expect } from "./test";
 import {
   adminClient,
@@ -10,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { dropFile } from "./dropFiles";
 
 /**
  * Rulesets export to and import from files (spec #247, ticket #289): a
@@ -37,46 +37,6 @@ const tinyPng = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64"
 );
-
-/**
- * Delivers a file drag to a drop zone the way the browser does: a
- * DataTransfer holding the file, then the named drag events on the
- * element. The helper lives in this spec -- ticket #735 keeps its browser
- * helpers out of e2e/fixtures.ts.
- */
-async function dropFile(
-  target: Locator,
-  file: { name: string; mimeType: string; buffer: Buffer }
-): Promise<void> {
-  await target.evaluate(
-    (
-      element,
-      data: { name: string; mimeType: string; base64: string }
-    ) => {
-      const binary = atob(data.base64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      const transfer = new DataTransfer();
-      transfer.items.add(new File([bytes], data.name, { type: data.mimeType }));
-      for (const type of ["dragover", "drop"]) {
-        element.dispatchEvent(
-          new DragEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            dataTransfer: transfer,
-          })
-        );
-      }
-    },
-    {
-      name: file.name,
-      mimeType: file.mimeType,
-      base64: file.buffer.toString("base64"),
-    }
-  );
-}
 
 function validPackage(title: string) {
   return {
