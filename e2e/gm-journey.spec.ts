@@ -86,6 +86,7 @@ async function expectNoErrorToast(page: Page): Promise<void> {
 test.describe("gm journey", () => {
   let config: StackConfig;
   let world: SetupPassWorld;
+  let journeyCharacterId = "";
 
   test.beforeAll(async () => {
     config = stackConfig();
@@ -99,6 +100,18 @@ test.describe("gm journey", () => {
 
   test.afterAll(async () => {
     if (world) {
+      // The seeded GM character references the journey's ruleset,
+      // so it must go before cleanupWorld deletes that ruleset and
+      // the GM: left behind, the ruleset survives as a second
+      // "creator removed" row and breaks the rulesets spec's
+      // strict-mode text match (run 52741209308).
+      if (journeyCharacterId) {
+        await world.gm.client
+          .from("characters")
+          .delete()
+          .eq("id", journeyCharacterId)
+          .then(() => undefined, () => undefined);
+      }
       await cleanupWorld(world);
     }
   });
@@ -319,19 +332,22 @@ test.describe("gm journey", () => {
     // ruleset, which the database refuses to mismatch (#285) --
     // here the hand-made ruleset itself.
     const characterName = "E2E Journey Kira";
-    const { error: characterError } = await world.gm.client
+    const { data: characterRow, error: characterError } = await world.gm.client
       .from("characters")
       .insert({
         owner_id: world.gm.userId,
         name: characterName,
         campaign_id: world.campaignId,
         ruleset_id: world.rulesetId,
-      });
-    if (characterError) {
+      })
+      .select("id")
+      .single();
+    if (characterError || !characterRow) {
       throw new Error(
-        `e2e: could not create the GM's character: ${characterError.message}`,
+        `e2e: could not create the GM's character: ${characterError?.message}`,
       );
     }
+    journeyCharacterId = characterRow.id as string;
     await page.reload();
     await expect(
       page.getByRole("heading", { name: world.campaignName }),
