@@ -289,6 +289,11 @@ describe("gm assistant proposal tool (#407)", () => {
       conversation_id: CONVERSATION_ID,
       role: "assistant",
       content: "Here is an NPC.",
+      // Saved by the proposal path (#407), the reply carries the mark
+      // of the model that wrote it as taking tools (#977), so a later
+      // model switch cannot relabel it with the no-tools notice. Under
+      // the default env every model takes tools, so this is true.
+      model_takes_tools: true,
     });
 
     // The proposal is saved on that reply, pending, with its payload.

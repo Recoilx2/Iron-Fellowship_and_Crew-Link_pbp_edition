@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ASSISTANT_PROPOSALS_TABLE,
+  PROPOSAL_ALREADY_APPLIED_MESSAGE,
+  applyAssistantProposal,
   proposalEventToDocument,
   proposalRowToDocument,
   saveAssistantProposalState,
@@ -208,5 +210,30 @@ describe("saveAssistantProposalState", () => {
     await expect(
       saveAssistantProposalState({ proposalId: "proposal-1", state: "applied" })
     ).rejects.toThrow(/not found/i);
+  });
+});
+
+// The settled-document guard in applyAssistantProposal (#980): an
+// already-applied proposal refuses locally, with the message the
+// click branch reads as settled, and nothing is asked of the database.
+describe("applyAssistantProposal local guard", () => {
+  it("refuses an already-applied document without writing", async () => {
+    await expect(
+      applyAssistantProposal({
+        campaignId: "campaign-1",
+        proposal: proposalRowToDocument(row({ state: "applied" })),
+      })
+    ).rejects.toThrow(PROPOSAL_ALREADY_APPLIED_MESSAGE);
+    expect(state.updated).toEqual([]);
+  });
+
+  it("refuses a dismissed document as no longer pending, without writing", async () => {
+    await expect(
+      applyAssistantProposal({
+        campaignId: "campaign-1",
+        proposal: proposalRowToDocument(row({ state: "dismissed" })),
+      })
+    ).rejects.toThrow("This proposal is no longer pending.");
+    expect(state.updated).toEqual([]);
   });
 });
