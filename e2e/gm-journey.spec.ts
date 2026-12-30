@@ -146,6 +146,26 @@ test.describe("gm journey", () => {
         .delete()
         .eq("creator", world.gm.userId)
         .then(() => undefined, () => undefined);
+      // Verify the sweep landed: every step above swallows its
+      // PostgREST error, and a silent miss is exactly how the
+      // earlier attempts failed undiagnosed (diagnosis, run
+      // 52768604878). Fail here, at the journey, instead of
+      // orphaning a ruleset into the rulesets spec.
+      const { data: leftovers, error: leftoverError } = await admin
+        .from("rulesets")
+        .select("id,name")
+        .eq("creator", world.gm.userId);
+      if (leftoverError) {
+        throw leftoverError;
+      }
+      if (leftovers && leftovers.length > 0) {
+        const names = (leftovers as { name: string }[])
+          .map((row) => row.name)
+          .join(", ");
+        throw new Error(
+          `e2e: journey cleanup left rulesets behind: ${names}`,
+        );
+      }
       await cleanupWorld(world);
     }
   });
