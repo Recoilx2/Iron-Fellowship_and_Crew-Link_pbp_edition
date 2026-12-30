@@ -11,6 +11,7 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { layoutCheck } from "./layoutCheck";
+import { createPlaysetThroughUi } from "./playsetSteps";
 
 /**
  * An adventure's creator adds and edits places and lore entries by
@@ -36,24 +37,6 @@ const tinypng = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
   "base64"
 );
-
-/** Creates a playset through the UI as the signed-in creator and returns its id. */
-async function createPlaysetThroughUi(
-  page: Page,
-  playsetName: string
-): Promise<string> {
-  await page
-    .getByRole("button", { name: "New adventure", exact: true })
-    .first()
-    .click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Adventure name").fill(playsetName);
-  await dialog.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
-  const playsetId = page.url().split("/").pop() ?? "";
-  expect(playsetId.length).toBeGreaterThan(0);
-  return playsetId;
-}
 
 test.describe("playset places and lore by hand", () => {
   let config: StackConfig;
