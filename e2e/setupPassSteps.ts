@@ -901,6 +901,11 @@ export async function driveNewCampaignSteps(
   expect(world.campaignId).not.toBe("");
   world.campaignIds.push(world.campaignId);
   await expect(page.getByRole("button", { name: "Copy" })).toBeVisible();
+  // At phone width the long from-adventure header leaves the join
+  // field under the sticky steps footer at the initial scroll
+  // position (CI screenshot, PR #1291 run 2); scrolling to the
+  // link, as a user sharing it would, puts it above the footer.
+  await joinField.scrollIntoViewIfNeeded();
 
   const openCampaign = page.getByRole("button", {
     name: "Open the campaign",
