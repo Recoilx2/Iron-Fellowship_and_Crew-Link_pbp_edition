@@ -296,7 +296,7 @@ test.describe("playset random tables by hand", () => {
       // The die stays 1d8, with the new seventh row on it.
       await expect(tablesPanel.getByText("Die: d8")).toBeVisible();
       await expect(
-        tablesPanel.getByText("1-3: A gull cries twice", { exact: true })
+        tablesPanel.getByText("1 - 3: A gull cries twice", { exact: true })
       ).toBeVisible();
       await expect(
         tablesPanel.getByText("8: A lantern answers from the fog", {
