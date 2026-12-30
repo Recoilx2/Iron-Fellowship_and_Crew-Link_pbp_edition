@@ -8,6 +8,7 @@ import { ConversationThread, type ConversationThreadMessage } from "../Conversat
 import { useConversationStream, type ConversationStreamReply } from "../useConversationStream";
 import { toConversationFailure } from "../conversationFailure";
 import { ConversationModelPicker } from "../ConversationModelPicker";
+import { typeMessage } from "./testUtils";
 
 const theme = createTheme();
 
@@ -44,21 +45,6 @@ function pressEnter(view: HTMLDivElement) {
     box.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
     );
-  });
-}
-
-function typeMessage(view: HTMLDivElement, text: string) {
-  const box = view.querySelector("textarea");
-  if (!box) {
-    throw new Error("no conversation input");
-  }
-  const setter = Object.getOwnPropertyDescriptor(
-    HTMLTextAreaElement.prototype,
-    "value"
-  )?.set;
-  act(() => {
-    setter?.call(box, text);
-    box.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 

@@ -81,14 +81,16 @@ vi.mock("api-calls/assistant/outlineVersions", () => {
 vi.mock("api-calls/assistant/saveProposalState", () => ({
   saveProposalState: vi.fn(),
 }));
-vi.mock("api-calls/assistant/assistantProposals", () => ({
-  listenToCampaignProposals: vi.fn(() => () => {}),
-  proposalAlreadyApplied: (error: unknown) =>
-    error instanceof Error && /already been applied/i.test(error.message),
-  saveAssistantProposalState: vi.fn(),
-  applyAssistantProposal: vi.fn(),
-  proposalEventToDocument: () => null,
-}));
+vi.mock("api-calls/assistant/assistantProposals", async () => {
+  const { proposalAlreadyApplied } = await import("./assistantProposalMocks");
+  return {
+    listenToCampaignProposals: vi.fn(() => () => {}),
+    proposalAlreadyApplied,
+    saveAssistantProposalState: vi.fn(),
+    applyAssistantProposal: vi.fn(),
+    proposalEventToDocument: () => null,
+  };
+});
 // The upload itself is the storage API's business (its own tests and live
 // tests); here it answers with the path the drop would store, so the panel's
 // own wiring — one conversation for a whole drop (#990), and the paths the
@@ -120,6 +122,7 @@ import {
   emptyAssistantContextChoice,
   type AssistantMessageWithId,
 } from "api-calls/assistant/_assistant.type";
+import { typeMessage } from "components/shared/Conversation/__tests__/testUtils";
 
 const theme = createTheme();
 
@@ -173,21 +176,6 @@ function dropFilesOn(element: HTMLElement, files: File[]): void {
 
 function buttonByLabel(view: HTMLDivElement, label: string): HTMLElement | null {
   return view.querySelector(`[aria-label="${label}"]`) as HTMLElement | null;
-}
-
-function typeMessage(view: HTMLDivElement, text: string): void {
-  const box = view.querySelector("textarea");
-  if (!box) {
-    throw new Error("no assistant input");
-  }
-  const setter = Object.getOwnPropertyDescriptor(
-    HTMLTextAreaElement.prototype,
-    "value"
-  )?.set;
-  act(() => {
-    setter?.call(box, text);
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-  });
 }
 
 const NO_TOOLS_NOTICE =
@@ -399,6 +387,84 @@ describe("GM assistant panel images", () => {
 
     await act(async () => {
       releaseText({ text: "Just words.", aborted: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await flush();
+  });
+
+  it("does not relabel an old unmarked reply while an image reply streams (#1239)", async () => {
+    // The chat model takes tools; the vision model serving an image
+    // turn does not. An old reply saved before the per-reply mark
+    // (#977) follows the chat model, so the vision model's notice must
+    // land on the streaming reply alone, never flicker onto it.
+    vi.mocked(fetchAssistantModels).mockResolvedValue({
+      endpointHost: "llm.example:8443",
+      models: [
+        { id: "chat-model", contextTokens: 4096, supportsTools: true },
+        {
+          id: "vision-model",
+          contextTokens: 8192,
+          supportsImages: true,
+          supportsTools: false,
+        },
+      ],
+    });
+    let release: (result: { text: string; aborted: boolean }) => void =
+      () => {};
+    vi.mocked(streamAssistantChat).mockImplementation(
+      ({ onChunk }) =>
+        new Promise((resolve) => {
+          release = resolve;
+          onChunk("Seen. ");
+        })
+    );
+    const view = await render();
+
+    dropFiles(view, [imageFile("a.png")]);
+    await flush();
+    act(() => {
+      messagesHandler?.onMessages([
+        {
+          id: "m-old",
+          conversationId: "conversation-1",
+          role: "assistant",
+          content: "An earlier reply.",
+          stoppedPartway: false,
+          proposalState: null,
+          appliedVersionId: null,
+          imagePaths: [],
+          createdAt: "2026-12-28T00:00:00Z",
+        },
+      ]);
+    });
+    await flush();
+
+    // Before the image turn streams, the old reply carries no notice:
+    // the chat model that answers for it takes tools.
+    expect(view.textContent).toContain("An earlier reply.");
+    expect(view.textContent).not.toContain(NO_TOOLS_NOTICE);
+
+    act(() => {
+      buttonByLabel(view, "Send to assistant")?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    // While the image reply streams, the notice shows once — on the
+    // streaming reply, after the old reply's text — and nowhere else.
+    const streaming = view.textContent ?? "";
+    expect(streaming).toContain("Seen.");
+    expect(streaming.split(NO_TOOLS_NOTICE)).toHaveLength(2);
+    expect(streaming.indexOf(NO_TOOLS_NOTICE)).toBeGreaterThan(
+      streaming.indexOf("An earlier reply.")
+    );
+    expect(streaming.indexOf(NO_TOOLS_NOTICE)).toBeLessThan(
+      streaming.indexOf("Seen.")
+    );
+
+    await act(async () => {
+      release({ text: "Seen.", aborted: false });
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     await flush();

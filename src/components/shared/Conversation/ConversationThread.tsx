@@ -142,13 +142,22 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     composerExtra?: ReactNode;
     /**
      * A notice rendered at the start of every assistant reply that
-     * carries no notice of its own, and of the reply streaming now
-     * (#410): the words a surface shows when its model takes no tools,
-     * so the GM reads why a reply looked nothing up and proposed no
-     * changes. A saved reply's own `assistantReplyNotice` (#977) wins
-     * over this, null included. Absent means no notice.
+     * carries no notice of its own (#410): the words a surface shows
+     * when its model takes no tools, so the GM reads why a reply
+     * looked nothing up and proposed no changes. A saved reply's own
+     * `assistantReplyNotice` (#977) wins over this, null included.
+     * Absent means no notice.
      */
     assistantReplyNotice?: string;
+    /**
+     * The notice for the reply streaming now, when the model serving
+     * this send differs from the one answering for saved replies
+     * (#1239): an image turn is served by the vision model, whose
+     * notice (or none, null) must land on the streaming reply alone
+     * and never relabel an old saved reply. Absent means the streaming
+     * reply takes `assistantReplyNotice`, as before.
+     */
+    streamingAssistantReplyNotice?: string | null;
     /** Images on the composer (#413); absent means the surface takes none. */
     images?: ConversationThreadImages;
     /**
@@ -182,6 +191,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     proposalCards,
     composerExtra,
     assistantReplyNotice,
+    streamingAssistantReplyNotice,
     images,
     messageImages,
   } = props;
@@ -219,6 +229,18 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
   const replyNotice = assistantReplyNotice
     ? noticeElement(assistantReplyNotice)
     : null;
+
+  // The streaming reply's own notice (#1239): a surface whose send is
+  // served by a different model than its saved replies (the vision
+  // model for an image turn) passes it apart, so it can never flip
+  // the notice on a saved reply while the stream runs. Absent, the
+  // streaming reply takes the saved replies' notice, as before.
+  const streamingReplyNotice =
+    streamingAssistantReplyNotice === undefined
+      ? replyNotice
+      : streamingAssistantReplyNotice
+        ? noticeElement(streamingAssistantReplyNotice)
+        : null;
 
   // A saved reply's own notice (#977) is what it carries: present it
   // wins over the thread's notice, null included, so switching the
@@ -431,7 +453,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
                   fontSize: 14,
                 }}
               >
-                {replyNotice}
+                {streamingReplyNotice}
                 {streamingText}
                 <Box component={"span"} sx={{ opacity: 0.6 }}>
                   {" "}

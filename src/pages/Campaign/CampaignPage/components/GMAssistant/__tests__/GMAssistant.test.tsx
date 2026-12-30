@@ -98,36 +98,38 @@ vi.mock("api-calls/assistant/outlineVersions", () => {
 vi.mock("api-calls/assistant/saveProposalState", () => ({
   saveProposalState: vi.fn(),
 }));
-vi.mock("api-calls/assistant/assistantProposals", () => ({
-  listenToCampaignProposals: vi.fn(() => () => {}),
-  proposalAlreadyApplied: (error: unknown) =>
-    error instanceof Error && /already been applied/i.test(error.message),
-  saveAssistantProposalState: vi.fn(),
-  applyAssistantProposal: vi.fn(),
-  // Faithful copy of the event mapping: an event with both ids saved
-  // becomes a document, one without them is dropped.
-  proposalEventToDocument: (event: {
-    type: string;
-    proposalId: string | null;
-    messageId: string | null;
-    kind: string;
-    state: "pending" | "invalid";
-    proposal: unknown;
-    problem?: string;
-  }) =>
-    event.type === "proposal" && event.proposalId && event.messageId
-      ? {
-          id: event.proposalId,
-          messageId: event.messageId,
-          kind: event.kind,
-          proposal: event.proposal,
-          state: event.state,
-          problem: event.problem ?? null,
-          appliedAutomatically: false,
-          createdAt: "",
-        }
-      : null,
-}));
+vi.mock("api-calls/assistant/assistantProposals", async () => {
+  const { proposalAlreadyApplied } = await import("./assistantProposalMocks");
+  return {
+    listenToCampaignProposals: vi.fn(() => () => {}),
+    proposalAlreadyApplied,
+    saveAssistantProposalState: vi.fn(),
+    applyAssistantProposal: vi.fn(),
+    // Faithful copy of the event mapping: an event with both ids saved
+    // becomes a document, one without them is dropped.
+    proposalEventToDocument: (event: {
+      type: string;
+      proposalId: string | null;
+      messageId: string | null;
+      kind: string;
+      state: "pending" | "invalid";
+      proposal: unknown;
+      problem?: string;
+    }) =>
+      event.type === "proposal" && event.proposalId && event.messageId
+        ? {
+            id: event.proposalId,
+            messageId: event.messageId,
+            kind: event.kind,
+            proposal: event.proposal,
+            state: event.state,
+            problem: event.problem ?? null,
+            appliedAutomatically: false,
+            createdAt: "",
+          }
+        : null,
+  };
+});
 
 import { GMAssistant } from "../GMAssistant";
 import {
@@ -152,6 +154,7 @@ import {
   undoOutlineRevision,
 } from "api-calls/assistant/outlineVersions";
 import { saveProposalState } from "api-calls/assistant/saveProposalState";
+import { typeMessage } from "components/shared/Conversation/__tests__/testUtils";
 
 const theme = createTheme();
 
@@ -1201,21 +1204,6 @@ describe("GMAssistant streaming", () => {
     return found as HTMLButtonElement;
   }
 
-  function typeMessage(view: HTMLDivElement, text: string) {
-    const box = view.querySelector("textarea");
-    if (!box) {
-      throw new Error("no assistant input");
-    }
-    const setter = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value"
-    )?.set;
-    act(() => {
-      setter?.call(box, text);
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-  }
-
   async function mockNpcProposalStream() {
     const { streamAssistantChat } = await import(
       "api-calls/assistant/gmAssistantClient"
@@ -1785,21 +1773,6 @@ describe("GMAssistant outline revisions", () => {
       throw new Error(`no button labelled ${label}`);
     }
     return found as HTMLButtonElement;
-  }
-
-  function typeMessage(view: HTMLDivElement, text: string) {
-    const box = view.querySelector("textarea");
-    if (!box) {
-      throw new Error("no assistant input");
-    }
-    const setter = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value"
-    )?.set;
-    act(() => {
-      setter?.call(box, text);
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
   }
 
   it("arms the next send in outline-revision mode from the composer", async () => {
