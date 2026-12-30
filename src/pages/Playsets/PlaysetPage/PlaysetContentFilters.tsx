@@ -19,7 +19,6 @@ import {
   parseFilter,
   presetsFor,
 } from "functions/contentFilter";
-import { includedExpansions } from "data/rulesets";
 import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
 
 export interface PlaysetContentFiltersProps {
@@ -52,7 +51,9 @@ const RULE_EXAMPLES: Array<{ rule: string; effect: string }> = [
  * the creator alone sees it (the content area only renders this for
  * them). It opens with what filters do in plain words, then the
  * presets that fit the adventure's suggested ruleset (#742) — only
- * that ruleset's presets (and its expansions') when one is set,
+ * the presets that ruleset offers when one is set (presetsFor: a
+ * known family package offers its expansions' presets too, the
+ * Sundered Isles one for Starforged),
  * every preset grouped by ruleset when none is, and a plain sentence
  * when the suggested ruleset has none. The raw rule lines sit in a
  * collapsed Advanced section with examples in words; a saved bad
@@ -81,41 +82,45 @@ export function PlaysetContentFilters(props: PlaysetContentFiltersProps) {
   );
   // The suggested ruleset's display name for the no-presets sentence:
   // the catalogue's name when it lists the ruleset (a user ruleset's
-  // id alone would say nothing), else a built-in's name, else the id.
+  // id alone would say nothing), else a built-in's name. While the
+  // catalogue has not settled (or failed), the sentence speaks of
+  // "this ruleset" rather than a raw id, as the suggested-ruleset
+  // line shows nothing until its catalogue settles (#742).
   const { entries } = useRulesetCatalogue({ hasRowOnly: true });
   const suggestedName = suggestedRulesetId
     ? (entries?.find((entry) => entry.id === suggestedRulesetId)?.name ??
       names.get(suggestedRulesetId) ??
-      suggestedRulesetId)
+      null)
     : null;
 
-  const shownGroups = useMemo(() => {
+  const fittingPresetIds = useMemo(() => {
     if (!suggestedRulesetId) {
+      return null;
+    }
+    return new Set(presetsFor(suggestedRulesetId).map((preset) => preset.id));
+  }, [suggestedRulesetId]);
+
+  const shownGroups = useMemo(() => {
+    if (!fittingPresetIds) {
       return presetGroups;
-    }
-    const fitting = new Set<string>();
-    for (const preset of presetsFor(suggestedRulesetId)) {
-      fitting.add(preset.id);
-    }
-    const expansions =
-      includedExpansions[suggestedRulesetId] ??
-      includedExpansions[suggestedRulesetId.replace(/-/g, "_")] ??
-      {};
-    for (const expansion of Object.values(expansions)) {
-      for (const preset of presetsFor(expansion.id)) {
-        fitting.add(preset.id);
-      }
     }
     return presetGroups
       .map(
         ([rulesetId, presets]) =>
           [
             rulesetId,
-            presets.filter((preset) => fitting.has(preset.id)),
+            presets.filter((preset) => fittingPresetIds.has(preset.id)),
           ] as const
       )
       .filter(([, presets]) => presets.length > 0);
-  }, [presetGroups, suggestedRulesetId]);
+  }, [fittingPresetIds, presetGroups]);
+
+  // A saved preset the suggestion no longer offers is not shown and
+  // not re-saved: the pick reads as no preset under the new ruleset.
+  const effectivePresetId =
+    fittingPresetIds && presetId && !fittingPresetIds.has(presetId)
+      ? ""
+      : presetId;
 
   const suggestedHasNoPresets =
     suggestedRulesetId !== null && shownGroups.length === 0;
@@ -132,7 +137,7 @@ export function PlaysetContentFilters(props: PlaysetContentFiltersProps) {
       lines.pop();
     }
     onSave({
-      ...(presetId ? { presetId } : {}),
+      ...(effectivePresetId ? { presetId: effectivePresetId } : {}),
       ...(lines.length > 0 ? { lines } : {}),
     });
   };
@@ -150,7 +155,9 @@ export function PlaysetContentFilters(props: PlaysetContentFiltersProps) {
         </Typography>
         {suggestedHasNoPresets && (
           <Typography variant={"body2"}>
-            {`${suggestedName} has no presets. You can write your own rules under Advanced.`}
+            {suggestedName
+              ? `${suggestedName} has no presets. You can write your own rules under Advanced.`
+              : "This ruleset has no presets. You can write your own rules under Advanced."}
           </Typography>
         )}
         <FormControl>
@@ -159,7 +166,7 @@ export function PlaysetContentFilters(props: PlaysetContentFiltersProps) {
           </FormLabel>
           <RadioGroup
             aria-labelledby={"playset-content-filter-preset-label"}
-            value={presetId}
+            value={effectivePresetId}
             onChange={(event) => setPresetId(event.target.value)}
           >
             <FormControlLabel
@@ -190,7 +197,9 @@ export function PlaysetContentFilters(props: PlaysetContentFiltersProps) {
           <Button
             variant={"text"}
             aria-expanded={advancedOpen}
-            aria-controls={"playset-content-filter-advanced"}
+            aria-controls={
+              advancedOpen ? "playset-content-filter-advanced" : undefined
+            }
             endIcon={
               advancedOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />
             }

@@ -138,8 +138,8 @@ describe("PlaysetContentFilters", () => {
     expect(advanced).toBeGreaterThan(firstPreset);
     expect(save).toBeGreaterThan(advanced);
 
-    // The Starforged family presets the suggested ruleset offers:
-    // Starforged's own plus its Sundered Isles expansion's.
+    // The presets Starforged offers (presetsFor): its own two plus
+    // its Sundered Isles expansion's recommended preset.
     expect(radioLabels(view)).toEqual([
       "No preset",
       "Recommended for Sundered Isles",
@@ -204,6 +204,29 @@ describe("PlaysetContentFilters", () => {
     const save = buttonByText(view, "Save content filters");
     expect(save.className).toContain("MuiButton-outlined");
     expect(save.className).not.toContain("MuiButton-contained");
+  });
+
+  it("drops a saved preset the suggested ruleset does not offer instead of re-saving it invisibly (#747)", () => {
+    const onSave = vi.fn();
+    const view = renderSection({
+      suggestedRulesetId: "classic",
+      contentFilter: { presetId: "no-supernatural" },
+      onSave,
+    });
+
+    // Ironsworn offers no presets: the plain sentence, and the pick
+    // reads as no preset.
+    expect(view.textContent).toContain(
+      "Ironsworn has no presets. You can write your own rules under Advanced."
+    );
+    const checked = [...view.querySelectorAll<HTMLInputElement>(
+      'input[type="radio"]'
+    )].filter((input) => input.checked);
+    expect(checked).toHaveLength(1);
+    expect(checked[0].closest("label")?.textContent?.trim()).toBe("No preset");
+
+    click(buttonByText(view, "Save content filters"));
+    expect(onSave).toHaveBeenCalledWith({});
   });
 
   it("saves the picked preset and the rule lines typed under Advanced (#747)", () => {
