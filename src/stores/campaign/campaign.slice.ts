@@ -80,7 +80,23 @@ export const createCampaignSlice: CreateSliceType<CampaignSlice> = (
       if (campaign) {
         return new Promise((res) => res(campaign));
       } else {
-        return getCampaign(campaignId);
+        // Seed the map with the read document (#1295): a caller that has
+        // just joined navigates straight to the campaign page, which
+        // reads campaignMap before the live list catches up.
+        return getCampaign(campaignId).then((campaignDocument) => {
+          set((store) => {
+            store.campaigns.campaignMap[campaignId] = campaignDocument;
+          });
+          const state = getState();
+          if (
+            campaignId === state.campaigns.currentCampaign.currentCampaignId
+          ) {
+            state.campaigns.currentCampaign.setCurrentCampaign(
+              campaignDocument
+            );
+          }
+          return campaignDocument;
+        });
       }
     },
 

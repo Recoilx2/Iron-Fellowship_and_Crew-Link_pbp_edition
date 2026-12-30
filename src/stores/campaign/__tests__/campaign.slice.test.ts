@@ -59,6 +59,8 @@ function createTestState(): TestState {
     (() => state) as never,
     undefined as never
   );
+  // The default slice's map is one shared object; give each test its own.
+  state.campaigns.campaignMap = {};
   return state;
 }
 
