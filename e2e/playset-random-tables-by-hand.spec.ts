@@ -1,5 +1,4 @@
 import { test, expect } from "./test";
-import type { Page } from "@playwright/test";
 import {
   adminClient,
   createPerson,
@@ -10,6 +9,7 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { layoutCheck } from "./layoutCheck";
+import { createPlaysetThroughUi } from "./playsetSteps";
 
 /**
  * An adventure's creator adds and edits random tables by hand
@@ -29,24 +29,6 @@ import { layoutCheck } from "./layoutCheck";
  */
 
 const PHONE = { width: 390, height: 844 };
-
-/** Creates a playset through the UI as the signed-in creator and returns its id. */
-async function createPlaysetThroughUi(
-  page: Page,
-  playsetName: string
-): Promise<string> {
-  await page
-    .getByRole("button", { name: "New adventure", exact: true })
-    .first()
-    .click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Adventure name").fill(playsetName);
-  await dialog.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
-  const playsetId = page.url().split("/").pop() ?? "";
-  expect(playsetId.length).toBeGreaterThan(0);
-  return playsetId;
-}
 
 const RUMOUR_ROWS = [
   "A ferryman wants a favour before he rows",
