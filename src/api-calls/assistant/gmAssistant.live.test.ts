@@ -253,6 +253,98 @@ describe.skipIf(!config)("gm assistant server function", () => {
     });
   });
 
+  it("a read tool returns only this campaign's rows live (#1238)", { timeout: 180000 }, async () => {
+    await ensureConfigured();
+    const { gm, campaignId } = await setUpCampaign();
+
+    // Two campaigns the same GM runs, each with a note whose title
+    // carries the searched words. The GM owns both, so the access
+    // rules alone would let the foreign row through: only the read
+    // tool's campaign filter keeps it out of the tool result.
+    const ownTitle = "Zephyr Lanterns own note";
+    const foreignTitle = "Zephyr Lanterns foreign note";
+    await signInAs(gm);
+    const foreignCampaignId = await createCampaign({
+      uid: gm.userId,
+      campaignName: "Another searched quest",
+      campaignType: CampaignType.Coop,
+    });
+    const ownNoteId = await addNote({ campaignId, order: 0 });
+    const foreignNoteId = await addNote({
+      campaignId: foreignCampaignId,
+      order: 0,
+    });
+    for (const [noteId, title] of [
+      [ownNoteId, ownTitle],
+      [foreignNoteId, foreignTitle],
+    ] as const) {
+      const { data: updated, error } = await getSupabaseClient()
+        .from("campaign_notes")
+        .update({ title })
+        .eq("id", noteId)
+        .select("id");
+      expect(error).toBeNull();
+      expect(updated ?? []).toHaveLength(1);
+    }
+    const conversationId = await createConversation({
+      campaignId,
+      title: "Search check",
+    });
+    await signOut();
+    const token = await personToken(gm);
+
+    // The fake model calls the search_campaign read tool on its
+    // first step, then answers in text on the second. The tool
+    // result the server sends back is the second request's tool
+    // message, read off what the fake received.
+    const chatsBefore = fake?.receivedChats.length ?? 0;
+    try {
+      if (!fake) throw new Error("fake upstream missing");
+      fake.steps = [
+        {
+          chunks: [],
+          toolCalls: [
+            {
+              id: "call-search",
+              name: "search_campaign",
+              arguments: { kind: "note", query: "Zephyr Lanterns" },
+            },
+          ],
+        },
+        { chunks: ["Here is what I found."], toolCalls: [] },
+      ];
+      const chat = await call("/gm-assistant/chat", {
+        token,
+        body: {
+          conversationId,
+          message: "Search my notes for Zephyr Lanterns",
+        },
+      });
+      expect(chat.status).toBe(200);
+      expect(sseContents(chat.text)).toEqual(["Here is what I found."]);
+    } finally {
+      if (fake) fake.steps = [];
+    }
+
+    const toolChats = (fake?.receivedChats ?? []).slice(chatsBefore);
+    expect(toolChats).toHaveLength(2);
+    const secondBody = toolChats[1]?.body as {
+      messages?: Array<{ role?: string; content?: unknown }>;
+    };
+    const toolResults = (secondBody.messages ?? [])
+      .filter((message) => message.role === "tool")
+      .map((message) =>
+        typeof message.content === "string"
+          ? message.content
+          : JSON.stringify(message.content)
+      )
+      .join("\n");
+    expect(toolResults).toContain(ownTitle);
+    expect(toolResults).not.toContain(foreignTitle);
+    expect(toolResults).not.toContain(foreignNoteId);
+    expect(toolResults).toContain(ownNoteId);
+  });
+
   it("sends an image message to the GM's chosen vision model, and asks for one when none is set", { timeout: 180000 }, async () => {
     // Live proof of the settings read this adds (#414): the deployed
     // function reads `vision_model` off the GM's own row through PostgREST
