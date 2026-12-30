@@ -161,6 +161,21 @@ async function createPlaysetThroughUi(
   return playsetId;
 }
 
+/**
+ * The pass adventure's id, or a named failure: a failed earlier
+ * test restarts the worker (and its beforeAll), so a chained test
+ * that runs after one fails here by name, not on a mystifying
+ * adventures-list page (PR #1291 cascade).
+ */
+function requireAdventureId(world: SetupPassWorld): string {
+  if (!world.adventureId) {
+    throw new Error(
+      "e2e setup pass: no adventure id recorded (an earlier test in this file failed, restarting the worker and its state)",
+    );
+  }
+  return world.adventureId;
+}
+
 const linkLabels = async (scope: Locator) =>
   (await scope.getByRole("link").allTextContents()).map((text) =>
     text.trim().replace(/\s+/g, " "),
@@ -191,11 +206,27 @@ export async function driveHomeAndMenu(
     });
     await expect(drawer).toBeVisible();
     await expect.poll(() => linkLabels(drawer)).toEqual(ITEM_NAMES);
-    await checkLayout(
-      page,
-      drawer.getByRole("link", { name: "Campaigns", exact: true }),
-      opts,
-    );
+    // The drawer slides in: its links are in the DOM and labelled
+    // long before their boxes settle inside the viewport (CI
+    // screenshot, PR #1291), so wait for the settled box first.
+    const campaignsLink = drawer.getByRole("link", {
+      name: "Campaigns",
+      exact: true,
+    });
+    await expect
+      .poll(() =>
+        campaignsLink.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          return (
+            rect.left >= 0 &&
+            rect.right <= window.innerWidth &&
+            rect.top >= 0 &&
+            rect.bottom <= window.innerHeight
+          );
+        }),
+      )
+      .toBe(true);
+    await checkLayout(page, campaignsLink, opts);
     await drawer
       .getByRole("link", { name: "Adventures", exact: true })
       .click();
@@ -548,6 +579,16 @@ export async function driveAdventuresPageToFirstNpc(
   ).toBeVisible();
   await form.getByRole("button", { name: "Save", exact: true }).click();
 
+  // Saving from the panel-opened form lands back on the phone hub
+  // (the section panel is not mounted there), so open the NPCs
+  // section from the hub before asserting inside it. On desktop
+  // the panel is already on the page.
+  if (opts.touchSize) {
+    await page
+      .getByRole("navigation", { name: "Adventure section hub" })
+      .getByRole("button", { name: /^NPCs/ })
+      .click();
+  }
   const npcsPanel = page.locator("#playset-section-npcs");
   await expect(
     npcsPanel.getByRole("heading", { name: "Harbour master Ilse" }),
@@ -566,7 +607,7 @@ export async function driveAdventurePlace(
     page,
     world.config,
     world.gm,
-    `/adventures/${world.adventureId}?section=locations`,
+    `/adventures/${requireAdventureId(world)}?section=locations`,
   );
   const addPlace = page.getByRole("button", { name: "Add place" });
   await expect(addPlace).toBeVisible();
@@ -620,7 +661,7 @@ export async function driveAdventureLore(
     page,
     world.config,
     world.gm,
-    `/adventures/${world.adventureId}?section=lore`,
+    `/adventures/${requireAdventureId(world)}?section=lore`,
   );
   const addLore = page.getByRole("button", { name: "Add lore entry" });
   await expect(addLore).toBeVisible();
@@ -663,7 +704,7 @@ export async function driveAdventureRandomTable(
     page,
     world.config,
     world.gm,
-    `/adventures/${world.adventureId}?section=tables`,
+    `/adventures/${requireAdventureId(world)}?section=tables`,
   );
   const addTable = page.getByRole("button", { name: "Add table" });
   await expect(addTable).toBeVisible();
@@ -745,7 +786,7 @@ export async function driveAdventureBuilder(
     page,
     world.config,
     world.gm,
-    `/adventures/${world.adventureId}/builder`,
+    `/adventures/${requireAdventureId(world)}/builder`,
   );
   await expect(
     page.getByRole("heading", { name: "Conversation", exact: true }),
@@ -799,7 +840,7 @@ export async function driveNewCampaignSteps(
     page,
     world.config,
     world.gm,
-    `/adventures/${world.adventureId}`,
+    `/adventures/${requireAdventureId(world)}`,
   );
   const startCampaign = page.getByRole("link", {
     name: "Start campaign",
@@ -874,6 +915,11 @@ export async function driveJoinPage(
   world: SetupPassWorld,
   opts: SetupPassOptions,
 ): Promise<void> {
+  if (!world.campaignId) {
+    throw new Error(
+      "e2e setup pass: no campaign id recorded (the steps test must create the campaign first; it may have failed, restarting the worker and its state)",
+    );
+  }
   await signInAs(
     page,
     world.config,
