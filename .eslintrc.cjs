@@ -17,6 +17,19 @@ const quotedJsonPathKeySyntax = [
     message: quotedJsonPathKeyMessage,
   },
 ];
+// A hand-built "(ref: ...)" failure text bypasses withReference, the one
+// place that shape is built (incident #1259: three new failure messages
+// copied the string by hand). The selector matches the template chunk
+// "(ref: " wherever it appears; conversationFailure.ts (withReference
+// itself) and errorReference.ts (its console log line) are exempt below.
+const handBuiltReferenceMessage =
+  "Build the reference text with withReference(message, ref) from components/shared/Conversation/conversationFailure.";
+const handBuiltReferenceSyntax = [
+  {
+    selector: "TemplateElement[value.raw=/\\(ref: /]",
+    message: handBuiltReferenceMessage,
+  },
+];
 
 module.exports = {
   root: true,
@@ -68,6 +81,7 @@ module.exports = {
       files: ["src/**/*.{ts,tsx}"],
       excludedFiles: [
         "src/functions/errorReference.ts",
+        "src/components/shared/Conversation/conversationFailure.ts",
         "src/**/*.test.{ts,tsx}",
         "src/**/__tests__/**",
       ],
@@ -102,6 +116,7 @@ module.exports = {
               "Do not pass console.error/console.warn/console.log/console.debug/console.info as a callback; use logError/logWarning from functions/errorReference.",
           },
           ...quotedJsonPathKeySyntax,
+          ...handBuiltReferenceSyntax,
         ],
       },
     },
@@ -159,6 +174,7 @@ module.exports = {
               "A catch that only sets a flag to true swallows the error with no log, rethrow or signal.aborted test (#604): log it with a reference, rethrow, or test the abort signal — or disable this line with the reason this failure is a hang-up.",
           },
           ...quotedJsonPathKeySyntax,
+          ...handBuiltReferenceSyntax,
         ],
       },
     },

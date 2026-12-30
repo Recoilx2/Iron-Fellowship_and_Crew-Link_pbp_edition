@@ -19,7 +19,7 @@ import {
   fetchAssistantSettings,
   saveAssistantSettings,
 } from "api-calls/assistant/assistantSettings";
-import { toAssistantFailure } from "./assistantFailure";
+import { toAssistantFailure, withReference } from "./assistantFailure";
 import { ConversationModelPicker } from "components/shared/Conversation/ConversationModelPicker";
 import { ContextSizeBar } from "./ContextSizeBar";
 import { ContextTab } from "./ContextTab";
@@ -212,8 +212,9 @@ export function GMAssistantPanel(props: {
       {settingsError && (
         <Box sx={{ px: 1, pb: 1 }}>
           <Alert severity={"error"} onClose={() => setSettingsError(null)}>
-            {settingsError.message}
-            {settingsError.ref ? ` (ref: ${settingsError.ref})` : ""}
+            {settingsError.ref
+              ? withReference(settingsError.message, settingsError.ref)
+              : settingsError.message}
           </Alert>
         </Box>
       )}
