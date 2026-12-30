@@ -1,5 +1,4 @@
 import { Box, Fab, Slide } from "@mui/material";
-import { useFooterState } from "hooks/useFooterState";
 import { TransitionGroup } from "react-transition-group";
 import ClearIcon from "@mui/icons-material/Close";
 import { useStore } from "stores/store";
@@ -17,8 +16,6 @@ export function RollSnackbarSection() {
       (r1, r2) => rolls[r1].timestamp.getTime() - rolls[r2].timestamp.getTime()
     );
   }, [rolls]);
-
-  const { isFooterVisible, footerHeight } = useFooterState();
 
   const sectionRef = useRef<HTMLElement>(null);
   const dismissButtons = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -55,9 +52,7 @@ export function RollSnackbarSection() {
       aria-label={hasRolls ? "Recent rolls" : undefined}
       position={"fixed"}
       zIndex={10000}
-      bottom={(theme) =>
-        `calc(${theme.spacing(2)} + ${isFooterVisible ? footerHeight : 0}px)`
-      }
+      bottom={(theme) => theme.spacing(2)}
       right={(theme) => theme.spacing(2)}
       ml={2}
       display={"flex"}
