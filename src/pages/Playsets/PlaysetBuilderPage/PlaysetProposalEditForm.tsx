@@ -12,6 +12,8 @@ import {
 import {
   PLAYSET_NPC_RANKS,
   checkPlaysetProposal,
+  type PlaysetLocationProposal,
+  type PlaysetLoreProposal,
   type PlaysetNPCProposal,
   type PlaysetNPCRank,
   type PlaysetProposal,
@@ -34,14 +36,18 @@ export interface PlaysetProposalEditFormProps {
   onSave: (edited: PlaysetProposal) => void | Promise<void>;
   onCancel: () => void;
   /**
-   * Hand mode (#743): the same form, used on the adventure page for
-   * an NPC made or edited by hand. It opens inside the shared form
-   * frame, shows the "Players can see this" switch last (off for a
-   * new NPC), and saves through the adventure item save call under
-   * `itemId` -- the existing NPC's id for an edit, or an id the form
-   * picks when it opens for a new NPC, so saving again after a
-   * failed or lost save updates that one NPC instead of adding a
-   * second. `onSaved` runs once the save lands, for the host to
+   * Hand mode (#743, #744): the same form, used on the adventure
+   * page for an NPC, a place or a lore entry made or edited by
+   * hand. It opens inside the shared form frame, shows the
+   * "Players can see this" switch last (off for a new item), and
+   * saves through the adventure item save call under `itemId` --
+   * the existing item's id for an edit, or an id the form picks
+   * when it opens for a new item, so saving again after a failed
+   * or lost save updates that one item instead of adding a
+   * second. A place's map background image shows only in builder
+   * mode: by hand it is not the form's to touch, so a stored
+   * place's map background, map and parent place stay as they
+   * are. `onSaved` runs once the save lands, for the host to
    * close the form and reload its list; `onSave` is not called.
    */
   handMode?: {
@@ -85,9 +91,10 @@ function gmLabelsOf(kind: PlaysetProposal["kind"]): Array<[string, string]> {
  */
 export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
   const { proposal, onSave, onCancel, handMode } = props;
-  // The hand save's id (#743), picked once when the form opens: the
-  // given id for an edit, a fresh uuid for a new NPC, held in state
-  // so every retry of this form's Save writes under the same id.
+  // The hand save's id (#743, #744), picked once when the form
+  // opens: the given id for an edit, a fresh uuid for a new item,
+  // held in state so every retry of this form's Save writes under
+  // the same id.
   const [handItemId] = useState(
     () => handMode?.itemId ?? crypto.randomUUID()
   );
@@ -277,8 +284,13 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
     }
     setSaving(true);
     try {
-      if (handMode && checked.proposal.kind === "npc") {
-        // The hand save (#743, #771): the checked NPC proposal,
+      if (
+        handMode &&
+        (checked.proposal.kind === "npc" ||
+          checked.proposal.kind === "location" ||
+          checked.proposal.kind === "lore")
+      ) {
+        // The hand save (#743, #744, #771): the checked proposal,
         // the id this form picked when it opened and the switch's
         // sharing, through the one adventure item save call. Its
         // Markdown notes convert to stored content at that call's
@@ -286,11 +298,14 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
         // database writes item, GM details and both notes in one
         // transaction -- so a failed save writes nothing, and a
         // retry under the same id updates instead of copying.
-        const npcProposal: PlaysetNPCProposal = checked.proposal;
+        const handProposal:
+          | PlaysetNPCProposal
+          | PlaysetLocationProposal
+          | PlaysetLoreProposal = checked.proposal;
         await savePlaysetItem({
           playsetId: handMode.playsetId,
           item: {
-            ...npcProposal,
+            ...handProposal,
             id: handItemId,
             sharedWithPlayers,
           },
@@ -437,7 +452,7 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
           onChange={(event) => setIntroductionText(event.currentTarget.value)}
         />
       )}
-      {proposal.kind === "location" && (
+      {proposal.kind === "location" && !handMode && (
         <TextField
           label={"Map background image"}
           value={mapBackgroundImageFilename}
