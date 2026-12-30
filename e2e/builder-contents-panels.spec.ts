@@ -1,28 +1,9 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./test";
-import {
-  adminClient,
-  createPerson,
-  deletePerson,
-  resolveEnvFile,
-  signInAs,
-  stackConfig,
-  type E2EPerson,
-  type StackConfig,
-} from "./fixtures";
+import { signInAs } from "./fixtures";
 import { copyRulesetKeepingNameAndGetId } from "./rulesetCopyHelper";
 import { layoutCheck } from "./layoutCheck";
-import {
-  startFakeAssistantUpstream,
-  type FakeAssistantUpstream,
-} from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { fakeAssistantSpec } from "./fakeAssistantSpec";
 import { asRecord as asRec } from "../src/pages/Rulesets/RulesetBuilderPage/asRecord";
 
 /**
@@ -54,116 +35,23 @@ const stamp = Date.now();
 const adventureName = `E2E Contents Adventure ${stamp}`;
 
 test.describe("the builder side panels", () => {
-  let config: StackConfig;
-  let functionsBase: string;
-  let target: ComposeTarget | null = null;
-  let configured = false;
-  let fake: FakeAssistantUpstream | null = null;
-  let creator: E2EPerson;
-  let playsetId = "";
-  let copyId = "";
-
-  test.beforeAll(async () => {
-    config = stackConfig();
-    functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
-    const vars = readEnvFile(envFile);
-    if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-      throw new Error(
-        "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the builder starts from the pristine stack"
-      );
-    }
-    await adminClient(config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged");
-    creator = await createPerson(config, "e2e-builder-contents-panels");
-
-    const playset = await creator.client
-      .from("playsets")
-      .insert({ name: adventureName, creator: creator.userId })
-      .select("id")
-      .single();
-    if (playset.error || !playset.data) {
-      throw new Error(
-        `e2e: could not insert the playset: ${playset.error?.message}`
-      );
-    }
-    playsetId = playset.data.id;
-
-    for (const name of ["Harbour master Ilse", "Old Tam"]) {
-      const npc = await creator.client.from("playset_npcs").insert({
-        playset_id: playsetId,
-        name,
-        shared_with_players: false,
-        image_filenames: [],
-      });
-      if (npc.error) {
-        throw new Error(`e2e: could not insert the NPC: ${npc.error.message}`);
-      }
-    }
-
-    target = detectComposeProject(envFile);
-    fake = await startFakeAssistantUpstream(FAKE_PORT);
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-    });
-    await waitForFunctionsReady(functionsBase);
-    configured = true;
-  });
-
-  test.afterAll(async () => {
-    try {
-      if (target && configured) {
-        recreateFunctionsContainer(target, {});
-        await waitForFunctionsReady(functionsBase).catch(() => undefined);
-      }
-    } finally {
-      await fake?.close().catch(() => undefined);
-      fake = null;
-      if (playsetId) {
-        await adminClient(config)
-          .from("playsets")
-          .delete()
-          .eq("id", playsetId)
-          .then(() => undefined, () => undefined);
-      }
-      await adminClient(config)
-        .from("rulesets")
-        .delete()
-        .eq("name", "Copy of Starforged")
-        .then(() => undefined, () => undefined);
-      if (creator) {
-        await deletePerson(config, creator.userId).catch(() => undefined);
-      }
-    }
-  });
-
-  // Each ruleset test's copy goes afterwards (cascading to its
-  // conversations), so the fixed copy name holds one copy at a time.
-  test.afterEach(async () => {
-    if (!copyId) {
-      return;
-    }
-    const id = copyId;
-    copyId = "";
-    await adminClient(config)
-      .from("rulesets")
-      .delete()
-      .eq("id", id)
-      .then(
-        () => undefined,
-        () => undefined
-      );
+  const setupState = fakeAssistantSpec({
+    personTag: "e2e-builder-contents-panels",
+    port: FAKE_PORT,
+    apiKey: TEST_API_KEY,
+    adventureName,
   });
 
   /** Opens this adventure's builder as its creator. */
   async function openAdventureBuilder(page: Page) {
-    await signInAs(page, config, creator, `/adventures/${playsetId}/builder`);
+    await signInAs(
+      page,
+      setupState.config,
+      setupState.creator,
+      `/adventures/${setupState.playsetId}/builder`
+    );
     await expect(page).toHaveURL(
-      new RegExp(`/adventures/${playsetId}/builder$`)
+      new RegExp(`/adventures/${setupState.playsetId}/builder$`)
     );
     await expect(
       page.getByRole("heading", { name: "Conversation", exact: true })
@@ -172,13 +60,24 @@ test.describe("the builder side panels", () => {
 
   /** Copies Starforged as the creator, opens the copy's builder, and records the copy's id. */
   async function copyAndOpenRulesetBuilder(page: Page) {
-    await signInAs(page, config, creator, "/rulesets");
+    await signInAs(page, setupState.config, setupState.creator, "/rulesets");
     await expect(
       page.getByRole("heading", { name: "Starforged", exact: true })
     ).toBeVisible();
-    copyId = await copyRulesetKeepingNameAndGetId(page, creator, "Starforged");
-    await signInAs(page, config, creator, `/rulesets/${copyId}/builder`);
-    await expect(page).toHaveURL(new RegExp(`/rulesets/${copyId}/builder$`));
+    setupState.copyId = await copyRulesetKeepingNameAndGetId(
+      page,
+      setupState.creator,
+      "Starforged"
+    );
+    await signInAs(
+      page,
+      setupState.config,
+      setupState.creator,
+      `/rulesets/${setupState.copyId}/builder`
+    );
+    await expect(page).toHaveURL(
+      new RegExp(`/rulesets/${setupState.copyId}/builder$`)
+    );
     await expect(
       page.getByRole("heading", { name: "Conversation", exact: true })
     ).toBeVisible();
@@ -186,10 +85,10 @@ test.describe("the builder side panels", () => {
 
   /** The current copy's content JSON, read back from the database. */
   async function readCopyContentText(): Promise<string> {
-    const { data, error } = await creator.client
+    const { data, error } = await setupState.creator.client
       .from("rulesets")
       .select("content")
-      .eq("id", copyId)
+      .eq("id", setupState.copyId)
       .single();
     if (error || !data) {
       throw new Error(`e2e: could not read the copy row: ${error?.message}`);
@@ -245,7 +144,7 @@ test.describe("the builder side panels", () => {
     await expect(panel.getByRole("button", { name: "People (2)" })).toBeVisible();
     await expect(
       panel.getByRole("link", { name: `Open ${adventureName}` })
-    ).toHaveAttribute("href", `/adventures/${playsetId}`);
+    ).toHaveAttribute("href", `/adventures/${setupState.playsetId}`);
 
     await panel.getByRole("button", { name: "People (2)" }).click();
     await expect(panel.getByText("Harbour master Ilse")).toBeVisible();
@@ -253,11 +152,11 @@ test.describe("the builder side panels", () => {
 
     // The stand-in proposes a new person; applying its card lands
     // the person in the adventure and the panel follows at once.
-    if (!fake) {
+    if (!setupState.fake) {
       throw new Error("e2e: stand-in model server is not running");
     }
-    fake.chunks = ["Here is a person for the coast."];
-    fake.toolCalls = [
+    setupState.fake.chunks = ["Here is a person for the coast."];
+    setupState.fake.toolCalls = [
       {
         index: 0,
         name: "propose_playset_item",
@@ -299,10 +198,10 @@ test.describe("the builder side panels", () => {
 
     // The Moves row reads its count and expands to the moves' names:
     // a real move's name from the copy's own content.
-    const { data, error } = await creator.client
+    const { data, error } = await setupState.creator.client
       .from("rulesets")
       .select("content")
-      .eq("id", copyId)
+      .eq("id", setupState.copyId)
       .single();
     if (error || !data) {
       throw new Error(`e2e: could not read the copy row: ${error?.message}`);
@@ -333,11 +232,11 @@ test.describe("the builder side panels", () => {
       parentId: found.parentId,
       object,
     };
-    if (!fake) {
+    if (!setupState.fake) {
       throw new Error("e2e: stand-in model server is not running");
     }
-    fake.chunks = ["Here is a move for the summary."];
-    fake.toolCalls = [{ index: 0, arguments: moveChange }];
+    setupState.fake.chunks = ["Here is a move for the summary."];
+    setupState.fake.toolCalls = [{ index: 0, arguments: moveChange }];
 
     await page
       .getByPlaceholder(/Ask the builder/)

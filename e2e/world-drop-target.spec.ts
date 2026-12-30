@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { test, expect } from "./test";
 import {
   createCampaignAs,
@@ -10,6 +10,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { dispatchDragEvents, type DropFile } from "./dropFiles";
 
 /**
  * Dropped files on the shared drop target (ticket #723, spec #707): an
@@ -29,56 +30,6 @@ const tinyPng = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64"
 );
-
-interface DropFile {
-  name: string;
-  mimeType: string;
-  buffer: Buffer;
-}
-
-/**
- * Delivers a file drag to the target the way the browser does: a
- * DataTransfer holding the file, then the named drag events on the
- * element. The helper lives in this spec -- ticket #723 keeps its browser
- * helpers out of e2e/fixtures.ts.
- */
-async function dispatchDragEvents(
-  target: Locator,
-  file: DropFile,
-  types: string[]
-): Promise<void> {
-  await target.evaluate(
-    (
-      element,
-      data: { name: string; mimeType: string; base64: string; types: string[] }
-    ) => {
-      const binary = atob(data.base64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      const transfer = new DataTransfer();
-      transfer.items.add(
-        new File([bytes], data.name, { type: data.mimeType })
-      );
-      for (const type of data.types) {
-        element.dispatchEvent(
-          new DragEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            dataTransfer: transfer,
-          })
-        );
-      }
-    },
-    {
-      name: file.name,
-      mimeType: file.mimeType,
-      base64: file.buffer.toString("base64"),
-      types,
-    }
-  );
-}
 
 const pngFile: DropFile = {
   name: "dropped.png",
