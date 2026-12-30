@@ -1,7 +1,8 @@
 import { test } from "./test";
-import { createPerson, stackConfig } from "./fixtures";
+import { stackConfig } from "./fixtures";
 import {
   cleanupWorld,
+  createSetupWorld,
   driveAdventuresPageToFirstNpc,
   driveAdventureBuilder,
   driveAdventureLore,
@@ -42,25 +43,12 @@ test.describe("the setup pass at 1440x900", () => {
 
   test.beforeAll(async () => {
     const config = stackConfig();
-    const gm = await createPerson(config, "e2e-setup-desktop-gm");
-    const player = await createPerson(config, "e2e-setup-desktop-player");
-    const stamp = Date.now();
-    world = {
+    world = await createSetupWorld(
       config,
-      gm,
-      player,
-      stamp,
-      rulesetIds: [],
-      playsetNames: [],
-      campaignIds: [],
-      adventureId: "",
-      adventureName: `The Drowned Coast ${stamp}`,
-      rulesetId: "",
-      rulesetName: `Saltmere rules ${stamp}`,
-      campaignId: "",
-      campaignName: `Saltmere sessions ${stamp}`,
-      usedRulesetCopyFallback: false,
-    };
+      "e2e-setup-desktop-gm",
+      "e2e-setup-desktop-player",
+      Date.now(),
+    );
     standIn = await startStandInModel(config);
   });
 

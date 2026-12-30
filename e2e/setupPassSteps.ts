@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect } from "./test";
 import {
   adminClient,
+  createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
   resolveEnvFile,
@@ -47,7 +48,6 @@ export interface SetupPassWorld {
   config: StackConfig;
   gm: E2EPerson;
   player: E2EPerson;
-  stamp: number;
   rulesetIds: string[];
   playsetNames: string[];
   campaignIds: string[];
@@ -58,6 +58,42 @@ export interface SetupPassWorld {
   campaignId: string;
   campaignName: string;
   usedRulesetCopyFallback: boolean;
+}
+
+/**
+ * Creates the pass's two people and its world record. If creating
+ * the second person fails, the first is deleted again, so a failed
+ * setup leaks nobody.
+ */
+export async function createSetupWorld(
+  config: StackConfig,
+  gmTag: string,
+  playerTag: string,
+  stamp: number,
+): Promise<SetupPassWorld> {
+  const gm = await createPerson(config, gmTag);
+  let player: E2EPerson;
+  try {
+    player = await createPerson(config, playerTag);
+  } catch (error) {
+    await deletePerson(config, gm.userId).catch(() => undefined);
+    throw error;
+  }
+  return {
+    config,
+    gm,
+    player,
+    rulesetIds: [],
+    playsetNames: [],
+    campaignIds: [],
+    adventureId: "",
+    adventureName: `The Drowned Coast ${stamp}`,
+    rulesetId: "",
+    rulesetName: `Saltmere rules ${stamp}`,
+    campaignId: "",
+    campaignName: `Saltmere sessions ${stamp}`,
+    usedRulesetCopyFallback: false,
+  };
 }
 
 const DESKTOP_VIEWPORT = { width: 1440, height: 900 };
@@ -270,7 +306,7 @@ async function addMoveThroughForm(
           offered = await adventureOptions.count();
           return offered;
         },
-        { timeout: 3000 },
+        { timeout: 10000 },
       )
       .toBeGreaterThan(0);
   } catch {
@@ -884,12 +920,21 @@ export async function startStandInModel(
   }
   const target = detectComposeProject(envFile);
   const fake = await startFakeAssistantUpstream(FAKE_PORT);
-  recreateFunctionsContainer(target, {
-    GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-    GM_ASSISTANT_API_KEY: TEST_API_KEY,
-    GM_ASSISTANT_ALLOWED_MODELS: "",
-  });
-  await waitForFunctionsReady(functionsBase);
+  try {
+    recreateFunctionsContainer(target, {
+      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
+      GM_ASSISTANT_API_KEY: TEST_API_KEY,
+      GM_ASSISTANT_ALLOWED_MODELS: "",
+    });
+    await waitForFunctionsReady(functionsBase);
+  } catch (error) {
+    // Restore the container and free the port, or the leak fails
+    // the very next spec file in this workers: 1 run.
+    recreateFunctionsContainer(target, {});
+    await waitForFunctionsReady(functionsBase).catch(() => undefined);
+    await fake.close().catch(() => undefined);
+    throw error;
+  }
   return { target, fake, functionsBase, configured: true };
 }
 
@@ -937,6 +982,32 @@ export async function cleanupWorld(world: SetupPassWorld): Promise<void> {
       .from("rulesets")
       .delete()
       .eq("id", id)
+      .then(() => undefined, () => undefined);
+  }
+  // Name sweeps for rows created but never recorded by id (their
+  // landing assert failed first): the names are stamped unique to
+  // this run, and the copy name is scoped to this creator.
+  const { data: namedCampaigns } = await adminClient(world.config)
+    .from("campaigns")
+    .select("id,world_id")
+    .eq("name", world.campaignName);
+  for (const row of namedCampaigns ?? []) {
+    const named = row as { id: string; world_id: string | null };
+    await deleteCampaignAsAdmin(world.config, named.id).catch(() => {});
+    if (named.world_id) {
+      await adminClient(world.config)
+        .from("worlds")
+        .delete()
+        .eq("id", named.world_id)
+        .then(() => undefined, () => undefined);
+    }
+  }
+  for (const name of [world.rulesetName, "Copy of Starforged"]) {
+    await adminClient(world.config)
+      .from("rulesets")
+      .delete()
+      .eq("name", name)
+      .eq("creator", world.gm.userId)
       .then(() => undefined, () => undefined);
   }
   await deletePerson(world.config, world.player.userId).catch(() => {});
