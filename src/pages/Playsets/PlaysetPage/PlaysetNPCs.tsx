@@ -15,8 +15,8 @@ import {
   PlaysetItemImages,
   PlaysetItemNotes,
   PlaysetItemSection,
-  usePlaysetAddSignal,
 } from "./PlaysetItemSection";
+import { usePlaysetAddSignal } from "./usePlaysetAddSignal";
 
 /**
  * The playset page's NPCs section (#364), with hand-adding and

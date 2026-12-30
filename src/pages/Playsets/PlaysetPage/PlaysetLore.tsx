@@ -10,8 +10,8 @@ import {
   PlaysetItemImages,
   PlaysetItemNotes,
   PlaysetItemSection,
-  usePlaysetAddSignal,
 } from "./PlaysetItemSection";
+import { usePlaysetAddSignal } from "./usePlaysetAddSignal";
 
 /**
  * The playset page's Lore section (#365), with hand-adding and

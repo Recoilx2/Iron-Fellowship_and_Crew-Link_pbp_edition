@@ -9,10 +9,8 @@ import type { PlaysetRandomTableTableRow } from "api-calls/playsets/_getRef";
 import { formatRangeText } from "../../../../supabase/functions/shared/playsetProposals";
 import { PlaysetProposalEditForm } from "../PlaysetBuilderPage/PlaysetProposalEditForm";
 import { randomTableProposalOf } from "./randomTableProposalOf";
-import {
-  PlaysetItemSection,
-  usePlaysetAddSignal,
-} from "./PlaysetItemSection";
+import { PlaysetItemSection } from "./PlaysetItemSection";
+import { usePlaysetAddSignal } from "./usePlaysetAddSignal";
 
 /**
  * The playset page's Random tables section (#366), with hand-adding

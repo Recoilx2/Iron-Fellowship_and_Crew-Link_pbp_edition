@@ -19,8 +19,8 @@ import {
   PlaysetItemImages,
   PlaysetItemNotes,
   PlaysetItemSection,
-  usePlaysetAddSignal,
 } from "./PlaysetItemSection";
+import { usePlaysetAddSignal } from "./usePlaysetAddSignal";
 
 function locationGMDetailLines(
   gmDetails: PlaysetLocationGMDetailsTableRow | undefined
