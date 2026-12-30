@@ -4,6 +4,12 @@ import type {
   RulesetChangeOutcome,
   RulesetSnapshot,
 } from "api-calls/rulesets/rulesetChangeModule";
+import {
+  buildActionRollTriggerConditions,
+  buildDefaultMoveOutcomes,
+  buildProgressRollTriggerConditions,
+  buildSpecialTrackTriggerConditions,
+} from "functions/convertStoredMovesToCategories";
 import { isRecord } from "functions/isRecord";
 import type {
   MoveFormChoices,
@@ -236,78 +242,6 @@ export function buildRulesetMoveChoices(
   };
 }
 
-function conditionId(moveId: string, index: number): string {
-  const path = moveId.startsWith("move:") ? moveId.slice("move:".length) : moveId;
-  return `move.condition:${path}.${index}`;
-}
-
-function outcomeId(moveId: string, outcome: string): string {
-  const path = moveId.startsWith("move:") ? moveId.slice("move:".length) : moveId;
-  return `move.outcome:${path}.${outcome}`;
-}
-
-function defaultOutcomes(moveId: string): MoveRecord {
-  return {
-    strong_hit: { _id: outcomeId(moveId, "strong_hit"), text: "" },
-    weak_hit: { _id: outcomeId(moveId, "weak_hit"), text: "" },
-    miss: { _id: outcomeId(moveId, "miss"), text: "" },
-  };
-}
-
-/** The trigger conditions an action-roll draft describes: one per kind it picked. */
-function actionRollConditions(
-  moveId: string,
-  draft: MoveFormDraft,
-): MoveRecord[] {
-  const conditions: MoveRecord[] = [];
-  const stats = draft.stats ?? [];
-  const conditionMeters = draft.conditionMeters ?? [];
-  const assetControls = draft.assetControls ?? [];
-  if (stats.length > 0) {
-    conditions.push({
-      _id: conditionId(moveId, conditions.length),
-      method: "player_choice",
-      roll_options: stats.map((stat) => ({ using: "stat", stat })),
-    });
-  }
-  if (conditionMeters.length > 0) {
-    conditions.push({
-      _id: conditionId(moveId, conditions.length),
-      method: "player_choice",
-      roll_options: conditionMeters.map((conditionMeter) => ({
-        using: "condition_meter",
-        condition_meter: conditionMeter,
-      })),
-    });
-  }
-  if (assetControls.length > 0) {
-    conditions.push({
-      _id: conditionId(moveId, conditions.length),
-      method: "player_choice",
-      roll_options: assetControls.map((control) => ({
-        using: "asset_control",
-        control,
-        assets: ["*"],
-      })),
-    });
-  }
-  return conditions;
-}
-
-/** The trigger conditions a special-track draft describes. */
-function specialTrackConditions(
-  moveId: string,
-  draft: MoveFormDraft,
-): MoveRecord[] {
-  return [
-    {
-      _id: conditionId(moveId, 0),
-      method: "player_choice",
-      roll_options: (draft.specialTracks ?? []).map((using) => ({ using })),
-    },
-  ];
-}
-
 /**
  * Sets a move record's roll-type parts from the draft: its trigger
  * conditions, tracks, outcomes and momentum-burn flag. Used when the
@@ -335,7 +269,7 @@ function applyDraftRollParts(
   }
 
   if (!isRecord(record.outcomes)) {
-    record.outcomes = defaultOutcomes(moveId);
+    record.outcomes = cloneRulesetJson(buildDefaultMoveOutcomes(moveId));
   }
   delete record.tracks;
 
@@ -343,7 +277,10 @@ function applyDraftRollParts(
     record.allow_momentum_burn = true;
     record.trigger = {
       text: triggerText,
-      conditions: actionRollConditions(moveId, draft),
+      conditions: buildActionRollTriggerConditions(
+        moveId,
+        draft,
+      ) as unknown as MoveRecord[],
     };
     return;
   }
@@ -352,20 +289,19 @@ function applyDraftRollParts(
     record.tracks = { category: draft.progressRollCategory ?? "" };
     record.trigger = {
       text: triggerText,
-      conditions: [
-        {
-          _id: conditionId(moveId, 0),
-          method: "progress_roll",
-          roll_options: [{ using: "progress_track" }],
-        },
-      ],
+      conditions: buildProgressRollTriggerConditions(
+        moveId,
+      ) as unknown as MoveRecord[],
     };
     return;
   }
   record.allow_momentum_burn = false;
   record.trigger = {
     text: triggerText,
-    conditions: specialTrackConditions(moveId, draft),
+    conditions: buildSpecialTrackTriggerConditions(
+      moveId,
+      draft.specialTracks ?? [],
+    ) as unknown as MoveRecord[],
   };
 }
 
@@ -416,7 +352,10 @@ export function mergeDraftOntoMove(
     if (!unchanged) {
       record.trigger = {
         ...triggerOf(record),
-        conditions: actionRollConditions(moveId, draft),
+        conditions: buildActionRollTriggerConditions(
+          moveId,
+          draft,
+        ) as unknown as MoveRecord[],
       };
     }
   } else if (draft.type === MoveType.ProgressRoll) {
@@ -428,7 +367,10 @@ export function mergeDraftOntoMove(
     if (!sameList(draft.specialTracks ?? [], usingValues(record))) {
       record.trigger = {
         ...triggerOf(record),
-        conditions: specialTrackConditions(moveId, draft),
+        conditions: buildSpecialTrackTriggerConditions(
+          moveId,
+          draft.specialTracks ?? [],
+        ) as unknown as MoveRecord[],
       };
     }
   }

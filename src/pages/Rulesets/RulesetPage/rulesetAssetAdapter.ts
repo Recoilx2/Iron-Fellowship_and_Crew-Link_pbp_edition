@@ -7,6 +7,10 @@ import type {
   RulesetChangeOutcome,
   RulesetSnapshot,
 } from "api-calls/rulesets/rulesetChangeModule";
+import {
+  buildAssetControlField,
+  buildAssetOptionField,
+} from "functions/convertHomebrewAssetDocumentsToCollections";
 import { convertIdPart } from "functions/dataswornIdEncoder";
 import { isRecord } from "functions/isRecord";
 
@@ -303,34 +307,7 @@ function fieldKey(
 
 /** The fresh control record a saved draft adds, in the homebrew conversion's shape. */
 function buildAddedControl(control: HomebrewAssetControl): AssetRecord {
-  if (control.type === "checkbox") {
-    return {
-      field_type: "checkbox",
-      label: control.label,
-      value: false,
-      is_impact: false,
-      disables_asset: false,
-    };
-  }
-  if (control.type === "select") {
-    return {
-      field_type: "select_enhancement",
-      label: control.label,
-      // A select's value is a choice key or null in Datasworn, never
-      // the empty string the homebrew converter writes.
-      value: null,
-      choices: mergedChoices(undefined, control.options),
-    };
-  }
-  return {
-    field_type: "condition_meter",
-    label: control.label,
-    value: control.max ?? 5,
-    max: control.max ?? 5,
-    min: control.min ?? 0,
-    rollable: true,
-    controls: {},
-  };
+  return cloneRulesetJson(buildAssetControlField(control));
 }
 
 /** The stored control a saved draft edits: shown fields replaced, every other kept. */
@@ -357,15 +334,7 @@ function mergeControl(
 
 /** The fresh option record a saved draft adds, in the homebrew conversion's shape. */
 function buildAddedOption(option: HomebrewAssetOption): AssetRecord {
-  if (option.type === "text") {
-    return { label: option.label, field_type: "text", value: "" };
-  }
-  return {
-    label: option.label,
-    field_type: "select_enhancement",
-    value: null,
-    choices: mergedChoices(undefined, option.options),
-  };
+  return cloneRulesetJson(buildAssetOptionField(option));
 }
 
 /** The stored option a saved draft edits: shown fields replaced, every other kept. */

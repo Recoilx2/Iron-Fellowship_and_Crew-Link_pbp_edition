@@ -16,6 +16,8 @@ import {
   rulesetMoveToDraft,
 } from "../rulesetMoveAdapter";
 import type { MoveFormDraft } from "pages/Homebrew/HomebrewEditorPage/MovesSection/MoveDialog/MoveFormTypes";
+import { convertStoredMovesToCategories } from "functions/convertStoredMovesToCategories";
+import type { HomebrewMoveDocument } from "api-calls/homebrew/moves/moves/_homebrewMove.type";
 
 // Seam under test (#737): the ruleset move adapter turns a stored Datasworn
 // move into the storage-free move form's draft and back through a ruleset
@@ -181,6 +183,91 @@ describe("adding a move by hand", () => {
     });
     expect(built).toEqual({ refused: expect.stringContaining("category") });
   });
+});
+
+describe("a hand-made move matches the stored-move converter (#1298)", () => {
+  const storedBase = {
+    collectionId: "hb_collection",
+    categoryId: "combat",
+    label: "Strike",
+    text: "Roll +iron.",
+  };
+  const cases: { name: string; stored: HomebrewMoveDocument; draft: MoveFormDraft }[] = [
+    {
+      name: "no roll",
+      stored: { ...storedBase, type: MoveType.NoRoll },
+      draft: { label: "Strike", text: "Roll +iron.", type: MoveType.NoRoll },
+    },
+    {
+      name: "action roll",
+      stored: {
+        ...storedBase,
+        type: MoveType.ActionRoll,
+        stats: ["iron", "edge"],
+        conditionMeters: ["health"],
+        assetControls: ["integrity"],
+      },
+      draft: {
+        label: "Strike",
+        text: "Roll +iron.",
+        type: MoveType.ActionRoll,
+        stats: ["iron", "edge"],
+        conditionMeters: ["health"],
+        assetControls: ["integrity"],
+      },
+    },
+    {
+      name: "progress roll",
+      stored: { ...storedBase, type: MoveType.ProgressRoll, category: "Combat" },
+      draft: {
+        label: "Strike",
+        text: "Roll +iron.",
+        type: MoveType.ProgressRoll,
+        progressRollCategory: "Combat",
+      },
+    },
+    {
+      name: "special track",
+      stored: {
+        ...storedBase,
+        type: MoveType.SpecialTrack,
+        specialTracks: ["bonds_legacy", "quests_legacy"],
+      },
+      draft: {
+        label: "Strike",
+        text: "Roll +iron.",
+        type: MoveType.SpecialTrack,
+        specialTracks: ["bonds_legacy", "quests_legacy"],
+      },
+    },
+  ];
+
+  for (const { name, stored, draft } of cases) {
+    it(`builds the same record for a ${name} move`, () => {
+      const converted = convertStoredMovesToCategories(
+        "hb",
+        { combat: { collectionId: "hb_collection", label: "Combat" } },
+        { strike: stored },
+      );
+      const content = {
+        moves: {
+          combat: {
+            _id: "move_category:hb/combat",
+            type: "move_category",
+            name: "Combat",
+            contents: {},
+            collections: {},
+          },
+        },
+      } as unknown as RulesetContent;
+      const built = rulesetMoveAddChange(content, {
+        ...draft,
+        moveCategoryId: "move_category:hb/combat",
+      });
+      if ("refused" in built) throw new Error(built.refused);
+      expect(built.change.object).toEqual(converted.combat.contents!["strike"]);
+    });
+  }
 });
 
 describe("choices from the ruleset", () => {

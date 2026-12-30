@@ -16,6 +16,11 @@ import {
   rulesetAssetToDraft,
 } from "../rulesetAssetAdapter";
 import type { AssetFormDraft } from "pages/Homebrew/HomebrewEditorPage/AssetsSection/Assets/AssetFormTypes";
+import { convertHomebrewAssetDocumentsToCollections } from "functions/convertHomebrewAssetDocumentsToCollections";
+import type {
+  HomebrewAssetControl,
+  HomebrewAssetOption,
+} from "api-calls/homebrew/assets/assets/_homebrewAssets.type";
 
 // Seam under test (#739): the ruleset asset adapter turns a stored
 // Datasworn asset into the storage-free asset form's draft and back
@@ -281,6 +286,62 @@ describe("adding an asset by hand", () => {
     delete draft.assetCollectionId;
     const built = rulesetAssetAddChange(data, draft);
     expect(built).toEqual({ refused: expect.stringContaining("collection") });
+  });
+});
+
+describe("a hand-made asset matches the stored-asset converter (#1298)", () => {
+  it("builds the same option and control records", () => {
+    const controls: HomebrewAssetControl[] = [
+      { type: "checkbox", label: "Equipped" },
+      { type: "select", label: "Grip", options: ["Held", "Stowed"] },
+      { type: "conditionMeter", label: "Integrity", min: 0, max: 5 },
+    ];
+    const options: HomebrewAssetOption[] = [
+      { type: "text", label: "Name" },
+      { type: "select", label: "Material", options: ["Iron", "Wood"] },
+    ];
+    const converted = convertHomebrewAssetDocumentsToCollections(
+      "hb",
+      {
+        combat: {
+          collectionId: "hb_collection",
+          label: "Combat Assets",
+        },
+      },
+      {
+        hawk: {
+          collectionId: "hb_collection",
+          categoryKey: "combat",
+          label: "Hawk",
+          abilities: [],
+          controls: [...controls],
+          options: [...options],
+        },
+      },
+    );
+    const convertedAsset = converted.combat.contents!["hawk"];
+    const content = {
+      assets: {
+        combat: {
+          _id: "asset_collection:hb/combat",
+          type: "asset_collection",
+          name: "Combat Assets",
+          contents: {},
+          collections: {},
+        },
+      },
+    } as unknown as RulesetContent;
+    const built = rulesetAssetAddChange(content, {
+      label: "Hawk",
+      abilities: [],
+      controls: [...controls],
+      options: [...options],
+      assetCollectionId: "asset_collection:hb/combat",
+    });
+    if ("refused" in built) throw new Error(built.refused);
+    const object = built.change.object ?? {};
+    expect(object.options).toEqual(convertedAsset.options);
+    expect(object.controls).toEqual(convertedAsset.controls);
   });
 });
 
