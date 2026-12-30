@@ -10,41 +10,115 @@ import {
   TextField,
   Typography,
 } from "@mui/material";
+import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { useMemo, useState } from "react";
 import type { PlaysetContentFilter } from "api-calls/playsets/_getRef";
 import {
   builtInPresetCatalogue,
   parseFilter,
+  presetsFor,
 } from "functions/contentFilter";
+import { includedExpansions } from "data/rulesets";
+import { useRulesetCatalogue } from "hooks/useRulesetCatalogue";
 
 export interface PlaysetContentFiltersProps {
   contentFilter: PlaysetContentFilter;
+  /** The adventure's suggested ruleset (#742), from its row. */
+  suggestedRulesetId?: string | null;
   onSave: (contentFilter: PlaysetContentFilter) => void;
 }
 
+/** What the Advanced rule lines do, in words (#747): each example a
+ * rule line and the effect it has, spelled out for a reader who has
+ * never seen the syntax. */
+const RULE_EXAMPLES: Array<{ rule: string; effect: string }> = [
+  {
+    rule: "!asset:** [starforged.supernatural=true]",
+    effect: "hides every supernatural asset",
+  },
+  {
+    rule: "!oracle_rollable:** [_core.technological=true]",
+    effect: "hides every technological oracle table",
+  },
+  {
+    rule: "!asset:starforged/**",
+    effect: "hides every Starforged asset",
+  },
+];
+
 /**
- * The playset page's Content filters section (#375): the creator
- * alone sees it (the content area only renders this for them) and
- * picks at most one built-in preset -- every built-in preset,
- * grouped by the ruleset it belongs to -- and/or writes their own
- * rule lines. Malformed lines are flagged with their line numbers as
- * they are typed, before saving; saved malformed lines are reported
- * and ignored when the filter applies (decision #396). Saving stores
- * the filter on the playset row; starting a campaign copies it onto
- * the campaign (#488).
+ * The playset page's Content filters section (#375, reworked #747):
+ * the creator alone sees it (the content area only renders this for
+ * them). It opens with what filters do in plain words, then the
+ * presets that fit the adventure's suggested ruleset (#742) — only
+ * that ruleset's presets (and its expansions') when one is set,
+ * every preset grouped by ruleset when none is, and a plain sentence
+ * when the suggested ruleset has none. The raw rule lines sit in a
+ * collapsed Advanced section with examples in words; a saved bad
+ * line opens it so its number and reason show. Saving stores the
+ * filter on the playset row; starting a campaign copies it onto the
+ * campaign (#488). Save stays outlined, so Start campaign remains
+ * the page's one filled button (#734).
  */
 export function PlaysetContentFilters(props: PlaysetContentFiltersProps) {
   const { onSave } = props;
   const contentFilter = props.contentFilter ?? {};
+  const suggestedRulesetId = props.suggestedRulesetId ?? null;
   const [presetId, setPresetId] = useState(contentFilter.presetId ?? "");
   const [rulesText, setRulesText] = useState(
-    (contentFilter.lines ?? []).join("\n"),
+    (contentFilter.lines ?? []).join("\n")
+  );
+  // A saved bad line opens Advanced, so its number and reason show
+  // instead of hiding behind the collapse.
+  const [advancedOpen, setAdvancedOpen] = useState(
+    () => parseFilter((contentFilter.lines ?? []).join("\n")).errors.length > 0
   );
 
   const { groups: presetGroups, names } = useMemo(
     builtInPresetCatalogue,
-    [],
+    []
   );
+  // The suggested ruleset's display name for the no-presets sentence:
+  // the catalogue's name when it lists the ruleset (a user ruleset's
+  // id alone would say nothing), else a built-in's name, else the id.
+  const { entries } = useRulesetCatalogue({ hasRowOnly: true });
+  const suggestedName = suggestedRulesetId
+    ? (entries?.find((entry) => entry.id === suggestedRulesetId)?.name ??
+      names.get(suggestedRulesetId) ??
+      suggestedRulesetId)
+    : null;
+
+  const shownGroups = useMemo(() => {
+    if (!suggestedRulesetId) {
+      return presetGroups;
+    }
+    const fitting = new Set<string>();
+    for (const preset of presetsFor(suggestedRulesetId)) {
+      fitting.add(preset.id);
+    }
+    const expansions =
+      includedExpansions[suggestedRulesetId] ??
+      includedExpansions[suggestedRulesetId.replace(/-/g, "_")] ??
+      {};
+    for (const expansion of Object.values(expansions)) {
+      for (const preset of presetsFor(expansion.id)) {
+        fitting.add(preset.id);
+      }
+    }
+    return presetGroups
+      .map(
+        ([rulesetId, presets]) =>
+          [
+            rulesetId,
+            presets.filter((preset) => fitting.has(preset.id)),
+          ] as const
+      )
+      .filter(([, presets]) => presets.length > 0);
+  }, [presetGroups, suggestedRulesetId]);
+
+  const suggestedHasNoPresets =
+    suggestedRulesetId !== null && shownGroups.length === 0;
 
   const errors = parseFilter(rulesText).errors;
 
@@ -64,15 +138,21 @@ export function PlaysetContentFilters(props: PlaysetContentFiltersProps) {
   };
 
   return (
-    <Box>
+    <Box sx={{ minWidth: 0 }}>
       <Typography variant={"h6"} component={"h2"}>
         Content filters
       </Typography>
       <Stack spacing={2} sx={{ mt: 1 }}>
         <Typography variant={"body2"} color={"text.secondary"}>
-          Pick a preset, write your own rule lines, or both. One rule
-          per line, like !asset:** [starforged.supernatural=true].
+          {
+            "Content filters hide moves, oracle tables and assets from campaigns started from this adventure, such as supernatural assets in a grounded game. They only change what can be picked: nobody loses anything they already have."
+          }
         </Typography>
+        {suggestedHasNoPresets && (
+          <Typography variant={"body2"}>
+            {`${suggestedName} has no presets. You can write your own rules under Advanced.`}
+          </Typography>
+        )}
         <FormControl>
           <FormLabel id={"playset-content-filter-preset-label"}>
             Preset
@@ -86,9 +166,10 @@ export function PlaysetContentFilters(props: PlaysetContentFiltersProps) {
               value={""}
               control={<Radio />}
               label={"No preset"}
+              sx={{ minHeight: 44, m: 0 }}
             />
-            {presetGroups.map(([rulesetId, presets]) => (
-              <Box key={rulesetId}>
+            {shownGroups.map(([rulesetId, presets]) => (
+              <Box key={rulesetId} sx={{ minWidth: 0 }}>
                 <Typography variant={"subtitle2"}>
                   {names.get(rulesetId) ?? rulesetId}
                 </Typography>
@@ -98,32 +179,70 @@ export function PlaysetContentFilters(props: PlaysetContentFiltersProps) {
                     value={preset.id}
                     control={<Radio />}
                     label={preset.name}
+                    sx={{ minHeight: 44, m: 0 }}
                   />
                 ))}
               </Box>
             ))}
           </RadioGroup>
         </FormControl>
-        <TextField
-          label={"Content filter rules"}
-          value={rulesText}
-          onChange={(event) => setRulesText(event.target.value)}
-          error={errors.length > 0}
-          size={"small"}
-          fullWidth
-          multiline
-          minRows={3}
-        />
-        {errors.map((error) => (
-          <Typography
-            key={`${error.line}-${error.text}`}
-            variant={"body2"}
-            color={"error"}
-            role={"alert"}
+        <Box sx={{ minWidth: 0 }}>
+          <Button
+            variant={"text"}
+            aria-expanded={advancedOpen}
+            aria-controls={"playset-content-filter-advanced"}
+            endIcon={
+              advancedOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />
+            }
+            onClick={() => setAdvancedOpen((open) => !open)}
+            sx={{ textTransform: "none" }}
           >
-            {`Line ${error.line}: ${error.reason}`}
-          </Typography>
-        ))}
+            {"Advanced"}
+          </Button>
+          {advancedOpen && (
+            <Stack
+              spacing={2}
+              id={"playset-content-filter-advanced"}
+              sx={{ mt: 1, minWidth: 0 }}
+            >
+              <Stack spacing={1}>
+                {RULE_EXAMPLES.map((example) => (
+                  <Typography
+                    key={example.rule}
+                    variant={"body2"}
+                    color={"text.secondary"}
+                    sx={{ overflowWrap: "anywhere" }}
+                  >
+                    <code>{example.rule}</code>
+                    {" " + example.effect + "."}
+                  </Typography>
+                ))}
+              </Stack>
+              <TextField
+                label={"Content filter rules"}
+                value={rulesText}
+                onChange={(event) => setRulesText(event.target.value)}
+                error={errors.length > 0}
+                size={"small"}
+                fullWidth
+                multiline
+                minRows={3}
+                sx={{ minWidth: 0 }}
+              />
+              {errors.map((error) => (
+                <Typography
+                  key={`${error.line}-${error.text}`}
+                  variant={"body2"}
+                  color={"error"}
+                  role={"alert"}
+                  sx={{ overflowWrap: "anywhere" }}
+                >
+                  {`Line ${error.line}: ${error.reason}`}
+                </Typography>
+              ))}
+            </Stack>
+          )}
+        </Box>
         <Box>
           <Button
             variant={"outlined"}

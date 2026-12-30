@@ -535,6 +535,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
                 />
                 <PlaysetContentFilters
                   contentFilter={playset.content_filter}
+                  suggestedRulesetId={playset.suggested_ruleset_id}
                   onSave={(contentFilter) => onUpdate({ contentFilter })}
                 />
               </Stack>
