@@ -300,6 +300,56 @@ describe("shared ConversationThread", () => {
     );
   });
 
+  it("a saved reply's own notice, null included, beats the thread notice (#977)", async () => {
+    const threadNotice = "THREADNOTICE the chosen model cannot look things up.";
+    const ownNotice = "OWNNOTICE this reply's model could not look things up.";
+    const view = render(async () => ({ text: "Hi.", aborted: false }), {
+      assistantReplyNotice: threadNotice,
+      extraMessages: [
+        {
+          id: "m-a-own",
+          role: "assistant",
+          content: "Own-notice reply.",
+          stoppedPartway: false,
+          assistantReplyNotice: ownNotice,
+        },
+        {
+          id: "m-a-null",
+          role: "assistant",
+          content: "Null-notice reply.",
+          stoppedPartway: false,
+          assistantReplyNotice: null,
+        },
+        {
+          id: "m-a-absent",
+          role: "assistant",
+          content: "Fallback-notice reply.",
+          stoppedPartway: false,
+        },
+      ],
+    });
+
+    const saved = view.textContent ?? "";
+    // The reply carrying its own words shows them, ahead of its text,
+    // and the thread's notice is not shown for it.
+    expect(saved.indexOf(ownNotice)).toBeGreaterThanOrEqual(0);
+    expect(saved.indexOf(ownNotice)).toBeLessThan(
+      saved.indexOf("Own-notice reply.")
+    );
+    // The null-carrying reply shows neither notice: the thread's
+    // notice first appears at the reply with none of its own.
+    expect(saved.indexOf(threadNotice)).toBeGreaterThan(
+      saved.indexOf("Null-notice reply.")
+    );
+    expect(saved.indexOf(threadNotice)).toBeLessThan(
+      saved.indexOf("Fallback-notice reply.")
+    );
+    // Exactly one thread notice (the fallback reply's) and one own
+    // notice are shown in the whole thread.
+    expect(saved.split(threadNotice)).toHaveLength(2);
+    expect(saved.split(ownNotice)).toHaveLength(2);
+  });
+
   it("shows no notice when the thread is given none", async () => {
     const view = render(async () => ({ text: "Hi.", aborted: false }), {
       extraMessages: [
