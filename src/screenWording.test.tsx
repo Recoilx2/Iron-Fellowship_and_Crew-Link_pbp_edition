@@ -162,6 +162,19 @@ function scanWording(
       }
       // Still recurse below: nested JSX in any initializer (for example
       // icon={<span>Guide</span>}) is on screen regardless of the prop.
+    } else if (ts.isJsxSpreadAttribute(node)) {
+      if (ts.isObjectLiteralExpression(node.expression)) {
+        for (const property of node.expression.properties) {
+          if (ts.isPropertyAssignment(property)) {
+            const name = property.name
+              .getText(sourceFile)
+              .replace(/^["']|["']$/g, "");
+            if (isFlaggedPropName(name)) {
+              walkScreenExpr(property.initializer);
+            }
+          }
+        }
+      }
     } else if (ts.isJsxExpression(node)) {
       const parent = node.parent;
       if (
@@ -199,6 +212,12 @@ describe("screen wording self-cases", () => {
     { name: "flags Guide in a prop ending in Message", code: `const h = <X noConversationMessage={"Guide"} />;`, flagged: true, line: 1 },
     { name: "flags Guide in a template string in title", code: "const i = <X title={`Guide ${x}`} />;", flagged: true, line: 1 },
     { name: "flags Guide in a template receiver of a method call in a flagged prop", code: "const j = <X label={`Guide`.toLowerCase()} />;", flagged: true, line: 1 },
+    { name: "flags Guide in a placeholder prop", code: `const j2 = <X placeholder="Guide name" />;`, flagged: true, line: 1 },
+    { name: "flags playset in helperText", code: `const j3 = <X helperText={"Playset help"} />;`, flagged: true, line: 1 },
+    { name: "flags Guides in headTitle", code: `const j4 = <X headTitle={"Guides"} />;`, flagged: true, line: 1 },
+    { name: "flags uppercase PLAYSETS in JSX text", code: `const j5 = <div>PLAYSETS</div>;`, flagged: true, line: 1 },
+    { name: "flags Guide in a label-like prop carried by a spread object", code: `const j6 = <X {...{ label: "Guide" }} />;`, flagged: true, line: 1 },
+    { name: "passes a longer word containing guide", code: `const j7 = <div>guideline</div>;`, flagged: false, line: 0 },
     {
       name: "reports the line of a banned word in multiline JSX text",
       code: ["const k = (", "  <div>", "    Guide notes", "  </div>", ");"].join("\n"),
@@ -228,12 +247,18 @@ describe("screen wording self-cases", () => {
       expect(found[0].line).toBe(line);
     }
   });
+
+  it("names the exact banned match", () => {
+    const found = scanWording("const z = <div>Guides</div>;");
+    expect(found).toHaveLength(1);
+    expect(found[0].match).toBe("Guides");
+    expect(found[0].line).toBe(1);
+  });
 });
 
 describe("screen wording gate", () => {
   // vitest shims __dirname in both its node and jsdom environments.
   const srcRoot = __dirname;
-  const thisFile = join(srcRoot, "screenWording.test.tsx");
 
   function wordingSourceFiles(dir: string): string[] {
     return readdirSync(dir).flatMap((entry) => {
@@ -262,10 +287,11 @@ describe("screen wording gate", () => {
   it("keeps Guide and playset wording off every screen", () => {
     const offenders: WordingOffender[] = [];
     const usedExceptions = new Set<number>();
-    for (const file of wordingSourceFiles(srcRoot)) {
-      if (file === thisFile) {
-        continue;
-      }
+    const files = wordingSourceFiles(srcRoot);
+    // A filter regression must not silently disarm the gate by
+    // scanning zero files.
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
       const relFile = relative(srcRoot, file).split(sep).join("/");
       for (const offender of scanWording(readFileSync(file, "utf8"), file)) {
         const exceptionIndex = EXCEPTIONS.findIndex(
