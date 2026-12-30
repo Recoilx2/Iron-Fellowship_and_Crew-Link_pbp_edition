@@ -11,7 +11,8 @@ import type { E2EPerson } from "./fixtures";
  */
 export async function copyRulesetKeepingName(
   page: Page,
-  rulesetName: string
+  rulesetName: string,
+  onScreen?: () => Promise<void>
 ): Promise<void> {
   await page
     .getByRole("button", { name: `Copy ${rulesetName}`, exact: true })
@@ -20,6 +21,7 @@ export async function copyRulesetKeepingName(
   await expect(
     dialog.getByRole("textbox", { name: "New ruleset name" })
   ).toHaveValue(`Copy of ${rulesetName}`);
+  await onScreen?.();
   await dialog.getByRole("button", { name: "Copy", exact: true }).click();
   await expect(page).toHaveURL(/\/rulesets\/[0-9a-f-]{36}$/);
   // The page's own back link, not the rail's Rulesets item (#750).
@@ -40,9 +42,10 @@ export async function copyRulesetKeepingName(
 export async function copyRulesetKeepingNameAndGetId(
   page: Page,
   person: E2EPerson,
-  rulesetName: string
+  rulesetName: string,
+  onScreen?: () => Promise<void>
 ): Promise<string> {
-  await copyRulesetKeepingName(page, rulesetName);
+  await copyRulesetKeepingName(page, rulesetName, onScreen);
   const { data: copies, error } = await person.client
     .from("rulesets")
     .select("id")

@@ -234,7 +234,12 @@ test.describe("gm journey", () => {
     // is the adventure's suggested ruleset -- which only holds if
     // the rules step started on it (#763) -- and the join link is
     // actually copied.
-    await driveNewCampaignSteps(page, world, opts);
+    await driveNewCampaignSteps(page, world, opts, onScreen, async () => {
+      // The rules step starts on the adventure's suggested ruleset.
+      await expect(
+        page.getByRole("radio", { name: new RegExp(world.rulesetName) }),
+      ).toBeChecked();
+    });
     await expectNoGuideOrPlayset(page);
     const joinField = page.getByLabel("Join link");
     const joinLink = await joinField.inputValue();

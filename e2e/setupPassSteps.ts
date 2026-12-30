@@ -113,7 +113,7 @@ export const LORE_NAME = "The drowned bell";
 /** The adventure random table's name, shared with the GM journey (#755). */
 export const RANDOM_TABLE_NAME = "Harbour rumours";
 const MOVE_TEXT = "When you read the tides, roll +wits.";
-const TABLE_NAME = "Harbour Rumours";
+const RULESET_ORACLE_TABLE_NAME = "Harbour Rumours";
 const ROW_TEXTS = [
   "A ship is overdue",
   "The lighthouse is dark",
@@ -159,12 +159,15 @@ async function checkLayout(
 async function createPlaysetThroughUi(
   page: Page,
   playsetName: string,
+  onScreen?: () => Promise<void>,
 ): Promise<string> {
   await page
     .getByRole("button", { name: "New adventure", exact: true })
     .first()
     .click();
   const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await onScreen?.();
   await dialog.getByLabel("Adventure name").fill(playsetName);
   await dialog.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
@@ -373,10 +376,12 @@ async function addMoveThroughForm(
     await expect(
       page.getByRole("heading", { name: "Starforged", exact: true }),
     ).toBeVisible();
+    await onScreen?.();
     const copyId = await copyRulesetKeepingNameAndGetId(
       page,
       world.gm,
       "Starforged",
+      onScreen,
     );
     world.rulesetIds.push(copyId);
     world.rulesetId = copyId;
@@ -441,7 +446,7 @@ export async function driveRulesetOracleTable(
   // The textbox role: the collection picker's label also ends in "Name".
   await dialog
     .getByRole("textbox", { name: "Name", exact: true })
-    .fill(TABLE_NAME);
+    .fill(RULESET_ORACLE_TABLE_NAME);
   await dialog.getByLabel("Dice").fill("1d100");
 
   for (let i = 0; i < ROW_TEXTS.length; i++) {
@@ -465,9 +470,9 @@ export async function driveRulesetOracleTable(
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toBeHidden();
   const filter = page.getByRole("textbox", { name: "Filter Oracles" });
-  await filter.fill(TABLE_NAME);
+  await filter.fill(RULESET_ORACLE_TABLE_NAME);
   await expect(
-    page.getByRole("button", { name: TABLE_NAME, exact: true }),
+    page.getByRole("button", { name: RULESET_ORACLE_TABLE_NAME, exact: true }),
   ).toBeVisible();
 }
 
@@ -551,7 +556,12 @@ export async function driveAdventuresPageToFirstNpc(
   await checkLayout(page, newAdventure, opts);
 
   world.playsetNames.push(world.adventureName);
-  world.adventureId = await createPlaysetThroughUi(page, world.adventureName);
+  await onScreen?.();
+  world.adventureId = await createPlaysetThroughUi(
+    page,
+    world.adventureName,
+    onScreen,
+  );
 
   await expect(page.getByText(PANEL_TEXT, { exact: true })).toBeVisible();
   await onScreen?.();
@@ -862,6 +872,8 @@ export async function driveNewCampaignSteps(
   page: Page,
   world: SetupPassWorld,
   opts: SetupPassOptions,
+  onScreen?: () => Promise<void>,
+  onRulesStep?: () => Promise<void>,
 ): Promise<void> {
   await signInAs(
     page,
@@ -883,6 +895,7 @@ export async function driveNewCampaignSteps(
     }),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/campaigns\/new\?adventure=[^&]+/);
+  await onScreen?.();
 
   const nextRules = page.getByRole("button", { name: "Next: Rules" });
   await expect(nextRules).toBeVisible();
@@ -891,6 +904,8 @@ export async function driveNewCampaignSteps(
   await nextRules.click();
 
   await expect(page.getByText("Step 2 of 4")).toBeVisible();
+  await onScreen?.();
+  await onRulesStep?.();
   const nextAdventure = page.getByRole("button", {
     name: "Next: Adventure",
   });
@@ -899,6 +914,7 @@ export async function driveNewCampaignSteps(
   await nextAdventure.click();
 
   await expect(page.getByText("Step 3 of 4")).toBeVisible();
+  await onScreen?.();
   const adventureRadio = page.getByRole("radio", {
     name: new RegExp(world.adventureName),
   });
@@ -912,6 +928,7 @@ export async function driveNewCampaignSteps(
   await nextInvite.click();
 
   await expect(page.getByText("Step 4 of 4")).toBeVisible();
+  await onScreen?.();
   const createCampaign = page.getByRole("button", {
     name: "Create campaign",
   });
