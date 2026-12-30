@@ -1,5 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
@@ -710,5 +712,16 @@ describe("NewCampaignPage", () => {
       imageCopies: [portraitCopy],
     });
     expect(buttonWithText("Open the campaign")).toBeDefined();
+  });
+
+  it("keeps the old create-campaign dialog deleted (#746)", () => {
+    const dialogFile = join(
+      // vitest shims __dirname in both its node and jsdom environments.
+      __dirname,
+      "..",
+      "..",
+      "CampaignSelectPage/components/CreateCampaignDialog.tsx"
+    );
+    expect(existsSync(dialogFile)).toBe(false);
   });
 });

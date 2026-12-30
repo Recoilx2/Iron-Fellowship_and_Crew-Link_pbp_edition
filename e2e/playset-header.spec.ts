@@ -214,7 +214,7 @@ test.describe("the adventure page header", () => {
     await page.setViewportSize(PHONE);
     await signInAs(page, config, creator, `/adventures/${headerAdventureId}`);
 
-    const startCampaign = page.getByRole("button", {
+    const startCampaign = page.getByRole("link", {
       name: "Start campaign",
     });
     await expect(startCampaign).toBeVisible();
