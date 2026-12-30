@@ -1,16 +1,12 @@
 import { Datasworn } from "@datasworn-community/core";
-import { License } from "types/Datasworn";
-import { HomebrewAssetDocument } from "api-calls/homebrew/assets/assets/_homebrewAssets.type";
+import {
+  HomebrewAssetControl,
+  HomebrewAssetDocument,
+  HomebrewAssetOption,
+} from "api-calls/homebrew/assets/assets/_homebrewAssets.type";
 import { HomebrewAssetCollectionDocument } from "api-calls/homebrew/assets/collections/_homebrewAssetCollection.type";
 import { convertIdPart } from "./dataswornIdEncoder";
-
-const DEFAULT_SOURCE: Datasworn.SourceInfo = {
-  title: "Homebrew Content",
-  authors: [],
-  date: "2000-01-01",
-  url: "",
-  license: License.None,
-};
+import { DEFAULT_SOURCE } from "./defaultSource";
 
 export function convertHomebrewAssetDocumentsToCollections(
   homebrewId: string,
@@ -67,6 +63,76 @@ export function convertHomebrewAssetDocumentsToCollections(
   return collections;
 }
 
+/** The choice records a select's options become (#1298). */
+export function buildAssetSelectChoices(
+  choices: string[] | undefined,
+): Record<string, Datasworn.SelectEnhancementFieldChoice> {
+  const records: Record<string, Datasworn.SelectEnhancementFieldChoice> = {};
+  (choices ?? []).forEach((choice) => {
+    records[choice] = {
+      label: choice,
+      choice_type: "choice",
+    };
+  });
+  return records;
+}
+
+/**
+ * The Datasworn option field a stored option becomes (#1298). A
+ * select's value is null when no choice is selected -- the Datasworn
+ * default, and what the ruleset hand editor's tests require -- never
+ * the empty-string value this converter once wrote.
+ */
+export function buildAssetOptionField(
+  option: HomebrewAssetOption,
+): Datasworn.AssetOptionField {
+  if (option.type === "text") {
+    return {
+      label: option.label,
+      field_type: "text",
+      value: "",
+    };
+  }
+  return {
+    label: option.label,
+    field_type: "select_enhancement",
+    value: null,
+    choices: buildAssetSelectChoices(option.options),
+  };
+}
+
+/** The Datasworn control field a stored control becomes (#1298). */
+export function buildAssetControlField(
+  control: HomebrewAssetControl,
+): Datasworn.AssetControlField {
+  if (control.type === "checkbox") {
+    return {
+      field_type: "checkbox",
+      label: control.label,
+      value: false,
+      is_impact: false,
+      disables_asset: false,
+    };
+  }
+  if (control.type === "select") {
+    return {
+      label: control.label,
+      field_type: "select_enhancement",
+      value: null,
+      choices: buildAssetSelectChoices(control.options),
+    };
+  }
+  return {
+    label: control.label,
+    field_type: "condition_meter",
+    value: control.max,
+    max: control.max,
+    min: control.min,
+    rollable: true,
+    controls: {},
+  };
+}
+
 function convertAssetDocument(
   homebrewId: string,
   assetId: string,
@@ -84,72 +150,14 @@ function convertAssetDocument(
 
   const dataswornOptions: Record<string, Datasworn.AssetOptionField> = {};
   asset.options?.forEach((option) => {
-    const optionId = convertIdPart(option.label);
-    if (option.type === "text") {
-      dataswornOptions[optionId] = {
-        label: option.label,
-        field_type: "text",
-        value: "",
-      };
-    } else {
-      const choices: Record<string, Datasworn.SelectEnhancementFieldChoice> =
-        {};
-
-      (option.options ?? []).forEach((optionChoice) => {
-        choices[optionChoice] = {
-          label: optionChoice,
-          choice_type: "choice",
-        };
-      });
-
-      dataswornOptions[optionId] = {
-        label: option.label,
-        field_type: "select_enhancement",
-        value: "",
-        choices,
-      };
-    }
+    dataswornOptions[convertIdPart(option.label)] =
+      buildAssetOptionField(option);
   });
 
   const dataswornControls: Record<string, Datasworn.AssetControlField> = {};
   asset.controls?.forEach((control) => {
-    const controlId = convertIdPart(control.label);
-    if (control.type === "checkbox") {
-      dataswornControls[controlId] = {
-        field_type: "checkbox",
-        label: control.label,
-        value: false,
-        is_impact: false,
-        disables_asset: false,
-      };
-    } else if (control.type === "select") {
-      const choices: Record<string, Datasworn.SelectEnhancementFieldChoice> =
-        {};
-
-      (control.options ?? []).forEach((optionChoice) => {
-        choices[optionChoice] = {
-          label: optionChoice,
-          choice_type: "choice",
-        };
-      });
-
-      dataswornControls[controlId] = {
-        label: control.label,
-        field_type: "select_enhancement",
-        value: "",
-        choices,
-      };
-    } else if (control.type === "conditionMeter") {
-      dataswornControls[controlId] = {
-        label: control.label,
-        field_type: "condition_meter",
-        value: control.max,
-        max: control.max,
-        min: control.min,
-        rollable: true,
-        controls: {},
-      };
-    }
+    dataswornControls[convertIdPart(control.label)] =
+      buildAssetControlField(control);
   });
 
   return {

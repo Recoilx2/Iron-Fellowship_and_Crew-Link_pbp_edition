@@ -6,8 +6,8 @@ import {
 } from "api-calls/rulesets/rulesetChangeModule";
 import { dataswornPackageProblem } from "data/mountedRulesets";
 import { convertIdPart } from "functions/dataswornIdEncoder";
+import { DEFAULT_SOURCE } from "functions/defaultSource";
 import { isRecord } from "functions/isRecord";
-import { License } from "types/Datasworn";
 import {
   applyChange,
   type RulesetChange,
@@ -25,14 +25,6 @@ import {
  */
 
 export type RulesetAdapterRecord = Record<string, unknown>;
-
-export const DEFAULT_RULESET_ITEM_SOURCE: Datasworn.SourceInfo = {
-  title: "Homebrew Content",
-  authors: [],
-  date: "2000-01-01",
-  url: "",
-  license: License.None,
-};
 
 export function cloneRulesetJson<T extends object>(
   value: T,
@@ -111,7 +103,7 @@ export function rulesetCollectionSource(
 ): Datasworn.SourceInfo {
   return isRecord(collection._source)
     ? (cloneRulesetJson(collection._source) as unknown as Datasworn.SourceInfo)
-    : DEFAULT_RULESET_ITEM_SOURCE;
+    : DEFAULT_SOURCE;
 }
 
 export type AllocatedRulesetItemId =

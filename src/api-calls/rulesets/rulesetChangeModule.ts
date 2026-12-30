@@ -7,6 +7,7 @@ import type { AppliedRulesetChange } from "api-calls/rulesets/listRulesetChanges
 import { undoRulesetChange } from "api-calls/rulesets/undoRulesetChange";
 import { withReference } from "components/shared/Conversation/conversationFailure";
 import { dataswornPackageProblem } from "data/mountedRulesets";
+import { isUsed } from "functions/usageInWords";
 import { asRecord } from "pages/Rulesets/RulesetBuilderPage/asRecord";
 import { toBuilderFailure } from "pages/Rulesets/RulesetBuilderPage/builderFailure";
 import {
@@ -199,17 +200,6 @@ function retiredListChange(
   };
 }
 
-/** True when any campaign or character, named or counted, holds the asset. */
-function isHeld(holders: UsageLists): boolean {
-  return (
-    holders.campaigns.named.length +
-      holders.campaigns.others +
-      holders.characters.named.length +
-      holders.characters.others >
-    0
-  );
-}
-
 /**
  * A remove of an asset (#740): an asset a character or campaign holds is
  * retired instead of deleted -- its id joins the retired assets setting
@@ -255,7 +245,7 @@ async function removeOrRetireAsset(
 
   const retired = retiredIds(snapshot.settings);
   const isRetired = retired.includes(change.targetId);
-  if (isHeld(holders)) {
+  if (isUsed(holders)) {
     if (isRetired) {
       return { refused: "That asset is already retired." };
     }
