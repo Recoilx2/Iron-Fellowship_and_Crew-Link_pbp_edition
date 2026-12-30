@@ -111,46 +111,62 @@ test.describe("gm journey", () => {
       // matched nothing under the same policy, where the plain
       // insert passes and the service role bypasses both.
       const admin = adminClient(config);
-      await admin
-        .from("characters")
-        .delete()
-        .eq("owner_id", world.gm.userId)
-        .then(() => undefined, () => undefined);
+      // Each delete's PostgREST error is collected, not swallowed:
+      // run 52775834463 proved the ruleset delete itself fails
+      // (leftovers remained) while every static FK audit says the
+      // RESTRICT blockers were already swept, so the error text
+      // must name the real blocker (diagnosis follow-up).
+      const sweepErrors: string[] = [];
+      const sweepDelete = async (
+        label: string,
+        query: PromiseLike<{
+          error: {
+            message: string;
+            code?: string;
+            details?: string | null;
+          } | null;
+        }>,
+      ): Promise<void> => {
+        const { error } = await query;
+        if (error) {
+          sweepErrors.push(
+            `${label}: ${error.message} [${error.code ?? ""} ${error.details ?? ""}]`,
+          );
+        }
+      };
+      await sweepDelete(
+        "characters",
+        admin.from("characters").delete().eq("owner_id", world.gm.userId),
+      );
       for (const campaignId of world.campaignIds) {
         const { data } = await admin
           .from("campaigns")
           .select("world_id")
           .eq("id", campaignId)
           .maybeSingle();
-        await admin
-          .from("campaigns")
-          .delete()
-          .eq("id", campaignId)
-          .then(() => undefined, () => undefined);
+        await sweepDelete(
+          "campaigns",
+          admin.from("campaigns").delete().eq("id", campaignId),
+        );
         const sweepWorldId = data?.world_id as string | undefined;
         if (sweepWorldId) {
-          await admin
-            .from("worlds")
-            .delete()
-            .eq("id", sweepWorldId)
-            .then(() => undefined, () => undefined);
+          await sweepDelete(
+            "worlds",
+            admin.from("worlds").delete().eq("id", sweepWorldId),
+          );
         }
       }
-      await admin
-        .from("playsets")
-        .delete()
-        .eq("creator", world.gm.userId)
-        .then(() => undefined, () => undefined);
-      await admin
-        .from("rulesets")
-        .delete()
-        .eq("creator", world.gm.userId)
-        .then(() => undefined, () => undefined);
-      // Verify the sweep landed: every step above swallows its
-      // PostgREST error, and a silent miss is exactly how the
-      // earlier attempts failed undiagnosed (diagnosis, run
-      // 52768604878). Fail here, at the journey, instead of
-      // orphaning a ruleset into the rulesets spec.
+      await sweepDelete(
+        "playsets",
+        admin.from("playsets").delete().eq("creator", world.gm.userId),
+      );
+      await sweepDelete(
+        "rulesets",
+        admin.from("rulesets").delete().eq("creator", world.gm.userId),
+      );
+      // Verify the sweep landed. Fail here, at the journey, with
+      // the sweep errors named, instead of orphaning a ruleset
+      // into the rulesets spec.
       const { data: leftovers, error: leftoverError } = await admin
         .from("rulesets")
         .select("id,name")
@@ -163,7 +179,8 @@ test.describe("gm journey", () => {
           .map((row) => row.name)
           .join(", ");
         throw new Error(
-          `e2e: journey cleanup left rulesets behind: ${names}`,
+          `e2e: journey cleanup left rulesets behind: ${names}; ` +
+            `sweep errors: ${sweepErrors.join("; ") || "none"}`,
         );
       }
       await cleanupWorld(world);
