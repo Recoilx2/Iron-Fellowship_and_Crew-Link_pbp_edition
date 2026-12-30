@@ -9,15 +9,17 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { startCampaignFromPlaysetThroughSteps } from "./playsetStartSteps";
 
 /**
  * Starting a campaign from a playset copies its content filter onto
- * the campaign (ticket #488, spec #250): the playset's creator sets
- * the preset excluding supernatural assets (#375), a GM who did not
- * create the playset starts a Starforged campaign from it (#391),
- * and the new campaign's asset picker lacks the supernatural
- * Devotant asset while still offering Demolitionist — the copied
- * campaign filter at work (#374). The Devotant asset is
+ * the campaign (ticket #488, spec #250): the playset suggests
+ * Starforged (#742), its creator picks the preset excluding
+ * supernatural assets from the fitting presets offered (#747), a GM
+ * who did not create the playset starts a Starforged campaign from
+ * it (#391), and the new campaign's asset picker lacks the
+ * supernatural Devotant asset while still offering Demolitionist —
+ * the copied campaign filter at work (#374). The Devotant asset is
  * supernatural-tagged in Starforged; the (merely technological)
  * Demolitionist asset stays offered, as the positive control that
  * the picker still works.
@@ -71,16 +73,34 @@ test.describe("starting from a filtered playset", () => {
   }) => {
     // The creator makes the playset and sets the preset excluding
     // supernatural assets (#375), exactly as on the playset page.
-    await signInAs(page, config, creator, "/playsets");
-    await page.getByLabel("Playset name").fill(playsetName);
-    await page.getByRole("button", { name: "Create playset" }).click();
-    await page.getByRole("link", { name: playsetName }).click();
-    await expect(page).toHaveURL(/\/playsets\/[^/]+$/);
+    await signInAs(page, config, creator, "/adventures");
+    await page
+      .getByRole("button", { name: "New adventure", exact: true })
+      .first()
+      .click();
+    const newDialog = page.getByRole("dialog");
+    await newDialog.getByLabel("Adventure name").fill(playsetName);
+    await newDialog
+      .getByRole("button", { name: "Create", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
     playsetId = page.url().split("/").pop() ?? "";
     expect(playsetId.length).toBeGreaterThan(0);
 
     await expect(
       page.getByRole("heading", { name: "Content filters" }),
+    ).toBeVisible();
+
+    // The adventure suggests Starforged (#742); the fitting presets
+    // are the ones offered under the plain-words explanation (#747).
+    const { error: suggestError } = await creator.client
+      .from("playsets")
+      .update({ suggested_ruleset_id: "starforged" })
+      .eq("id", playsetId);
+    expect(suggestError).toBeNull();
+    await page.reload();
+    await expect(
+      page.getByText(/nobody loses anything they already have/),
     ).toBeVisible();
     await page.getByRole("radio", { name: "No supernatural" }).click();
     await page
@@ -107,27 +127,11 @@ test.describe("starting from a filtered playset", () => {
     await expect(
       page.getByRole("heading", { name: playsetName, exact: true }),
     ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Start campaign" })
-      .click();
-    const startDialog = page.getByRole("dialog");
-    await expect(startDialog).toBeVisible();
-    await startDialog
-      .getByLabel("Campaign Name", { exact: true })
-      .fill(campaignName);
-    await startDialog.getByLabel("Ruleset").click();
-    await page
-      .getByRole("option", { name: "Starforged", exact: true })
-      .click();
-    await startDialog
-      .getByRole("button", { name: "Create", exact: true })
-      .click();
-    await expect(page).toHaveURL(/\/campaigns\/[^/]+/);
-    await expect(
-      page.getByRole("heading", { name: campaignName, exact: true }),
-    ).toBeVisible();
-    campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
-    expect(campaignId).not.toBe("");
+    campaignId = await startCampaignFromPlaysetThroughSteps(page, {
+      campaignName,
+      playsetName,
+      ruleset: "Starforged",
+    });
 
     // The playset's preset was copied onto the new campaign's
     // content filter (#488).

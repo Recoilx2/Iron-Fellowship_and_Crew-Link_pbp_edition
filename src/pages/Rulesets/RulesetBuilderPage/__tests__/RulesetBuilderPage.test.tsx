@@ -14,9 +14,19 @@ const listBuilderDocuments = vi.hoisted(() => vi.fn());
 const listBuilderConversations = vi.hoisted(() => vi.fn());
 const fetchBuilderModels = vi.hoisted(() => vi.fn());
 const fetchBuilderSettings = vi.hoisted(() => vi.fn());
+const getRulesetUsage = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ rulesetId: "copy-1" }),
+  Link: (props: {
+    to?: string;
+    className?: string;
+    children?: React.ReactNode;
+  }) => (
+    <a href={props.to ?? ""} className={props.className}>
+      {props.children}
+    </a>
+  ),
 }));
 vi.mock("api-calls/rulesets/getRulesetRow", () => ({
   getRulesetRow,
@@ -27,6 +37,17 @@ vi.mock("api-calls/rulesets/getRulesetRow", () => ({
 vi.mock("api-calls/rulesets/listRulesetChanges", () => ({
   listRulesetChanges,
 }));
+// The summary's usage notice reads where the ruleset is used on
+// open; this suite proves the page's creator gate, so the read is
+// an empty boundary stub (the notice's own suite covers it).
+vi.mock("api-calls/rulesets/getRulesetUsage", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("api-calls/rulesets/getRulesetUsage")>();
+  return {
+    ...actual,
+    getRulesetUsage,
+  };
+});
 // The documents area lists storage on open; this suite proves the page's
 // creator gate, so the listing is an empty boundary stub.
 vi.mock("api-calls/rulesets/builderDocuments", async (importOriginal) => {
@@ -64,12 +85,21 @@ vi.mock("api-calls/builder/builderSettings", () => ({
 }));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
-  PageHeader: (props: { label?: string }) => <h1>{props.label}</h1>,
+  PageHeader: (props: {
+    label?: React.ReactNode;
+    subLabel?: React.ReactNode;
+  }) => (
+    <div>
+      {props.label}
+      {props.subLabel}
+    </div>
+  ),
 }));
 vi.mock("components/shared/Layout/PageContent", () => ({
-  PageContent: (props: { children?: React.ReactNode }) => (
-    <div>{props.children}</div>
-  ),
+  PageContent: (props: {
+    children?: React.ReactNode;
+    setup?: boolean;
+  }) => <div data-setup={String(!!props.setup)}>{props.children}</div>,
 }));
 
 type TestState = {
@@ -120,6 +150,11 @@ describe("RulesetBuilderPage", () => {
     listBuilderConversations.mockResolvedValue([]);
     fetchBuilderModels.mockResolvedValue({ endpointHost: null, models: [] });
     fetchBuilderSettings.mockResolvedValue(null);
+    getRulesetUsage.mockResolvedValue({
+      campaigns: { named: [], others: 0 },
+      characters: { named: [], others: 0 },
+      asset: null,
+    });
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -142,10 +177,18 @@ describe("RulesetBuilderPage", () => {
     const view = await renderPage();
 
     expect(getRulesetRow).toHaveBeenCalledWith({ rulesetId: "copy-1" });
+    expect(view.textContent).toContain("Builder");
+    expect(view.textContent).toContain("Ruleset: Copy of Starforged");
+    expect(view.textContent).not.toContain("Ruleset builder");
+    const backLink = view.querySelector('a[href="/rulesets/copy-1"]');
+    expect(backLink?.textContent).toContain("Back to the ruleset");
+    expect(view.querySelector('[data-setup="true"]')).not.toBeNull();
     expect(view.textContent).toContain("Copy of Starforged");
     expect(view.textContent).toContain("Conversation");
     expect(view.textContent).toContain("Documents");
     expect(view.textContent).toContain("Ruleset view");
+    expect(view.textContent).toContain("Moves (0)");
+    expect(getRulesetUsage).toHaveBeenCalledWith({ rulesetId: "copy-1" });
     expect(view.textContent).not.toContain(
       "Only this ruleset's creator can open its builder."
     );

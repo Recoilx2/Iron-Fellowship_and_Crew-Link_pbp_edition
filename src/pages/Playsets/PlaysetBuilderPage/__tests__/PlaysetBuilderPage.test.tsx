@@ -13,9 +13,23 @@ const listPlaysetBuilderDocuments = vi.hoisted(() => vi.fn());
 const listBuilderConversations = vi.hoisted(() => vi.fn());
 const fetchBuilderModels = vi.hoisted(() => vi.fn());
 const fetchBuilderSettings = vi.hoisted(() => vi.fn());
+const listPlaysetNPCs = vi.hoisted(() => vi.fn());
+const listPlaysetLocations = vi.hoisted(() => vi.fn());
+const listPlaysetLore = vi.hoisted(() => vi.fn());
+const listPlaysetRandomTables = vi.hoisted(() => vi.fn());
+const listPlaysetPlotSteps = vi.hoisted(() => vi.fn());
 
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ playsetId: "playset-1" }),
+  Link: (props: {
+    to?: string;
+    className?: string;
+    children?: React.ReactNode;
+  }) => (
+    <a href={props.to ?? ""} className={props.className}>
+      {props.children}
+    </a>
+  ),
 }));
 vi.mock("api-calls/playsets/getPlaysetRow", () => ({
   getPlaysetRow,
@@ -52,19 +66,42 @@ vi.mock("api-calls/builder/builderSettings", () => ({
   fetchBuilderSettings,
   saveBuilderSettings: vi.fn(),
 }));
+// The contents panel reads what the adventure holds on open; this
+// suite proves the page's header, areas and creator gate, so the
+// reads are empty boundary stubs (the panel's own suite covers
+// its behaviour).
+vi.mock("api-calls/playsets/listPlaysetNPCs", () => ({
+  listPlaysetNPCs,
+}));
+vi.mock("api-calls/playsets/listPlaysetLocations", () => ({
+  listPlaysetLocations,
+}));
+vi.mock("api-calls/playsets/listPlaysetLore", () => ({
+  listPlaysetLore,
+}));
+vi.mock("api-calls/playsets/playsetRandomTables", () => ({
+  listPlaysetRandomTables,
+}));
+vi.mock("api-calls/playsets/playsetPlotSteps", () => ({
+  listPlaysetPlotSteps,
+}));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
-  PageHeader: (props: { label?: string; subLabel?: string }) => (
-    <h1>
+  PageHeader: (props: {
+    label?: React.ReactNode;
+    subLabel?: React.ReactNode;
+  }) => (
+    <div>
       {props.label}
-      {props.subLabel ? `:${props.subLabel}` : ""}
-    </h1>
+      {props.subLabel}
+    </div>
   ),
 }));
 vi.mock("components/shared/Layout/PageContent", () => ({
-  PageContent: (props: { children?: React.ReactNode }) => (
-    <div>{props.children}</div>
-  ),
+  PageContent: (props: {
+    children?: React.ReactNode;
+    setup?: boolean;
+  }) => <div data-setup={String(!!props.setup)}>{props.children}</div>,
 }));
 
 type TestState = {
@@ -118,6 +155,11 @@ describe("PlaysetBuilderPage", () => {
     listBuilderConversations.mockResolvedValue([]);
     fetchBuilderModels.mockResolvedValue({ endpointHost: null, models: [] });
     fetchBuilderSettings.mockResolvedValue(null);
+    listPlaysetNPCs.mockResolvedValue([]);
+    listPlaysetLocations.mockResolvedValue([]);
+    listPlaysetLore.mockResolvedValue([]);
+    listPlaysetRandomTables.mockResolvedValue([]);
+    listPlaysetPlotSteps.mockResolvedValue([]);
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -143,17 +185,25 @@ describe("PlaysetBuilderPage", () => {
     expect(listBuilderConversations).toHaveBeenCalledWith({
       playsetId: "playset-1",
     });
-    expect(view.textContent).toContain("Builder for a playset");
-    expect(view.textContent).toContain("Sunken Vale");
+    expect(view.textContent).toContain("Builder");
+    expect(view.textContent).toContain("Adventure: Sunken Vale");
+    expect(view.textContent).not.toContain("Builder for a playset");
+    const backLink = view.querySelector(
+      'a[href="/adventures/playset-1"]'
+    );
+    expect(backLink?.textContent).toContain("Back to the adventure");
+    expect(view.querySelector('[data-setup="true"]')).not.toBeNull();
     expect(view.textContent).toContain("Conversation");
     expect(listPlaysetBuilderDocuments).toHaveBeenCalledWith(
       "me",
       "playset-1"
     );
     expect(view.textContent).toContain("Documents");
+    expect(view.textContent).toContain("Adventure contents");
+    expect(view.textContent).toContain("People (0)");
     expect(view.textContent).not.toContain("Ruleset view");
     expect(view.textContent).not.toContain(
-      "Only this playset's creator can open its builder."
+      "Only this adventure's creator can open its builder."
     );
   });
 
@@ -164,7 +214,7 @@ describe("PlaysetBuilderPage", () => {
     const view = await renderPage();
 
     expect(view.textContent).toContain(
-      "Only this playset's creator can open its builder."
+      "Only this adventure's creator can open its builder."
     );
     expect(view.textContent).not.toContain("Conversation");
   });
@@ -174,10 +224,10 @@ describe("PlaysetBuilderPage", () => {
 
     const view = await renderPage();
 
-    expect(view.textContent).toContain("Error loading this playset.");
+    expect(view.textContent).toContain("Error loading this adventure.");
     expect(view.textContent).not.toContain("Conversation");
     expect(view.textContent).not.toContain(
-      "Only this playset's creator can open its builder."
+      "Only this adventure's creator can open its builder."
     );
   });
 
@@ -187,7 +237,7 @@ describe("PlaysetBuilderPage", () => {
     const view = await renderPage();
 
     expect(view.textContent).toContain(
-      "Only this playset's creator can open its builder."
+      "Only this adventure's creator can open its builder."
     );
   });
 });

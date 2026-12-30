@@ -14,19 +14,19 @@ export interface MoveTypeCardProps {
 
 const configs: Record<MoveType, { Icon: typeof ActionIcon; label: string }> = {
   [MoveType.NoRoll]: {
-    label: "No Roll",
+    label: "No roll",
     Icon: NoRollIcon,
   },
   [MoveType.ActionRoll]: {
-    label: "Action Roll",
+    label: "Action roll",
     Icon: ActionIcon,
   },
   [MoveType.ProgressRoll]: {
-    label: "Progress Roll",
+    label: "Progress roll",
     Icon: ProgressRollIcon,
   },
   [MoveType.SpecialTrack]: {
-    label: "Legacy Track Roll",
+    label: "Legacy track roll",
     Icon: SpecialTrackIcon,
   },
 };

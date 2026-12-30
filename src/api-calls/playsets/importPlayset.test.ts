@@ -328,7 +328,7 @@ describe("importPlaysetZip", () => {
     doc.schemaVersion = 99;
     await expect(
       importPlaysetZip({ zip: await zipBytes(doc) })
-    ).rejects.toThrow("Unsupported playset schema version: 99");
+    ).rejects.toThrow("Unsupported adventure schema version: 99");
     expect(mocks.createPlayset).not.toHaveBeenCalled();
   });
 
@@ -569,7 +569,7 @@ describe("importPlaysetZip", () => {
 
     await expect(
       importPlaysetZip({ zip: await zipBytes(exportDocument()) })
-    ).rejects.toThrow("Failed to import this playset.");
+    ).rejects.toThrow("Failed to import this adventure.");
     expect(mocks.deletePlayset).toHaveBeenCalledWith({
       playsetId: "new-playset",
     });

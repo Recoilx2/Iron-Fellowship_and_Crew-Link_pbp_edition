@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
+import {
+  campaignCount,
+  getRulesetUsage,
+} from "api-calls/rulesets/getRulesetUsage";
 import { snapshotFromRow } from "api-calls/rulesets/rulesetChangeModule";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
@@ -12,7 +16,12 @@ import {
   BuilderConversationArea,
   type AppliedRulesetSnapshot,
 } from "./BuilderConversationArea";
-import { BuilderPageFrame } from "./BuilderPageFrame";
+import { constructRulesetPath } from "../routes";
+import {
+  BuilderPageFrame,
+  type BuilderPanelId,
+  type BuilderPanels,
+} from "./BuilderPageFrame";
 import { BuilderDocumentsArea } from "./BuilderDocumentsArea";
 import { BuilderRulesetViewArea } from "./BuilderRulesetViewArea";
 
@@ -58,9 +67,25 @@ export function RulesetBuilderPage() {
   const [selectedDocumentIds, setSelectedDocumentIds] = useState<string[]>(
     []
   );
+  // Where the ruleset is used (#752), for the summary's usage notice:
+  // asked only once the page stands ready for its creator (the only
+  // person the database function answers). A failed read shows no
+  // notice; the page reads on without it, as the ruleset page does.
+  const [usage, setUsage] = useState<{
+    campaignCount: number;
+    campaignNames: string[];
+    otherCampaigns: number;
+  } | null>(null);
+
+  // The phone tab showing (#776): the frame's tab row drives it
+  // on a phone; the conversation area reads it to show its
+  // earlier-conversations list. A new ruleset starts on it.
+  const [activePanel, setActivePanel] =
+    useState<BuilderPanelId>("conversation");
 
   useEffect(() => {
     setSelectedDocumentIds([]);
+    setActivePanel("conversation");
   }, [rulesetId]);
 
   const handleSelectedDocumentIdsChange = useCallback((ids: string[]) => {
@@ -106,6 +131,30 @@ export function RulesetBuilderPage() {
       cancelled = true;
     };
   }, [rulesetId, uid]);
+
+  const readyRulesetId =
+    pageState.status === "ready" ? pageState.rulesetId : undefined;
+  useEffect(() => {
+    setUsage(null);
+    if (!readyRulesetId) {
+      return;
+    }
+    let cancelled = false;
+    getRulesetUsage({ rulesetId: readyRulesetId })
+      .then((result) => {
+        if (!cancelled) {
+          setUsage({
+            campaignCount: campaignCount(result),
+            campaignNames: result.campaigns.named.map((c) => c.name),
+            otherCampaigns: result.campaigns.others,
+          });
+        }
+      })
+      .catch((e) => logError("RulesetBuilderPage", e));
+    return () => {
+      cancelled = true;
+    };
+  }, [readyRulesetId]);
 
   // A refused apply may mean the ruleset changed under this page:
   // re-read its row and move the ready snapshot to what stands now,
@@ -161,50 +210,66 @@ export function RulesetBuilderPage() {
     []
   );
 
-  const readyAreas =
-    pageState.status === "ready" ? (
-      <>
-        <BuilderConversationArea
-          uid={uid}
-          target={{ rulesetId: pageState.rulesetId }}
-          rulesetContent={pageState.rulesetContent}
-          rulesetSettings={pageState.rulesetSettings}
-          rulesetUpdatedAt={pageState.rulesetUpdatedAt}
-          onRulesetApplied={handleRulesetApplied}
-          refreshRulesetSnapshot={refreshRulesetSnapshot}
-          documentIds={selectedDocumentIds}
-        />
-        <BuilderDocumentsArea
-          uid={uid}
-          rulesetId={pageState.rulesetId}
-          selectedDocumentIds={selectedDocumentIds}
-          onSelectedDocumentIdsChange={handleSelectedDocumentIdsChange}
-        />
-        <BuilderRulesetViewArea
-          rulesetName={pageState.rulesetName}
-          rulesetId={pageState.rulesetId}
-          content={pageState.rulesetContent}
-          settings={pageState.rulesetSettings}
-          updatedAt={pageState.rulesetUpdatedAt}
-          currentUserId={uid}
-          onRulesetApplied={handleRulesetApplied}
-          refreshRulesetSnapshot={refreshRulesetSnapshot}
-        />
-      </>
-    ) : undefined;
+  const readyPanels: BuilderPanels | undefined =
+    pageState.status === "ready"
+      ? {
+          conversation: (
+            <BuilderConversationArea
+              uid={uid}
+              target={{ rulesetId: pageState.rulesetId }}
+              rulesetContent={pageState.rulesetContent}
+              rulesetSettings={pageState.rulesetSettings}
+              rulesetUpdatedAt={pageState.rulesetUpdatedAt}
+              onRulesetApplied={handleRulesetApplied}
+              refreshRulesetSnapshot={refreshRulesetSnapshot}
+              documentIds={selectedDocumentIds}
+              phonePanel={activePanel}
+              onOpenConversationPanel={() => setActivePanel("conversation")}
+            />
+          ),
+          documents: (
+            <BuilderDocumentsArea
+              uid={uid}
+              rulesetId={pageState.rulesetId}
+              selectedDocumentIds={selectedDocumentIds}
+              onSelectedDocumentIdsChange={handleSelectedDocumentIdsChange}
+            />
+          ),
+          contents: (
+            <BuilderRulesetViewArea
+              rulesetName={pageState.rulesetName}
+              rulesetId={pageState.rulesetId}
+              content={pageState.rulesetContent}
+              settings={pageState.rulesetSettings}
+              updatedAt={pageState.rulesetUpdatedAt}
+              currentUserId={uid}
+              onRulesetApplied={handleRulesetApplied}
+              refreshRulesetSnapshot={refreshRulesetSnapshot}
+              campaignCount={usage?.campaignCount}
+              campaignNames={usage?.campaignNames}
+              otherCampaigns={usage?.otherCampaigns}
+            />
+          ),
+        }
+      : undefined;
 
   return (
     <BuilderPageFrame
-      headTitle={"Ruleset builder"}
-      headerLabel={"Ruleset builder"}
-      targetName={
-        pageState.status === "ready" ? pageState.rulesetName : undefined
+      headTitle={"Builder"}
+      headerLabel={"Builder"}
+      targetLine={
+        pageState.status === "ready"
+          ? `Ruleset: ${pageState.rulesetName}`
+          : undefined
       }
+      backPath={rulesetId ? constructRulesetPath(rulesetId) : undefined}
+      backLabel={"Back to the ruleset"}
       status={pageState.status}
       refusedText={"Only this ruleset's creator can open its builder."}
       failedText={"Error loading this ruleset."}
-    >
-      {readyAreas}
-    </BuilderPageFrame>
+      panels={readyPanels}
+      activePanel={activePanel}
+      onActivePanelChange={setActivePanel}
+    />
   );
 }

@@ -138,7 +138,7 @@ test.describe("playset NPCs", () => {
       page.getByRole("heading", { name: "NPCs", exact: true })
     ).toBeVisible();
     await expect(page.getByText(npcName)).toBeVisible();
-    await expect(page.getByText("Not shared with players")).toBeVisible();
+    await expect(page.getByText("Hidden from players")).toBeVisible();
     await expect(page.getByText(voiceText)).toBeVisible();
     await expect(page.getByText(goalText)).toBeVisible();
     await expect(page.getByText(descriptorText)).toBeVisible();

@@ -10,10 +10,11 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { createCampaignThroughSteps } from "./newCampaignSteps";
 
 /**
  * Two campaigns on one stack play different games (spec #247, ticket #284):
- * the create-campaign dialog's ruleset picker defaults to Ironsworn
+ * the New campaign steps' rules step defaults to Ironsworn
  * (classic) and can pick Starforged, and each campaign page builds its
  * rules from its own ruleset — its sidebar moves and its characters' stats
  * follow the campaign, including opening one campaign after the other with
@@ -61,34 +62,19 @@ test.describe("campaign rulesets", () => {
     }
   });
 
-  async function createCampaignViaDialog(
+  async function createCampaignViaSteps(
     page: Page,
     name: string,
     pickStarforged: boolean
   ): Promise<string> {
-    await page.getByRole("button", { name: "Create a Campaign" }).first().click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Campaign Name", { exact: true }).fill(name);
     // Co-op makes the founder a GM, so the moves sidebar is shown.
-    await dialog.getByRole("button", { name: "Co-op" }).click();
-
-    const ruleset = dialog.getByLabel("Ruleset");
-    if (pickStarforged) {
-      await ruleset.click();
-      await page
-        .getByRole("option", { name: "Starforged", exact: true })
-        .click();
-    } else {
-      // The picker starts on classic (#305).
-      await expect(ruleset).toContainText("Ironsworn");
-    }
-
-    await dialog.getByRole("button", { name: "Create", exact: true }).click();
-    await expect(page).toHaveURL(/\/campaigns\/[^/]+$/);
-    await expect(page.getByRole("heading", { name })).toBeVisible();
-    // The campaign page adds ?tab=chat to the URL; the id is its last segment.
-    return new URL(page.url()).pathname.split("/").pop() ?? "";
+    // Step 2 starts on classic (#305), so only the Starforged
+    // campaign picks a ruleset.
+    return createCampaignThroughSteps(page, {
+      name,
+      type: "Co-op",
+      ruleset: pickStarforged ? "Starforged" : undefined,
+    });
   }
 
   async function addCampaignCharacter(
@@ -209,7 +195,7 @@ test.describe("campaign rulesets", () => {
   }) => {
     await signInAs(page, config, gm, "/campaigns");
 
-    const starforgedId = await createCampaignViaDialog(
+    const starforgedId = await createCampaignViaSteps(
       page,
       starforgedName,
       true
@@ -230,7 +216,7 @@ test.describe("campaign rulesets", () => {
     );
 
     await page.goto("/campaigns");
-    const classicId = await createCampaignViaDialog(page, classicName, false);
+    const classicId = await createCampaignViaSteps(page, classicName, false);
     campaignIds.push(classicId);
     await addCampaignCharacter(classicId, "E2E Rowan", "classic");
     await expectCampaignRules(

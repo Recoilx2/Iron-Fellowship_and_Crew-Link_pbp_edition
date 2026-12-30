@@ -98,8 +98,8 @@ test.describe("expansions on the rulesets page", () => {
     await page.getByRole("button", { name: "Create Move" }).first().click();
     const moveDialog = page.getByRole("dialog");
     await expect(moveDialog).toBeVisible();
-    // The move form's label field is named "Category Label" today.
-    await moveDialog.getByLabel("Category Label").fill(moveName);
+    // The move form's name field.
+    await moveDialog.getByLabel("Name", { exact: true }).fill(moveName);
     await moveDialog.getByRole("button", { name: "Save" }).click();
     // The save resolves only when the move is stored, and the dialog then
     // closes; the preview sidebar also lists the move inside a collapsed
@@ -111,7 +111,10 @@ test.describe("expansions on the rulesets page", () => {
 
     // The editor's back link returns to Rulesets, where the expansion is
     // listed under Expansions, opening its editor.
-    await page.getByRole("link", { name: "Rulesets", exact: true }).click();
+    await page
+      .locator("#main-content")
+      .getByRole("link", { name: "Rulesets", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/rulesets$/);
     await expect(
       page.getByRole("link", { name: expansionName, exact: true })

@@ -217,7 +217,7 @@ test.describe("the builder for a playset", () => {
       `/playsets/${playsetId}/builder`
     );
     await expect(
-      page.getByText("Only this playset's creator can open its builder.")
+      page.getByText("Only this adventure's creator can open its builder.")
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Conversation", exact: true })

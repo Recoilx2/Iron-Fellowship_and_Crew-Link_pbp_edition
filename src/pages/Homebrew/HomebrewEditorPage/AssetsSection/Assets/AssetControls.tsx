@@ -49,6 +49,7 @@ export function AssetControls(props: AssetControlsProps) {
           <Button
             variant={"outlined"}
             color={"inherit"}
+            sx={{ minHeight: 44 }}
             onClick={() =>
               append({ type: "conditionMeter", label: "", min: 0, max: 5 })
             }
@@ -187,6 +188,7 @@ export function AssetControls(props: AssetControlsProps) {
               <Button
                 variant={"outlined"}
                 color={"inherit"}
+                sx={{ minHeight: 44 }}
                 onClick={() => remove(index)}
               >
                 Remove Control

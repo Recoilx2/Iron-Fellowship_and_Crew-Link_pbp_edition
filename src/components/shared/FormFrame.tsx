@@ -82,12 +82,17 @@ export function FormFrame(props: FormFrameProps) {
             ...(isMobile && { "& > button": { flex: 1 } }),
           })}
         >
-          <Button variant={"text"} onClick={onCancel}>
+          <Button
+            variant={"text"}
+            onClick={onCancel}
+            sx={{ minHeight: 44, minWidth: 44 }}
+          >
             Cancel
           </Button>
           <Button
             variant={"contained"}
             color={"primary"}
+            sx={{ minHeight: 44, minWidth: 44 }}
             disabled={busy}
             aria-busy={busy || undefined}
             startIcon={

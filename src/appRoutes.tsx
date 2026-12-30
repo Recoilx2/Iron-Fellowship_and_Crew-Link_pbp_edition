@@ -14,7 +14,12 @@ import { WORLD_ROUTES, worldPaths } from "pages/World/routes";
 import { HeadProvider } from "providers/HeadProvider";
 import { HOMEBREW_ROUTES, homebrewPaths } from "pages/Homebrew/routes";
 import { RULESET_ROUTES, rulesetPaths } from "pages/Rulesets/routes";
-import { PLAYSET_ROUTES, playsetPaths } from "pages/Playsets/routes";
+import {
+  LEGACY_PLAYSETS_PATH,
+  PLAYSET_ROUTES,
+  playsetPaths,
+} from "pages/Playsets/routes";
+import { LegacyPlaysetForward } from "pages/Playsets/LegacyPlaysetForward";
 
 /**
  * The app's route table, in its own module so a route test mounts the
@@ -61,6 +66,10 @@ export const appRoutes = (
           <Route
             index
             lazy={() => import("pages/Campaign/CampaignSelectPage")}
+          />
+          <Route
+            path={campaignPaths[CAMPAIGN_ROUTES.NEW]}
+            lazy={() => import("pages/Campaign/NewCampaignPage")}
           />
           <Route
             path={campaignPaths[CAMPAIGN_ROUTES.SHEET]}
@@ -124,6 +133,11 @@ export const appRoutes = (
             path={playsetPaths[PLAYSET_ROUTES.BUILDER]}
             lazy={() => import("pages/Playsets/PlaysetBuilderPage")}
           />
+        </Route>
+        {/* Old adventure addresses (#730) forward to /adventures. */}
+        <Route path={LEGACY_PLAYSETS_PATH}>
+          <Route index element={<LegacyPlaysetForward />} />
+          <Route path="*" element={<LegacyPlaysetForward />} />
         </Route>
         <Route path={basePaths[BASE_ROUTES.RULESETS]}>
           <Route

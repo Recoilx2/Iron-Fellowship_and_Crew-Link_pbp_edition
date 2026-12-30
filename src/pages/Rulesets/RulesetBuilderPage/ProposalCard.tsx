@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Alert, Box, Stack, Typography } from "@mui/material";
 import {
   ProposalCardActions,
@@ -18,6 +19,18 @@ import {
 import { asRecord } from "./asRecord";
 import { KIND_LABELS } from "./changeKindLabels";
 import { formatValue, textOf } from "./previewText";
+import {
+  getRulesetUsage,
+  type RulesetUsage,
+} from "api-calls/rulesets/getRulesetUsage";
+import {
+  assetHolderSentences,
+  isUsed,
+  namesInWords,
+  usageSentences,
+} from "functions/usageInWords";
+import { withReference } from "components/shared/Conversation/conversationFailure";
+import { toBuilderFailure } from "./builderFailure";
 
 /**
  * The preview card for one builder proposal (#329): given the proposed
@@ -52,6 +65,13 @@ export interface ProposalCardProps {
   content: RulesetContent;
   /** The ruleset's current settings, beside the content. */
   settings?: RulesetSettings | null;
+  /**
+   * The ruleset this proposal belongs to (#741). Given on a pending
+   * remove of an asset, move or oracle table, the card reads where
+   * the item is used through the usage function and shows it before
+   * Apply; without it the card shows no usage list.
+   */
+  rulesetId?: string;
   state: ProposalCardState;
   onApply?: () => void;
   onDismiss?: () => void;
@@ -72,6 +92,14 @@ function isKind(value: unknown): value is RulesetChangeKind {
 
 function isOperation(value: unknown): value is RulesetChangeOperation {
   return value === "add" || value === "edit" || value === "remove";
+}
+
+/** One card's usage read (#741), keyed by what it was read for. */
+interface UsageRead {
+  key: string;
+  status: "loading" | "ready" | "failed";
+  usage?: RulesetUsage;
+  failure?: string;
 }
 
 interface ParsedChange {
@@ -278,6 +306,7 @@ export function ProposalCard(props: ProposalCardProps) {
     before: recordedBefore,
     content,
     settings,
+    rulesetId,
     state,
     onApply,
     onDismiss,
@@ -288,6 +317,64 @@ export function ProposalCard(props: ProposalCardProps) {
     parsed.operation && parsed.kind
       ? `${parsed.operation} ${kindLabel}`
       : "Builder proposal";
+
+  // A pending remove of an asset, move or oracle table reads where
+  // the item is used before Apply (#741): an asset's holders through
+  // the usage function, a move's or table's campaigns and characters
+  // on the ruleset. The card keeps only this screen state; applying
+  // still goes through the ruleset change module, which checks the
+  // holders again -- so a failed read leaves Apply available.
+  const needsUsage =
+    state.status === "pending" &&
+    parsed.operation === "remove" &&
+    (parsed.kind === "asset" ||
+      parsed.kind === "move" ||
+      parsed.kind === "oracle-table") &&
+    rulesetId !== undefined &&
+    rulesetId !== "" &&
+    parsed.targetId !== undefined;
+  const usageKey = needsUsage
+    ? `${rulesetId} ${parsed.kind} ${parsed.targetId ?? ""}`
+    : null;
+  const [usageRead, setUsageRead] = useState<UsageRead | null>(null);
+  const activeUsage: UsageRead | null =
+    usageKey === null
+      ? null
+      : usageRead?.key === usageKey
+        ? usageRead
+        : { key: usageKey, status: "loading" };
+
+  useEffect(() => {
+    if (usageKey === null || !rulesetId) {
+      return;
+    }
+    let cancelled = false;
+    const read = getRulesetUsage(
+      parsed.kind === "asset" && parsed.targetId
+        ? { rulesetId, assetId: parsed.targetId }
+        : { rulesetId }
+    );
+    read.then(
+      (usage) => {
+        if (!cancelled) {
+          setUsageRead({ key: usageKey, status: "ready", usage });
+        }
+      },
+      (error: unknown) => {
+        if (!cancelled) {
+          const failure = toBuilderFailure(error);
+          setUsageRead({
+            key: usageKey,
+            status: "failed",
+            failure: withReference(failure.message, failure.ref),
+          });
+        }
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [usageKey, rulesetId, parsed.kind, parsed.targetId]);
 
   // A server-marked invalid proposal is never computed: its saved
   // change may not even be a change, and the problem is already named.
@@ -352,6 +439,51 @@ export function ProposalCard(props: ProposalCardProps) {
 
   const beforeObject = asRecord(before);
   const afterObject = asRecord(after);
+
+  // The usage paragraph (#741), one short paragraph above the action
+  // row: who holds a removed asset (and that applying retires it),
+  // or the campaigns and characters a removed move or table leaves.
+  // Empty when nothing is used, and on every card that is not a
+  // pending remove.
+  let usageText: string | null = null;
+  let usageFailed = false;
+  if (activeUsage?.status === "loading") {
+    usageText = "Checking where this is used…";
+  } else if (activeUsage?.status === "failed") {
+    usageText = activeUsage.failure ?? null;
+    usageFailed = true;
+  } else if (activeUsage?.status === "ready" && activeUsage.usage) {
+    const usage = activeUsage.usage;
+    const itemName = objectName(
+      parsed.kind,
+      beforeObject ?? afterObject,
+      parsed.targetId
+    );
+    if (parsed.kind === "asset") {
+      const holders = usage.asset;
+      if (holders && isUsed(holders)) {
+        const holderNames = [
+          ...holders.campaigns.named.map((row) => row.name),
+          ...holders.characters.named.map((row) => row.name),
+        ];
+        const holderOthers = holders.campaigns.others + holders.characters.others;
+        const holderWords = namesInWords(holderNames, holderOthers, "holder");
+        if (holderWords) {
+          const holderCount = holderNames.length + holderOthers;
+          usageText =
+            `${assetHolderSentences(holders, itemName).join(" ")} ` +
+            `${holderWords} ${holderCount === 1 ? "keeps" : "keep"} ` +
+            `${itemName}; no one else can pick it. ` +
+            `Applying this retires ${itemName}.`;
+        }
+      }
+    } else if (isUsed(usage)) {
+      usageText =
+        `${usageSentences(usage).join(" ")} ` +
+        `${itemName} leaves their games. Past rolls keep their text.`;
+    }
+  }
+
   const showCurrent = parsed.operation !== "add";
   const showProposed = parsed.operation !== "remove";
 
@@ -402,10 +534,20 @@ export function ProposalCard(props: ProposalCardProps) {
               afterObject,
             )}
         </Stack>
+        {usageText && (
+          <Typography
+            variant={"body2"}
+            color={usageFailed ? "error" : undefined}
+            sx={{ mt: 1 }}
+          >
+            {usageText}
+          </Typography>
+        )}
         <ProposalCardActions
           state={state}
           onApply={onApply}
           onDismiss={onDismiss}
+          applyBlocked={activeUsage?.status === "loading"}
         />
       </>
     </ProposalCardShell>

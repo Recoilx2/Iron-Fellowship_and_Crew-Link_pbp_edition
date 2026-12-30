@@ -9,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { startCampaignFromPlaysetThroughSteps } from "./playsetStartSteps";
 
 /**
  * Location GM details in a campaign started from a playset (#700): the
@@ -130,17 +131,10 @@ test.describe("location GM details from a playset", () => {
     await expect(
       page.getByRole("heading", { name: playsetName, exact: true })
     ).toBeVisible();
-    await page.getByRole("button", { name: "Start campaign" }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Campaign Name", { exact: true }).fill(campaignName);
-    await dialog.getByRole("button", { name: "Create", exact: true }).click();
-    await expect(page).toHaveURL(/\/campaigns\/[^/]+/, { timeout: 30000 });
-    await expect(
-      page.getByRole("heading", { name: campaignName, exact: true })
-    ).toBeVisible();
-    campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
-    expect(campaignId).not.toBe("");
+    campaignId = await startCampaignFromPlaysetThroughSteps(page, {
+      campaignName,
+      playsetName,
+    });
 
     const { data: campaign, error: campaignError } = await gm.client
       .from("campaigns")

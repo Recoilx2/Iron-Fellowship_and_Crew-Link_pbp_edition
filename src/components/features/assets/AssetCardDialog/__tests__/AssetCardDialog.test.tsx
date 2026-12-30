@@ -9,6 +9,7 @@ import { getTheme } from "providers/ThemeProvider/themes";
 import { ThemeType, Themes } from "providers/ThemeProvider/themes/theme.types";
 import { useStore } from "stores/store";
 import { parseAssetsIntoMaps } from "stores/rules/helpers/parseAssetsIntoMaps";
+import { AssetCard } from "components/features/assets/AssetCard/AssetCard";
 import { AssetCardDialog } from "../AssetCardDialog";
 
 (
@@ -112,6 +113,7 @@ describe("AssetCardDialog with a copied ruleset's campaign (#374)", () => {
     useStore.setState((store) => {
       store.rules.loadedRulesetId = "";
       store.rules.baseRuleset = undefined;
+      store.rules.rulesetSettings = {};
       store.rules.assetMaps = {
         assetCollectionMap: {},
         nonReplacedAssetCollectionMap: {},
@@ -122,10 +124,11 @@ describe("AssetCardDialog with a copied ruleset's campaign (#374)", () => {
     });
   });
 
-  function renderDialog(): void {
+  function renderDialog(retiredAssetIds: string[] = []): void {
     useStore.setState((store) => {
       store.rules.loadedRulesetId = copiedRulesetId;
       store.rules.baseRuleset = loadedPackage;
+      store.rules.rulesetSettings = { retiredAssets: retiredAssetIds };
       store.rules.assetMaps = parseAssetsIntoMaps(
         { [pathCollection._id]: pathCollection },
         {},
@@ -161,5 +164,32 @@ describe("AssetCardDialog with a copied ruleset's campaign (#374)", () => {
       document.querySelector('[aria-label="Select: Seer"]'),
     ).toBeNull();
     expect(document.body.textContent).not.toContain("Seer");
+  });
+
+  // Seam: the retired-assets picker skip (#772, #740's "filters choices
+  // only"). The dialog offers no retired asset, while a holder's own
+  // card — the sheet's AssetCard, resolved by id from the untouched
+  // asset map — still shows it.
+  it("offers no retired asset, and still shows a holder's own retired asset", () => {
+    renderDialog([plainAsset._id]);
+
+    expect(
+      document.querySelector('[aria-label="Select: Woodcutter"]'),
+    ).toBeNull();
+    expect(document.body.textContent).not.toContain("Woodcutter");
+
+    const cardContainer = document.createElement("div");
+    document.body.appendChild(cardContainer);
+    const cardRoot = createRoot(cardContainer);
+    act(() => {
+      cardRoot.render(
+        <ThemeProvider theme={theme}>
+          <AssetCard assetId={plainAsset._id} disabled />
+        </ThemeProvider>,
+      );
+    });
+    expect(cardContainer.textContent).toContain("Woodcutter");
+    act(() => cardRoot.unmount());
+    cardContainer.remove();
   });
 });

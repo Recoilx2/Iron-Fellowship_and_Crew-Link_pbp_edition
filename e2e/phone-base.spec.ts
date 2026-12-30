@@ -100,6 +100,58 @@ test.describe("the shared layout check", () => {
     );
   });
 
+  test("fails a standalone link-button under 44 px but not one in running text", async ({
+    page,
+  }) => {
+    // A Datasworn reference in asset text renders as a link-button
+    // (MUI Link as a button, #739): in running text it is a link, not
+    // a touch control; standing alone it must meet the size.
+    const inText = await mainAction(
+      page,
+      `${clean}<p>When you <button id="ref" class="MuiLink-root" style="display:inline;height:20px">Face Death</button>, roll.</p>`
+    );
+    await layoutCheck(page, inText);
+
+    // The inline-paragraph shape asset text actually uses (#739):
+    // the text sits beside the link inside an inline element, and
+    // the block ancestor holds only that element.
+    const inInlineText = await mainAction(
+      page,
+      `${clean}<div><span>When you <button id="ref" class="MuiLink-root" style="display:inline;height:20px">Face Death</button>, roll.</span></div>`
+    );
+    await layoutCheck(page, inInlineText);
+
+    const alone = await mainAction(
+      page,
+      `${clean}<div><button id="ref" class="MuiLink-root" style="height:20px">Face Death</button></div>`
+    );
+    await expect(layoutCheck(page, alone)).rejects.toThrow(
+      /control <button#ref> "Face Death" is/
+    );
+  });
+
+  test("ignores a disabled control under 44 px but fails the same enabled one", async ({
+    page,
+  }) => {
+    // A disabled control cannot be tapped, so it is not a touch
+    // target: the read-only asset track segments on the ruleset
+    // page's assets tab are 28px radios nobody can operate (#739).
+    const disabled = await mainAction(
+      page,
+      `${clean}<button id="off" disabled style="height:20px">Off</button>
+       <label><input id="off-radio" type="radio" disabled /> Off radio</label>`
+    );
+    await layoutCheck(page, disabled);
+
+    const enabled = await mainAction(
+      page,
+      `${clean}<button id="off" style="height:20px">Off</button>`
+    );
+    await expect(layoutCheck(page, enabled)).rejects.toThrow(
+      /control <button#off> "Off" is/
+    );
+  });
+
   test("fails a clipped heading, naming it", async ({ page }) => {
     const go = await mainAction(
       page,
@@ -142,6 +194,96 @@ test.describe("the shared layout check", () => {
     );
     await expect(layoutCheck(page, overlapped)).rejects.toThrow(
       /text <h2#under> "Under the button" overlaps <button#over>/
+    );
+  });
+
+  test("ignores a page control covered by an open dialog, but still fails overlap inside it", async ({
+    page,
+  }) => {
+    // The covered page's button shares the dialog title's coordinates
+    // (#737): behind the backdrop it is not seen over the title.
+    const covered = await mainAction(
+      page,
+      `${clean}
+       <button id="under-dialog" style="position:absolute;top:600px;left:0;min-height:44px;min-width:44px">Menu</button>
+       <div role="dialog" style="position:absolute;top:0;left:0;right:0;height:700px">
+         <h2 id="dialog-title" style="position:absolute;top:600px;left:0;margin:0">Add move</h2>
+       </div>`
+    );
+    await layoutCheck(page, covered);
+
+    const overlapped = await mainAction(
+      page,
+      `${clean}
+       <div role="dialog" style="position:absolute;top:0;left:0;right:0;height:700px">
+         <h2 id="dialog-title" style="position:absolute;top:600px;left:0;margin:0">Add move</h2>
+         <button id="over-title" style="position:absolute;top:600px;left:0;min-height:44px;min-width:44px">Over</button>
+       </div>`
+    );
+    await expect(layoutCheck(page, overlapped)).rejects.toThrow(
+      /text <h2#dialog-title> "Add move" overlaps <button#over-title>/
+    );
+  });
+
+  test("ignores a small control covered by an open dialog but fails one inside it", async ({
+    page,
+  }) => {
+    // The covered page's controls are behind the backdrop (#739, the
+    // phone asset form over the assets tab): their size is the page's
+    // own check when no dialog is open, not the form's.
+    const covered = await mainAction(
+      page,
+      `${clean}
+       <button id="under-dialog" style="height:20px">Menu</button>
+       <div role="dialog" style="position:absolute;top:0;left:0;right:0;height:700px">
+         <h2>Add asset</h2>
+       </div>`
+    );
+    await layoutCheck(page, covered);
+
+    const inside = await mainAction(
+      page,
+      `${clean}
+       <div role="dialog" style="position:absolute;top:0;left:0;right:0;height:700px">
+         <button id="tiny-in-dialog" style="height:20px">Tiny</button>
+       </div>`
+    );
+    await expect(layoutCheck(page, inside)).rejects.toThrow(
+      /control <button#tiny-in-dialog> "Tiny" is/
+    );
+  });
+
+  test("ignores a heading clipped by its scroll box where it meets the bar below", async ({
+    page,
+  }) => {
+    // The heading straddles the scroll box's bottom edge, so its raw
+    // rect reaches into the sibling bar below; painting is clipped
+    // at the box edge and nothing is seen over the bar (#739).
+    const go = await mainAction(
+      page,
+      `${clean}
+       <div style="position:relative;height:300px">
+         <div style="position:absolute;top:200px;height:100px;overflow-y:auto">
+           <div style="height:85px"></div>
+           <h2 id="straddle" style="margin:0">Abilities</h2>
+         </div>
+         <button id="bar" style="position:absolute;top:300px;left:0;min-height:44px;min-width:44px">Cancel</button>
+       </div>`
+    );
+    await layoutCheck(page, go);
+
+    // A heading visibly overlapping a control inside the same scroll
+    // box still fails: only the clipped-off part is discounted.
+    const overlapped = await mainAction(
+      page,
+      `${clean}
+       <div style="position:relative;height:200px;overflow-y:auto">
+         <h2 id="inside" style="position:absolute;top:0;left:0;margin:0">Abilities</h2>
+         <button id="over" style="position:absolute;top:4px;left:0;min-height:44px;min-width:44px">Cancel</button>
+       </div>`
+    );
+    await expect(layoutCheck(page, overlapped)).rejects.toThrow(
+      /text <h2#inside> "Abilities" overlaps <button#over>/
     );
   });
 

@@ -50,6 +50,12 @@ export function useConversationStream(args: {
    * so a surface keeps the attachments it may retry. */
   onSendSettled?: (outcome: { ok: boolean }) => void;
   /**
+   * When true, a failed send leaves the typed text in the box so Send
+   * again retries it (#732); off by default, a failed send clears the
+   * box as before. A successful send still clears it.
+   */
+  keepInputOnFailure?: boolean;
+  /**
    * Runs when a send is dispatched to the stream, with the image paths
    * it captured (#1231): from that moment the send, not the composer,
    * owns those attachments, so a surface hands them over here rather
@@ -70,6 +76,7 @@ export function useConversationStream(args: {
     onTokenEstimate,
     attachedImages,
     onSendSettled,
+    keepInputOnFailure = false,
     onSendStarted,
   } = args;
   const [input, setInput] = useState("");
@@ -114,7 +121,14 @@ export function useConversationStream(args: {
     abortRef.current = controller;
     setStreamingText("");
     setFailure(null);
-    setInput("");
+    // Clearing up front is today's behaviour; with the text kept on
+    // failure it stays until the send settles, so a failure leaves it
+    // there to retry and a success clears it (unless the creator typed
+    // something new while the reply streamed).
+    const typedInput = input;
+    if (!keepInputOnFailure) {
+      setInput("");
+    }
     // The send owns its captured images from here (#1231): hand them
     // over before the stream starts, not when it settles.
     onSendStarted?.({ imagePaths });
@@ -128,6 +142,9 @@ export function useConversationStream(args: {
         onChunk: (chunk) =>
           setStreamingText((previous) => (previous ?? "") + chunk),
       });
+      if (keepInputOnFailure) {
+        setInput((previous) => (previous === typedInput ? "" : previous));
+      }
       // The finished reply arrives through the caller's message
       // listener, which also carries any stopped marker.
       ok = true;

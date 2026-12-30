@@ -49,15 +49,18 @@ const ODDS_LABELS: Record<AskTheOracle, string> = {
 };
 
 /** "Combat, Vow and Journey". */
-function joinInWords(items: string[]): string {
+export function joinInWords(items: string[]): string {
   if (items.length <= 1) {
     return items.join("");
   }
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
-/** A Datasworn id's last part in words: ".../undertake_a_journey" reads "Undertake a journey". */
-function nameFromId(id: string): string {
+/**
+ * A Datasworn id's last part in words: ".../undertake_a_journey" reads
+ * "Undertake a journey"; ".../companion/hawk" reads "Hawk".
+ */
+export function nameFromId(id: string): string {
   const last = id.split("/").filter(Boolean).pop() ?? id;
   return sentenceCase(last);
 }
@@ -146,7 +149,7 @@ const DESCRIBERS: Record<RulesetSettingName, Describer> = {
   retiredAssets: (value) =>
     Array.isArray(value) && value.every((id) => typeof id === "string")
       ? value.length === 0
-        ? "none"
+        ? "None"
         : joinInWords(value.map(nameFromId))
       : undefined,
 };

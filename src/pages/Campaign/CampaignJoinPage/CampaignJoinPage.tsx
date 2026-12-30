@@ -123,7 +123,7 @@ export function CampaignJoinPage() {
         description={`Join your group and begin your adventure on ${appName}`}
       />
       <PageHeader label={"Join " + campaign.name} />
-      <PageContent isPaper>
+      <PageContent isPaper setup>
         <EmptyState
           title={`Join the fun`}
           message={

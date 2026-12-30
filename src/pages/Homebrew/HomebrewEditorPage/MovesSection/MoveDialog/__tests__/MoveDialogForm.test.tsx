@@ -13,6 +13,24 @@ import type { MoveFormChoices, MoveFormDraft } from "../MoveFormTypes";
 
 const theme = createTheme();
 
+// The form renders in the shared form frame's dialog (a portal on
+// document.body), whose phone check reads matchMedia: a desktop stub.
+Object.defineProperty(window, "matchMedia", {
+  writable: true,
+  configurable: true,
+  value: (query: string) => ({
+    matches: /min-width:\s*([\d.]+)px/.test(query)
+      ? 1200 >= parseFloat(query.match(/min-width:\s*([\d.]+)px/)![1])
+      : false,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  }),
+});
+
 const choices: MoveFormChoices = {
   stats: { edge: { label: "Edge" }, iron: { label: "Iron" } } as never,
   conditionMeters: { health: { label: "Health" } } as never,
@@ -28,7 +46,9 @@ function renderForm(props: {
   onSave: (draft: MoveFormDraft) => Promise<void>;
   onCancel: () => void;
   existingMoveIds?: string[];
-}): { root: Root; container: HTMLDivElement } {
+  choices?: MoveFormChoices;
+  notice?: React.ReactNode;
+}): { root: Root; container: HTMLElement } {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -37,15 +57,18 @@ function renderForm(props: {
       <ThemeProvider theme={theme}>
         <MoveDialogForm
           draft={props.draft}
-          choices={choices}
+          choices={props.choices ?? choices}
           existingMoveIds={props.existingMoveIds}
+          notice={props.notice}
           onSave={props.onSave}
           onCancel={props.onCancel}
         />
       </ThemeProvider>,
     );
   });
-  return { root, container };
+  // The form frame's dialog portals to document.body, outside the
+  // container div, so queries read from the body.
+  return { root, container: document.body };
 }
 
 describe("MoveDialogForm", () => {
@@ -227,6 +250,52 @@ describe("MoveDialogForm", () => {
     // The form should not call onSave because validation fails.
     // (convertIdPart("Strike") produces "strike" which is in existingMoveIds.)
     expect(onSave).not.toHaveBeenCalled();
+
+    act(() => root.unmount());
+  });
+
+  it("shows the notice first and a category picker when adding with categories given", () => {
+    const onSave = vi.fn(async () => {});
+    const onCancel = vi.fn();
+    const { root, container } = renderForm({
+      onSave,
+      onCancel,
+      notice: <p>1 campaign uses this ruleset; changes apply to it</p>,
+      choices: {
+        ...choices,
+        moveCategories: [
+          { id: "move_category:classic/adventure", label: "Adventure Moves" },
+        ],
+      },
+    });
+
+    const text = container.textContent ?? "";
+    expect(text).toContain("1 campaign uses this ruleset; changes apply to it");
+    expect(text).toContain("Move category");
+    // The notice stands above the fields.
+    expect(text.indexOf("1 campaign uses")).toBeLessThan(
+      text.indexOf("Move category"),
+    );
+
+    act(() => root.unmount());
+  });
+
+  it("hides the category picker when editing, even with categories given", () => {
+    const onSave = vi.fn(async () => {});
+    const onCancel = vi.fn();
+    const { root, container } = renderForm({
+      draft: { label: "Strike", text: "Deal your edge.", type: MoveType.NoRoll },
+      onSave,
+      onCancel,
+      choices: {
+        ...choices,
+        moveCategories: [
+          { id: "move_category:classic/adventure", label: "Adventure Moves" },
+        ],
+      },
+    });
+
+    expect(container.textContent).not.toContain("Move category");
 
     act(() => root.unmount());
   });

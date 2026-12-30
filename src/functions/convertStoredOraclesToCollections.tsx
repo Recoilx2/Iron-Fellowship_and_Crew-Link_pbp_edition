@@ -1,15 +1,7 @@
 import { Datasworn } from "@datasworn-community/core";
-import { License } from "types/Datasworn";
 import { HomebrewOracleTableDocument } from "api-calls/homebrew/oracles/tables/_homebrewOracleTable.type";
 import { HomebrewOracleCollectionDocument } from "api-calls/homebrew/oracles/collections/_homebrewOracleCollection.type";
-
-const DEFAULT_SOURCE: Datasworn.SourceInfo = {
-  title: "Homebrew Content",
-  authors: [],
-  date: "2000-01-01",
-  url: "",
-  license: License.None,
-};
+import { DEFAULT_SOURCE } from "./defaultSource";
 
 export function convertStoredOraclesToCollections(
   homebrewId: string,
