@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Button } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import { listPlaysetLocations } from "api-calls/playsets/listPlaysetLocations";
@@ -20,6 +20,7 @@ import {
   PlaysetItemNotes,
   PlaysetItemSection,
 } from "./PlaysetItemSection";
+import { usePlaysetAddSignal } from "./usePlaysetAddSignal";
 
 function locationGMDetailLines(
   gmDetails: PlaysetLocationGMDetailsTableRow | undefined
@@ -56,11 +57,18 @@ function locationGMDetailLines(
 export function PlaysetLocations(props: {
   playsetId: string;
   onCountChange?: (count: number) => void;
+  /**
+   * Bumped by the empty-state panel's Add place (#748) to open the
+   * add form here, reusing this section's own Add action.
+   */
+  addSignal?: number;
 }) {
   // The place being added (no view) or edited, or null while closed.
   const [editing, setEditing] = useState<{ view?: PlaysetLocationView } | null>(
     null
   );
+  const openAdd = useCallback(() => setEditing({}), []);
+  usePlaysetAddSignal(props.addSignal, openAdd);
   // Bumped on a landed save so the section reloads its list.
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -88,7 +96,7 @@ export function PlaysetLocations(props: {
           <Button
             variant={"outlined"}
             startIcon={<AddIcon />}
-            onClick={() => setEditing({})}
+            onClick={openAdd}
             sx={{ minHeight: 44 }}
           >
             Add place

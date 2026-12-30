@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Button, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import { listPlaysetLore } from "api-calls/playsets/listPlaysetLore";
@@ -11,6 +11,7 @@ import {
   PlaysetItemNotes,
   PlaysetItemSection,
 } from "./PlaysetItemSection";
+import { usePlaysetAddSignal } from "./usePlaysetAddSignal";
 
 /**
  * The playset page's Lore section (#365), with hand-adding and
@@ -28,11 +29,18 @@ import {
 export function PlaysetLore(props: {
   playsetId: string;
   onCountChange?: (count: number) => void;
+  /**
+   * Bumped by the empty-state panel's Add lore entry (#748) to open
+   * the add form here, reusing this section's own Add action.
+   */
+  addSignal?: number;
 }) {
   // The lore entry being added (no view) or edited, or null while closed.
   const [editing, setEditing] = useState<{ view?: PlaysetLoreView } | null>(
     null
   );
+  const openAdd = useCallback(() => setEditing({}), []);
+  usePlaysetAddSignal(props.addSignal, openAdd);
   // Bumped on a landed save so the section reloads its list.
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -63,7 +71,7 @@ export function PlaysetLore(props: {
           <Button
             variant={"outlined"}
             startIcon={<AddIcon />}
-            onClick={() => setEditing({})}
+            onClick={openAdd}
             sx={{ minHeight: 44 }}
           >
             Add lore entry
