@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { test, expect } from "./test";
 import { inventedTextPdf } from "../src/api-calls/testing/inventedPdf";
 import {
@@ -11,6 +11,7 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { layoutCheck } from "./layoutCheck";
+import { dispatchDragEvents } from "./dropFiles";
 
 /**
  * The builder's documents explain themselves (spec #707, ticket #773):
@@ -35,55 +36,6 @@ const PDF_NAME = "harbour-notes.pdf";
 const REFUSED_NAME = "house-rules.docx";
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
-
-interface DropFile {
-  name: string;
-  mimeType: string;
-  buffer: Buffer;
-}
-
-/**
- * Delivers a file drag to the target the way the browser does: a
- * DataTransfer holding the file, then the named drag events on the
- * element. The helper lives in this spec, not e2e/fixtures.ts (#773).
- */
-async function dispatchDragEvents(
-  target: Locator,
-  file: DropFile,
-  types: string[]
-): Promise<void> {
-  await target.evaluate(
-    (
-      element,
-      data: { name: string; mimeType: string; base64: string; types: string[] }
-    ) => {
-      const binary = atob(data.base64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      const transfer = new DataTransfer();
-      transfer.items.add(
-        new File([bytes], data.name, { type: data.mimeType })
-      );
-      for (const type of data.types) {
-        element.dispatchEvent(
-          new DragEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            dataTransfer: transfer,
-          })
-        );
-      }
-    },
-    {
-      name: file.name,
-      mimeType: file.mimeType,
-      base64: file.buffer.toString("base64"),
-      types,
-    }
-  );
-}
 
 test.describe("builder document ticks and dropped documents", () => {
   let config: StackConfig;

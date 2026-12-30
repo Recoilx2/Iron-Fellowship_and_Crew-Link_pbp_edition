@@ -11,6 +11,7 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { layoutCheck } from "./layoutCheck";
+import { dropFile } from "./dropFiles";
 
 /**
  * The Adventures page (spec #707, ticket #733): New adventure asks
@@ -35,46 +36,6 @@ const tinyPng = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
   "base64"
 );
-
-/**
- * Delivers a file drag to a drop zone the way the browser does: a
- * DataTransfer holding the file, then the named drag events on the
- * element. The helper lives in this spec -- ticket #733 keeps its
- * browser helpers out of e2e/fixtures.ts.
- */
-async function dropFile(
-  target: Locator,
-  file: { name: string; mimeType: string; buffer: Buffer }
-): Promise<void> {
-  await target.evaluate(
-    (
-      element,
-      data: { name: string; mimeType: string; base64: string }
-    ) => {
-      const binary = atob(data.base64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      const transfer = new DataTransfer();
-      transfer.items.add(new File([bytes], data.name, { type: data.mimeType }));
-      for (const type of ["dragover", "drop"]) {
-        element.dispatchEvent(
-          new DragEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            dataTransfer: transfer,
-          })
-        );
-      }
-    },
-    {
-      name: file.name,
-      mimeType: file.mimeType,
-      base64: file.buffer.toString("base64"),
-    }
-  );
-}
 
 function dropZone(page: Page): Locator {
   return page
