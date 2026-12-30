@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -210,6 +210,16 @@ describe("PlaysetPage empty adventure (#748)", () => {
     container = undefined;
   });
 
+  function LocationProbe() {
+    const location = useLocation();
+    return (
+      <div data-testid="location">
+        {location.pathname}
+        {location.search}
+      </div>
+    );
+  }
+
   async function renderPage() {
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -219,6 +229,7 @@ describe("PlaysetPage empty adventure (#748)", () => {
         <ThemeProvider theme={theme}>
           <MemoryRouter>
             <PlaysetPage />
+            <LocationProbe />
           </MemoryRouter>
         </ThemeProvider>
       );
@@ -336,6 +347,49 @@ describe("PlaysetPage empty adventure (#748)", () => {
     );
     expect(start).not.toBeUndefined();
     expect(start!.tagName).toBe("A");
+  });
+
+  it("opens each section's own form from the panel's Add buttons, and Write the introduction chooses the Story section", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+
+    const view = await renderPage();
+
+    const clickButton = async (
+      scope: HTMLElement,
+      text: string
+    ): Promise<void> => {
+      const button = [...scope.querySelectorAll("button")].find(
+        (b) => (b.textContent ?? "").trim() === text
+      ) as HTMLElement | undefined;
+      expect(button).not.toBeUndefined();
+      await act(async () => {
+        button!.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true })
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+
+    // Each panel Add button opens its section's one form (titled
+    // for the kind), and Cancel closes it without saving.
+    for (const title of [
+      "Add person",
+      "Add place",
+      "Add lore entry",
+      "Add table",
+    ]) {
+      await clickButton(view, title);
+      const dialog = document.body.querySelector('[role="dialog"]');
+      expect(dialog).not.toBeNull();
+      expect(dialog!.textContent).toContain(title);
+      await clickButton(dialog as HTMLElement, "Cancel");
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    }
+
+    await clickButton(view, "Write the introduction");
+    expect(view.querySelector("[data-testid='location']")?.textContent).toContain(
+      "section=story"
+    );
   });
 
   it("shows no panel once the adventure has an NPC, and Start campaign is the filled link again", async () => {

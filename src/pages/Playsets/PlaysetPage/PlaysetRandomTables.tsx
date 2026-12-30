@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Button, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import {
@@ -9,7 +9,10 @@ import type { PlaysetRandomTableTableRow } from "api-calls/playsets/_getRef";
 import { formatRangeText } from "../../../../supabase/functions/shared/playsetProposals";
 import { PlaysetProposalEditForm } from "../PlaysetBuilderPage/PlaysetProposalEditForm";
 import { randomTableProposalOf } from "./randomTableProposalOf";
-import { PlaysetItemSection } from "./PlaysetItemSection";
+import {
+  PlaysetItemSection,
+  usePlaysetAddSignal,
+} from "./PlaysetItemSection";
 
 /**
  * The playset page's Random tables section (#366), with hand-adding
@@ -37,11 +40,8 @@ export function PlaysetRandomTables(props: {
   const [editing, setEditing] = useState<{
     view?: PlaysetRandomTableTableRow;
   } | null>(null);
-  useEffect(() => {
-    if (props.addSignal) {
-      setEditing({});
-    }
-  }, [props.addSignal]);
+  const openAdd = useCallback(() => setEditing({}), []);
+  usePlaysetAddSignal(props.addSignal, openAdd);
   // Bumped on a landed save so the section reloads its list.
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -72,7 +72,7 @@ export function PlaysetRandomTables(props: {
           <Button
             variant={"outlined"}
             startIcon={<AddIcon />}
-            onClick={() => setEditing({})}
+            onClick={openAdd}
             sx={{ minHeight: 44 }}
           >
             Add table

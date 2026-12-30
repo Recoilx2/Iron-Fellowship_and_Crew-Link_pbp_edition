@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Button, Typography } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import { listPlaysetLore } from "api-calls/playsets/listPlaysetLore";
@@ -10,6 +10,7 @@ import {
   PlaysetItemImages,
   PlaysetItemNotes,
   PlaysetItemSection,
+  usePlaysetAddSignal,
 } from "./PlaysetItemSection";
 
 /**
@@ -38,11 +39,8 @@ export function PlaysetLore(props: {
   const [editing, setEditing] = useState<{ view?: PlaysetLoreView } | null>(
     null
   );
-  useEffect(() => {
-    if (props.addSignal) {
-      setEditing({});
-    }
-  }, [props.addSignal]);
+  const openAdd = useCallback(() => setEditing({}), []);
+  usePlaysetAddSignal(props.addSignal, openAdd);
   // Bumped on a landed save so the section reloads its list.
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -73,7 +71,7 @@ export function PlaysetLore(props: {
           <Button
             variant={"outlined"}
             startIcon={<AddIcon />}
-            onClick={() => setEditing({})}
+            onClick={openAdd}
             sx={{ minHeight: 44 }}
           >
             Add lore entry
