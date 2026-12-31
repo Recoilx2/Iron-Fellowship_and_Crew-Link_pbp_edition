@@ -11,6 +11,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 
 /**
  * A playset exports to a zip with its images (#385, spec #250): the
@@ -83,6 +84,7 @@ test.describe("playset export", () => {
       .single();
     failOn("playset", playset.error?.message);
     playsetId = playset.data!.id;
+    await shareAdventure(config, playsetId);
 
     const location = await creator.client
       .from("playset_locations")

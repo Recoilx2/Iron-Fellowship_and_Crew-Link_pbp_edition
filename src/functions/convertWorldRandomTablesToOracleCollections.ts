@@ -24,6 +24,11 @@ export const WORLD_RANDOM_TABLES_COLLECTION_ID = "world-random-tables";
  * table's stored die (a d100 when none is set) and stored ranges are
  * put back, and a roll that lands in a gap matches no row rather than
  * another row's result.
+ *
+ * Each entry also remembers whether its table is GM-only (not shared
+ * with players), flagged `gms_only` here and read once in
+ * `resolveOracleRoll`, so every roll on the table posts GM-only
+ * whatever the roller's share switch says (#806).
  */
 export function convertWorldRandomTablesToOracleCollections(
   worldId: string,
@@ -79,6 +84,8 @@ export function convertWorldRandomTablesToOracleCollections(
       ...row,
       roll: { min: sortedRows[index].low, max: sortedRows[index].high },
     }));
+    (oracle as Datasworn.OracleRollable & { gms_only?: boolean }).gms_only =
+      !table.shared_with_players;
   }
 
   return collections;

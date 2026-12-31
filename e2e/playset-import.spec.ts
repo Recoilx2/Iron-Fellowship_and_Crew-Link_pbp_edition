@@ -9,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 
 /**
  * Importing a playset zip creates a new playset for the importer
@@ -82,6 +83,7 @@ test.describe("playset import", () => {
       .single();
     failOn("playset", playset.error?.message);
     playsetId = playset.data!.id;
+    await shareAdventure(config, playsetId);
 
     // The child's id is known before either row lands, so the
     // parent's hex map can name it from the start.

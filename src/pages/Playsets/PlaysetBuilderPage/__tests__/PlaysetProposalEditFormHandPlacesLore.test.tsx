@@ -21,7 +21,7 @@ import type { PlaysetProposal } from "../../../../../supabase/functions/shared/p
 // Apply and for a place or lore entry made by hand on the adventure
 // page. In hand mode the place form shows no map background field
 // (pictures, maps and parents are not by hand yet), the
-// "Players can see this" switch starts off for a new item, saving
+// "Revealed when a campaign starts" switch starts off for a new item, saving
 // goes through the adventure item save call under an id the form
 // picked when it opened, and a failed save stays open showing the
 // generic failure wording with its ref while keeping every field,
@@ -148,7 +148,7 @@ describe("PlaysetProposalEditForm hand mode for places and lore (#744)", () => {
     );
 
     expect(fieldByLabel(view, "Map background image")).toBeNull();
-    expect(view.textContent).toContain("Players can see this");
+    expect(view.textContent).toContain("Revealed when a campaign starts");
     expect(switchInput(view)?.checked).toBe(false);
 
     setFieldValue(fieldByLabel(view, "Name"), "Saltmere harbour");

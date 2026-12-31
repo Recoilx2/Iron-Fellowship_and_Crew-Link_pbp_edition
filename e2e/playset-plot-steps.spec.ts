@@ -8,6 +8,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 
 /**
  * One playset's plot steps (#367, spec #250): three steps inserted
@@ -54,6 +55,7 @@ test.describe("playset plot steps", () => {
       .single();
     failOn("playset", playset.error?.message);
     playsetId = playset.data!.id;
+    await shareAdventure(config, playsetId);
 
     const steps = [
       { title: firstTitle, summary: "Water takes the lower streets.", sort_order: 0 },
