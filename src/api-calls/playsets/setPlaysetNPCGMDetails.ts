@@ -1,10 +1,7 @@
-import {
-  PLAYSET_NPC_GM_DETAILS_COLUMNS,
-  PLAYSET_NPC_GM_DETAILS_TABLE,
-  playsetNPCGMDetailsInputToColumns,
-  readPlaysetNPCGMDetailsRow,
-  type PlaysetNPCGMDetailsInput,
-  type PlaysetNPCGMDetailsTableRow,
+import { npcKindDefinition } from "./adventureKinds/npcKind";
+import type {
+  PlaysetNPCGMDetailsInput,
+  PlaysetNPCGMDetailsTableRow,
 } from "./_getRef";
 import { setPlaysetItemGMDetails } from "./_playsetItemApi";
 
@@ -13,7 +10,8 @@ import { setPlaysetItemGMDetails } from "./_playsetItemApi";
  * details row on first write, and returns the row as it now stands.
  * Only the fields given are sent. Row-level security allows the write
  * only for the playset's creator. Any failure throws and takes the
- * usual generic message.
+ * usual generic message. The GM details table, columns, reader,
+ * input mapper and message come from the NPC definition (#882).
  */
 export const setPlaysetNPCGMDetails = setPlaysetItemGMDetails<
   { npcId: string } & PlaysetNPCGMDetailsInput,
@@ -21,12 +19,12 @@ export const setPlaysetNPCGMDetails = setPlaysetItemGMDetails<
   PlaysetNPCGMDetailsTableRow
 >(
   {
-    table: PLAYSET_NPC_GM_DETAILS_TABLE,
-    columns: PLAYSET_NPC_GM_DETAILS_COLUMNS,
-    idColumn: "npc_id",
-    inputToColumns: playsetNPCGMDetailsInputToColumns,
-    readRow: readPlaysetNPCGMDetailsRow,
-    failure: "Failed to save playset NPC GM details.",
+    table: npcKindDefinition.gmDetailsTable,
+    columns: npcKindDefinition.gmDetailsColumns,
+    idColumn: npcKindDefinition.gmDetailsIdColumn,
+    inputToColumns: npcKindDefinition.gmDetailsInputToColumns,
+    readRow: npcKindDefinition.readGMDetailsRow,
+    failure: npcKindDefinition.gmDetailsFailure,
   },
   (params) => params.npcId,
   // The input mappers send only their mapped fields, so the id key
