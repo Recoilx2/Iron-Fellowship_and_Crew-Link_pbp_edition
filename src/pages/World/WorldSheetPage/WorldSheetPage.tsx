@@ -199,8 +199,7 @@ export function WorldSheetPage() {
             value={effectiveTab}
             onChange={(evt, value) => handleTabChange(value)}
             indicatorColor="primary"
-            centered
-            variant={"standard"}
+            variant={"scrollable"}
             sx={(theme) => ({
               borderTopRightRadius: theme.shape.borderRadius,
               borderTopLeftRadius: theme.shape.borderRadius,
