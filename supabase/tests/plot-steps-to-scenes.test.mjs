@@ -205,7 +205,7 @@ describe("plot steps to scenes migration (#821)", () => {
   it("runs the conversion once when the migration itself runs", () => {
     const sql = text();
     const outsideFunctions = sql.replace(
-      /CREATE FUNCTION[\s\S]*?\$\$;(?=\s*(?:REVOKE|GRANT|CREATE|INSERT|BEGIN|COMMIT|SELECT|DROP|$))/gi,
+      /CREATE (?:OR REPLACE )?FUNCTION[\s\S]*?\$\$;(?=\s*(?:REVOKE|GRANT|CREATE|INSERT|BEGIN|COMMIT|SELECT|DROP|$))/gi,
       ""
     );
     assert.equal(
