@@ -8,6 +8,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 import { createPlaysetThroughUi } from "./playsetSteps";
 
 /**
@@ -133,6 +134,7 @@ test.describe("playset page", () => {
       .single();
     if (error) throw error;
     const playsetId = playset.id;
+    await shareAdventure(config, playsetId);
 
     await signInAs(page, config, otherPerson, `/playsets/${playsetId}`);
 

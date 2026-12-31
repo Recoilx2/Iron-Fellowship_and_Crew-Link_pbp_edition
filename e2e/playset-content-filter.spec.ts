@@ -8,6 +8,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 import { createPlaysetThroughUi } from "./playsetSteps";
 
 /**
@@ -267,6 +268,7 @@ test.describe("playset content filters", () => {
     createdPlaysetNames.push(playsetName);
     await signInAs(page, config, creator, "/adventures");
     const playsetId = await createPlaysetThroughUi(page, playsetName);
+    await shareAdventure(config, playsetId);
 
     await signInAs(page, config, otherPerson, `/playsets/${playsetId}`);
 
