@@ -517,11 +517,73 @@ describe("upgradePlaysetExport", () => {
     expect(result.document.lore[0]?.hidden).toBe(false);
   });
 
+  it("reads a rich note back to the Markdown the existing converter writes", () => {
+    // The expected text is the existing Yjs→Markdown converter's own
+    // output for these stored bytes (its round-trip tests pin the same
+    // shapes), so the upgrade's serializer is held to it, feature by
+    // feature: heading, bold, italic, nested list, blockquote, code
+    // block, hard break, link and inline code.
+    const rich = [
+      "## The tide ledger",
+      "",
+      "The bell **rings** and the *choir* answers.",
+      "",
+      "- First toll",
+      "- Second toll",
+      "  - Nested toll",
+      "",
+      "> The keeper whispers.",
+      "",
+      "```",
+      "tide out",
+      "```",
+      "",
+      "First line\\",
+      "second line with [the abbey](https://example.invalid/abbey) and `rope`.",
+    ].join("\n");
+
+    const result = upgradePlaysetExport(
+      {
+        ...oldExport,
+        locations: [],
+        npcs: [],
+        lore: [
+          {
+            ...oldExport.lore[0],
+            publicNote: note(rich),
+            gmOnlyNote: null,
+            images: [],
+          },
+        ],
+        randomTables: [],
+        plotSteps: [],
+      },
+      FILE_PATHS
+    );
+
+    if (!("document" in result)) throw new Error("expected a document");
+    expect(result.document.lore[0]?.text).toBe(rich);
+  });
+
   it("reports a problem for an unsupported playset schema version", () => {
     expect(
       upgradePlaysetExport({ ...oldExport, schemaVersion: 2 }, FILE_PATHS)
     ).toEqual({
       problems: ["playset.json: unsupported schema version 2."],
+    });
+  });
+
+  it("reports duplicated random table ids instead of emitting the key twice", () => {
+    const [table] = oldExport.randomTables;
+    expect(
+      upgradePlaysetExport(
+        { ...oldExport, randomTables: [table, table] },
+        FILE_PATHS
+      )
+    ).toEqual({
+      problems: [
+        "playset.json has two random tables with the same id: tbl-weather",
+      ],
     });
   });
 });

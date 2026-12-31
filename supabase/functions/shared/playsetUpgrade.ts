@@ -48,6 +48,7 @@ import type {
   TableDocument,
 } from "./adventureDocument.ts";
 import { numberedKey, slugKey } from "./bookSplitter.ts";
+import { numericKeys } from "./numericKeys.ts";
 import {
   readRandomTableRows,
   type RandomTableRow,
@@ -315,11 +316,14 @@ function indentLines(text: string, prefix: string): string {
 function pmListItem(node: PmNode, marker: string): string {
   const parts: string[] = [];
   for (const child of pmContent(node)) {
-    const rendered =
-      child.type === "bulletList" || child.type === "orderedList"
-        ? indentLines(pmBlock(child), "  ")
-        : pmBlock(child);
-    parts.push(parts.length === 0 ? rendered : indentLines(rendered, "  "));
+    const rendered = pmBlock(child);
+    const isList =
+      child.type === "bulletList" || child.type === "orderedList";
+    parts.push(
+      parts.length === 0 && !isList
+        ? rendered
+        : indentLines(rendered, "  ")
+    );
   }
   return `${marker}${parts.join("\n")}`;
 }
@@ -426,20 +430,16 @@ function pathBasename(path: string): string {
   return path.split("/").pop() ?? path;
 }
 
-function numericIndexes(record: Record<string, unknown>): number[] {
-  return Object.keys(record)
-    .map((key) => Number.parseInt(key, 10))
-    .filter((key) => Number.isFinite(key))
-    .sort((a, b) => a - b);
-}
-
 /**
  * Upgrades one old `playset.json` document into the adventure
  * document. `filePaths` are the package's files: a picture is only
  * attached (and a map background only named) when its path is among
- * them. A document whose rows do not read as the old export's shapes
- * comes back as problems in the old importer's words, never as a
- * half-upgraded document.
+ * them. Rows that cannot be read as the old export's items — a
+ * missing id or name, a duplicated id, a random table whose rows are
+ * not roll ranges — come back as problems in the old importer's
+ * words. Other fields are read tolerantly, as the reader reads a
+ * manifest: a value of the wrong shape is treated as absent, and
+ * the package checks that follow name whatever is still wrong.
  */
 export function upgradePlaysetExport(
   playsetJson: unknown,
@@ -517,6 +517,7 @@ export function upgradePlaysetExport(
   uniqueIds(locations, "locations");
   uniqueIds(npcs, "NPCs");
   uniqueIds(lore, "lore entries");
+  uniqueIds(randomTables, "random tables");
   for (const table of randomTables) {
     if (
       textField(table, "id") === "" ||
@@ -600,10 +601,10 @@ export function upgradePlaysetExport(
     const cells: HexCellDocument[] = [];
     const map = recordOf(row.map);
     if (map) {
-      for (const rowIndex of numericIndexes(map)) {
+      for (const rowIndex of numericKeys(map)) {
         const rowCells = recordOf(map[String(rowIndex)]);
         if (!rowCells) continue;
-        for (const colIndex of numericIndexes(rowCells)) {
+        for (const colIndex of numericKeys(rowCells)) {
           const cell = recordOf(rowCells[String(colIndex)]);
           if (!cell) continue;
           const type =
