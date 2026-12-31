@@ -22,6 +22,10 @@ import type {
   PlaysetContentFilter,
   PlaysetTableRow,
 } from "api-calls/playsets/_getRef";
+import { PlaysetThreats } from "./PlaysetThreats";
+import { PlaysetHandouts } from "./PlaysetHandouts";
+import { PlaysetPictures } from "./PlaysetPictures";
+import { PlaysetSourceBooks } from "./PlaysetSourceBooks";
 import { PlaysetLocations } from "./PlaysetLocations";
 import { PlaysetNPCs } from "./PlaysetNPCs";
 import { PlaysetLore } from "./PlaysetLore";
@@ -61,20 +65,28 @@ export interface PlaysetContentProps {
 
 export type SectionKey =
   | "story"
+  | "threats"
   | "npcs"
   | "locations"
   | "lore"
   | "tables"
+  | "handouts"
+  | "pictures"
+  | "books"
   | "rules";
 
 type AddSectionKey = "npcs" | "locations" | "lore" | "tables";
 
 const SECTIONS: Array<{ key: SectionKey; title: string }> = [
   { key: "story", title: "Story" },
+  { key: "threats", title: "Threats" },
   { key: "npcs", title: "NPCs" },
   { key: "locations", title: "Locations" },
   { key: "lore", title: "Lore" },
   { key: "tables", title: "Random tables" },
+  { key: "handouts", title: "Handouts" },
+  { key: "pictures", title: "Pictures" },
+  { key: "books", title: "Source books" },
   { key: "rules", title: "Rules and filters" },
 ];
 
@@ -152,9 +164,14 @@ function PhoneBackBar(props: { title: string; onBack: () => void }) {
  * description are edited in the header, #734).
  *
  * The creator alone sees the sections, in order: Story (the
- * introduction, then the plot steps), NPCs, Locations, Lore, Random
- * tables, and Rules and filters (the suggested ruleset first
- * (#742), then today's content filters). Anyone else sees the Story
+ * introduction, then the plot steps), Threats, NPCs, Locations,
+ * Lore, Random tables, Handouts, Pictures, Source books, and Rules
+ * and filters (the suggested ruleset first (#742), then today's
+ * content filters). The Threats, Handouts, Pictures and Source
+ * books sections are empty placeholders for now (#802), each its
+ * own component so the tickets that fill them need not touch this
+ * page again; until they load items they report no count. Anyone
+ * else sees the Story
  * section's introduction alone, with no section list or hub, plus
  * the suggested ruleset line when the creator set one. On desktop a sticky section list sits beside
  * every section panel: choosing an entry scrolls to its panel, marks
@@ -604,6 +621,16 @@ export function PlaysetContent(props: PlaysetContentProps) {
               onCountChange={reportCount("story")}
             />
           </SectionPanel>
+          <SectionPanel
+            sectionKey={"threats"}
+            phoneActive={addressSection === "threats"}
+          >
+            <PhoneBackBar title={"Threats"} onBack={backToHub} />
+            <PlaysetThreats
+              playsetId={playset.id}
+              onCountChange={reportCount("threats")}
+            />
+          </SectionPanel>
           <SectionPanel sectionKey={"npcs"} phoneActive={addressSection === "npcs"}>
             <PhoneBackBar title={"NPCs"} onBack={backToHub} />
             <PlaysetNPCs
@@ -640,6 +667,36 @@ export function PlaysetContent(props: PlaysetContentProps) {
               playsetId={playset.id}
               onCountChange={reportCount("tables")}
               addSignal={addSignals.tables}
+            />
+          </SectionPanel>
+          <SectionPanel
+            sectionKey={"handouts"}
+            phoneActive={addressSection === "handouts"}
+          >
+            <PhoneBackBar title={"Handouts"} onBack={backToHub} />
+            <PlaysetHandouts
+              playsetId={playset.id}
+              onCountChange={reportCount("handouts")}
+            />
+          </SectionPanel>
+          <SectionPanel
+            sectionKey={"pictures"}
+            phoneActive={addressSection === "pictures"}
+          >
+            <PhoneBackBar title={"Pictures"} onBack={backToHub} />
+            <PlaysetPictures
+              playsetId={playset.id}
+              onCountChange={reportCount("pictures")}
+            />
+          </SectionPanel>
+          <SectionPanel
+            sectionKey={"books"}
+            phoneActive={addressSection === "books"}
+          >
+            <PhoneBackBar title={"Source books"} onBack={backToHub} />
+            <PlaysetSourceBooks
+              playsetId={playset.id}
+              onCountChange={reportCount("books")}
             />
           </SectionPanel>
           <SectionPanel sectionKey={"rules"} phoneActive={addressSection === "rules"}>
