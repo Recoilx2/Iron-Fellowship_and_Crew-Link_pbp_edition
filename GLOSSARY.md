@@ -10,13 +10,57 @@ A companion app for Ironsworn and Starforged, reshaped so a group plays a campai
 The complete rules a campaign plays by: stats, moves, oracles and assets. It is a built-in one (Ironsworn, Starforged, Starforged with Sundered Isles) or one built from the owner's documents. Planned: each campaign will have exactly one, and one server will host campaigns with different rulesets side by side.
 _Avoid_: Game system, rule set, flavour
 
-**Playset**:
-Planned: a reusable world-and-adventure package: locations with maps, NPCs, lore, random tables, plot steps, an introduction for everyone, and content filters. Starting a campaign from a playset copies it into a new world, so play never changes the playset.
-_Avoid_: Module, setting, world (the copy a campaign plays in)
+**Expansion**:
+A homebrew or official add-on to a ruleset that a campaign or character turns on.
+_Avoid_: Homebrew (for the add-on), supplement, module
+
+**Retired asset**:
+An asset its ruleset's creator removed while someone held it: kept for its holders, offered by no picker.
+_Avoid_: Deleted asset, archived asset
+
+**Adventure**:
+A reusable world-and-story package: places with maps, NPCs, lore, random tables, the story's chapters and scenes, handouts, a source book, an introduction for everyone, and content filters. It can be a published adventure or the GM's own story, open-ended or not. Starting a campaign from an adventure copies it into a new world, so play never changes the adventure. The code calls it a playset (`playset` tables, `/playsets` routes); screens say adventure.
+_Avoid_: Playset (in prose and on screen), module, setting, world (the copy a campaign plays in)
+
+**Chapter**:
+Planned: a named group of scenes in an adventure's story, usually following the source book's chapters.
+_Avoid_: Act, part
+
+**Scene**:
+Planned: one situation in an adventure's story: how it opens, what's at stake, who and where it involves, and how it can turn out. Scenes follow the source book's order by default, but play can leave that order, and a campaign's copy of its scenes changes as play goes.
+_Avoid_: Plot step (the flat list scenes replace), encounter, beat
+
+**Threat**:
+Planned: a danger with its own goal in an adventure's story, such as a cult, a demon or a rival, with a menace track that fills as the players ignore it or fail against it. When the track is full, the threat achieves its goal and the story changes. Every ruleset can use threats. Players don't see them unless a GM reveals them.
+_Avoid_: Villain, front, clock
+
+**In play**:
+Planned: a scene the group is playing now. Several scenes can be in play at once, for example when the party splits up. The GM marks how each scene turns out, and that drives what comes next.
+_Avoid_: Active scene, current scene
+
+**Source book**:
+Planned: the Markdown text of a published adventure, or of the GM's own story, kept with an adventure and copied with it into each campaign's world. Only GMs see it. It is split into sections by its headings, so a GM can read it and the builder and the GM assistant can search it and open only the section they need; a scene can point to its passage.
+_Avoid_: Document (a file uploaded to the builder), PDF, module
+
+**Picture library**:
+Planned: an adventure's collection of images: maps, portraits, handouts and lore pictures. GMs and the GM assistant can find a picture by its name or caption, place it on an item, or put it in a post. Pictures stay hidden until revealed.
+_Avoid_: Gallery, assets (those are ruleset assets), media
+
+**Adventure package**:
+Planned: a folder or zip, laid out in a documented and versioned way, that the app imports and exports as one adventure. It holds the source book as Markdown, a pictures folder, and a manifest that says what each picture is and can carry ready-made chapters, scenes, threats, NPCs and places. A package can be made by the app's export or by any outside tool.
+_Avoid_: Export zip, bundle, module file
+
+**Handout**:
+Planned: a player-facing item in an adventure, such as a letter, a wanted poster or a map: text, an image or both, hidden until a GM reveals it.
+_Avoid_: Printout, prop
+
+**Reveal**:
+Planned: what a GM does to show a hidden NPC, place, lore entry or handout to a campaign's players, optionally posting it in chat. Everything the builder creates from a source book starts hidden.
+_Avoid_: Share, publish
 
 **Builder**:
-Planned: the AI-assisted tool for setting up a ruleset or a playset. It reads the owner's documents (Markdown, plain text, or PDFs with real text) and works with the owner in conversation: extracting content, converting tables, and drafting house rules. Every change is a proposal the owner approves. It is separate from the GM assistant, which helps during play.
-_Avoid_: Importer, parser, playset builder
+The AI-assisted tool for setting up a ruleset or an adventure. It reads the owner's documents (Markdown, plain text, or PDFs with real text) and works with the owner in conversation: extracting content, converting tables, and drafting house rules. Every change the builder suggests is a proposal the owner approves; rulesets and adventures can also be edited by hand. It is separate from the GM assistant, which helps during play.
+_Avoid_: Importer, parser, playset builder, adventure builder
 
 **Token**:
 Planned: a marker on a location's hex map for a character, an NPC or the party. Players move only their own character's token (and the party token when it is assigned to them); GMs move any token.

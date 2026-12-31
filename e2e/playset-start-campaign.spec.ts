@@ -2,24 +2,31 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./test";
 import {
   adminClient,
+  campaignUrl,
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
+  joinCampaignAs,
   signInAs,
   stackConfig,
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { startCampaignFromPlaysetThroughSteps } from "./playsetStartSteps";
 
 /**
- * Starting a campaign from any playset's page (#391, spec #250): a
- * second signed-in user (not the playset's creator) opens Start
- * campaign in the playset header, fills the create-campaign form and
- * lands on the new campaign, where the copied NPC shows. Editing the
- * copied NPC's voice leaves the playset's NPC unchanged. The
- * playset's random tables and plot steps copy too (#372): the GM
- * rolls the copied table from the campaign's oracles list and sees
- * the copied steps, none done, on the new world's Plot steps tab.
+ * Starting a campaign from any playset's page (#391, spec #250),
+ * through the New campaign steps (#746): a second signed-in user
+ * (not the playset's creator) opens Start campaign in the playset
+ * header — the steps name the adventure and start on its suggested
+ * Starforged rules — fills them in and lands on the new campaign,
+ * where the copied NPC shows. Editing the copied NPC's voice
+ * leaves the playset's NPC unchanged. The playset's random tables
+ * and plot steps copy too (#372): the GM rolls the copied table
+ * from the campaign's oracles list and sees the copied steps, none
+ * done, on the new world's Plot steps tab. A second test proves a
+ * hand-added NPC left hidden from players copies into the new
+ * campaign hidden: its GM finds it, a player does not (#746).
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
@@ -36,6 +43,10 @@ const stormResult = `Storm ${stamp}`;
 const firstStepTitle = `E2E copied step one ${stamp}`;
 const secondStepTitle = `E2E copied step two ${stamp}`;
 const gmOnlyDetail = `E2E only the GM knows ${stamp}`;
+const hiddenPlaysetName = `E2E Hand Hidden Playset ${stamp}`;
+const hiddenCampaignName = `E2E Hand Hidden Campaign ${stamp}`;
+const hiddenNpcName = `E2E Hand Hidden Keeper ${stamp}`;
+const sharedNpcName = `E2E Shared Harbour Voice ${stamp}`;
 
 test.describe("start a campaign from a playset", () => {
   let config: StackConfig;
@@ -45,11 +56,16 @@ test.describe("start a campaign from a playset", () => {
   let npcId: string;
   let campaignId: string | undefined;
   let worldId: string | undefined;
+  let player: E2EPerson;
+  let hiddenPlaysetId: string;
+  let hiddenCampaignId: string | undefined;
+  let hiddenWorldId: string | undefined;
 
   test.beforeAll(async () => {
     config = stackConfig();
     creator = await createPerson(config, "e2e-start-from-playset-creator");
     secondGm = await createPerson(config, "e2e-start-from-playset-gm");
+    player = await createPerson(config, "e2e-start-from-playset-player");
 
     const failOn = (what: string, message: string | undefined) => {
       if (message) {
@@ -59,7 +75,11 @@ test.describe("start a campaign from a playset", () => {
 
     const playset = await creator.client
       .from("playsets")
-      .insert({ name: playsetName, creator: creator.userId })
+      .insert({
+        name: playsetName,
+        creator: creator.userId,
+        suggested_ruleset_id: "starforged",
+      })
       .select("id")
       .single();
     failOn("playset", playset.error?.message);
@@ -121,6 +141,27 @@ test.describe("start a campaign from a playset", () => {
         },
       ]);
     failOn("plot steps", steps.error?.message);
+
+    // The hidden-item test's playset (#746): one shared NPC, the
+    // positive control a player sees; the hidden NPC is added by
+    // hand in the test itself.
+    const hiddenPlayset = await creator.client
+      .from("playsets")
+      .insert({ name: hiddenPlaysetName, creator: creator.userId })
+      .select("id")
+      .single();
+    failOn("hidden-item playset", hiddenPlayset.error?.message);
+    hiddenPlaysetId = hiddenPlayset.data!.id;
+    const sharedNpc = await creator.client
+      .from("playset_npcs")
+      .insert({
+        playset_id: hiddenPlaysetId,
+        name: sharedNpcName,
+        shared_with_players: true,
+      })
+      .select("id")
+      .single();
+    failOn("shared NPC", sharedNpc.error?.message);
   });
 
   test.afterAll(async () => {
@@ -143,11 +184,34 @@ test.describe("start a campaign from a playset", () => {
     if (config && playsetId) {
       await adminClient(config).from("playsets").delete().eq("id", playsetId);
     }
+    if (config && hiddenCampaignId) {
+      if (!hiddenWorldId) {
+        const { data } = await adminClient(config)
+          .from("campaigns")
+          .select("world_id")
+          .eq("id", hiddenCampaignId)
+          .maybeSingle();
+        hiddenWorldId = data?.world_id ?? undefined;
+      }
+      await deleteCampaignAsAdmin(config, hiddenCampaignId).catch(() => {});
+    }
+    if (config && hiddenWorldId) {
+      await adminClient(config).from("worlds").delete().eq("id", hiddenWorldId);
+    }
+    if (config && hiddenPlaysetId) {
+      await adminClient(config)
+        .from("playsets")
+        .delete()
+        .eq("id", hiddenPlaysetId);
+    }
     if (creator) {
       await deletePerson(config, creator.userId).catch(() => {});
     }
     if (secondGm) {
       await deletePerson(config, secondGm.userId).catch(() => {});
+    }
+    if (player) {
+      await deletePerson(config, player.userId).catch(() => {});
     }
   });
 
@@ -191,26 +255,13 @@ test.describe("start a campaign from a playset", () => {
     await expect(
       page.getByRole("heading", { name: playsetName, exact: true })
     ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Start campaign" })
-      .click();
-
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Campaign Name", { exact: true }).fill(campaignName);
-    // A non-default ruleset pick rides through the same form (#391).
-    await dialog.getByLabel("Ruleset").click();
-    await page
-      .getByRole("option", { name: "Starforged", exact: true })
-      .click();
-    await dialog.getByRole("button", { name: "Create", exact: true }).click();
-
-    await expect(page).toHaveURL(/\/campaigns\/[^/]+/);
-    await expect(
-      page.getByRole("heading", { name: campaignName, exact: true })
-    ).toBeVisible();
-    campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
-    expect(campaignId).not.toBe("");
+    // Start campaign opens the steps naming the adventure, on its
+    // suggested Starforged rules with the adventure chosen (#746).
+    campaignId = await startCampaignFromPlaysetThroughSteps(page, {
+      campaignName,
+      playsetName,
+      rulesetChecked: "Starforged",
+    });
     const { data: startedCampaign, error: startedError } =
       await secondGm.client
         .from("campaigns")
@@ -298,5 +349,66 @@ test.describe("start a campaign from a playset", () => {
     await expect(
       page.getByRole("checkbox", { name: new RegExp(firstStepTitle) })
     ).not.toBeChecked();
+  });
+
+  test("a hand-added NPC left hidden copies into the new campaign hidden: its GM finds it, a player does not", async ({
+    page,
+  }) => {
+    // The creator adds an NPC by hand, leaving "Players can see
+    // this" off (#743).
+    await signInAs(
+      page,
+      config,
+      creator,
+      `/adventures/${hiddenPlaysetId}?section=npcs`
+    );
+    await expect(
+      page.getByRole("heading", { name: hiddenPlaysetName, exact: true })
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Add person" }).click();
+    const form = page.getByRole("dialog");
+    await expect(form).toBeVisible();
+    await form.getByLabel("Name", { exact: true }).fill(hiddenNpcName);
+    const playersSwitch = form.getByRole("checkbox", {
+      name: "Players can see this",
+    });
+    await expect(playersSwitch).not.toBeChecked();
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: hiddenNpcName })
+    ).toBeVisible();
+    await expect(page.getByText("Hidden from players")).toBeVisible();
+
+    // The creator starts a campaign from the adventure through
+    // Start campaign and the steps (#746).
+    hiddenCampaignId = await startCampaignFromPlaysetThroughSteps(page, {
+      campaignName: hiddenCampaignName,
+      playsetName: hiddenPlaysetName,
+    });
+
+    // As the campaign's GM, the hidden NPC is in its world.
+    const sections = page.getByRole("tablist", {
+      name: "Campaign sections",
+    });
+    await expect(
+      sections.getByRole("tab", { name: "NPCs", exact: true })
+    ).toBeVisible();
+    await sections.getByRole("tab", { name: "NPCs", exact: true }).click();
+    await expect(page.getByText(hiddenNpcName)).toBeVisible();
+    await expect(page.getByText(sharedNpcName)).toBeVisible();
+
+    // A player in the campaign sees the shared NPC — proof the
+    // list loaded — but not the hidden one.
+    await joinCampaignAs(player, hiddenCampaignId);
+    await signInAs(page, config, player, campaignUrl(hiddenCampaignId));
+    await expect(page.getByRole("tab", { name: "Chat" })).toBeVisible();
+    const playerSections = page.getByRole("tablist", {
+      name: "Campaign sections",
+    });
+    await playerSections
+      .getByRole("tab", { name: "NPCs", exact: true })
+      .click();
+    await expect(page.getByText(sharedNpcName)).toBeVisible();
+    await expect(page.getByText(hiddenNpcName)).toHaveCount(0);
   });
 });

@@ -4,7 +4,7 @@ import {
   UseFormRegister,
   useFieldArray,
 } from "react-hook-form";
-import { Form } from "./AssetDialogForm";
+import { AssetFormDraft } from "./AssetFormTypes";
 import { SectionHeading } from "components/shared/SectionHeading";
 import {
   Accordion,
@@ -22,8 +22,8 @@ import { MarkdownEditor } from "components/shared/RichTextEditor/MarkdownEditor"
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 
 export interface AssetAbilitiesProps {
-  control: Control<Form>;
-  register: UseFormRegister<Form>;
+  control: Control<AssetFormDraft>;
+  register: UseFormRegister<AssetFormDraft>;
   disabled: boolean;
 }
 
@@ -45,6 +45,7 @@ export function AssetAbilities(props: AssetAbilitiesProps) {
           <Button
             variant={"outlined"}
             color={"inherit"}
+            sx={{ minHeight: 44 }}
             onClick={() =>
               append({
                 text: "",
@@ -86,6 +87,7 @@ export function AssetAbilities(props: AssetAbilitiesProps) {
                   )}
                 />
                 <FormControlLabel
+                  sx={{ minHeight: 44, mr: 0 }}
                   disabled={disabled}
                   control={
                     <Controller
@@ -108,6 +110,7 @@ export function AssetAbilities(props: AssetAbilitiesProps) {
               <Button
                 variant={"outlined"}
                 color={"inherit"}
+                sx={{ minHeight: 44 }}
                 onClick={() => remove(index)}
                 aria-label={`Remove Ability ${index + 1}`}
               >

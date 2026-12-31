@@ -10,6 +10,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { copyRulesetKeepingName } from "./rulesetCopyHelper";
 import {
   startFakeAssistantUpstream,
   type FakeAssistantUpstream,
@@ -154,7 +155,7 @@ test.describe("ruleset builder conversation", () => {
       page.getByRole("heading", { name: "Starforged", exact: true })
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "Copy Starforged" }).click();
+    await copyRulesetKeepingName(page, "Starforged");
     await expect(
       page
         .getByRole("heading", { name: "Copy of Starforged", exact: true })

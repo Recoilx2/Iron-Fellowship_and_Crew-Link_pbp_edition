@@ -21,6 +21,10 @@ export interface OracleCollectionProps {
   enhancesCollections: Record<string, string[]>;
   disabled?: boolean;
   actionIsHide?: boolean;
+  /** Edits an oracle table by hand; each table row shows its Edit button only when given. */
+  onEditOracleTable?: (table: Datasworn.OracleRollableTable) => void;
+  /** Removes an oracle table; each table row shows its Remove button only when given. */
+  onRemoveOracleTable?: (table: Datasworn.OracleRollableTable) => void;
 }
 
 export function OracleCollection(props: OracleCollectionProps) {
@@ -34,6 +38,8 @@ export function OracleCollection(props: OracleCollectionProps) {
     enhancesCollections,
     disabled,
     actionIsHide,
+    onEditOracleTable,
+    onRemoveOracleTable,
   } = props;
 
   const hiddenOracles = useStore(
@@ -150,6 +156,8 @@ export function OracleCollection(props: OracleCollectionProps) {
                 collectionVisibility={visibleCollections[collection._id]}
                 actionIsHide={actionIsHide}
                 hidden={hidden}
+                onEditOracleTable={onEditOracleTable}
+                onRemoveOracleTable={onRemoveOracleTable}
               />
             );
           })}
@@ -165,6 +173,8 @@ export function OracleCollection(props: OracleCollectionProps) {
               enhancesCollections={enhancesCollections}
               disabled={disabled || !isExpandedOrForced}
               actionIsHide={actionIsHide}
+              onEditOracleTable={onEditOracleTable}
+              onRemoveOracleTable={onRemoveOracleTable}
             />
           ))}
         </List>

@@ -393,7 +393,7 @@ export function CampaignSettingsMenu() {
             <ListItemIcon>
               <StepDownIcon fontSize={"small"} />
             </ListItemIcon>
-            <ListItemText>Step Down as Guide</ListItemText>
+            <ListItemText>Step down as GM</ListItemText>
           </MenuItem>
         )}
       </Menu>

@@ -5,7 +5,7 @@ import {
   UseFormReturn,
   useFieldArray,
 } from "react-hook-form";
-import { Form } from "./AssetDialogForm";
+import { AssetFormDraft } from "./AssetFormTypes";
 import { SectionHeading } from "components/shared/SectionHeading";
 import {
   Accordion,
@@ -23,9 +23,9 @@ import { OptionalFieldWrapper } from "./OptionalFieldWrapper";
 import { convertIdPart } from "functions/dataswornIdEncoder";
 
 export interface AssetOptionsProps {
-  control: Control<Form>;
-  register: UseFormRegister<Form>;
-  formState: UseFormReturn<Form>["formState"];
+  control: Control<AssetFormDraft>;
+  register: UseFormRegister<AssetFormDraft>;
+  formState: UseFormReturn<AssetFormDraft>["formState"];
 }
 
 export function AssetOptions(props: AssetOptionsProps) {
@@ -48,6 +48,7 @@ export function AssetOptions(props: AssetOptionsProps) {
           <Button
             variant={"outlined"}
             color={"inherit"}
+            sx={{ minHeight: 44 }}
             onClick={() => append({ type: "text", label: "" })}
           >
             Add Option
@@ -144,6 +145,7 @@ export function AssetOptions(props: AssetOptionsProps) {
               <Button
                 variant={"outlined"}
                 color={"inherit"}
+                sx={{ minHeight: 44 }}
                 onClick={() => remove(index)}
               >
                 Remove Option

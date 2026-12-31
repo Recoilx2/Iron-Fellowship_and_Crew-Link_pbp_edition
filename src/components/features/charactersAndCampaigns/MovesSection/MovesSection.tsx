@@ -1,4 +1,5 @@
 import { Box, Input, InputAdornment } from "@mui/material";
+import type { Datasworn } from "@datasworn-community/core";
 import SearchIcon from "@mui/icons-material/Search";
 import { MoveCategory } from "./MoveCategory";
 import { useFilterMoves } from "./useFilterMoves";
@@ -7,10 +8,14 @@ import { EmptyState } from "components/shared/EmptyState";
 
 export interface MovesSectionProps {
   shouldExpandLocally?: boolean;
+  /** Edits a move by hand; each row shows its Edit button only when given. */
+  onEditMove?: (move: Datasworn.Move) => void;
+  /** Removes a move; each row shows its Remove button only when given. */
+  onRemoveMove?: (move: Datasworn.Move) => void;
 }
 
 export function MovesSection(props: MovesSectionProps) {
-  const { shouldExpandLocally } = props;
+  const { shouldExpandLocally, onEditMove, onRemoveMove } = props;
 
   const {
     moveCategories,
@@ -74,6 +79,8 @@ export function MovesSection(props: MovesSectionProps) {
               visibleCategories={visibleMoveCategoryIds}
               visibleMoves={visibleMoveIds}
               shouldExpandLocally={shouldExpandLocally}
+              onEditMove={onEditMove}
+              onRemoveMove={onRemoveMove}
             />
           ))
         ) : (

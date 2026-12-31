@@ -1,6 +1,6 @@
-import { Button, LinearProgress } from "@mui/material";
+import { Button, CircularProgress, LinearProgress } from "@mui/material";
 import { useEffect, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { EmptyState } from "components/shared/EmptyState/EmptyState";
 import {
   CAMPAIGN_ROUTES,
@@ -11,10 +11,12 @@ import { PageContent, PageHeader } from "components/shared/Layout";
 import { Head } from "providers/HeadProvider/Head";
 import { useStore } from "stores/store";
 import { useAppName } from "hooks/useAppName";
+import { shownReference } from "functions/errorReference";
 
 export function CampaignJoinPage() {
   const { campaignId } = useParams();
   const uid = useStore((store) => store.auth.uid);
+  const navigate = useNavigate();
 
   const [campaign, setCampaign] = useState<{ id: string; name: string }>();
   const previewCampaign = useStore((store) => store.campaigns.previewCampaign);
@@ -38,15 +40,32 @@ export function CampaignJoinPage() {
   }, [previewCampaign, campaignId, uid]);
 
   const joinCampaign = useStore((store) => store.campaigns.joinCampaign);
+  const getCampaign = useStore((store) => store.campaigns.getCampaign);
   const [joinLoading, setJoinLoading] = useState(false);
+  const [joinError, setJoinError] = useState<string>();
 
   const campaigns = useStore((store) => store.campaigns.campaignMap);
 
   const handleJoinCampaign = () => {
-    if (campaignId && uid) {
+    if (campaignId && uid && !joinLoading) {
       setJoinLoading(true);
+      setJoinError(undefined);
       joinCampaign(campaignId)
-        .catch(() => {})
+        .then(() => {
+          // Read the campaign directly rather than waiting for the live
+          // campaign list, so a just-joined player lands in the campaign
+          // at once (#721).
+          return getCampaign(campaignId);
+        })
+        .then(() => {
+          navigate(
+            constructCampaignSheetPath(campaignId, CAMPAIGN_ROUTES.SHEET)
+          );
+        })
+        .catch((e) => {
+          const ref = shownReference(e);
+          setJoinError(`We could not join this campaign. (ref: ${ref})`);
+        })
         .finally(() => setJoinLoading(false));
     }
   };
@@ -104,10 +123,12 @@ export function CampaignJoinPage() {
         description={`Join your group and begin your adventure on ${appName}`}
       />
       <PageHeader label={"Join " + campaign.name} />
-      <PageContent isPaper>
+      <PageContent isPaper setup>
         <EmptyState
           title={`Join the fun`}
-          message={"Find your group and begin your journey"}
+          message={
+            joinError ?? "Find your group and begin your journey"
+          }
           showImage
           callToAction={
             <Button
@@ -115,8 +136,13 @@ export function CampaignJoinPage() {
               variant={"contained"}
               onClick={() => handleJoinCampaign()}
               disabled={joinLoading}
+              startIcon={
+                joinLoading ? (
+                  <CircularProgress size={20} color="inherit" />
+                ) : undefined
+              }
             >
-              Join {campaign.name}
+              {joinLoading ? "Joining…" : `Join ${campaign.name}`}
             </Button>
           }
         />

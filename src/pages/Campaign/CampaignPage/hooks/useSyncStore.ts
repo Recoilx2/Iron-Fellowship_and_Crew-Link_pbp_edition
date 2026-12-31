@@ -15,6 +15,7 @@ import { useListenToSharedAssets } from "stores/campaign/currentCampaign/sharedA
 import { useListenToLogs } from "stores/gameLog/useListenToLogs";
 import { usePlayContextRules } from "hooks/usePlayContextRules";
 import { useSyncTheme } from "providers/ThemeProvider/useSyncTheme";
+import { recordLastOpenedCampaignId } from "../../lastOpenedCampaign";
 
 export function useSyncStore() {
   const { campaignId } = useParams();
@@ -31,6 +32,11 @@ export function useSyncStore() {
 
   useEffect(() => {
     setCampaignId(campaignId);
+    // Opening a campaign records it on this device, so the campaigns
+    // home (#749) can lead with it next time.
+    if (campaignId) {
+      recordLastOpenedCampaignId(campaignId);
+    }
     return () => {
       setCampaignId(undefined);
     };

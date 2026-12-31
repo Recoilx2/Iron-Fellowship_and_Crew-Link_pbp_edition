@@ -142,6 +142,23 @@ describe("PlaysetProposalCard", () => {
     expect(hasButton(view, "Dismiss")).toBe(true);
   });
 
+  it("shows an NPC proposal's rank on the card when it has one (#743)", () => {
+    const view = renderCard({
+      proposal: {
+        kind: "npc",
+        name: "Miri Tidewalker",
+        voice: "Low and quick",
+        rank: "formidable",
+      },
+      state: { status: "pending" },
+      onApply: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    expect(view.textContent).toContain("Rank");
+    expect(view.textContent).toContain("Formidable");
+  });
+
   it("previews a pending location proposal with its GM details and notes", () => {
     const view = renderCard({
       proposal: {

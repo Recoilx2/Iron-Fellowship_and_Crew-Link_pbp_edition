@@ -284,15 +284,16 @@ test.describe("playset images", () => {
   }) => {
     await signInAs(page, config, creator, `/playsets/${deletePlaysetId}`);
 
-    await expect(page.getByLabel("Playset name")).toHaveValue(
-      deletePlaysetName
-    );
+    await expect(
+      page.getByRole("heading", { name: deletePlaysetName, exact: true })
+    ).toBeVisible();
     expect(await folderPaths(config, deletePlaysetId)).toHaveLength(1);
 
-    await page.getByRole("button", { name: "Delete playset" }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
 
-    await expect(page).toHaveURL(/\/playsets$/);
+    await expect(page).toHaveURL(/\/(playsets|adventures)$/);
     expect(await folderPaths(config, deletePlaysetId)).toEqual([]);
 
     const { data } = await adminClient(config)

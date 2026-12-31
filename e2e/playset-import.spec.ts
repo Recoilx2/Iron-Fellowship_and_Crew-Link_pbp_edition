@@ -16,7 +16,7 @@ import {
  * (its hex map holding a child location, its image and map
  * background, a note and GM details) and an NPC whose last location
  * is the child; another signed-in user imports that zip on the
- * Playsets page and gets their own copy showing the same map,
+ * Adventures page and gets their own copy showing the same map,
  * image and note, links remapped to the copies. The original is
  * untouched. A file that is not a playset zip is refused on the
  * page and creates nothing for the importer.
@@ -222,19 +222,22 @@ test.describe("playset import", () => {
     page,
   }) => {
     await signInAs(page, config, creator, `/playsets/${playsetId}`);
-    await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
+    await expect(
+      page.getByRole("heading", { name: playsetName, exact: true })
+    ).toBeVisible();
 
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Export playset" }).click();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Export" }).click();
     const download = await downloadPromise;
     const zipPath = await download.path();
     if (!zipPath) {
       throw new Error("e2e: export produced no download file");
     }
 
-    await signInAs(page, config, importer, "/playsets");
+    await signInAs(page, config, importer, "/adventures");
     await page
-      .getByLabel("Import playset file")
+      .getByLabel("Import adventure file")
       .setInputFiles(zipPath);
 
     // Wait for the import to finish before navigating anywhere:
@@ -244,7 +247,7 @@ test.describe("playset import", () => {
     // import. The Import button is disabled while importing and
     // re-enables in the import handler's finally block.
     const importButton = page.getByRole("button", {
-      name: "Import playset",
+      name: "Import adventure",
     });
     await expect(importButton).toBeDisabled();
     await expect(importButton).toBeEnabled({ timeout: 30_000 });
@@ -363,14 +366,14 @@ test.describe("playset import", () => {
   test("a file that is not a playset zip is refused and creates nothing", async ({
     page,
   }) => {
-    await signInAs(page, config, importer, "/playsets");
+    await signInAs(page, config, importer, "/adventures");
 
     const { count: before } = await importer.client
       .from("playsets")
       .select("id", { count: "exact", head: true })
       .eq("creator", importer.userId);
 
-    await page.getByLabel("Import playset file").setInputFiles({
+    await page.getByLabel("Import adventure file").setInputFiles({
       name: "broken.zip",
       mimeType: "application/zip",
       buffer: Buffer.from("not a zip"),
