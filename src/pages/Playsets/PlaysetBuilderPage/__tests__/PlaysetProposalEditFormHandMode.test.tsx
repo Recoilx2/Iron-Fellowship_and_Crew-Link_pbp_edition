@@ -16,7 +16,7 @@ import type {
 // public boundary -- the one NPC form used both for a builder
 // proposal before Apply and for an NPC made by hand on the adventure
 // page. In hand mode the form shows the rank select and the
-// "Players can see this" switch (off for a new NPC), saves through
+// "Revealed when a campaign starts" switch (off for a new NPC), saves through
 // the adventure item save call under an id it picked when it opened
 // (so a retry after a lost or failed save updates instead of adding
 // a second NPC), and on a failed save stays open showing the generic
@@ -150,11 +150,11 @@ describe("PlaysetProposalEditForm hand mode (#743)", () => {
     );
 
     // Rank and the switch show in hand mode; the switch starts off
-    // for a new NPC, with the line saying new items start hidden.
+    // for a new NPC, with its "leave it off" line.
     const rankField = fieldByLabel(view, "Rank");
     expect(rankField).not.toBeNull();
-    expect(view.textContent).toContain("Players can see this");
-    expect(view.textContent).toContain("New items start hidden from players.");
+    expect(view.textContent).toContain("Revealed when a campaign starts");
+    expect(view.textContent).toContain("Leave it off to reveal it during play.");
     expect(switchInput(view)?.checked).toBe(false);
 
     setFieldValue(fieldByLabel(view, "Name"), "Harbour master Ilse");
@@ -295,7 +295,7 @@ describe("PlaysetProposalEditForm hand mode (#743)", () => {
     const rankField = fieldByLabel(view, "Rank");
     expect(rankField).not.toBeNull();
     expect((rankField as HTMLSelectElement).value).toBe("");
-    expect(view.textContent).not.toContain("Players can see this");
+    expect(view.textContent).not.toContain("Revealed when a campaign starts");
     expect(switchInput(view)).toBeNull();
 
     // Every rank the ticket names is offered.

@@ -28,6 +28,7 @@ import {
 } from "api-calls/chat/chatImages";
 import { rollDice } from "stores/appState/rollers/rollDice";
 import { rollDie } from "stores/appState/rollers/rollDie";
+import { isGmsOnlyOracle } from "stores/appState/rollers/resolveOracleRoll";
 import { contentFilterPredicate } from "stores/rules/helpers/filteredOracles";
 import { useCampaignContentFilter } from "stores/appState/useCampaignContentFilter";
 import type { Roll } from "types/DieRolls.type";
@@ -120,6 +121,9 @@ export function ChatComposer(props: {
     (store) => store.campaigns.currentCampaign.currentCampaign?.worldId
   );
   const { contentFilter, presetSource } = useCampaignContentFilter();
+  const oracleRollableMap = useStore(
+    (store) => store.rules.oracleMaps.oracleRollableMap
+  );
   const npcMap = useStore(
     (store) => store.worlds.currentWorld.currentWorldNPCs.npcMap ?? {}
   );
@@ -309,12 +313,25 @@ export function ChatComposer(props: {
     isContentShown,
   };
 
+  // A waiting roll on a GM-only table (#806): the shared oracle
+  // resolution already stamped it GM-only; the composer must not
+  // unstamp it from the share switch, and the switch locks while it
+  // waits.
+  const isGmsOnlyTableRoll = (roll: Roll | undefined) =>
+    roll?.type === ROLL_TYPE.ORACLE_TABLE &&
+    !!roll.oracleId &&
+    isGmsOnlyOracle(oracleRollableMap[roll.oracleId]);
+  const gmsOnlyTableChosen = isGM && isGmsOnlyTableRoll(pendingRoll);
+
   const attachRoll = (roll: Roll) => {
     setPendingRoll(channelId, {
       ...roll,
       characterId: speaker.characterId,
       uid,
-      gmsOnly: isGM && !shareRolls,
+      gmsOnly:
+        roll.gmsOnly ||
+        isGmsOnlyTableRoll(roll) ||
+        (isGM && !shareRolls),
     });
     setPicker(null);
   };
@@ -370,7 +387,8 @@ export function ChatComposer(props: {
           ...pendingRoll,
           characterId: speaker.characterId,
           uid,
-          gmsOnly: isGM && !shareRolls,
+          gmsOnly:
+            isGmsOnlyTableRoll(pendingRoll) || (isGM && !shareRolls),
         }
       : null;
     createPost({
@@ -609,32 +627,55 @@ export function ChatComposer(props: {
         </IconButton>
       </Stack>
       <Stack direction={"row"} spacing={0.5} sx={{ mt: 1, overflowX: "auto" }} alignItems={"center"}>
-        {isGM && (
-          <Tooltip
-            title={
-              shareRolls
-                ? "Players see your rolls"
-                : "Your rolls are hidden from players"
-            }
-          >
+        {isGM &&
+          (gmsOnlyTableChosen ? (
+            // Locked on while a GM-only roll waits (#806), with no
+            // tooltip: a disabled button takes none, and the line
+            // below carries the reason.
             <IconButton
               size={"small"}
-              onClick={() => setShareRolls((value) => !value)}
-              aria-label={
-                shareRolls
-                  ? "Hide my rolls from players"
-                  : "Show my rolls to players"
-              }
-              aria-pressed={shareRolls}
-              color={shareRolls ? "default" : "warning"}
+              disabled
+              aria-label={"Rolls on GM-only tables show only to GMs"}
+              aria-pressed={true}
+              color={"default"}
             >
-              {shareRolls ? (
-                <VisibleIcon fontSize={"small"} />
-              ) : (
-                <HiddenIcon fontSize={"small"} />
-              )}
+              <VisibleIcon fontSize={"small"} />
             </IconButton>
-          </Tooltip>
+          ) : (
+            <Tooltip
+              title={
+                shareRolls
+                  ? "Players see your rolls"
+                  : "Your rolls are hidden from players"
+              }
+            >
+              <IconButton
+                size={"small"}
+                onClick={() => setShareRolls((value) => !value)}
+                aria-label={
+                  shareRolls
+                    ? "Hide my rolls from players"
+                    : "Show my rolls to players"
+                }
+                aria-pressed={shareRolls}
+                color={shareRolls ? "default" : "warning"}
+              >
+                {shareRolls ? (
+                  <VisibleIcon fontSize={"small"} />
+                ) : (
+                  <HiddenIcon fontSize={"small"} />
+                )}
+              </IconButton>
+            </Tooltip>
+          ))}
+        {gmsOnlyTableChosen && (
+          <Typography
+            variant={"caption"}
+            color={"text.secondary"}
+            sx={{ pr: 0.5, flexShrink: 0 }}
+          >
+            Rolls on GM-only tables show only to GMs.
+          </Typography>
         )}
         <Typography variant={"caption"} color={"text.secondary"} sx={{ pr: 0.5 }}>
           Roll:
