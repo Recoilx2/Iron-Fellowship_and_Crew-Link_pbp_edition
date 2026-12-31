@@ -10,6 +10,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 import {
   fillStepsAndCreateCampaign,
   openCreatedCampaign,
@@ -103,6 +104,7 @@ test.describe("starting from a playset copies its images", () => {
       .single();
     failOn("playset", playset.error?.message);
     const playsetId = playset.data!.id;
+    await shareAdventure(config, playsetId);
 
     const location = await creator.client
       .from("playset_locations")

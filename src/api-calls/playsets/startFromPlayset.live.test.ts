@@ -33,6 +33,7 @@ import {
   insertPlaysetAs,
   readAsAdmin,
   setNoteContentAs,
+  shareAdventure,
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
@@ -376,6 +377,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     const gm = track(await createPerson(cfg, "starting-gm"));
     const player = track(await createPerson(cfg, "player"));
     const seeded = await seedPlayset(creator);
+    await shareAdventure(cfg, seeded.playsetId);
 
     await signSingletonInAs(gm);
     const result = trackStart(
@@ -691,6 +693,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     const creator = track(await createPerson(cfg, "creator"));
     const gm = track(await createPerson(cfg, "starting-gm"));
     const seeded = await seedPlayset(creator);
+    await shareAdventure(cfg, seeded.playsetId);
 
     await signSingletonInAs(gm);
     const first = trackStart(
@@ -786,6 +789,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     const creator = track(await createPerson(cfg, "creator"));
     const gm = track(await createPerson(cfg, "starting-gm"));
     const seeded = await seedPlayset(creator);
+    await shareAdventure(cfg, seeded.playsetId);
 
     // Count only this test's rows: the live files run in parallel and
     // create and delete campaigns and worlds throughout, so whole
@@ -887,6 +891,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
       await expect(canReadPlaysetImage(outsider, path)).resolves.toBe(false);
     }
 
+    await shareAdventure(cfg, seeded.playsetId);
     await signSingletonInAs(gm);
     const result = trackStart(
       await startFromPlayset({
@@ -1062,6 +1067,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     // preset id and rule lines onto the campaign's content filter
     // whole (#488) — ignoring an unoffered preset is the rules
     // store's job, not the copy's (decision #396).
+    await shareAdventure(cfg, seeded.playsetId);
     await signSingletonInAs(gm);
     const result = trackStart(
       await startFromPlayset({
@@ -1118,6 +1124,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
     if (!copyRow) throw new Error("ruleset copy returned no row");
     const copiedRulesetId = (copyRow as { id: string }).id;
 
+    await shareAdventure(cfg, seeded.playsetId);
     await signSingletonInAs(gm);
     const result = trackStart(
       await startFromPlayset({

@@ -9,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 import { startCampaignFromPlaysetThroughSteps } from "./playsetStartSteps";
 
 /**
@@ -123,6 +124,7 @@ test.describe("starting from a filtered playset", () => {
     // A GM who did not create the playset starts a Starforged
     // campaign from it (#391): the ruleset Starforged offers the
     // copied preset, so it applies in full there.
+    await shareAdventure(config, playsetId!);
     await signInAs(page, config, gm, `/playsets/${playsetId}`);
     await expect(
       page.getByRole("heading", { name: playsetName, exact: true }),

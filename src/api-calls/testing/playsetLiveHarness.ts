@@ -54,6 +54,27 @@ export async function setNoteContentAs(
   if (error) throw error;
 }
 
+/**
+ * Makes an adventure readable by every signed-in user, so a GM who
+ * did not create it can start from it (#883). Today every adventure
+ * already is, so this only confirms the row exists with the admin
+ * client; the ticket that makes new adventures private to their
+ * creator changes this helper to set the adventure's shared switch
+ * instead, and no test changes.
+ */
+export async function shareAdventure(
+  config: LiveStackConfig,
+  playsetId: string
+): Promise<void> {
+  const { data, error } = await adminClient(config)
+    .from("playsets")
+    .select("id")
+    .eq("id", playsetId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error(`could not confirm playset ${playsetId} exists`);
+}
+
 /** Reads rows as the service key; a failed read throws rather than looking empty. */
 export async function readAsAdmin(
   config: LiveStackConfig,

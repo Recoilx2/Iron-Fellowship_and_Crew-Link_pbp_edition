@@ -9,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 import { startCampaignFromPlaysetThroughSteps } from "./playsetStartSteps";
 
 /**
@@ -57,6 +58,7 @@ test.describe("playset start: copied location GM details show in the form", () =
       .single();
     failOn("playset", playset.error?.message);
     playsetId = playset.data!.id;
+    await shareAdventure(config, playsetId);
 
     const location = await creator.client
       .from("playset_locations")
