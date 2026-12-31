@@ -42,6 +42,7 @@ function makeRow(overrides: Partial<WorldRow> = {}): WorldRow {
     description: null,
     introduction: null,
     new_truths: {},
+    show_truths: true,
     owner_ids: ["user-1"],
     created_at: "2026-11-12T00:00:00.000Z",
     updated_at: "2026-11-12T00:00:00.000Z",
@@ -98,6 +99,19 @@ describe("world row mapping", () => {
     expect(
       worldUpdateToColumns({ introduction: "A new harbor master arrives." })
     ).toEqual({ introduction: "A new harbor master arrives." });
+  });
+
+  it("carries the shows-setting-truths switch from the row onto the document (#812)", () => {
+    expect(worldRowToDocument(makeRow()).showTruths).toBe(true);
+    expect(
+      worldRowToDocument(makeRow({ show_truths: false })).showTruths
+    ).toBe(false);
+  });
+
+  it("writes the shows-setting-truths switch to its column (#812)", () => {
+    expect(worldUpdateToColumns({ showTruths: false })).toEqual({
+      show_truths: false,
+    });
   });
 
   it("converts app-level updates into row columns", () => {

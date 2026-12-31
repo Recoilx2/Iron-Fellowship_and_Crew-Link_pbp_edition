@@ -32,15 +32,16 @@ const copyFile = () => {
 
 const text = () => readFileSync(join(dir, copyFile()), "utf8");
 
-// The latest start definition (#799): the start record and image
-// pairs stay in the dispatching start function.
+// The latest start definition (#799, replaced in place since):
+// the start record and image pairs stay in the dispatching start
+// function, CREATE OR REPLACE spellings included (#811, #812).
 const latestStartText = () => {
   const files = readdirSync(dir)
     .filter((f) => f.endsWith(".sql"))
     .sort()
     .filter((f) =>
-      readFileSync(join(dir, f), "utf8").includes(
-        "CREATE FUNCTION public.start_campaign_from_playset"
+      /CREATE (?:OR REPLACE )?FUNCTION public\.start_campaign_from_playset/.test(
+        readFileSync(join(dir, f), "utf8")
       )
     );
   assert.ok(files.length > 0, "no migration defines start_campaign_from_playset");

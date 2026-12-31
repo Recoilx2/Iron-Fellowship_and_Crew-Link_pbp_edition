@@ -26,6 +26,7 @@ export interface WorldRow {
   description: string | null;
   introduction: string | null;
   new_truths: Record<string, unknown>;
+  show_truths: boolean;
   owner_ids: string[];
   created_at: string;
   updated_at: string;
@@ -57,6 +58,10 @@ export function worldRowToDocument(row: WorldRow): World {
   const doc: World = {
     settingKey: row.setting_key,
     name: row.name,
+    // A row read without the column (before the switch existed)
+    // keeps showing truths, the default every world starts with
+    // (#812).
+    showTruths: row.show_truths ?? true,
     ownerIds: row.owner_ids ?? [],
   };
   if (row.introduction) {
@@ -77,6 +82,7 @@ const documentFieldToColumn: Record<string, string> = {
   name: "name",
   introduction: "introduction",
   newTruths: "new_truths",
+  showTruths: "show_truths",
 };
 
 /**

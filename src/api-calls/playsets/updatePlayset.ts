@@ -11,8 +11,9 @@ import {
 
 /**
  * Updates a playset's name, description, introduction, content
- * filter (#375) and/or suggested ruleset (#742) and returns the row
- * as it now stands. Only the fields given are sent; a name is trimmed
+ * filter (#375), suggested ruleset (#742) and/or uses-setting-truths
+ * switch (#812) and returns the row as it now stands. Only the fields
+ * given are sent; a name is trimmed
  * and must not be blank; the filter is stored normalized (an empty
  * one as {}); a suggested ruleset id of null clears the suggestion.
  * Row-level security allows the update only on the caller's own
@@ -27,6 +28,7 @@ export const updatePlayset = createApiFunction<
     introduction?: string;
     contentFilter?: PlaysetContentFilter;
     suggestedRulesetId?: string | null;
+    useSettingTruths?: boolean;
   },
   PlaysetTableRow
 >(async (params) => {
@@ -36,6 +38,7 @@ export const updatePlayset = createApiFunction<
     introduction?: string;
     content_filter?: PlaysetContentFilter;
     suggested_ruleset_id?: string | null;
+    use_setting_truths?: boolean;
   } = {};
   if (params.name !== undefined) {
     const name = params.name.trim();
@@ -57,6 +60,9 @@ export const updatePlayset = createApiFunction<
   }
   if (params.suggestedRulesetId !== undefined) {
     payload.suggested_ruleset_id = params.suggestedRulesetId;
+  }
+  if (params.useSettingTruths !== undefined) {
+    payload.use_setting_truths = params.useSettingTruths;
   }
   if (Object.keys(payload).length === 0) {
     throw new Error("Nothing to update on the playset.");
