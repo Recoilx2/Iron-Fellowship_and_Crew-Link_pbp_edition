@@ -4,9 +4,11 @@
  * likewise, since #365, its lore likewise, since #366, its random
  * tables and, since #367, its plot steps, plus their row shapes and row
  * parsing: this module owns the table names, what a row looks like
- * and how a raw row is read. The data layer is the only place that
- * names the backend tables; stores, pages and components stay
- * backend-free.
+ * and how a raw row is read (the lore and random table kinds'
+ * readers, mappers and tables live with their kind definitions
+ * since #798 and are re-exported above). The data layer is the only
+ * place that names the backend tables; stores, pages and components
+ * stay backend-free.
  */
 
 import { definedColumns } from "api-calls/definedColumns";
@@ -16,12 +18,33 @@ import {
 } from "functions/contentFilter";
 import { isNumberOrNull } from "functions/isNumberOrNull";
 import { isRecord } from "functions/isRecord";
-import {
-  randomTableInputToColumns,
-  readRandomTableRowFields,
-  type RandomTableInput,
-} from "api-calls/randomTableShared";
-import type { RandomTableRow } from "../../../supabase/functions/shared/randomTableRanges";
+import { isStringArray } from "functions/isStringArray";
+import type { PlaysetLoreTableRow } from "./adventureKinds/loreKind";
+
+// The lore entry and random table kinds' tables, columns, row
+// readers and input mappers live with their kind definitions
+// (#798) and are re-exported here for the callers that read them
+// from this module.
+export {
+  PLAYSET_LORE_COLUMNS,
+  PLAYSET_LORE_TABLE,
+  playsetLoreInputToColumns,
+  readPlaysetLoreRow,
+} from "./adventureKinds/loreKind";
+export type {
+  PlaysetLoreInput,
+  PlaysetLoreTableRow,
+} from "./adventureKinds/loreKind";
+export {
+  PLAYSET_RANDOM_TABLE_COLUMNS,
+  PLAYSET_RANDOM_TABLES_TABLE,
+  playsetRandomTableInputToColumns,
+  readPlaysetRandomTableRow,
+} from "./adventureKinds/randomTableKind";
+export type {
+  PlaysetRandomTableInput,
+  PlaysetRandomTableTableRow,
+} from "./adventureKinds/randomTableKind";
 
 export const PLAYSETS_TABLE = "playsets";
 
@@ -120,7 +143,6 @@ export const PLAYSET_LOCATION_GM_DETAILS_COLUMNS =
   "location_id,fields,descriptor,trouble,location_features,updated_at";
 export const PLAYSET_NOTE_COLUMNS =
   "id,playset_id,location_id,npc_id,lore_id,gm_only,created_at,updated_at";
-export const PLAYSET_LORE_TABLE = "playset_lore";
 export const PLAYSET_NPCS_TABLE = "playset_npcs";
 export const PLAYSET_NPC_GM_DETAILS_TABLE = "playset_npc_gm_details";
 
@@ -128,11 +150,6 @@ export const PLAYSET_NPC_COLUMNS =
   "id,playset_id,name,image_filenames,icon,shared_with_players,pronouns,species,last_location_id,character_connections,character_bonds,character_bond_progress,rank,callsign,voice,created_at,updated_at";
 export const PLAYSET_NPC_GM_DETAILS_COLUMNS =
   "npc_id,goal,role,descriptor,disposition,activity,first_look,revealed_aspect,updated_at";
-export const PLAYSET_LORE_COLUMNS =
-  "id,playset_id,name,image_filenames,icon,shared_with_players,tags,created_at,updated_at";
-export const PLAYSET_RANDOM_TABLES_TABLE = "playset_random_tables";
-export const PLAYSET_RANDOM_TABLE_COLUMNS =
-  "id,playset_id,name,shared_with_players,die_size,rows,created_at,updated_at";
 export const PLAYSET_PLOT_STEPS_TABLE = "playset_plot_steps";
 export const PLAYSET_PLOT_STEP_COLUMNS =
   "id,playset_id,title,summary,details,sort_order,done,created_at,updated_at";
@@ -182,38 +199,6 @@ export interface PlaysetNoteTableRow {
   npc_id: string | null;
   lore_id: string | null;
   gm_only: boolean;
-  created_at: string;
-  updated_at: string;
-}
-
-/**
- * One row of the playset lore table (#365), mirroring a world lore
- * row column for column.
- */
-export interface PlaysetLoreTableRow {
-  id: string;
-  playset_id: string;
-  name: string;
-  image_filenames: string[];
-  icon: Record<string, unknown> | null;
-  shared_with_players: boolean;
-  tags: string[];
-  created_at: string;
-  updated_at: string;
-}
-
-/**
- * One row of the playset random tables table (#366): a name, a sharing
- * flag, a die size (null is the default d100) and the ordered rows as a
- * JSON array. Random tables have no notes, GM details or images.
- */
-export interface PlaysetRandomTableTableRow {
-  id: string;
-  playset_id: string;
-  name: string;
-  shared_with_players: boolean;
-  die_size: number | null;
-  rows: RandomTableRow[];
   created_at: string;
   updated_at: string;
 }
@@ -282,12 +267,6 @@ function isBooleanOrNull(value: unknown): value is boolean | null {
 
 function isRecordOrNull(value: unknown): value is Record<string, unknown> | null {
   return value === null || isRecord(value);
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) && value.every((item) => typeof item === "string")
-  );
 }
 
 /** A record whose values are all true or false, as character bonds are. */
@@ -464,62 +443,6 @@ export function readPlaysetNoteRow(
     created_at,
     updated_at,
   };
-}
-
-/** Reads one playset_lore row, or undefined when it is not shaped like one. */
-export function readPlaysetLoreRow(
-  value: unknown
-): PlaysetLoreTableRow | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-  const {
-    id,
-    playset_id,
-    name,
-    image_filenames,
-    icon,
-    shared_with_players,
-    tags,
-    created_at,
-    updated_at,
-  } = value;
-  if (
-    typeof id !== "string" ||
-    typeof playset_id !== "string" ||
-    typeof name !== "string" ||
-    !isStringArray(image_filenames) ||
-    !isRecordOrNull(icon) ||
-    typeof shared_with_players !== "boolean" ||
-    !isStringArray(tags) ||
-    typeof created_at !== "string" ||
-    typeof updated_at !== "string"
-  ) {
-    return undefined;
-  }
-  return {
-    id,
-    playset_id,
-    name,
-    image_filenames,
-    icon,
-    shared_with_players,
-    tags,
-    created_at,
-    updated_at,
-  };
-}
-
-/** Reads one playset_random_tables row, or undefined when it is not shaped like one. */
-export function readPlaysetRandomTableRow(
-  value: unknown
-): PlaysetRandomTableTableRow | undefined {
-  const fields = readRandomTableRowFields(value);
-  const playsetId = (value as Record<string, unknown> | null)?.playset_id;
-  if (!fields || typeof playsetId !== "string") {
-    return undefined;
-  }
-  return { ...fields, playset_id: playsetId };
 }
 
 /** Reads one playset_plot_steps row, or undefined when it is not shaped like one. */
@@ -899,36 +822,6 @@ export interface PlaysetNPCView {
 }
 
 /**
- * The writable lore fields, in the app's camelCase, shared by the
- * create and update calls (#365). A field left undefined is not sent.
- */
-export interface PlaysetLoreInput {
-  name?: string;
-  imageFilenames?: string[];
-  icon?: Record<string, unknown> | null;
-  sharedWithPlayers?: boolean;
-  tags?: string[];
-}
-
-const playsetLoreFieldToColumn: Record<keyof PlaysetLoreInput, string> = {
-  name: "name",
-  imageFilenames: "image_filenames",
-  icon: "icon",
-  sharedWithPlayers: "shared_with_players",
-  tags: "tags",
-};
-
-/** The lore columns one input names; fields left undefined stay unsent. */
-export function playsetLoreInputToColumns(
-  input: PlaysetLoreInput
-): Record<string, unknown> {
-  return definedPlaysetColumns(
-    input as Record<string, unknown>,
-    playsetLoreFieldToColumn
-  );
-}
-
-/**
  * One note of a lore entry as the Lore section reads it: its row and
  * its saved Yjs bytes (null where nothing is saved yet), read through
  * the Note document module like every other note's saved copy.
@@ -943,16 +836,6 @@ export interface PlaysetLoreView {
   lore: PlaysetLoreTableRow;
   publicNote: PlaysetLoreNoteView | undefined;
   gmOnlyNote: PlaysetLoreNoteView | undefined;
-}
-
-/** The writable playset random table fields, in the app's camelCase (#366). */
-export type PlaysetRandomTableInput = RandomTableInput;
-
-/** The random table columns one input names; fields left undefined stay unsent. */
-export function playsetRandomTableInputToColumns(
-  input: PlaysetRandomTableInput
-): Record<string, unknown> {
-  return randomTableInputToColumns(input);
 }
 
 /**
