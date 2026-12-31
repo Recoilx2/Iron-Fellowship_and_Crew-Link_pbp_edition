@@ -162,7 +162,9 @@ test.describe("GM-only random table rolls from chat", () => {
       await gmPage.getByRole("textbox", { name: /Post in #/ }).fill(secret);
       await gmPage.getByRole("button", { name: "Send" }).click();
       await expect(gmPage.getByText(secret)).toBeVisible();
-      await expect(gmPage.getByText(secretResult)).toBeVisible();
+      await expect(
+        gmPage.getByText(secretResult, { exact: true }),
+      ).toBeVisible();
 
       // The shared table's roll follows the switch: no lock, no line,
       // and the post is on its way to the player.
@@ -185,7 +187,9 @@ test.describe("GM-only random table rolls from chat", () => {
         playerPage.getByText(new RegExp(`${calmResult}|${stormResult}`)).first(),
       ).toBeVisible();
       await expect(playerPage.getByText(secret)).toHaveCount(0);
-      await expect(playerPage.getByText(secretResult)).toHaveCount(0);
+      await expect(
+        playerPage.getByText(secretResult, { exact: true }),
+      ).toHaveCount(0);
     } finally {
       await gmContext.close().catch(() => undefined);
       await playerContext.close().catch(() => undefined);
