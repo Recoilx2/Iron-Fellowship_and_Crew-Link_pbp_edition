@@ -31,6 +31,21 @@ const copyFile = () => {
 
 const text = () => readFileSync(join(dir, copyFile()), "utf8");
 
+// The latest start definition (#799): the filter carry stays in the
+// start function of the newest migration defining it.
+const latestStartText = () => {
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
+    .filter((f) =>
+      readFileSync(join(dir, f), "utf8").includes(
+        "CREATE FUNCTION public.start_campaign_from_playset"
+      )
+    );
+  assert.ok(files.length > 0, "no migration defines start_campaign_from_playset");
+  return readFileSync(join(dir, files[files.length - 1]), "utf8");
+};
+
 describe("playset start copies content filter migration (#488)", () => {
   it("follows the <UTC timestamp>_<short-name>.sql convention and sorts after the previous copy function and the playset filter column", () => {
     assert.match(
@@ -93,6 +108,20 @@ describe("playset start copies content filter migration (#488)", () => {
       sql,
       /UPDATE public\.campaigns c\s+SET world_id = new_world_id,\s+content_filter = playset_content_filter\s+WHERE c\.id = new_campaign_id/i,
       "the copy does not write the playset's filter onto the new campaign"
+    );
+  });
+
+  it("still reads and writes the filter in the latest dispatching start function (#799)", () => {
+    const sql = latestStartText();
+    assert.match(
+      sql,
+      /SELECT p\.name, p\.introduction, p\.content_filter\s+INTO playset_name, playset_introduction, playset_content_filter\s+FROM public\.playsets p\s+WHERE p\.id = pid/i,
+      "the latest start does not read the playset's content_filter"
+    );
+    assert.match(
+      sql,
+      /UPDATE public\.campaigns c\s+SET world_id = new_world_id,\s+content_filter = playset_content_filter\s+WHERE c\.id = new_campaign_id/i,
+      "the latest start does not write the playset's filter onto the new campaign"
     );
   });
 });

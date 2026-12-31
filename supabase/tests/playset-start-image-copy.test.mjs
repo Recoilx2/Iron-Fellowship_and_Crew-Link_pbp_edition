@@ -32,6 +32,21 @@ const copyFile = () => {
 
 const text = () => readFileSync(join(dir, copyFile()), "utf8");
 
+// The latest start definition (#799): the start record and image
+// pairs stay in the dispatching start function.
+const latestStartText = () => {
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
+    .filter((f) =>
+      readFileSync(join(dir, f), "utf8").includes(
+        "CREATE FUNCTION public.start_campaign_from_playset"
+      )
+    );
+  assert.ok(files.length > 0, "no migration defines start_campaign_from_playset");
+  return readFileSync(join(dir, files[files.length - 1]), "utf8");
+};
+
 describe("playset start image copy migration (#486)", () => {
   it("follows the <UTC timestamp>_<short-name>.sql convention and sorts after the previous copy function", () => {
     assert.match(copyFile(), /^\d{14}_playset_start_image_copy\.sql$/);
@@ -235,5 +250,34 @@ describe("playset start image copy migration (#486)", () => {
       /GRANT EXECUTE ON FUNCTION public\.complete_playset_image_copy\(uuid\) TO authenticated/i,
       "signed-in callers are not granted the completion function"
     );
+  });
+
+  it("still records the start and pairs every image in the latest dispatching start function (#799)", () => {
+    const sql = latestStartText();
+    assert.match(
+      sql,
+      /INSERT INTO public\.playset_starts \(playset_id, campaign_id, world_id, starting_gm_id\)\s+VALUES \(pid, new_campaign_id, new_world_id, caller\)/i,
+      "the latest start does not record the start with the playset, new campaign, new world and caller"
+    );
+    for (const [table, kind] of [
+      ["playset_locations", "location"],
+      ["playset_npcs", "npc"],
+      ["playset_lore", "lore"],
+    ]) {
+      assert.match(
+        sql,
+        new RegExp(
+          `FROM public\\.${table} src,[\\s\\S]*?unnest\\(src\\.image_filenames\\)[\\s\\S]*?WHERE src\\.playset_id = pid`,
+          "i"
+        ),
+        `the latest start does not read ${table} images for the pairs`
+      );
+      assert.match(
+        sql,
+        new RegExp(`private\\.playset_copy_id\\(new_world_id, '${kind}', src\\.id\\)`, "i"),
+        `the latest start's ${table} targets do not name the copied item`
+      );
+    }
+    assert.match(sql, /src\.map_background_image_filename IS NOT NULL/i, "the latest start drops map backgrounds from the pairs");
   });
 });
