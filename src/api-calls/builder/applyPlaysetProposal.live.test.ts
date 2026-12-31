@@ -543,7 +543,18 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
     // An existing first chapter (by order, ahead of a second one)
     // holding a scene at a sparse order: the applied scene must
     // land at the end of that first chapter, after the existing
-    // scene, not in the second chapter and not on top of it.
+    // scene, not in the second chapter and not on top of it. The
+    // second chapter is inserted first, so picking the first
+    // chapter by creation time instead of by order would land the
+    // scene in the wrong chapter and fail this test.
+    const { error: secondChapterError } = await creator.client
+      .from("playset_chapters")
+      .insert({
+        playset_id: playsetId,
+        title: "Later",
+        sort_order: 20,
+      });
+    if (secondChapterError) throw secondChapterError;
     const { data: firstChapter, error: firstChapterError } = await creator.client
       .from("playset_chapters")
       .insert({
@@ -555,14 +566,6 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
       .single();
     if (firstChapterError) throw firstChapterError;
     const firstChapterId = firstChapter.id as string;
-    const { error: secondChapterError } = await creator.client
-      .from("playset_chapters")
-      .insert({
-        playset_id: playsetId,
-        title: "Later",
-        sort_order: 20,
-      });
-    if (secondChapterError) throw secondChapterError;
     const { error: sceneError } = await creator.client
       .from("playset_scenes")
       .insert({
@@ -864,6 +867,28 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
       (appliedScene as { sort_order: number }).sort_order
     ).toBeGreaterThan(existingScene.sort_order);
     expect(await readProposalState(plotStepMessageId)).toBe("applied");
+
+    // The database itself refuses a scene whose text field is not
+    // text, writing nothing and leaving the proposal pending.
+    const badSceneItem = {
+      ...sceneItem,
+      title: "A scene with a bad opening",
+      opening: 42 as never,
+    };
+    const badSceneMessageId = await insertProposal(
+      creator,
+      storyPlaysetId,
+      badSceneItem
+    );
+    await expectRefusal(
+      creator,
+      { proposalMessageId: badSceneMessageId, item: badSceneItem },
+      /a scene proposal opening must be text/i
+    );
+    expect(
+      await readAsAdmin(cfg, "playset_scenes", "playset_id", storyPlaysetId)
+    ).toHaveLength(1);
+    expect(await readProposalState(badSceneMessageId)).toBe("pending");
   });
 
   it("an applied NPC starts hidden and writes its rank, and an NPC proposal with an unknown rank is refused writing nothing (#725)", { timeout: 120000 }, async () => {
