@@ -134,8 +134,12 @@ $$;
 -- Reassembles one staging's parts into the prepared document,
 -- joining split sections from their chunks in part order. Runs with
 -- the caller's own access, so only the staging's creator gets
--- anything back; an unknown or other user's staging, and one whose
--- parts were never (fully) staged, assemble to null.
+-- anything back; an unknown or other user's staging has no header
+-- part to its caller and assembles to null. A staging the writer
+-- failed partway through keeps its written parts (the next begin
+-- for the adventure clears it once it is a day old); the writer
+-- returns a staging id only once every part is in, so the apply
+-- never names a partial one.
 CREATE OR REPLACE FUNCTION public.staged_document(p_staging_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -179,9 +183,9 @@ BEGIN
   END IF;
 
   FOR v_book_meta IN
-    SELECT elem FROM jsonb_array_elements(
+    SELECT value FROM jsonb_array_elements(
              COALESCE(v_header -> 'books', '[]'::jsonb)
-           ) AS elem
+           )
   LOOP
     SELECT COALESCE(jsonb_agg(section_doc ORDER BY section_position), '[]'::jsonb)
       INTO v_book_sections

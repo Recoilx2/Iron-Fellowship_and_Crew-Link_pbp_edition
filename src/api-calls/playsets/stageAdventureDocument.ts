@@ -50,6 +50,19 @@ const stageDocumentRequest = createApiFunction<
   const cap = params.cap ?? STAGING_REQUEST_CAP_BYTES;
   const client = getSupabaseClient();
 
+  // Split before beginning, with a placeholder staging id of the
+  // same uuid length the database returns, so a split that cannot
+  // fit under the cap leaves no partial staging behind.
+  const PLACEHOLDER_STAGING_ID = "00000000-0000-0000-0000-000000000000";
+  const contentCap =
+    cap - rowEnvelopeBytes(PLACEHOLDER_STAGING_ID, params.playsetId);
+  if (contentCap <= 0) {
+    throw new Error(
+      `the request cap of ${cap} bytes is too small to stage an adventure document`
+    );
+  }
+  const parts = splitPreparedDocument(params.prepared, contentCap);
+
   const { data: stagingId, error } = await client.rpc(
     "begin_adventure_staging",
     { p_playset_id: params.playsetId }
@@ -60,14 +73,6 @@ const stageDocumentRequest = createApiFunction<
   if (typeof stagingId !== "string" || stagingId === "") {
     throw new Error("No staging was started for the adventure document.");
   }
-
-  const contentCap = cap - rowEnvelopeBytes(stagingId, params.playsetId);
-  if (contentCap <= 0) {
-    throw new Error(
-      `the request cap of ${cap} bytes is too small to stage an adventure document`
-    );
-  }
-  const parts = splitPreparedDocument(params.prepared, contentCap);
   for (const part of parts) {
     const { error: insertError } = await client.from("playset_stagings").insert({
       staging_id: stagingId,
