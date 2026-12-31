@@ -140,6 +140,41 @@ describe("world playset link migration (#811)", () => {
       /EXECUTE format\('SELECT private\.%I\(\$1, \$2\)', step\.function_name\)\s+USING pid, new_world_id/i,
       "the start function no longer calls each listed copy function by its stored name"
     );
+    // The rest of the #799 body rides along unchanged: the campaign
+    // through create_campaign, the playset's content filter onto it,
+    // the start record, and the image copy pairs. Pinning them here
+    // keeps drift in this copied body from passing the node suite
+    // (the live test is the behavioural proof, not a substitute).
+    assert.match(
+      section,
+      /public\.create_campaign\(cname, ctype, cruleset\)/,
+      "the start function no longer creates the campaign"
+    );
+    assert.match(
+      section,
+      /SELECT p\.name, p\.introduction, p\.content_filter\s+INTO playset_name, playset_introduction, playset_content_filter\s+FROM public\.playsets p\s+WHERE p\.id = pid/i,
+      "the start function no longer reads the playset's content filter"
+    );
+    assert.match(
+      section,
+      /UPDATE public\.campaigns c\s+SET world_id = new_world_id,\s+content_filter = playset_content_filter\s+WHERE c\.id = new_campaign_id/i,
+      "the start function no longer carries the playset's content filter"
+    );
+    assert.match(
+      section,
+      /INSERT INTO public\.playset_starts \(playset_id, campaign_id, world_id, starting_gm_id\)\s+VALUES \(pid, new_campaign_id, new_world_id, caller\)/i,
+      "the start function no longer writes the start record"
+    );
+    assert.match(
+      section,
+      /jsonb_agg\(pair ORDER BY pair ->> 'sourcePath', pair ->> 'targetPath'\)/i,
+      "the start function no longer returns the image copy pairs"
+    );
+    assert.match(
+      section,
+      /CASE WHEN ruleset_datasworn_id = 'starforged' THEN 'the_forge' ELSE 'ironlands' END/i,
+      "the start function's ruleset-to-setting mapping changed"
+    );
     assert.match(
       sql,
       /REVOKE EXECUTE ON FUNCTION public\.start_campaign_from_playset\(text, text, text, text\) FROM PUBLIC, anon/i,
