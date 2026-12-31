@@ -20,13 +20,13 @@ export const createPlayset = createApiFunction<
 >(async (params) => {
   const name = params.name.trim();
   if (!name) {
-    throw new Error("A playset needs a name.");
+    throw new Error("An adventure needs a name.");
   }
   const client = getSupabaseClient();
   const { data: userData, error: userError } = await client.auth.getUser();
   const uid = userData.user?.id;
   if (userError || !uid) {
-    throw userError ?? new Error("Must be signed in to create a playset.");
+    throw userError ?? new Error("Must be signed in to create an adventure.");
   }
   const { data, error } = await client
     .from(PLAYSETS_TABLE)
@@ -38,7 +38,7 @@ export const createPlayset = createApiFunction<
   }
   const row = readPlaysetRow(data);
   if (!row) {
-    throw new Error("Failed to create playset.");
+    throw new Error("Failed to create adventure.");
   }
   return row;
-}, "Failed to create playset.");
+}, "Failed to create adventure.");

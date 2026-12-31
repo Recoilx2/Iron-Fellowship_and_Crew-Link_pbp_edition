@@ -13,6 +13,10 @@ export interface MoveCategoryProps {
   visibleCategories: Record<string, CATEGORY_VISIBILITY>;
   visibleMoves: Record<string, boolean>;
   shouldExpandLocally?: boolean;
+  /** Edits a move by hand; each row shows its Edit button only when given. */
+  onEditMove?: (move: Datasworn.Move) => void;
+  /** Removes a move; each row shows its Remove button only when given. */
+  onRemoveMove?: (move: Datasworn.Move) => void;
 }
 
 export function MoveCategory(props: MoveCategoryProps) {
@@ -24,6 +28,8 @@ export function MoveCategory(props: MoveCategoryProps) {
     visibleCategories,
     visibleMoves,
     shouldExpandLocally,
+    onEditMove,
+    onRemoveMove,
   } = props;
 
   const [isExpanded, setIsExpanded] = useState(false);
@@ -66,6 +72,8 @@ export function MoveCategory(props: MoveCategoryProps) {
                 disabled={!isExpandedOrForced}
                 openMove={openMove}
                 shouldExpandLocally={shouldExpandLocally}
+                onEditMove={onEditMove}
+                onRemoveMove={onRemoveMove}
               />
             ) : null,
           )}

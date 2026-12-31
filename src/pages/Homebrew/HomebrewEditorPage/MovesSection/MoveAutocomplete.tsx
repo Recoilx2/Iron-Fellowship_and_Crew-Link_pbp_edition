@@ -1,4 +1,5 @@
 import { Autocomplete, Box, ListItemText, TextField } from "@mui/material";
+import { Datasworn } from "@datasworn-community/core";
 import { useStore } from "stores/store";
 
 export interface MoveAutocompleteProps {
@@ -9,6 +10,8 @@ export interface MoveAutocompleteProps {
   onBlur: () => void;
   helperText?: string;
   showOriginalMoveName?: boolean;
+  /** When given, these are the options; otherwise the store's loaded rules are used. */
+  options?: Record<string, Datasworn.Move>;
 }
 
 export function MoveAutocomplete(props: MoveAutocompleteProps) {
@@ -20,13 +23,15 @@ export function MoveAutocomplete(props: MoveAutocompleteProps) {
     onBlur,
     helperText,
     showOriginalMoveName,
+    options,
   } = props;
 
-  const moveMap = useStore((store) =>
+  const storeMoveMap = useStore((store) =>
     showOriginalMoveName
       ? store.rules.moveMaps.nonReplacedMoveMap
       : store.rules.moveMaps.moveMap
   );
+  const moveMap = options ?? storeMoveMap;
 
   return (
     <Autocomplete

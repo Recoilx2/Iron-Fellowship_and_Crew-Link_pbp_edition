@@ -10,6 +10,11 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import {
+  fillStepsAndCreateCampaign,
+  openCreatedCampaign,
+  startCampaignFromPlaysetThroughSteps,
+} from "./playsetStartSteps";
 
 /**
  * Starting from a playset copies its images into the new world
@@ -19,8 +24,8 @@ import {
  * into `world-images`, and the creator then deletes the playset —
  * the campaign still shows both images. When one image copy is made
  * to fail by intercepting its upload request, the GM sees that
- * image named as missing in the create form, retries, and lands on
- * the campaign showing it.
+ * image named as missing on step 4 of the New campaign steps
+ * (#746), retries, and lands on the campaign showing it.
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
@@ -186,17 +191,10 @@ test.describe("starting from a playset copies its images", () => {
     await expect(
       page.getByRole("heading", { name: seed.playsetName, exact: true })
     ).toBeVisible();
-    await page.getByRole("button", { name: "Start campaign" }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Campaign Name", { exact: true }).fill(seed.campaignName);
-    await dialog.getByRole("button", { name: "Create", exact: true }).click();
-    await expect(page).toHaveURL(/\/campaigns\/[^/]+/, { timeout: 30000 });
-    await expect(
-      page.getByRole("heading", { name: seed.campaignName, exact: true })
-    ).toBeVisible();
-    const campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
-    expect(campaignId).not.toBe("");
+    const campaignId = await startCampaignFromPlaysetThroughSteps(page, {
+      campaignName: seed.campaignName,
+      playsetName: seed.playsetName,
+    });
     startedCampaigns.push({ campaignId });
     return campaignId;
   }
@@ -321,16 +319,16 @@ test.describe("starting from a playset copies its images", () => {
       )
       .toEqual([harbourFilename, mapFilename, portraitFilename].sort());
 
-    // The creator deletes the playset from its header: its row and
-    // its stored images go with it. (For the creator the header
-    // shows the name as an editable field, not a heading.)
+    // The creator deletes the playset from its header's More actions
+    // menu (#734): its row and its stored images go with it.
     await signInAs(page, config, creator, `/playsets/${deleteSeed.playsetId}`);
-    await expect(page.getByLabel("Playset name")).toHaveValue(
-      deleteSeed.playsetName
-    );
-    await page.getByRole("button", { name: "Delete playset" }).click();
+    await expect(
+      page.getByRole("heading", { name: deleteSeed.playsetName, exact: true })
+    ).toBeVisible();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
-    await expect(page).toHaveURL(/\/playsets$/);
+    await expect(page).toHaveURL(/\/(playsets|adventures)$/);
     expect(
       await listBucketFiles("playset-images", deleteSeed.playsetId)
     ).toEqual([]);
@@ -380,27 +378,23 @@ test.describe("starting from a playset copies its images", () => {
       await expect(
         page.getByRole("heading", { name: retrySeed.playsetName, exact: true })
       ).toBeVisible();
-      await page.getByRole("button", { name: "Start campaign" }).click();
-      const dialog = page.getByRole("dialog");
-      await expect(dialog).toBeVisible();
-      await dialog
-        .getByLabel("Campaign Name", { exact: true })
-        .fill(retrySeed.campaignName);
-      await dialog.getByRole("button", { name: "Create", exact: true }).click();
+      await fillStepsAndCreateCampaign(page, {
+        campaignName: retrySeed.campaignName,
+        playsetName: retrySeed.playsetName,
+      });
 
-      // The GM stays in the form, told the portrait is the missing
-      // image (the copies that landed are not named), with a Retry.
-      await expect(dialog).toContainText(portraitFilename);
-      await expect(dialog).not.toContainText(harbourFilename);
-      expect(page.url()).not.toMatch(/\/campaigns\//);
-      await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+      // The GM stays on step 4, told the portrait is the missing
+      // image (the copies that landed are not named), with a Retry
+      // that copies only it (#746).
+      await expect(page.getByText(portraitFilename)).toBeVisible();
+      await expect(page.getByText(harbourFilename)).toHaveCount(0);
+      await expect(page).toHaveURL(/\/campaigns\/new\?/);
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
 
-      await expect(page).toHaveURL(/\/campaigns\/[^/]+/, { timeout: 30000 });
+      const campaignId = await openCreatedCampaign(page);
       await expect(
         page.getByRole("heading", { name: retrySeed.campaignName, exact: true })
       ).toBeVisible();
-      const campaignId = new URL(page.url()).pathname.split("/").pop() ?? "";
-      expect(campaignId).not.toBe("");
       startedCampaigns.push({ campaignId });
       await worldIdOf(campaignId);
 

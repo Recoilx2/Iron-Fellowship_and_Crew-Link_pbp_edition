@@ -173,7 +173,7 @@ test.describe("images reach the builder's model when it can see them", () => {
   }) => {
     await signInAs(page, config, creator, `/playsets/${playsetId}/builder`);
     await expect(page).toHaveURL(
-      new RegExp(`/playsets/${playsetId}/builder$`)
+      new RegExp(`/(playsets|adventures)/${playsetId}/builder$`)
     );
     await expect(
       page.getByRole("heading", { name: "Conversation", exact: true })
@@ -187,7 +187,7 @@ test.describe("images reach the builder's model when it can see them", () => {
     });
     await expect(page.getByText(IMAGE_NAME)).toBeVisible();
     await page
-      .getByRole("checkbox", { name: `Use ${IMAGE_NAME} in conversation` })
+      .getByRole("checkbox", { name: `Use in this conversation: ${IMAGE_NAME}` })
       .check();
 
     // The picker marks the image-capable model and starts on the

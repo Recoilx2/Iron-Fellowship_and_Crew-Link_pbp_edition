@@ -1,4 +1,5 @@
-import { Alert, Button } from "@mui/material";
+import { Alert, Button, Container } from "@mui/material";
+import LockIcon from "@mui/icons-material/Lock";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useConfirm } from "material-ui-confirm";
@@ -16,12 +17,11 @@ import type {
 import { basePaths, BASE_ROUTES } from "routes";
 import { useStore } from "stores/store";
 import { logError } from "functions/errorReference";
-import { CreateCampaignDialog } from "pages/Campaign/CampaignSelectPage/components/CreateCampaignDialog";
 import { ExportDialog } from "components/features/export/ExportDialog";
 import { PlaysetExporter } from "services/export/exporters/exportPlayset";
 import type { Exporter } from "services/export";
 import { PlaysetHeader } from "./PlaysetHeader";
-import { PlaysetContent } from "./PlaysetContent";
+import { PlaysetContent, type SectionKey } from "./PlaysetContent";
 
 type PageState =
   | { status: "loading" }
@@ -30,11 +30,12 @@ type PageState =
   | { status: "ready"; playset: PlaysetTableRow };
 
 /**
- * One playset's page (#362): its header (name and the creator's
- * actions) over its content area (description and introduction).
- * Every signed-in user reads the name, description and introduction
- * and may start a campaign from the playset (#391); only the creator
- * edits them or deletes the playset, which returns to the playsets list.
+ * One adventure's page (#362, #734): its header (name and
+ * description, one main action, the creator's actions) over its
+ * content area (the introduction and below). Every signed-in user
+ * reads the name, description and introduction and may start a
+ * campaign from the adventure (#391); only the creator edits them
+ * or deletes the adventure, which returns to the adventures list.
  */
 export function PlaysetPage() {
   const { playsetId } = useParams();
@@ -43,11 +44,22 @@ export function PlaysetPage() {
   const confirm = useConfirm();
   const [pageState, setPageState] = useState<PageState>({ status: "loading" });
   const [deleting, setDeleting] = useState(false);
-  const [startCampaignOpen, setStartCampaignOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   // Bumped when a save fails, so the editors remount showing the row
   // as it stands instead of the text that never landed.
   const [saveRevision, setSaveRevision] = useState(0);
+  // The item sections' loaded counts, reported up by the content
+  // (#748) so emptiness is worked out once, here, for the header
+  // and the content alike.
+  const [sectionCounts, setSectionCounts] = useState<
+    Partial<Record<SectionKey, number>>
+  >({});
+  const handleSectionCounts = useCallback(
+    (counts: Partial<Record<SectionKey, number>>) => {
+      setSectionCounts(counts);
+    },
+    []
+  );
   // The newest save started: only its answer may replace the page's
   // row, so an earlier save answering late cannot undo a later one.
   const latestSave = useRef(0);
@@ -86,6 +98,7 @@ export function PlaysetPage() {
       description?: string;
       introduction?: string;
       contentFilter?: PlaysetContentFilter;
+      suggestedRulesetId?: string | null;
     }) => {
       if (!playsetId) {
         return;
@@ -117,7 +130,7 @@ export function PlaysetPage() {
     confirm({
       title: `Delete ${playset.name}`,
       description:
-        "Are you sure you want to delete this playset? This cannot be undone.",
+        "Are you sure you want to delete this adventure? This cannot be undone.",
       confirmationText: "Delete",
       confirmationButtonProps: {
         variant: "contained",
@@ -149,8 +162,8 @@ export function PlaysetPage() {
         <Head
           title={
             pageState.status === "missing"
-              ? "Playset not found"
-              : "Playset could not be loaded"
+              ? "Adventure not found"
+              : "Adventure could not be loaded"
           }
         />
         <PageContent isPaper>
@@ -159,13 +172,13 @@ export function PlaysetPage() {
             showImage
             title={
               pageState.status === "missing"
-                ? "Playset not found"
-                : "Playset could not be loaded"
+                ? "Adventure not found"
+                : "Adventure could not be loaded"
             }
             message={
               pageState.status === "missing"
-                ? "No playset stands at this address."
-                : "The playset could not be read."
+                ? "No adventure stands at this address."
+                : "The adventure could not be read."
             }
             callToAction={
               <Button
@@ -174,13 +187,13 @@ export function PlaysetPage() {
                 variant={"contained"}
                 size={"large"}
               >
-                Playsets
+                Adventures
               </Button>
             }
           />
           {pageState.status === "failed" && (
             <Alert severity={"error"} sx={{ mt: 2 }}>
-              Error loading playset.
+              Error loading adventure.
             </Alert>
           )}
         </PageContent>
@@ -190,33 +203,69 @@ export function PlaysetPage() {
 
   const playset = pageState.playset;
   const isCreator = playset.creator !== null && playset.creator === uid;
+  // Empty (#748): the creator's adventure, with no introduction and
+  // no items in any section (the Story count is its plot steps).
+  // Known only once every item section has reported its count, so
+  // the panel and Start campaign's disabled state never flash on
+  // counts that have not landed yet. No data change: the counts
+  // and the introduction are what the page already reads.
+  const itemSectionKeys: SectionKey[] = [
+    "story",
+    "npcs",
+    "locations",
+    "lore",
+    "tables",
+  ];
+  const itemCountsKnown = itemSectionKeys.every(
+    (key) => typeof sectionCounts[key] === "number"
+  );
+  const hasAnyItem = itemSectionKeys.some(
+    (key) => (sectionCounts[key] ?? 0) > 0
+  );
+  const isEmptyAdventure =
+    isCreator &&
+    !playset.introduction?.trim() &&
+    itemCountsKnown &&
+    !hasAnyItem;
 
   return (
     <>
       <Head
         title={playset.name}
-        description={`Playset page for ${playset.name}`}
+        description={`Adventure page for ${playset.name}`}
       />
       <PlaysetHeader
-        // Remount on a save (or a failed one) so the name field shows
+        // Remount on a save (or a failed one) so the header shows
         // the row as it stands.
         key={`header-${playset.id}-${playset.updated_at}-${saveRevision}`}
         playset={playset}
         isCreator={isCreator}
         deleting={deleting}
         onDelete={handleDelete}
-        onRename={(name) => handleUpdate({ name })}
-        onStartCampaign={uid ? () => setStartCampaignOpen(true) : undefined}
+        onSaveDetails={(fields) => handleUpdate(fields)}
+        canStartCampaign={Boolean(uid)}
+        isEmptyAdventure={isEmptyAdventure}
         onExport={uid ? () => setExportDialogOpen(true) : undefined}
       />
+      {isCreator && (
+        <Container maxWidth={"xl"}>
+          <Alert
+            severity={"info"}
+            icon={<LockIcon fontSize={"small"} />}
+            sx={{ mb: 2 }}
+          >
+            {"New people, places, lore entries and tables start hidden from your players."}
+          </Alert>
+        </Container>
+      )}
       <ExportDialog
         open={exportDialogOpen}
         onClose={() => setExportDialogOpen(false)}
         title={`Export ${playset.name}`}
-        filenameStem={`playset-${playset.name || playset.id}`.replace(/\s+/g, "-").toLowerCase()}
+        filenameStem={`adventure-${playset.name || playset.id}`.replace(/\s+/g, "-").toLowerCase()}
         appVersion={APP_VERSION}
         source={{ type: "playset", id: playset.id }}
-        options={[{ key: "playset", label: "Playset" }]}
+        options={[{ key: "playset", label: "Adventure" }]}
         buildExporters={(keys): Exporter[] =>
           keys.has("playset") && uid
             ? [new PlaysetExporter({ playsetId: playset.id, userId: uid })]
@@ -224,17 +273,14 @@ export function PlaysetPage() {
         }
         autoStart
       />
-      <CreateCampaignDialog
-        open={startCampaignOpen}
-        handleClose={() => setStartCampaignOpen(false)}
-        playsetId={playset.id}
-      />
-      <PageContent isPaper>
+      <PageContent isPaper setup>
         <PlaysetContent
           // Remount on a save so the editors show the row as it stands.
           key={`${playset.id}-${playset.updated_at}-${saveRevision}`}
           playset={playset}
           isCreator={isCreator}
+          isEmptyAdventure={isEmptyAdventure}
+          onSectionCountsChange={handleSectionCounts}
           onUpdate={handleUpdate}
         />
       </PageContent>

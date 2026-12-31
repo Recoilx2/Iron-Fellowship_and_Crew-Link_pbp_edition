@@ -9,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { dropFile } from "./dropFiles";
 
 /**
  * Rulesets export to and import from files (spec #247, ticket #289): a
@@ -19,12 +20,23 @@ import {
  * Datasworn package so the catalogue load behind Export has content
  * to write.
  *
+ * Import as new ruleset also takes a dropped file (spec #707, ticket
+ * #735): an exported file dropped on it imports as picking it would, and
+ * a dropped PNG is refused in plain words with nothing imported.
+ *
  * Nothing here may skip: setup throws without a running stack copy.
  */
 
 const stamp = Date.now();
 const exportedName = `E2E Exported Ruleset ${stamp}`;
 const invalidName = `E2E Invalid Ruleset ${stamp}`;
+const droppedName = `E2E Dropped Ruleset ${stamp}`;
+
+// A 1x1 PNG: small enough to inline, real enough to be a picture.
+const tinyPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64"
+);
 
 function validPackage(title: string) {
   return {
@@ -56,19 +68,21 @@ test.describe("rulesets export and import", () => {
   test.beforeAll(async () => {
     config = stackConfig();
     gm = await createPerson(config, "e2e-rulesets-export-import");
-    const { error } = await gm.client
-      .from("rulesets")
-      .insert({
-        name: exportedName,
-        creator: gm.userId,
-        source: "user",
-        content: validPackage(exportedName),
-        settings: { actionTotalCap: 12 },
-      })
-      .select()
-      .single();
-    if (error) {
-      throw new Error(`e2e: could not create ruleset: ${error.message}`);
+    for (const name of [exportedName, droppedName]) {
+      const { error } = await gm.client
+        .from("rulesets")
+        .insert({
+          name,
+          creator: gm.userId,
+          source: "user",
+          content: validPackage(name),
+          settings: { actionTotalCap: 12 },
+        })
+        .select()
+        .single();
+      if (error) {
+        throw new Error(`e2e: could not create ruleset: ${error.message}`);
+      }
     }
   });
 
@@ -78,7 +92,7 @@ test.describe("rulesets export and import", () => {
       await adminClient(config)
         .from("rulesets")
         .delete()
-        .eq("name", exportedName);
+        .in("name", [exportedName, droppedName]);
       await deletePerson(config, gm.userId).catch(() => {});
     }
   });
@@ -152,5 +166,61 @@ test.describe("rulesets export and import", () => {
     await expect(
       page.getByRole("heading", { name: invalidName, exact: true })
     ).toHaveCount(0);
+  });
+
+  test("imports an exported file dropped on Import as new ruleset, as picking it would", async ({
+    page,
+  }) => {
+    await signInAs(page, config, gm, "/rulesets");
+    const headings = page.getByRole("heading", {
+      name: droppedName,
+      exact: true,
+    });
+    await expect(headings).toHaveCount(1);
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: `Export ${droppedName}` }).click();
+    const download = await downloadPromise;
+    const path = await download.path();
+    if (!path) {
+      throw new Error("e2e: export produced no download file");
+    }
+
+    const zone = page
+      .getByRole("group", { name: "Import a ruleset file" })
+      .getByTestId("drop-target-zone");
+    await dropFile(zone, {
+      name: download.suggestedFilename(),
+      mimeType: "application/json",
+      buffer: readFileSync(path),
+    });
+
+    // The dropped file's ruleset joins the seeded one under the same name.
+    await expect(headings).toHaveCount(2);
+  });
+
+  test("a dropped PNG shows the plain reason and imports nothing", async ({
+    page,
+  }) => {
+    await signInAs(page, config, gm, "/rulesets");
+    const rows = page.getByRole("heading", { level: 2 });
+    await expect(
+      page.getByRole("heading", { name: exportedName, exact: true }).first()
+    ).toBeVisible();
+    const before = await rows.count();
+
+    const zone = page
+      .getByRole("group", { name: "Import a ruleset file" })
+      .getByTestId("drop-target-zone");
+    await dropFile(zone, {
+      name: "picture.png",
+      mimeType: "image/png",
+      buffer: tinyPng,
+    });
+
+    await expect(
+      page.getByText("That file is a PNG; pick a ruleset file (.json)")
+    ).toBeVisible();
+    await expect(rows).toHaveCount(before);
   });
 });

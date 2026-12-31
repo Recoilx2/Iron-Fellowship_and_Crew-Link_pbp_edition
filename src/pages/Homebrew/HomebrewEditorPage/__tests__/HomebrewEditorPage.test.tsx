@@ -11,7 +11,9 @@ import { ThemeProvider, createTheme } from "@mui/material";
 const setRuleset = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("react-router-dom", () => ({
-  Link: (props: { children?: React.ReactNode }) => <a>{props.children}</a>,
+  Link: (props: { children?: React.ReactNode; to?: string }) => (
+    <a href={props.to}>{props.children}</a>
+  ),
   useParams: () => ({ homebrewId: "collection-1" }),
   useSearchParams: () => [new URLSearchParams()],
 }));
@@ -258,5 +260,15 @@ describe("HomebrewEditorPage (#304)", () => {
     renderPage();
 
     expect(setRuleset).not.toHaveBeenCalled();
+  });
+
+  it("shows a back link to the Rulesets page at the top of the page (#729)", () => {
+    const view = renderPage();
+
+    const backLink = Array.from(view.querySelectorAll("a")).find(
+      (candidate) => candidate.textContent === "Rulesets"
+    );
+    expect(backLink).toBeDefined();
+    expect(backLink?.getAttribute("href")).toBe("/rulesets");
   });
 });

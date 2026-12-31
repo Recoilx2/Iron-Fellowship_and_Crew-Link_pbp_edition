@@ -1,18 +1,10 @@
 import { Datasworn } from "@datasworn-community/core";
-import { License } from "types/Datasworn";
 import {
   MoveType,
   HomebrewMoveDocument,
 } from "api-calls/homebrew/moves/moves/_homebrewMove.type";
 import { HomebrewMoveCategoryDocument } from "api-calls/homebrew/moves/categories/_homebrewMoveCategory.type";
-
-const DEFAULT_SOURCE: Datasworn.SourceInfo = {
-  title: "Homebrew Content",
-  authors: [],
-  date: "2000-01-01",
-  url: "",
-  license: License.None,
-};
+import { DEFAULT_SOURCE } from "./defaultSource";
 
 // ─── ID builders ─────────────────────────────────────────────────────────────
 
@@ -31,13 +23,36 @@ export function buildMoveId(
   return `move:${homebrewId}/${categoryId}/${moveId}`;
 }
 
+function moveIdPath(moveId: string): string {
+  return moveId.startsWith("move:") ? moveId.slice("move:".length) : moveId;
+}
+
+/** The condition id for a condition of the move with this full id (#1298). */
+export function buildMoveConditionIdForMove(
+  moveId: string,
+  index: number,
+): string {
+  return `move.condition:${moveIdPath(moveId)}.${index}`;
+}
+
+/** The outcome id for an outcome of the move with this full id (#1298). */
+export function buildMoveOutcomeIdForMove(
+  moveId: string,
+  outcome: "strong_hit" | "weak_hit" | "miss",
+): string {
+  return `move.outcome:${moveIdPath(moveId)}.${outcome}`;
+}
+
 export function buildMoveConditionId(
   homebrewId: string,
   categoryId: string,
   moveId: string,
   index: number,
 ): string {
-  return `move.condition:${homebrewId}/${categoryId}/${moveId}.${index}`;
+  return buildMoveConditionIdForMove(
+    buildMoveId(homebrewId, categoryId, moveId),
+    index,
+  );
 }
 
 export function buildMoveOutcomeId(
@@ -46,7 +61,108 @@ export function buildMoveOutcomeId(
   moveId: string,
   outcome: "strong_hit" | "weak_hit" | "miss",
 ): string {
-  return `move.outcome:${homebrewId}/${categoryId}/${moveId}.${outcome}`;
+  return buildMoveOutcomeIdForMove(
+    buildMoveId(homebrewId, categoryId, moveId),
+    outcome,
+  );
+}
+
+/** The empty strong-hit, weak-hit and miss outcomes for this move (#1298). */
+export function buildDefaultMoveOutcomes(
+  moveId: string,
+): Datasworn.MoveOutcomes {
+  return {
+    strong_hit: {
+      _id: buildMoveOutcomeIdForMove(moveId, "strong_hit"),
+      text: "",
+    },
+    weak_hit: {
+      _id: buildMoveOutcomeIdForMove(moveId, "weak_hit"),
+      text: "",
+    },
+    miss: {
+      _id: buildMoveOutcomeIdForMove(moveId, "miss"),
+      text: "",
+    },
+  };
+}
+
+/** The picks an action-roll trigger is built from (#1298). */
+export interface MoveActionRollTriggerParts {
+  stats?: string[];
+  conditionMeters?: string[];
+  assetControls?: string[];
+}
+
+/**
+ * The trigger conditions of an action-roll move: one per roll kind,
+ * stats, condition meters and asset controls, in that order (#1298).
+ * Shared by the stored-move converter and the ruleset hand editor.
+ */
+export function buildActionRollTriggerConditions(
+  moveId: string,
+  parts: MoveActionRollTriggerParts,
+): Datasworn.TriggerActionRollCondition[] {
+  return [
+    {
+      _id: buildMoveConditionIdForMove(moveId, 0),
+      method: "player_choice",
+      roll_options: (parts.stats ?? []).map((stat) => ({
+        using: "stat" as const,
+        stat,
+      })),
+    },
+    {
+      _id: buildMoveConditionIdForMove(moveId, 1),
+      method: "player_choice",
+      roll_options: (parts.conditionMeters ?? []).map(
+        (conditionMeter) => ({
+          using: "condition_meter" as const,
+          condition_meter: conditionMeter,
+        }),
+      ),
+    },
+    {
+      _id: buildMoveConditionIdForMove(moveId, 2),
+      method: "player_choice",
+      roll_options: (parts.assetControls ?? []).map((control) => ({
+        using: "asset_control" as const,
+        control,
+        assets: ["*"],
+      })),
+    },
+  ];
+}
+
+/** The trigger conditions of a progress-roll move (#1298). */
+export function buildProgressRollTriggerConditions(
+  moveId: string,
+): Datasworn.TriggerProgressRollCondition[] {
+  return [
+    {
+      _id: buildMoveConditionIdForMove(moveId, 0),
+      method: "progress_roll",
+      roll_options: [
+        {
+          using: "progress_track" as const,
+        },
+      ],
+    },
+  ];
+}
+
+/** The trigger conditions of a special-track move (#1298). */
+export function buildSpecialTrackTriggerConditions(
+  moveId: string,
+  specialTracks: string[],
+): Datasworn.TriggerSpecialTrackCondition[] {
+  return [
+    {
+      _id: buildMoveConditionIdForMove(moveId, 0),
+      method: "all",
+      roll_options: specialTracks.map((using) => ({ using })),
+    },
+  ];
 }
 
 // ─── Conversion ───────────────────────────────────────────────────────────────
@@ -136,50 +252,9 @@ function convertStoredMove(
       _source: DEFAULT_SOURCE,
       trigger: {
         text: "",
-        conditions: [
-          {
-            _id: buildMoveConditionId(homebrewId, catId, moveId, 0),
-            method: "player_choice",
-            roll_options: (move.stats ?? []).map((stat) => ({
-              using: "stat",
-              stat,
-            })),
-          },
-          {
-            _id: buildMoveConditionId(homebrewId, catId, moveId, 1),
-            method: "player_choice",
-            roll_options: (move.conditionMeters ?? []).map(
-              (conditionMeter) => ({
-                using: "condition_meter",
-                condition_meter: conditionMeter,
-              }),
-            ),
-          },
-          {
-            _id: buildMoveConditionId(homebrewId, catId, moveId, 2),
-            method: "player_choice",
-            roll_options: (move.assetControls ?? []).map((control) => ({
-              using: "asset_control",
-              control,
-              assets: ["*"],
-            })),
-          },
-        ],
+        conditions: buildActionRollTriggerConditions(moveFullId, move),
       },
-      outcomes: {
-        strong_hit: {
-          _id: buildMoveOutcomeId(homebrewId, catId, moveId, "strong_hit"),
-          text: "",
-        },
-        weak_hit: {
-          _id: buildMoveOutcomeId(homebrewId, catId, moveId, "weak_hit"),
-          text: "",
-        },
-        miss: {
-          _id: buildMoveOutcomeId(homebrewId, catId, moveId, "miss"),
-          text: "",
-        },
-      },
+      outcomes: buildDefaultMoveOutcomes(moveFullId),
       allow_momentum_burn: true,
     };
     return m;
@@ -194,35 +269,12 @@ function convertStoredMove(
       _source: DEFAULT_SOURCE,
       trigger: {
         text: "",
-        conditions: [
-          {
-            _id: buildMoveConditionId(homebrewId, catId, moveId, 0),
-            method: "progress_roll",
-            roll_options: [
-              {
-                using: "progress_track",
-              },
-            ],
-          },
-        ],
+        conditions: buildProgressRollTriggerConditions(moveFullId),
       },
       tracks: {
         category: move.category,
       },
-      outcomes: {
-        strong_hit: {
-          _id: buildMoveOutcomeId(homebrewId, catId, moveId, "strong_hit"),
-          text: "",
-        },
-        weak_hit: {
-          _id: buildMoveOutcomeId(homebrewId, catId, moveId, "weak_hit"),
-          text: "",
-        },
-        miss: {
-          _id: buildMoveOutcomeId(homebrewId, catId, moveId, "miss"),
-          text: "",
-        },
-      },
+      outcomes: buildDefaultMoveOutcomes(moveFullId),
       allow_momentum_burn: false,
     };
     return m;
@@ -237,30 +289,12 @@ function convertStoredMove(
       _source: DEFAULT_SOURCE,
       trigger: {
         text: "",
-        conditions: [
-          {
-            _id: buildMoveConditionId(homebrewId, catId, moveId, 0),
-            method: "all",
-            roll_options: move.specialTracks.map((specialTrack) => ({
-              using: specialTrack,
-            })),
-          },
-        ],
+        conditions: buildSpecialTrackTriggerConditions(
+          moveFullId,
+          move.specialTracks,
+        ),
       },
-      outcomes: {
-        strong_hit: {
-          _id: buildMoveOutcomeId(homebrewId, catId, moveId, "strong_hit"),
-          text: "",
-        },
-        weak_hit: {
-          _id: buildMoveOutcomeId(homebrewId, catId, moveId, "weak_hit"),
-          text: "",
-        },
-        miss: {
-          _id: buildMoveOutcomeId(homebrewId, catId, moveId, "miss"),
-          text: "",
-        },
-      },
+      outcomes: buildDefaultMoveOutcomes(moveFullId),
       allow_momentum_burn: false,
     };
     return m;

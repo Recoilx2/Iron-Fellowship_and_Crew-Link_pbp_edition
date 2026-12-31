@@ -5,6 +5,13 @@ export enum PLAYSET_ROUTES {
   BUILDER,
 }
 
+/**
+ * The adventure addresses' former home (#730): every address under
+ * this prefix forwards to its /adventures match. The only place in
+ * the app that still builds a /playsets address.
+ */
+export const LEGACY_PLAYSETS_PATH = "/playsets";
+
 export const playsetPaths: { [key in PLAYSET_ROUTES]: string } = {
   [PLAYSET_ROUTES.PAGE]: ":playsetId",
   [PLAYSET_ROUTES.BUILDER]: ":playsetId/builder",

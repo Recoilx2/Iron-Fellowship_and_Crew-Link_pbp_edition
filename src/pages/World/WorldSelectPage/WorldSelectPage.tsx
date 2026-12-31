@@ -84,6 +84,9 @@ export function WorldSelectPage() {
         {!worldIds || worldIds.length === 0 ? (
           <EmptyState
             showImage
+            // The frame pads the card's top by 16 px; 48 + 16 keeps the
+            // image 64 px below the header as before.
+            sx={{ mt: 6 }}
             title={"No Worlds Found"}
             message={
               "Worlds allow you to share location notes and truths across multiple characters or campaigns."

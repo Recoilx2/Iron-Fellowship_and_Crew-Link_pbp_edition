@@ -1,49 +1,29 @@
-import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  Stack,
-  Typography,
-} from "@mui/material";
-import { useEffect, useRef, useState } from "react";
-import {
-  listRulesetChanges,
-  type AppliedRulesetChange,
-} from "api-calls/rulesets/listRulesetChanges";
-import { undoRulesetChange } from "api-calls/rulesets/undoRulesetChange";
-import { dataswornPackageProblem } from "data/mountedRulesets";
-import { logError } from "functions/errorReference";
-import {
-  RULESET_SETTINGS,
-  settingFor,
-} from "config/rulesetSettings";
+import { Box, Button, Typography } from "@mui/material";
+import { Link } from "react-router-dom";
+import { ChangeHistory } from "components/features/rulesets/ChangeHistory";
+import { RulesetUsageNotice } from "components/features/rulesets/RulesetUsageNotice";
+import { describeRulesetSettings } from "functions/rulesetSettingsInWords";
+import { constructRulesetPath } from "../routes";
 import type {
   RulesetContent,
   RulesetSettings,
 } from "../../../../supabase/functions/shared/rulesetChanges";
 import { asRecord } from "./asRecord";
-import { KIND_LABELS } from "./changeKindLabels";
-import { formatValue, textOf } from "./previewText";
-import {
-  refusalText,
-  type AppliedRulesetSnapshot,
-} from "./useProposalActions";
+import { BuilderContentsRows } from "./BuilderContentsRows";
+import { textOf } from "./previewText";
+import type { AppliedRulesetSnapshot } from "./useProposalActions";
 
 /**
- * The builder page's ruleset view area (#322): the ruleset as it
- * stands — its moves, oracle tables, assets, stats, condition meters
- * and settings, read from the snapshot the page holds — beside its
- * applied changes, newest first, each offering Undo. Undo goes
- * through the undo client call, which builds the inverse change
- * with the change module and calls the creator-only apply function
- * with `undo_of`, so restoring and marking undone happen in one
- * step; a refusal (the object has changed since, say) shows on the
- * change and saves nothing. An undone change's entry stays applied
- * with an undone note (decision #330), and an undo row itself
- * offers no Undo. The history re-reads whenever the page's snapshot
- * moves (`updatedAt`), so a change applied or undone in the
- * conversation lands here without a reload.
+ * The builder page's ruleset summary (#752, replacing the #322 view):
+ * a compact, readable account of what the ruleset already holds --
+ * each kind (moves, oracle tables, assets, stats, condition meters)
+ * with its count and its names to expand, and its settings in words
+ * through the settings-in-words helper (#726) -- beside the shared
+ * usage notice (#728, shown when campaigns play by it) and the
+ * shared change history with Undo (#736). Everything reads from the
+ * snapshot the page holds, so a change applied or undone in the
+ * conversation lands here without a reload. Read-only: the only
+ * action here is Undo, through the ruleset change module (#717).
  */
 
 /** The names in a collection section, nested collections included. */
@@ -83,16 +63,11 @@ function rulesNames(entries: unknown): string[] {
   );
 }
 
-interface ContentSection {
-  heading: string;
-  items: string[];
-}
-
-/** The ruleset as it stands, by content kind, beside its settings. */
-function contentSections(
+/** The ruleset as it stands, by content kind, beside its settings in words. */
+function summarySections(
   content: RulesetContent,
   settings: RulesetSettings
-): ContentSection[] {
+): { heading: string; items: string[] }[] {
   const rules = asRecord(content.rules);
   return [
     { heading: "Moves", items: collectionNames(content.moves) },
@@ -102,33 +77,18 @@ function contentSections(
     { heading: "Condition meters", items: rulesNames(rules?.condition_meters) },
     {
       heading: "Settings",
-      // The settings as they stand: a stored row carries only the
+      // The settings in words (#726): a stored row carries only the
       // values that differ, so each registered setting reads through
-      // the accessor, defaults included.
-      items: RULESET_SETTINGS.map((definition) => {
-        const source = {
-          package: {
-            _id: textOf(content._id) ?? "",
-            title: textOf(content.title) ?? "",
-          },
-          settings,
-        };
-        return `${definition.name}: ${formatValue(
-          settingFor(source, definition.name)
-        )}`;
-      }),
+      // the helper over its default; never raw JSON.
+      items: describeRulesetSettings({
+        package: {
+          _id: textOf(content._id) ?? "",
+          title: textOf(content.title) ?? "",
+        },
+        settings,
+      }).map((sentence) => `${sentence.label}: ${sentence.text}`),
     },
   ];
-}
-
-/** The name a recorded change's entry leads with. */
-function changeTitle(recorded: AppliedRulesetChange): string {
-  const { change } = recorded;
-  if (change.kind === "setting") return change.targetId;
-  const object = asRecord(recorded.after) ?? asRecord(recorded.before);
-  return (
-    textOf(object?.name) ?? textOf(object?.label) ?? change.targetId
-  );
 }
 
 export function BuilderRulesetViewArea(props: {
@@ -140,6 +100,8 @@ export function BuilderRulesetViewArea(props: {
   settings: RulesetSettings;
   /** The `updated_at` the content and settings were read at. */
   updatedAt: string;
+  /** The signed-in person, so their own changes read as "You". */
+  currentUserId?: string | null;
   /** Called after an undo lands, with the snapshot it leaves. */
   onRulesetApplied?: (applied: AppliedRulesetSnapshot) => void;
   /**
@@ -149,6 +111,12 @@ export function BuilderRulesetViewArea(props: {
    * now stands instead of resending the stale timestamp (#322 review).
    */
   refreshRulesetSnapshot?: () => Promise<AppliedRulesetSnapshot | null>;
+  /** How many campaigns play by this ruleset, for the usage notice. */
+  campaignCount?: number;
+  /** The campaigns the creator belongs to, named in the usage notice. */
+  campaignNames?: string[];
+  /** How many of those campaigns the notice does not name. */
+  otherCampaigns?: number;
 }) {
   const {
     rulesetName,
@@ -156,120 +124,54 @@ export function BuilderRulesetViewArea(props: {
     content,
     settings,
     updatedAt,
+    currentUserId,
     onRulesetApplied,
     refreshRulesetSnapshot,
+    campaignCount,
+    campaignNames,
+    otherCampaigns,
   } = props;
-  const [changes, setChanges] = useState<AppliedRulesetChange[]>([]);
-  const [historyFailed, setHistoryFailed] = useState(false);
-  // The latest refusal per recorded change, shown on its entry while
-  // it stays undoable; cleared when its undo lands.
-  const [undoProblems, setUndoProblems] = useState<Record<string, string>>(
-    {}
-  );
-  // Changes with an undo in flight, so a second click on the same
-  // entry cannot start a duplicate attempt.
-  const undoBusyRef = useRef<Set<string>>(new Set());
-
-  useEffect(() => {
-    let cancelled = false;
-    listRulesetChanges({ rulesetId })
-      .then((list) => {
-        if (cancelled) return;
-        setHistoryFailed(false);
-        setChanges(list);
-      })
-      .catch((e) => {
-        logError("BuilderRulesetViewArea", e);
-        if (!cancelled) {
-          setHistoryFailed(true);
-          setChanges([]);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [rulesetId, updatedAt]);
-
-  const undoRecorded = async (
-    recorded: AppliedRulesetChange
-  ): Promise<void> => {
-    if (undoBusyRef.current.has(recorded.id)) {
-      return;
-    }
-    undoBusyRef.current.add(recorded.id);
-    try {
-      const result = await undoRulesetChange({
-        rulesetId,
-        content,
-        settings,
-        expectedUpdatedAt: updatedAt,
-        recorded,
-        validate: (changed) => dataswornPackageProblem(changed),
-      });
-      setUndoProblems((previous) => {
-        if (!(recorded.id in previous)) {
-          return previous;
-        }
-        const next = { ...previous };
-        delete next[recorded.id];
-        return next;
-      });
-      onRulesetApplied?.({
-        content: result.content,
-        settings: result.settings,
-        updatedAt: result.updatedAt,
-      });
-    } catch (error) {
-      const text = refusalText(error);
-      // A refusal may mean the ruleset changed under this page (the
-      // database refused this snapshot's updated_at). Refresh the
-      // page-owned snapshot — as a refused proposal apply does
-      // (#321) — so a retry undoes against the ruleset as it now
-      // stands instead of resending the stale timestamp forever.
-      // The refresh is best-effort: its result only moves the page's
-      // snapshot, and this refusal still shows on the entry.
-      try {
-        await refreshRulesetSnapshot?.();
-      } catch {
-        // A failed refresh leaves this refusal showing, as above.
-      }
-      setUndoProblems((previous) => ({
-        ...previous,
-        [recorded.id]: text,
-      }));
-    } finally {
-      undoBusyRef.current.delete(recorded.id);
-    }
-  };
 
   return (
     <Box
       component={"section"}
       aria-label={"Ruleset view"}
-      sx={{ flex: "1 1 240px" }}
+      sx={{
+        flex: "1 1 360px",
+        maxWidth: 360,
+        width: "100%",
+        minWidth: 0,
+      }}
     >
       <Typography variant={"h6"} component={"h2"}>
         Ruleset view
       </Typography>
-      <Typography variant={"subtitle1"}>{rulesetName}</Typography>
-      {contentSections(content, settings).map((section) => (
-        <Box key={section.heading} sx={{ mt: 2 }}>
-          <Typography variant={"subtitle2"} component={"h3"}>
-            {section.heading}
-          </Typography>
-          {section.items.length > 0 ? (
-            section.items.map((item, index) => (
-              <Typography key={`${item}-${index}`} variant={"body2"}>
-                {item}
-              </Typography>
-            ))
-          ) : (
-            <Typography variant={"body2"} color={"text.secondary"}>
-              Nothing here yet.
-            </Typography>
-          )}
+      <Typography variant={"subtitle1"} sx={{ overflowWrap: "anywhere" }}>
+        {rulesetName}
+      </Typography>
+      <Box sx={{ mt: 1 }}>
+        <Button
+          component={Link}
+          to={constructRulesetPath(rulesetId)}
+          variant={"outlined"}
+          sx={{ minHeight: 44 }}
+        >
+          {`Open ${rulesetName}`}
+
+        </Button>
+      </Box>
+      {campaignCount !== undefined && (
+        <Box sx={{ mt: 2 }}>
+          <RulesetUsageNotice
+            campaignCount={campaignCount}
+            campaignNames={campaignNames}
+            otherCampaigns={otherCampaigns}
+          />
         </Box>
-      ))}
+      )}
+      <Box sx={{ mt: 1 }}>
+        <BuilderContentsRows sections={summarySections(content, settings)} />
+      </Box>
       <Box
         component={"section"}
         aria-label={"Applied changes"}
@@ -278,97 +180,13 @@ export function BuilderRulesetViewArea(props: {
         <Typography variant={"subtitle2"} component={"h3"}>
           Applied changes
         </Typography>
-        {historyFailed && (
-          <Alert severity={"error"} sx={{ mt: 1 }}>
-            Error loading applied changes.
-          </Alert>
-        )}
-        {!historyFailed && changes.length === 0 && (
-          <Typography variant={"body2"} color={"text.secondary"}>
-            No changes applied yet.
-          </Typography>
-        )}
-        <Stack spacing={1} sx={{ mt: 1 }}>
-          {changes.map((recorded) => {
-            const { change } = recorded;
-            const title = changeTitle(recorded);
-            const kindLabel =
-              KIND_LABELS[change.kind as keyof typeof KIND_LABELS] ??
-              "Change";
-            const eyebrow = `${String(change.operation ?? "")} ${kindLabel}${
-              recorded.undoOf ? " (undo)" : ""
-            }`;
-            const problem = undoProblems[recorded.id];
-            return (
-              <Box
-                key={recorded.id}
-                sx={{
-                  border: 1,
-                  borderColor: "divider",
-                  borderRadius: 1,
-                  p: 1,
-                }}
-              >
-                <Stack
-                  direction={"row"}
-                  spacing={1}
-                  alignItems={"center"}
-                  sx={{ flexWrap: "wrap" }}
-                >
-                  <Typography
-                    variant={"caption"}
-                    color={"text.secondary"}
-                    sx={{ textTransform: "uppercase" }}
-                  >
-                    {eyebrow}
-                  </Typography>
-                  <Chip size={"small"} label={"Applied"} />
-                </Stack>
-                <Typography variant={"subtitle1"} sx={{ mt: 0.5 }}>
-                  {title}
-                </Typography>
-                {title !== change.targetId && (
-                  <Typography variant={"body2"} color={"text.secondary"}>
-                    {change.targetId}
-                  </Typography>
-                )}
-                {recorded.undone && (
-                  <Typography variant={"body2"} color={"text.secondary"}>
-                    Undone
-                  </Typography>
-                )}
-                {recorded.undoOf && (
-                  <Typography variant={"body2"} color={"text.secondary"}>
-                    Undoes an earlier change.
-                  </Typography>
-                )}
-                <Typography
-                  variant={"caption"}
-                  color={"text.secondary"}
-                >
-                  {recorded.createdAt}
-                </Typography>
-                {problem && (
-                  <Alert severity={"error"} sx={{ mt: 1 }}>
-                    {problem}
-                  </Alert>
-                )}
-                {!recorded.undone && !recorded.undoOf && (
-                  <Stack direction={"row"} spacing={1} sx={{ mt: 1 }}>
-                    <Button
-                      size={"small"}
-                      variant={"contained"}
-                      onClick={() => void undoRecorded(recorded)}
-                      aria-label={`Undo ${title}`}
-                    >
-                      Undo
-                    </Button>
-                  </Stack>
-                )}
-              </Box>
-            );
-          })}
-        </Stack>
+        <ChangeHistory
+          rulesetId={rulesetId}
+          snapshot={{ content, settings, updatedAt }}
+          currentUserId={currentUserId}
+          onApplied={onRulesetApplied}
+          refreshSnapshot={refreshRulesetSnapshot}
+        />
       </Box>
     </Box>
   );

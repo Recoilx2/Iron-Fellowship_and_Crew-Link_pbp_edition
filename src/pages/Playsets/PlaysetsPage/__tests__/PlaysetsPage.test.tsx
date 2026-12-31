@@ -20,15 +20,32 @@ vi.mock("api-calls/playsets/createPlayset", () => ({
 }));
 vi.mock("providers/HeadProvider/Head", () => ({ Head: () => null }));
 vi.mock("components/shared/Layout/PageHeader", () => ({
-  PageHeader: (props: { label?: string }) => <h1>{props.label}</h1>,
+  PageHeader: (props: {
+    label?: string;
+    subLabel?: string;
+    actions?: React.ReactNode;
+    children?: React.ReactNode;
+  }) => (
+    <div>
+      {props.label && <h1>{props.label}</h1>}
+      {props.subLabel && <p>{props.subLabel}</p>}
+      {props.actions}
+      {props.children}
+    </div>
+  ),
 }));
 vi.mock("components/shared/Layout/PageContent", () => ({
-  PageContent: (props: { children?: React.ReactNode }) => (
-    <div>{props.children}</div>
-  ),
+  PageContent: (props: {
+    setup?: boolean;
+    children?: React.ReactNode;
+  }) => <div data-setup={String(Boolean(props.setup))}>{props.children}</div>,
 }));
 
 type TestState = {
+  appState: {
+    screenReaderAnnouncement?: string;
+    screenReaderAnnouncementId: number;
+  };
   auth: { uid: string };
   users: {
     userMap: Record<
@@ -40,6 +57,7 @@ type TestState = {
 };
 
 const state: TestState = {
+  appState: { screenReaderAnnouncementId: 0 },
   auth: { uid: "me" },
   users: { userMap: {}, loadUserDocuments: () => {} },
 };
@@ -54,7 +72,7 @@ const theme = createTheme();
 function playsetRow(overrides: Record<string, unknown>) {
   return {
     id: "playset-1",
-    name: "My Playset",
+    name: "My Adventure",
     creator: "me",
     description: "",
     introduction: "",
@@ -116,23 +134,39 @@ describe("PlaysetsPage", () => {
       "unknown-id": { loading: false },
     };
     listPlaysets.mockResolvedValue([
-      playsetRow({ id: "own-1", name: "Own Playset", description: "Mine." }),
+      playsetRow({
+        id: "own-1",
+        name: "Own Adventure",
+        description: "Mine.",
+      }),
       playsetRow({
         id: "other-1",
-        name: "Other Playset",
+        name: "Other Adventure",
         creator: "other-id",
       }),
-      playsetRow({ id: "orphan-1", name: "Orphan Playset", creator: null }),
+      playsetRow({ id: "orphan-1", name: "Orphan Adventure", creator: null }),
       playsetRow({
         id: "unknown-1",
-        name: "Unknown Creator Playset",
+        name: "Unknown Creator Adventure",
         creator: "unknown-id",
       }),
     ]);
 
     const view = await renderPage();
 
-    expect(view.textContent).toContain("Own Playset");
+    expect(view.querySelector("h1")?.textContent).toBe("Adventures");
+    expect(view.textContent).toContain(
+      "An adventure holds the people, places, lore and tables a campaign starts from."
+    );
+    const buttonTexts = [...view.querySelectorAll("button")].map((button) =>
+      button.textContent?.trim()
+    );
+    expect(buttonTexts).toContain("New adventure");
+    expect(buttonTexts).toContain("Import adventure");
+    expect(view.querySelector("[data-setup='true']")).not.toBeNull();
+    expect(view.textContent?.toLowerCase()).not.toContain("playset");
+
+    expect(view.textContent).toContain("Own Adventure");
     expect(view.textContent).toContain("Mine.");
     expect(view.textContent).toContain("by Me Myself");
     expect(view.textContent).toContain("by Ada Other");
@@ -152,41 +186,59 @@ describe("PlaysetsPage", () => {
     listPlaysets.mockResolvedValue([
       playsetRow({
         id: "loading-1",
-        name: "Loading Creator Playset",
+        name: "Loading Creator Adventure",
         creator: "loading-id",
       }),
     ]);
 
     const view = await renderPage();
 
-    expect(view.textContent).toContain("Loading Creator Playset");
+    expect(view.textContent).toContain("Loading Creator Adventure");
     expect(view.textContent).not.toContain("creator unknown");
     expect(view.textContent).not.toContain("by ");
   });
 
-  it("creates a playset from the name and reloads the list", async () => {
-    listPlaysets.mockResolvedValueOnce([]);
-    listPlaysets.mockResolvedValue([
-      playsetRow({ id: "new-1", name: "Brand New Playset" }),
-    ]);
-    createPlayset.mockResolvedValue(playsetRow({ id: "new-1", name: "Brand New Playset" }));
+  it("opens the new adventure dialog from the empty state, creates from the name and lands on the new adventure's page", async () => {
+    listPlaysets.mockResolvedValue([]);
+    createPlayset.mockResolvedValue(
+      playsetRow({ id: "new-1", name: "The Drowned Coast" })
+    );
 
     const view = await renderPage();
-    expect(view.textContent).toContain("No playsets found.");
+    expect(view.textContent).toContain(
+      "Your first adventure will hold the people, places, lore and tables a campaign starts from."
+    );
+    expect(view.textContent?.toLowerCase()).not.toContain("playset");
 
-    const input = view.querySelector("input");
+    const newAdventureButtons = [...view.querySelectorAll("button")].filter(
+      (button) => button.textContent?.trim() === "New adventure"
+    );
+    // The page's main action and the empty state's offer.
+    expect(newAdventureButtons.length).toBeGreaterThanOrEqual(2);
+    await act(async () => {
+      // The empty state's own offer is the later button in the page.
+      newAdventureButtons[newAdventureButtons.length - 1].dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The dialog portals out of the page container.
+    const dialog = document.body.querySelector("[role='dialog']");
+    expect(dialog?.textContent).toContain("New adventure");
+    const input = dialog?.querySelector("input");
     expect(input).not.toBeNull();
     const valueSetter = Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       "value"
     )?.set;
     await act(async () => {
-      valueSetter?.call(input, "Brand New Playset");
+      valueSetter?.call(input, "The Drowned Coast");
       input?.dispatchEvent(new Event("input", { bubbles: true }));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    const form = view.querySelector("form");
+    const form = dialog?.querySelector("form");
     expect(form).not.toBeNull();
     await act(async () => {
       form?.dispatchEvent(
@@ -196,10 +248,12 @@ describe("PlaysetsPage", () => {
     });
 
     expect(createPlayset).toHaveBeenCalledWith({
-      name: "Brand New Playset",
+      name: "The Drowned Coast",
     });
-    expect(listPlaysets).toHaveBeenCalledTimes(2);
-    expect(view.textContent).toContain("Brand New Playset");
+    expect(listPlaysets).toHaveBeenCalledTimes(1);
+    expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
+      "/adventures/new-1"
+    );
   });
 
   it("shows the failure state when the playsets read fails", async () => {
@@ -207,19 +261,109 @@ describe("PlaysetsPage", () => {
 
     const view = await renderPage();
 
-    expect(view.textContent).toContain("Error loading playsets.");
-    expect(view.textContent).not.toContain("No playsets found.");
+    expect(view.textContent).toContain("Error loading adventures.");
+    expect(view.textContent).not.toContain(
+      "Your first adventure will hold"
+    );
+    expect(view.textContent?.toLowerCase()).not.toContain("playset");
+  });
+
+  it("Import adventure opens the picker on click and on Enter", async () => {
+    listPlaysets.mockResolvedValue([playsetRow({})]);
+
+    const view = await renderPage();
+
+    const fileInput = view.querySelector<HTMLInputElement>(
+      "input[aria-label='Import adventure file']"
+    );
+    expect(fileInput).not.toBeNull();
+    const inputClick = vi.spyOn(fileInput!, "click");
+
+    const importButton = [...view.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Import adventure"
+    );
+    expect(importButton).not.toBeUndefined();
+    await act(async () => {
+      importButton!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(inputClick).toHaveBeenCalledTimes(1);
+
+    const zone = view.querySelector("[data-testid='drop-target-zone']");
+    expect(zone).not.toBeNull();
+    await act(async () => {
+      zone!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(inputClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the dialog open with a generic ref failure when creating fails", async () => {
+    listPlaysets.mockResolvedValue([]);
+    createPlayset.mockRejectedValue(new Error("create failed: boom"));
+
+    const view = await renderPage();
+
+    const newButton = [...view.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "New adventure"
+    );
+    await act(async () => {
+      newButton!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const dialog = document.body.querySelector("[role='dialog']");
+    const input = dialog?.querySelector("input");
+    const valueSetter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set;
+    await act(async () => {
+      valueSetter?.call(input, "The Drowned Coast");
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    await act(async () => {
+      dialog
+        ?.querySelector("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true })
+        );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(createPlayset).toHaveBeenCalledWith({
+      name: "The Drowned Coast",
+    });
+    expect(document.body.querySelector("[role='dialog']")).not.toBeNull();
+    expect(document.body.textContent).toContain(
+      "Failed to create adventure. (ref:"
+    );
+    expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
+      "/"
+    );
   });
 
   it("opens a playset's page within the app from its name", async () => {
     listPlaysets.mockResolvedValue([
-      playsetRow({ id: "playset-1", name: "My Playset" }),
+      playsetRow({ id: "playset-1", name: "My Adventure" }),
     ]);
 
     const view = await renderPage();
 
     const link = [...view.querySelectorAll("a")].find(
-      (a) => a.textContent?.trim() === "My Playset"
+      (a) => a.textContent?.trim() === "My Adventure"
     );
     expect(link).not.toBeUndefined();
     await act(async () => {
@@ -230,7 +374,7 @@ describe("PlaysetsPage", () => {
     });
 
     expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
-      "/playsets/playset-1"
+      "/adventures/playset-1"
     );
   });
 });

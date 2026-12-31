@@ -2,10 +2,7 @@ import { Box, Typography, Grid, Button, Stack } from "@mui/material";
 import { PageContent, PageHeader } from "components/shared/Layout";
 import { useAppName } from "hooks/useAppName";
 import { useClassicRulesetProfile } from "hooks/useRulesetProfile";
-import {
-  CHARACTER_ROUTES,
-  constructCharacterPath,
-} from "pages/Character/routes";
+import { CampaignSelectPage } from "pages/Campaign/CampaignSelectPage/CampaignSelectPage";
 import { Link } from "react-router-dom";
 import { BASE_ROUTES, basePaths } from "routes";
 import { useStore } from "stores/store";
@@ -21,6 +18,12 @@ export function HomePage() {
   const appName = useAppName();
   const profile = useClassicRulesetProfile();
   const gameSystem = profile.labels.game;
+
+  // Signed in, home is your campaigns (#749): the same screen
+  // /campaigns opens. Signed out, / stays this welcome page.
+  if (isLoggedIn) {
+    return <CampaignSelectPage />;
+  }
 
   return (
     <>
@@ -38,7 +41,7 @@ export function HomePage() {
             fontFamily={(theme) => theme.fontFamilyTitle}
             color={(theme) => theme.palette.common.white}
           >
-            Welcome{isLoggedIn && " back"} to {appName}
+            Welcome to {appName}
           </Typography>
           <Typography
             textAlign={"center"}
@@ -49,38 +52,25 @@ export function HomePage() {
           >
             {`Get playing with your ${gameSystem} group in minutes`}
           </Typography>
-          {isLoggedIn ? (
+          <Stack direction={"row"} spacing={1} mt={4}>
             <Button
               className={"dark-focus-outline"}
-              color={"primary"}
-              variant={"contained"}
+              color={"inherit"}
               component={Link}
-              to={constructCharacterPath(CHARACTER_ROUTES.SELECT)}
-              sx={{ mt: 3 }}
+              to={basePaths[BASE_ROUTES.LOGIN]}
             >
-              Your Characters
+              Login
             </Button>
-          ) : (
-            <Stack direction={"row"} spacing={1} mt={4}>
-              <Button
-                className={"dark-focus-outline"}
-                color={"inherit"}
-                component={Link}
-                to={basePaths[BASE_ROUTES.LOGIN]}
-              >
-                Login
-              </Button>
-              <Button
-                className={"dark-focus-outline"}
-                variant={"contained"}
-                color={"primary"}
-                component={Link}
-                to={basePaths[BASE_ROUTES.SIGNUP]}
-              >
-                Create Account
-              </Button>
-            </Stack>
-          )}
+            <Button
+              className={"dark-focus-outline"}
+              variant={"contained"}
+              color={"primary"}
+              component={Link}
+              to={basePaths[BASE_ROUTES.SIGNUP]}
+            >
+              Create Account
+            </Button>
+          </Stack>
         </Box>
       </PageHeader>
       <PageContent isPaper maxWidth={"md"}>
@@ -168,12 +158,12 @@ export function HomePage() {
               component={"h2"}
               fontFamily={(theme) => theme.fontFamilyTitle}
             >
-              Guide Tools
+              GM Tools
             </Typography>
             <Typography color={"textSecondary"} maxWidth={"50ch"}>
-              Our Guide screen has everything you need to run your game. Change
-              progress tracks, consult the oracle, reference moves, take notes,
-              and more on our Guide screen.
+              Set up a campaign, pick an adventure and choose its ruleset,
+              then run the game from the GM screen. Change progress tracks,
+              consult the oracle, reference moves, take notes, and more.
             </Typography>
           </Grid>
           <Grid item xs={12} sm={6}>
@@ -181,7 +171,7 @@ export function HomePage() {
               border={(theme) => `1px solid ${theme.palette.divider}`}
               component={"img"}
               src={getPublicAssetPath("GMTools.webp", profile)}
-              alt={`Screenshot of the Guide tools in a campaign in ${appName}, including moves, oracles, tracks, notes, and more.`}
+              alt={`Screenshot of the GM tools in a campaign in ${appName}, including moves, oracles, tracks, notes, and more.`}
               width={"100%"}
               borderRadius={(theme) => `${theme.shape.borderRadius}px`}
             />
@@ -208,7 +198,8 @@ export function HomePage() {
             </Typography>
             <Typography color={"textSecondary"} maxWidth={"50ch"}>
               Share your world truths, NPCs, locations, and lore between
-              different solo characters, co-op campaigns, or guided campaigns.
+              different solo characters, co-op campaigns, or campaigns a GM
+              runs.
             </Typography>
           </Grid>
           <Grid item xs={12} sm={6}>

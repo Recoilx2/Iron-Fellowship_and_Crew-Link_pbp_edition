@@ -12,6 +12,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { copyRulesetKeepingName } from "./rulesetCopyHelper";
 
 /**
  * The GM uploads documents to the builder (spec #248, tickets #324 and
@@ -86,7 +87,7 @@ test.describe("builder document upload", () => {
     await expect(
       page.getByRole("heading", { name: "Starforged", exact: true })
     ).toBeVisible();
-    await page.getByRole("button", { name: "Copy Starforged" }).click();
+    await copyRulesetKeepingName(page, "Starforged");
     await expect(
       page
         .getByRole("heading", { name: "Copy of Starforged", exact: true })

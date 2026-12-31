@@ -1,5 +1,5 @@
 import { Control, Controller } from "react-hook-form";
-import { Form } from "./MoveDialogForm";
+import { MoveFormDraft } from "./MoveFormTypes";
 import { MoveType } from "api-calls/homebrew/moves/moves/_homebrewMove.type";
 import { Box, Grid, Typography } from "@mui/material";
 import { MoveTypeCard } from "./MoveTypeCard";
@@ -12,7 +12,7 @@ const moveTypes: MoveType[] = [
 ];
 
 export interface MoveTypeInputProps {
-  control: Control<Form>;
+  control: Control<MoveFormDraft>;
 }
 
 export function MoveTypeInput(props: MoveTypeInputProps) {
@@ -20,7 +20,7 @@ export function MoveTypeInput(props: MoveTypeInputProps) {
 
   return (
     <Box>
-      <Typography variant={"overline"}>Move Type</Typography>
+      <Typography variant={"overline"}>Move type</Typography>
       <Controller
         control={control}
         name={"type"}

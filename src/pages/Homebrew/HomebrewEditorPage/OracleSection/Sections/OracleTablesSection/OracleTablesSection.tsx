@@ -7,6 +7,11 @@ import { HomebrewOracleCollectionDocument } from "api-calls/homebrew/oracles/col
 import { OracleTableDialog } from "./OracleTableDialog";
 import { OracleTableCard } from "./OracleTableCard";
 import { useStore } from "stores/store";
+import {
+  buildHomebrewOracleTableChoices,
+  homebrewOracleTableToDraft,
+  makeHomebrewOracleTableSaveCallback,
+} from "./homebrewOracleTableAdapter";
 
 export interface OracleTablesSectionProps {
   homebrewId: string;
@@ -28,6 +33,9 @@ export function OracleTablesSection(props: OracleTablesSectionProps) {
   } = props;
 
   const openLinkedDialog = useStore((store) => store.appState.openDialog);
+  const rules = useStore((store) => store.rules);
+  const createTable = useStore((store) => store.homebrew.createOracleTable);
+  const updateTable = useStore((store) => store.homebrew.updateOracleTable);
 
   const [oracleTableDialogState, setOracleTableDialogState] = useState<{
     open: boolean;
@@ -102,12 +110,24 @@ export function OracleTablesSection(props: OracleTablesSectionProps) {
         />
       )}
       <OracleTableDialog
-        homebrewId={homebrewId}
-        parentCollectionId={parentCollectionKey}
         open={oracleTableDialogState.open}
         onClose={() => setOracleTableDialogState({ open: false })}
-        tables={tables}
-        editingOracleTableId={oracleTableDialogState.editingOracleTableId}
+        draft={
+          oracleTableDialogState.editingOracleTableId &&
+          tables[oracleTableDialogState.editingOracleTableId]
+            ? homebrewOracleTableToDraft(
+                tables[oracleTableDialogState.editingOracleTableId]
+              )
+            : undefined
+        }
+        choices={buildHomebrewOracleTableChoices(rules)}
+        onSave={makeHomebrewOracleTableSaveCallback({
+          createTable,
+          updateTable,
+          homebrewId,
+          parentCollectionId: parentCollectionKey,
+          existingTableId: oracleTableDialogState.editingOracleTableId,
+        })}
       />
     </>
   );

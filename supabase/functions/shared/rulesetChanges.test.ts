@@ -691,6 +691,46 @@ describe("applyChange — settings", () => {
     expect(result.after).toEqual(["Oath", "Trail"]);
   });
 
+  it("registers the retired assets setting (#740): an array of asset ids, recorded and undone like any setting", () => {
+    const hawk = "asset:invented/companion/hawk";
+    const retire: RulesetChange = {
+      kind: "setting",
+      operation: "add",
+      targetId: "retiredAssets",
+      value: [hawk],
+    };
+    const retired = applied(
+      applyChange(
+        { content: fixture(), settings: settingsFixture() },
+        retire,
+        alwaysValid,
+      ),
+    );
+    expect(retired.settings).toEqual({ actionTotalCap: 12, retiredAssets: [hawk] });
+    expect(retired.before).toBeNull();
+    expect(retired.after).toEqual([hawk]);
+
+    const undone = undoChange(
+      { content: retired.content, settings: retired.settings },
+      {
+        change: recordedChange(retire, retired.beforeIndex),
+        before: retired.before,
+        after: retired.after,
+      },
+      alwaysValid,
+    );
+    expect(applied(undone).settings).toEqual({ actionTotalCap: 12 });
+
+    const refused = applyChange(
+      { content: fixture(), settings: settingsFixture() },
+      { ...retire, value: hawk },
+      alwaysValid,
+    );
+    expect(refused).toEqual({
+      refused: "ruleset setting retiredAssets must be a value of type array",
+    });
+  });
+
   it("removes a stored setting, with an empty after", () => {
     const result = applied(
       applyChange(
