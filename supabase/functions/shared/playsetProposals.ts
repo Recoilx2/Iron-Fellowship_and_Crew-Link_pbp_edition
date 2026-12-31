@@ -34,11 +34,17 @@
  *   shared range check covers die face for die face; a table with a
  *   gap or overlap is refused naming the range problem.
  * - `plot-step`: `title`, and optional `summary` and GM-only
- *   `details` text.
+ *   `details` text; an older pending plot step is read as a scene
+ *   (#866): its title stays the title, its summary becomes the
+ *   scene's `intent` and its GM-only details the scene's `notes`.
+ * - `scene`: `title`, and optional Markdown `opening`, `stakes`,
+ *   `intent` and `notes` text (#866).
  * - `introduction`: `introduction`, the Markdown text that
  *   replaces the playset's current introduction.
  * A random table, a plot step and an introduction have no voice, GM
- * details or notes, as the stored items have none.
+ * details or notes, as the stored items have none; a scene's single
+ * `notes` text is its GM-only scene notes, as the stored scene
+ * carries.
  *
  * Nothing here throws: a non-object, an unknown kind, a missing or
  * blank name (or title, or introduction text), and every field of
@@ -69,6 +75,7 @@ export type PlaysetProposalKind =
   | "lore"
   | "random-table"
   | "plot-step"
+  | "scene"
   | "introduction";
 
 /**
@@ -188,6 +195,21 @@ export interface PlaysetPlotStepProposal {
   details?: string;
 }
 
+/**
+ * A proposed scene (#866, spec #708 story 21): a set piece in an
+ * adventure's first chapter when applied. `opening`, `stakes`,
+ * `intent` and the single GM-only `notes` are Markdown text, as the
+ * stored scene carries them.
+ */
+export interface PlaysetSceneProposal {
+  kind: "scene";
+  title: string;
+  opening?: string;
+  stakes?: string;
+  intent?: string;
+  notes?: string;
+}
+
 /** A proposed introduction (#393): replaces the playset's own text. */
 export interface PlaysetIntroductionProposal {
   kind: "introduction";
@@ -201,6 +223,7 @@ export type PlaysetProposal =
   | PlaysetLoreProposal
   | PlaysetRandomTableProposal
   | PlaysetPlotStepProposal
+  | PlaysetSceneProposal
   | PlaysetIntroductionProposal;
 
 /** The shape check's verdict: sound, or the first problem named. */
@@ -304,7 +327,7 @@ function otherKindFieldProblem(
   if (value.gmDetails !== undefined) {
     return `${article} ${kind} proposal has no gmDetails`;
   }
-  if (value.notes !== undefined) {
+  if (value.notes !== undefined && kind !== "scene") {
     return `${article} ${kind} proposal has no notes`;
   }
   return null;
@@ -370,6 +393,15 @@ function plotStepTextProblem(
   return `a plot-step proposal's ${field} must be text`;
 }
 
+/** The problem for one scene text field, or null when absent or text. */
+function sceneTextProblem(
+  field: "opening" | "stakes" | "intent" | "notes",
+  value: unknown,
+): string | null {
+  if (value === undefined || isText(value)) return null;
+  return `a scene proposal's ${field} must be text`;
+}
+
 /**
  * The problem with one random table's die size and rows, or null:
  * the rows' shape first (each a low, a high and result text), then
@@ -419,6 +451,7 @@ export function checkPlaysetProposal(value: unknown): PlaysetProposalCheck {
     kind !== "lore" &&
     kind !== "random-table" &&
     kind !== "plot-step" &&
+    kind !== "scene" &&
     kind !== "introduction"
   ) {
     return { problem: `unknown playset proposal kind ${String(kind)}` };
@@ -441,6 +474,27 @@ export function checkPlaysetProposal(value: unknown): PlaysetProposalCheck {
     }
     for (const field of ["summary", "details"] as const) {
       const textProblem = plotStepTextProblem(field, value[field]);
+      if (textProblem) return { problem: textProblem };
+    }
+    const otherField = otherKindFieldProblem(kind, value);
+    if (otherField) return { problem: otherField };
+    // An older pending plot step is read as a scene (#866): its
+    // title stays, its summary becomes the intent and its GM-only
+    // details the notes, under the scene kind.
+    const scene: PlaysetSceneProposal = {
+      kind: "scene",
+      title: value.title as string,
+    };
+    if (value.summary !== undefined) scene.intent = value.summary as string;
+    if (value.details !== undefined) scene.notes = value.details as string;
+    return { ok: true, proposal: scene };
+  }
+  if (kind === "scene") {
+    if (!isText(value.title) || !value.title.trim()) {
+      return { problem: "a scene proposal must have a title" };
+    }
+    for (const field of ["opening", "stakes", "intent", "notes"] as const) {
+      const textProblem = sceneTextProblem(field, value[field]);
       if (textProblem) return { problem: textProblem };
     }
     const otherField = otherKindFieldProblem(kind, value);

@@ -255,10 +255,10 @@ describe("PlaysetProposalEditForm", () => {
     });
 
     expect(onSave).toHaveBeenCalledWith({
-      kind: "plot-step",
+      kind: "scene",
       title: "Row the ferry in",
-      summary: "Cross before the tide turns.",
-      details: "The ferry chain is rusted through.",
+      intent: "Cross before the tide turns.",
+      notes: "The ferry chain is rusted through.",
     });
   });
 

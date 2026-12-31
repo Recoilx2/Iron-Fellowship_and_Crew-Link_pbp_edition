@@ -525,7 +525,7 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
     expect(await readProposalState(messageId)).toBe("applied");
   });
 
-  it("the creator's apply of a random table, a plot step (placed last) and an introduction (replacing the old one) writes each item and marks the proposal applied in one call, and another user's call is refused (#380)", { timeout: 120000 }, async () => {
+  it("the creator's apply of a random table, a scene (placed last in the first chapter) and an introduction (replacing the old one) writes each item and marks the proposal applied in one call, and another user's call is refused (#380, #866)", { timeout: 120000 }, async () => {
     const { creator, other } = await setUpPeople();
     const { data: playset, error: playsetError } = await creator.client
       .from("playsets")
@@ -540,16 +540,38 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
     const playsetId = playset.id as string;
     playsetIds.push(playsetId);
 
-    // An existing step, at a sparse order: the applied step must
-    // land after it, not on top of it.
-    const { error: stepError } = await creator.client
-      .from("playset_plot_steps")
+    // An existing first chapter (by order, ahead of a second one)
+    // holding a scene at a sparse order: the applied scene must
+    // land at the end of that first chapter, after the existing
+    // scene, not in the second chapter and not on top of it.
+    const { data: firstChapter, error: firstChapterError } = await creator.client
+      .from("playset_chapters")
       .insert({
         playset_id: playsetId,
+        title: "The opening",
+        sort_order: 10,
+      })
+      .select("id")
+      .single();
+    if (firstChapterError) throw firstChapterError;
+    const firstChapterId = firstChapter.id as string;
+    const { error: secondChapterError } = await creator.client
+      .from("playset_chapters")
+      .insert({
+        playset_id: playsetId,
+        title: "Later",
+        sort_order: 20,
+      });
+    if (secondChapterError) throw secondChapterError;
+    const { error: sceneError } = await creator.client
+      .from("playset_scenes")
+      .insert({
+        playset_id: playsetId,
+        chapter_id: firstChapterId,
         title: "Reach the tide gate",
         sort_order: 5,
       });
-    if (stepError) throw stepError;
+    if (sceneError) throw sceneError;
 
     const tableItem = {
       kind: "random-table" as const,
@@ -560,21 +582,23 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
         { low: 4, high: 6, result: "Storm" },
       ],
     };
-    const plotStepItem = {
-      kind: "plot-step" as const,
+    const sceneItem = {
+      kind: "scene" as const,
       title: "Open the tide gate",
-      summary: "Miri works the winch at low tide.",
-      details: "The chain is rusted through.",
+      opening: "The tide is turning under the gate.",
+      stakes: "The ferry cannot cross until the gate opens.",
+      intent: "Miri works the winch at low tide.",
+      notes: "The chain is rusted through.",
     };
     const introductionItem = {
       kind: "introduction" as const,
       introduction: "The harbour towns pay the salt tithe at dawn.",
     };
     const tableMessageId = await insertProposal(creator, playsetId, tableItem);
-    const plotStepMessageId = await insertProposal(
+    const sceneMessageId = await insertProposal(
       creator,
       playsetId,
-      plotStepItem
+      sceneItem
     );
     const introductionMessageId = await insertProposal(
       creator,
@@ -583,7 +607,7 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
     );
 
     // Another user's apply is refused for each kind and writes
-    // nothing: no table, no step beyond the existing one, and the
+    // nothing: no table, no scene beyond the existing one, and the
     // introduction still the old text.
     await expectRefusal(
       other,
@@ -592,7 +616,7 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
     );
     await expectRefusal(
       other,
-      { proposalMessageId: plotStepMessageId, item: plotStepItem },
+      { proposalMessageId: sceneMessageId, item: sceneItem },
       /not in your conversation on this playset/i
     );
     await expectRefusal(
@@ -604,15 +628,15 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
       await readAsAdmin(cfg, "playset_random_tables", "playset_id", playsetId)
     ).toEqual([]);
     expect(
-      (await readAsAdmin(cfg, "playset_plot_steps", "playset_id", playsetId)).map(
-        (step) => step.title
+      (await readAsAdmin(cfg, "playset_scenes", "chapter_id", firstChapterId)).map(
+        (scene) => scene.title
       )
     ).toEqual(["Reach the tide gate"]);
     expect(await readAsAdmin(cfg, "playsets", "id", playsetId)).toEqual([
       expect.objectContaining({ introduction: "The old introduction." }),
     ]);
     expect(await readProposalState(tableMessageId)).toBe("pending");
-    expect(await readProposalState(plotStepMessageId)).toBe("pending");
+    expect(await readProposalState(sceneMessageId)).toBe("pending");
     expect(await readProposalState(introductionMessageId)).toBe("pending");
 
     await signSingletonInAs(creator);
@@ -676,33 +700,38 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
     ]);
     expect(await readProposalState(defaultDieMessageId)).toBe("applied");
 
-    const plotStepResult = await applyPlaysetProposal({
-      proposalMessageId: plotStepMessageId,
-      item: plotStepItem,
+    const sceneResult = await applyPlaysetProposal({
+      proposalMessageId: sceneMessageId,
+      item: sceneItem,
     });
-    expect(plotStepResult.itemKind).toBe("plot-step");
-    const steps = await readAsAdmin(
+    expect(sceneResult.itemKind).toBe("scene");
+    const scenes = await readAsAdmin(
       cfg,
-      "playset_plot_steps",
+      "playset_scenes",
       "playset_id",
       playsetId
     );
-    const appliedStep = steps.find((step) => step.id === plotStepResult.itemId);
-    expect(appliedStep).toMatchObject({
+    const appliedScene = scenes.find((scene) => scene.id === sceneResult.itemId);
+    expect(appliedScene).toMatchObject({
       playset_id: playsetId,
+      chapter_id: firstChapterId,
       title: "Open the tide gate",
-      summary: "Miri works the winch at low tide.",
-      details: "The chain is rusted through.",
-      done: false,
+      opening: "The tide is turning under the gate.",
+      stakes: "The ferry cannot cross until the gate opens.",
+      intent: "Miri works the winch at low tide.",
+      notes: "The chain is rusted through.",
     });
-    // It was placed last: after the pre-existing step's order.
-    const existingStep = steps.find(
-      (step) => step.title === "Reach the tide gate"
+    // It was placed last in the first chapter: after the
+    // pre-existing scene's order, and no scene landed in the
+    // second chapter.
+    const existingScene = scenes.find(
+      (scene) => scene.title === "Reach the tide gate"
     ) as { sort_order: number };
-    expect((appliedStep as { sort_order: number }).sort_order).toBeGreaterThan(
-      existingStep.sort_order
+    expect((appliedScene as { sort_order: number }).sort_order).toBeGreaterThan(
+      existingScene.sort_order
     );
-    expect(await readProposalState(plotStepMessageId)).toBe("applied");
+    expect(scenes).toHaveLength(2);
+    expect(await readProposalState(sceneMessageId)).toBe("applied");
 
     const introductionResult = await applyPlaysetProposal({
       proposalMessageId: introductionMessageId,
@@ -717,6 +746,124 @@ describe.skipIf(!config)("applying a playset proposal (#379)", () => {
       }),
     ]);
     expect(await readProposalState(introductionMessageId)).toBe("applied");
+  });
+
+  it("a scene applied to an adventure with no chapters creates a Story chapter holding it, and a pending plot-step proposal applies as a scene at the end of the first chapter (#866)", { timeout: 120000 }, async () => {
+    const { creator } = await setUpPeople();
+
+    // No chapters yet: applying a scene makes "Story" first.
+    const storyPlaysetId = await insertPlaysetAs(
+      creator,
+      "Storyless Playset",
+      playsetIds
+    );
+    const sceneItem = {
+      kind: "scene" as const,
+      title: "Raise the drowned bell",
+      opening: "The tolling rolls up from under the lake.",
+      stakes: "The vale drowns again without the bell.",
+      intent: "The party follows the tolling under the lake.",
+      notes: "The bell rings only at dusk.",
+    };
+    const sceneMessageId = await insertProposal(
+      creator,
+      storyPlaysetId,
+      sceneItem
+    );
+    await signSingletonInAs(creator);
+    const sceneResult = await applyPlaysetProposal({
+      proposalMessageId: sceneMessageId,
+      item: sceneItem,
+    });
+    expect(sceneResult.itemKind).toBe("scene");
+    const chapters = await readAsAdmin(
+      cfg,
+      "playset_chapters",
+      "playset_id",
+      storyPlaysetId
+    );
+    expect(chapters).toEqual([
+      expect.objectContaining({ title: "Story" }),
+    ]);
+    expect(
+      await readAsAdmin(cfg, "playset_scenes", "id", sceneResult.itemId)
+    ).toEqual([
+      expect.objectContaining({
+        playset_id: storyPlaysetId,
+        chapter_id: chapters[0].id,
+        title: "Raise the drowned bell",
+        opening: "The tolling rolls up from under the lake.",
+        stakes: "The vale drowns again without the bell.",
+        intent: "The party follows the tolling under the lake.",
+        notes: "The bell rings only at dusk.",
+      }),
+    ]);
+    expect(await readProposalState(sceneMessageId)).toBe("applied");
+
+    // A pending plot-step proposal from before scenes applies the
+    // same way: title to title, summary to intent, GM-only
+    // details to notes, last in the first chapter.
+    const pendingPlaysetId = await insertPlaysetAs(
+      creator,
+      "Pending Plot Playset",
+      playsetIds
+    );
+    const { data: chapter, error: chapterError } = await creator.client
+      .from("playset_chapters")
+      .insert({ playset_id: pendingPlaysetId, title: "The opening", sort_order: 3 })
+      .select("id")
+      .single();
+    if (chapterError) throw chapterError;
+    const chapterId = chapter.id as string;
+    const { error: existingSceneError } = await creator.client
+      .from("playset_scenes")
+      .insert({
+        playset_id: pendingPlaysetId,
+        chapter_id: chapterId,
+        title: "Reach the tide gate",
+        sort_order: 7,
+      });
+    if (existingSceneError) throw existingSceneError;
+
+    const plotStepItem = {
+      kind: "plot-step" as const,
+      title: "Open the tide gate",
+      summary: "Miri works the winch at low tide.",
+      details: "The chain is rusted through.",
+    };
+    const plotStepMessageId = await insertProposal(
+      creator,
+      pendingPlaysetId,
+      plotStepItem
+    );
+    const plotStepResult = await applyPlaysetProposal({
+      proposalMessageId: plotStepMessageId,
+      item: plotStepItem,
+    });
+    expect(plotStepResult.itemKind).toBe("scene");
+    const scenes = await readAsAdmin(
+      cfg,
+      "playset_scenes",
+      "chapter_id",
+      chapterId
+    );
+    const appliedScene = scenes.find(
+      (scene) => scene.id === plotStepResult.itemId
+    );
+    expect(appliedScene).toMatchObject({
+      playset_id: pendingPlaysetId,
+      chapter_id: chapterId,
+      title: "Open the tide gate",
+      intent: "Miri works the winch at low tide.",
+      notes: "The chain is rusted through.",
+    });
+    const existingScene = scenes.find(
+      (scene) => scene.title === "Reach the tide gate"
+    ) as { sort_order: number };
+    expect(
+      (appliedScene as { sort_order: number }).sort_order
+    ).toBeGreaterThan(existingScene.sort_order);
+    expect(await readProposalState(plotStepMessageId)).toBe("applied");
   });
 
   it("an applied NPC starts hidden and writes its rank, and an NPC proposal with an unknown rank is refused writing nothing (#725)", { timeout: 120000 }, async () => {
