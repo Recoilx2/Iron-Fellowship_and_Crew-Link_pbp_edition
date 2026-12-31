@@ -4,6 +4,8 @@ import { readFileSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import * as Y from "yjs";
+
 const dir = dirname(fileURLToPath(import.meta.url));
 const MODULE = join(dir, "..", "functions", "shared", "packageReader.ts");
 const FIXTURE = join(dir, "fixtures", "the-drowned-bell");
@@ -74,6 +76,63 @@ describe("package reader node import (#807)", () => {
         ],
       }
     );
+  });
+
+  it("upgrades a playset.json note to Markdown in plain Node (#808)", async () => {
+    const { readPackageManifest } = await import(pathToFileURL(MODULE).href);
+
+    // A stored note built the way the note server stores it: a Yjs
+    // XmlFragment document, base64 of its update. Built with plain
+    // yjs here (no DOM), as the upgrade must read it in plain Node.
+    const doc = new Y.Doc();
+    const fragment = doc.getXmlFragment("default");
+    const paragraph = new Y.XmlElement("paragraph");
+    const text = new Y.XmlText("The bell rings twice.");
+    paragraph.insert(0, [text]);
+    text.format(9, 5, { bold: true });
+    fragment.insert(0, [paragraph]);
+    const contentBase64 = Buffer.from(Y.encodeStateAsUpdate(doc)).toString(
+      "base64"
+    );
+
+    const result = readPackageManifest({
+      manifestPath: "playset.json",
+      manifestText: JSON.stringify({
+        schemaVersion: 1,
+        playset: {
+          id: "playset-1",
+          name: "The Drowned Bell",
+          description: "",
+          introduction: "",
+          content_filter: {},
+        },
+        locations: [],
+        npcs: [],
+        lore: [
+          {
+            id: "lore-tide",
+            playset_id: "playset-1",
+            name: "The Tide Ledger",
+            image_filenames: [],
+            icon: null,
+            shared_with_players: true,
+            tags: [],
+            created_at: "2027-01-03T00:00:00.000Z",
+            updated_at: "2027-01-03T00:00:00.000Z",
+            publicNote: { contentBase64 },
+            gmOnlyNote: null,
+            images: [],
+          },
+        ],
+        randomTables: [],
+        plotSteps: [],
+      }),
+      filePaths: ["playset.json"],
+    });
+
+    assert.equal(result.problems, undefined);
+    assert.equal(result.document.lore[0].text, "The bell **rings** twice.");
+    assert.equal(result.document.lore[0].hidden, false);
   });
 
   it("keeps every fixture picture under 2 KB", () => {

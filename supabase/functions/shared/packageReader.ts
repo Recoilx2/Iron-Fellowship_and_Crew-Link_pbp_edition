@@ -4,14 +4,16 @@
  * against the published schema, or comes back as a list of plain
  * problem messages (format section 10, via packageReaderMessages).
  * Refusals that never reach the schema — invalid JSON, an unknown
- * `format`, a newer `formatVersion`, an old `playset.json` — are
- * problems in the same list, so callers show one kind of thing.
+ * `format`, a newer `formatVersion` — are problems in the same list,
+ * so callers show one kind of thing.
  *
  * The schema is the published file itself
  * (`docs/adventure-package.schema.json`, imported here, never copied)
- * compiled once with Ajv 6 gathering every error. Package checks
- * beyond the schema (keys, references, files), the old playset
- * upgrade and the files' contents are later steps; this reader
+ * compiled once with Ajv 6 gathering every error. An old
+ * `playset.json` is upgraded to the adventure document by
+ * `playsetUpgrade.ts` (section 11) instead of being read as a
+ * manifest. Package checks beyond the schema (keys, references,
+ * files) and the files' contents are later steps; this reader
  * accepts the package's file list (`filePaths`) now so those steps
  * join the same call without changing its shape.
  *
@@ -52,6 +54,7 @@ import {
   truncatePackageProblems,
   type PackageSchemaError,
 } from "./packageReaderMessages.ts";
+import { upgradePlaysetExport } from "./playsetUpgrade.ts";
 
 /** The format name a v1 manifest carries. */
 const PACKAGE_FORMAT = "adventure-package";
@@ -478,8 +481,7 @@ function buildDocument(
  * Reads a version 1 package manifest into the adventure document.
  * Dispatches on `formatVersion` through this versioned step: version
  * 1 is read; a newer version is refused with the format's exact
- * message; an old `playset.json` is left for the upgrade ticket and
- * reports not supported yet until then.
+ * message; an old `playset.json` is upgraded (section 11) instead.
  */
 export function readPackageManifest(
   input: ReadPackageManifestInput,
@@ -504,11 +506,7 @@ export function readPackageManifest(
 
   const manifestBase = manifestPath.split("/").pop() ?? manifestPath;
   if (manifestBase === "playset.json") {
-    return {
-      problems: [
-        `${manifestPath}: old playset packages are not supported yet.`,
-      ],
-    };
+    return upgradePlaysetExport(parsed, input.filePaths);
   }
 
   if (
