@@ -40,12 +40,9 @@ import {
 import type { RulesetCatalogueEntry } from "data/rulesetCatalogue";
 import {
   RULESET_FILE_MAX_BYTES,
-  RULESET_FILE_TOO_LARGE_MESSAGE,
-  parseRulesetFile,
   rulesetFileName,
   writeRulesetFile,
 } from "data/rulesetFile";
-import { copyRuleset } from "api-calls/rulesets/copyRuleset";
 import { deleteRuleset } from "api-calls/rulesets/deleteRuleset";
 import { updateRuleset } from "api-calls/rulesets/updateRuleset";
 import { getRulesetRow } from "api-calls/rulesets/getRulesetRow";
@@ -75,6 +72,13 @@ import {
   constructRulesetBuilderPath,
   constructRulesetPath,
 } from "pages/Rulesets/routes";
+import {
+  RULESET_FILE_ACCEPT,
+  SOURCE_LABELS,
+  copyRulesetUnderName,
+  readRulesetFile,
+  rulesetCopyFailure,
+} from "../rulesetActions";
 import { BASE_ROUTES, basePaths } from "routes";
 import { AssetDialog } from "pages/Homebrew/HomebrewEditorPage/AssetsSection/Assets/AssetDialog";
 import { MoveDialog } from "pages/Homebrew/HomebrewEditorPage/MovesSection/MoveDialog/MoveDialog";
@@ -107,18 +111,9 @@ import { RulesetTermsPanel } from "./RulesetTermsPanel";
 import { RulesetPanel } from "./RulesetPanel";
 import { RulesetSettingsPanel } from "./RulesetSettingsPanel";
 
-/** The import picker's own accept attribute, shared with the drop target. */
-const RULESET_FILE_ACCEPT = "application/json,.json";
-
 /** Said when the database refuses a delete the usage read did not foresee. */
 const STILL_IN_USE_SENTENCE =
   "A campaign or character still uses this ruleset.";
-
-const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
-  "built-in": "Built-in",
-  mounted: "Config file",
-  user: "User ruleset",
-};
 
 type PageState =
   | { status: "loading" }
@@ -439,25 +434,11 @@ function RulesetPageBody(props: { rulesetId: string }) {
   const handleCopy = async (name: string) => {
     setCopyFailure(undefined);
     try {
-      if (!uid) {
-        throw new Error("Copying a ruleset needs a signed-in user.");
-      }
-      const loaded = await loadRuleset(entry.id);
-      const copyId = await copyRuleset({
-        creator: uid,
-        sourceName: loaded.name,
-        package: loaded.package,
-        settings: loaded.settings,
-        // copied_from references a rulesets row, so a source with no row
-        // yet (a config-file ruleset the table has not caught up with)
-        // copies with it null rather than failing the insert.
-        copiedFrom: entry.hasRow ? entry.id : null,
-        name,
-      });
+      const copyId = await copyRulesetUnderName({ uid, entry, name });
       setCopyOpen(false);
       navigate(constructRulesetPath(copyId));
     } catch (e) {
-      setCopyFailure(`Failed to copy ruleset. (ref: ${shownReference(e)})`);
+      setCopyFailure(rulesetCopyFailure("copy", e));
       throw e;
     }
   };
@@ -780,23 +761,12 @@ function RulesetPageBody(props: { rulesetId: string }) {
   // picked or dropped, and replaces this ruleset's content.
   const handleImportFile = async (file: File) => {
     setImportFailure(null);
-    if (file.size > RULESET_FILE_MAX_BYTES) {
-      setImportFailure(RULESET_FILE_TOO_LARGE_MESSAGE);
+    const read = await readRulesetFile(file, uid);
+    if ("error" in read) {
+      setImportFailure(read.error);
       return;
     }
-    let contents;
-    try {
-      contents = parseRulesetFile(await file.text());
-    } catch (e) {
-      setImportFailure(
-        e instanceof Error ? e.message : "Ruleset file could not be read."
-      );
-      return;
-    }
-    if (!uid) {
-      setImportFailure("Sign in to import a ruleset.");
-      return;
-    }
+    const contents = read.contents;
     setImporting(true);
     try {
       let currentDataswornId: string;
