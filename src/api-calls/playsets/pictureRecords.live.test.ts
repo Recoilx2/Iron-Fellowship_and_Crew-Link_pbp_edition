@@ -326,8 +326,8 @@ describe.skipIf(!config)("picture library records end to end", () => {
     expect(playerHiddenSearch.data ?? []).toEqual([]);
 
     // A GM inserting or updating a world record directly is refused
-    // (no client insert/update rule, and no grant for either); the
-    // rows are unchanged afterwards.
+    // (no client insert/update rule at all); the rows are unchanged
+    // afterwards.
     const gmInsert = await gm.client
       .from("world_pictures")
       .insert({
@@ -339,12 +339,16 @@ describe.skipIf(!config)("picture library records end to end", () => {
       .select("id");
     expect(gmInsert.error).not.toBeNull();
     expect(gmInsert.data ?? []).toEqual([]);
+    // With no update policy to satisfy, the direct update matches
+    // zero rows: PostgREST answers successfully with an empty
+    // result, and the row below is unchanged -- that is the refusal
+    // (the insert above, which has rows to refuse, errors instead).
     const gmUpdate = await gm.client
       .from("world_pictures")
       .update({ caption: "Renamed by hand" })
       .eq("id", revealedCopyId)
       .select("id");
-    expect(gmUpdate.error).not.toBeNull();
+    expect(gmUpdate.error).toBeNull();
     expect(gmUpdate.data ?? []).toEqual([]);
     const unchanged = await readAsAdmin(cfg, "world_pictures", "world_id", started.worldId);
     expect(unchanged).toHaveLength(2);
