@@ -1,9 +1,10 @@
 /**
- * Server tests for the GM assistant's plot steps and random tables
- * (ticket #404, spec #251): the model reads the campaign world's plot
- * steps itself, in order with their done flags, reads a random table's
- * rows and ranges, and rolls the table's die for prep — the roll
- * reaching only the model, never posted to chat.
+ * Server tests for the GM assistant's random tables (ticket #404,
+ * spec #251): the model reads a random table's rows and ranges, and
+ * rolls the table's die for prep — the roll reaching only the model,
+ * never posted to chat. #404's plot-step cases moved to scenes with
+ * #868 (story.test.ts); the story tool's bad-arguments and no-world
+ * cases stay here beside the other tools'.
  *
  * Seam: the handler's HTTP boundary (Request in, streamed Response out)
  * with the PostgREST reads and the stand-in model going through one
@@ -11,7 +12,7 @@
  * copy; this file keeps only its own tables and item ids). The fake
  * database answers PostgREST filters over its rows, so a read that
  * forgot the world filter would return another world's rows and fail
- * here. What this catches: the steps in order with done flags, the
+ * here. What this catches: the
  * table's rows and ranges, a seeded roll landing on the matching row,
  * the GM seeing tables not shared with players, scoping to this
  * campaign's world, and that a roll writes no chat post. What it
@@ -58,54 +59,8 @@ function defaultTables(): Record<string, Row[]> {
     world_note_contents: [],
     campaign_notes: [],
     campaign_note_contents: [],
-    // Stored out of order on purpose: the tool must return them in
-    // sort_order, not in storage order.
-    world_plot_steps: [
-      {
-        id: "p2",
-        world_id: WORLD_A,
-        title: "Mira's debt comes due",
-        summary: "The harbourmaster calls in her marker.",
-        details: "GM only: she plans to pay with the bell.",
-        sort_order: 1,
-        done: false,
-        created_at: "2027-01-01T00:00:00Z",
-        updated_at: "2027-01-01T00:00:00Z",
-      },
-      {
-        id: "p0",
-        world_id: WORLD_A,
-        title: "The ferry frays",
-        summary: "Rope and tempers shorten.",
-        details: "GM only: the fraying is sabotage.",
-        sort_order: 0,
-        done: true,
-        created_at: "2027-01-01T00:00:00Z",
-        updated_at: "2027-01-01T00:00:00Z",
-      },
-      {
-        id: "p1",
-        world_id: WORLD_A,
-        title: "The drowned bell rings",
-        summary: "Every boat answers it.",
-        details: "GM only: it is not the bell.",
-        sort_order: 2,
-        done: false,
-        created_at: "2027-01-01T00:00:00Z",
-        updated_at: "2027-01-01T00:00:00Z",
-      },
-      {
-        id: "p-other",
-        world_id: WORLD_B,
-        title: "The other world's step",
-        summary: "Nothing to do with this campaign.",
-        details: "GM only: other world.",
-        sort_order: 0,
-        done: false,
-        created_at: "2027-01-01T00:00:00Z",
-        updated_at: "2027-01-01T00:00:00Z",
-      },
-    ],
+    world_chapters: [],
+    world_scenes: [],
     world_random_tables: [
       {
         id: TABLE_A,
@@ -184,40 +139,7 @@ function makeFake(options: { tables?: Record<string, Row[]>; replies: ScriptedRe
   return makeHarnessFake({ tables: options.tables ?? defaultTables(), replies: options.replies });
 }
 
-describe("gm assistant plot steps and random tables", () => {
-  it("plot steps reach the model in order with done flags", async () => {
-    const fake = makeFake({
-      replies: [
-        { toolCalls: [{ id: "c1", name: "list_plot_steps", arguments: "{}" }] },
-        { chunks: ["Here is where the story stands."] },
-      ],
-    });
-    const { authorization } = await runChat(fake, "Where does the story stand?");
-
-    const modelCalls = fake.modelCalls();
-    expect(modelCalls).toHaveLength(2);
-    const result = toolResultsOf(modelCalls[1]).join("\n");
-    // In sort_order, not storage order, each with its done flag and
-    // GM-only details.
-    const first = result.indexOf("The ferry frays");
-    const second = result.indexOf("Mira's debt comes due");
-    const third = result.indexOf("The drowned bell rings");
-    expect(first).toBeGreaterThanOrEqual(0);
-    expect(second).toBeGreaterThan(first);
-    expect(third).toBeGreaterThan(second);
-    expect(result).toContain('"done":true');
-    expect(result).toContain('"done":false');
-    expect(result).toContain("GM only: the fraying is sabotage.");
-    // Nothing from the other world.
-    expect(result).not.toContain("The other world's step");
-
-    // The read carried the GM's JWT and named this campaign's world.
-    const read = fake.calls.find((call) => call.url.includes("/rest/v1/world_plot_steps?"));
-    expect(read).toBeDefined();
-    expect(read?.authorization).toBe(authorization);
-    expect(new URL(read?.url ?? "http://x").searchParams.get("world_id")).toBe(`eq.${WORLD_A}`);
-  });
-
+describe("gm assistant random tables", () => {
   it("a random table's rows and ranges reach the model, and the GM sees tables not shared with players", async () => {
     const fake = makeFake({
       replies: [
@@ -339,7 +261,7 @@ describe("gm assistant plot steps and random tables", () => {
       replies: [
         {
           toolCalls: [
-            { id: "c1", name: "list_plot_steps", arguments: "{not json" },
+            { id: "c1", name: "get_story", arguments: "{not json" },
             { id: "c2", name: "get_random_table", arguments: JSON.stringify({ id: "not-a-uuid" }) },
             { id: "c3", name: "roll_random_table", arguments: JSON.stringify({}) },
             { id: "c4", name: "roll_random_table", arguments: JSON.stringify({ id: TABLE_B }) },
@@ -453,7 +375,7 @@ describe("gm assistant plot steps and random tables", () => {
       replies: [
         {
           toolCalls: [
-            { id: "c1", name: "list_plot_steps", arguments: "{}" },
+            { id: "c1", name: "get_story", arguments: "{}" },
             { id: "c2", name: "get_random_table", arguments: "{}" },
             { id: "c3", name: "roll_random_table", arguments: JSON.stringify({ id: TABLE_A }) },
           ],
@@ -472,7 +394,8 @@ describe("gm assistant plot steps and random tables", () => {
     expect(
       fake.calls.some(
         (call) =>
-          call.url.includes("/rest/v1/world_plot_steps?") ||
+          call.url.includes("/rest/v1/world_chapters?") ||
+          call.url.includes("/rest/v1/world_scenes?") ||
           call.url.includes("/rest/v1/world_random_tables?"),
       ),
     ).toBe(false);
