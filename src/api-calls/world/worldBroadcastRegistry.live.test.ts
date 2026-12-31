@@ -70,11 +70,16 @@ function join(client: SupabaseClient, topic: string): Joined {
 }
 
 function payloadId(message: { payload: unknown }): string | null {
+  // broadcast_changes puts its own message id at payload.id, so
+  // the row id is record.id there; a key-only delete has no
+  // record and carries the row id at payload.id itself.
   const payload = message.payload as Record<string, unknown> | null;
   const id =
     payload &&
-    (payload.id ??
-      (payload.record as Record<string, unknown> | undefined)?.id);
+    (((payload.record as Record<string, unknown> | undefined)?.id as
+      | string
+      | undefined) ??
+      payload.id);
   return typeof id === "string" ? id : null;
 }
 
