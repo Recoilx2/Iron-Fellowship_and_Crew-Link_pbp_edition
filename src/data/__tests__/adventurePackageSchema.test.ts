@@ -21,6 +21,16 @@ const docExample = () => {
 describe("adventure package schema", () => {
   const validate = new Ajv({ allErrors: true }).compile(schema);
 
+  it("matches the schema reproduced in section 15 of the doc", () => {
+    const doc = readDoc("adventure-package.md");
+    const section15 = doc.split("## 15.")[1].split("## 16.")[0];
+    const match = section15.match(/```json\n([\s\S]*?)\n```/);
+    if (!match) {
+      throw new Error("Section 15 schema JSON block not found");
+    }
+    expect(JSON.parse(match[1])).toEqual(schema);
+  });
+
   it("accepts the doc's section 14 example", () => {
     expect(validate(docExample())).toBe(true);
   });
