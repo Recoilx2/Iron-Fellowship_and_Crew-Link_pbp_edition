@@ -33,7 +33,7 @@ export function computeShrunkDimensions(
   };
 }
 
-function canShrinkInThisEnvironment(): boolean {
+export function canShrinkInThisEnvironment(): boolean {
   return (
     typeof createImageBitmap === "function" &&
     typeof document !== "undefined" &&
@@ -41,7 +41,7 @@ function canShrinkInThisEnvironment(): boolean {
   );
 }
 
-function canvasToBlob(
+export function canvasToBlob(
   canvas: HTMLCanvasElement,
   type: string
 ): Promise<Blob | null> {
@@ -52,6 +52,24 @@ function canvasToBlob(
     }
     resolve(null);
   });
+}
+
+/** Draws a decoded image onto a fresh canvas at the given size and encodes it. */
+export async function drawImageAsBlob(
+  source: ImageBitmap,
+  width: number,
+  height: number,
+  type: string
+): Promise<Blob | null> {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) {
+    return null;
+  }
+  context.drawImage(source, 0, 0, width, height);
+  return canvasToBlob(canvas, type);
 }
 
 /**
@@ -80,18 +98,10 @@ export async function shrinkImageFile(
     if (alreadySmall && file.size <= MAX_FILE_SIZE) {
       return file;
     }
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) {
-      return file;
-    }
     const fresh = await createImageBitmap(file);
-    context.drawImage(fresh, 0, 0, width, height);
-    fresh.close?.();
     const outputType = file.type === "image/png" ? "image/png" : "image/jpeg";
-    const blob = await canvasToBlob(canvas, outputType);
+    const blob = await drawImageAsBlob(fresh, width, height, outputType);
+    fresh.close?.();
     if (!blob) {
       return file;
     }
