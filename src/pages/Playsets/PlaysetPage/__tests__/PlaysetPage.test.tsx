@@ -950,6 +950,31 @@ describe("PlaysetPage", () => {
     expect(view.textContent).toContain("No random tables yet.");
   });
 
+  it("shows a shared random table's row as Players can see this, with no GM only chip (#827)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetRandomTables.mockResolvedValue([
+      {
+        id: "table-1",
+        playset_id: "playset-1",
+        name: "Weather",
+        shared_with_players: true,
+        die_size: 6,
+        rows: [
+          { low: 1, high: 3, result: "Calm" },
+          { low: 4, high: 6, result: "Storm" },
+        ],
+        created_at: "2026-12-20T00:00:00.000Z",
+        updated_at: "2026-12-20T00:00:00.000Z",
+      },
+    ]);
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("Weather");
+    expect(view.textContent).toContain("Players can see this");
+    expect(view.textContent).not.toContain("GM only");
+  });
+
   it("prints a single-face random-table range as one number, as the oracle dialog does (#683)", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow());
     listPlaysetRandomTables.mockResolvedValue([

@@ -541,43 +541,34 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
       )}
       {handMode && (
         <Stack spacing={0.5}>
-          {proposal.kind === "random-table" ? (
-            <>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={!sharedWithPlayers}
-                    onChange={(event) =>
-                      setSharedWithPlayers(!event.currentTarget.checked)
-                    }
-                  />
+          <FormControlLabel
+            control={
+              <Switch
+                checked={
+                  proposal.kind === "random-table"
+                    ? !sharedWithPlayers
+                    : sharedWithPlayers
                 }
-                label={"GM only"}
+                onChange={(event) =>
+                  setSharedWithPlayers(
+                    proposal.kind === "random-table"
+                      ? !event.currentTarget.checked
+                      : event.currentTarget.checked
+                  )
+                }
               />
-              <Typography variant={"body2"} color={"text.secondary"}>
-                {
-                  "Players never see a GM-only table, and rolls on it show only to GMs."
-                }
-              </Typography>
-            </>
-          ) : (
-            <>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={sharedWithPlayers}
-                    onChange={(event) =>
-                      setSharedWithPlayers(event.currentTarget.checked)
-                    }
-                  />
-                }
-                label={"Revealed when a campaign starts"}
-              />
-              <Typography variant={"body2"} color={"text.secondary"}>
-                {"Leave it off to reveal it during play."}
-              </Typography>
-            </>
-          )}
+            }
+            label={
+              proposal.kind === "random-table"
+                ? "GM only"
+                : "Revealed when a campaign starts"
+            }
+          />
+          <Typography variant={"body2"} color={"text.secondary"}>
+            {proposal.kind === "random-table"
+              ? "Players never see a GM-only table, and rolls on it show only to GMs."
+              : "Leave it off to reveal it during play."}
+          </Typography>
         </Stack>
       )}
       {problem && !handMode && (
