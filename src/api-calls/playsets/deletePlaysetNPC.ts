@@ -1,4 +1,4 @@
-import { PLAYSET_NPCS_TABLE } from "./_getRef";
+import { npcKindDefinition } from "./adventureKinds/npcKind";
 import { deletePlaysetItem } from "./_playsetItemApi";
 
 /**
@@ -7,10 +7,11 @@ import { deletePlaysetItem } from "./_playsetItemApi";
  * Its GM details, notes and note contents go with the row through
  * cascade deletes. Row-level security refuses anyone else's row (no
  * row comes back), which fails with the usual generic message.
+ * The kind's table and messages come from its definition (#882).
  */
 export const deletePlaysetNPC = deletePlaysetItem<{ npcId: string }>(
-  PLAYSET_NPCS_TABLE,
+  npcKindDefinition.table,
   (params) => params.npcId,
-  "Playset NPC not found",
-  "Failed to delete playset NPC."
+  npcKindDefinition.notFoundMessage,
+  npcKindDefinition.deleteFailure
 );

@@ -1,12 +1,5 @@
-import {
-  PLAYSET_NPC_GM_DETAILS_COLUMNS,
-  PLAYSET_NPC_GM_DETAILS_TABLE,
-  PLAYSET_NPCS_TABLE,
-  PLAYSET_NPC_COLUMNS,
-  readPlaysetNPCGMDetailsRow,
-  readPlaysetNPCRow,
-  type PlaysetNPCView,
-} from "./_getRef";
+import { npcKindDefinition } from "./adventureKinds/npcKind";
+import type { PlaysetNPCView } from "./_getRef";
 import { listPlaysetItems } from "./_playsetItemApi";
 
 /**
@@ -15,21 +8,27 @@ import { listPlaysetItems } from "./_playsetItemApi";
  * everything the creator's NPCs section shows. Row-level security is
  * creator-only, so any other signed-in user reads an empty list. A
  * failed read rejects: callers must not mistake a failure for no NPCs.
+ * The kind's tables, columns, readers and notes column come from its
+ * definition (#882).
  */
 export async function listPlaysetNPCs(params: {
   playsetId: string;
 }): Promise<PlaysetNPCView[]> {
+  const parentColumn = npcKindDefinition.noteParentColumn;
+  if (!parentColumn) {
+    throw new Error("The NPC kind definition names no notes column.");
+  }
   const entries = await listPlaysetItems({
     playsetId: params.playsetId,
-    table: PLAYSET_NPCS_TABLE,
-    columns: PLAYSET_NPC_COLUMNS,
-    readRow: readPlaysetNPCRow,
-    gmTable: PLAYSET_NPC_GM_DETAILS_TABLE,
-    gmColumns: PLAYSET_NPC_GM_DETAILS_COLUMNS,
-    gmIdColumn: "npc_id",
-    readGMRow: readPlaysetNPCGMDetailsRow,
+    table: npcKindDefinition.table,
+    columns: npcKindDefinition.columns,
+    readRow: npcKindDefinition.readRow,
+    gmTable: npcKindDefinition.gmDetailsTable,
+    gmColumns: npcKindDefinition.gmDetailsColumns,
+    gmIdColumn: npcKindDefinition.gmDetailsIdColumn,
+    readGMRow: npcKindDefinition.readGMDetailsRow,
     gmParentId: (row) => row.npc_id,
-    parentColumn: "npc_id",
+    parentColumn,
     noteParentId: (note) => note.npc_id,
   });
   return entries.map((entry) => ({
