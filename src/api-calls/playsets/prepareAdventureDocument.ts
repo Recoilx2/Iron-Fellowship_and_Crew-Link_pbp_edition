@@ -42,7 +42,7 @@ import { PLAYSET_IMAGES_BUCKET } from "./playsetImages";
  */
 
 /** One ruleset the user can pick from, as the catalogue lists it. */
-export interface RulesetCatalogueEntry {
+export interface PickableRulesetEntry {
   id: string;
   name: string;
 }
@@ -59,7 +59,7 @@ export interface PrepareDocumentOptions {
   files:
     | ReadonlyMap<string, Blob>
     | Readonly<Record<string, Blob>>;
-  catalogue: readonly RulesetCatalogueEntry[];
+  catalogue: readonly PickableRulesetEntry[];
   upload?: PreparePictureUpload;
   onProgress?: (progress: PictureUploadProgress) => void;
 }
@@ -107,7 +107,7 @@ function adventurePictureFolder(playsetId: string): string {
  */
 function resolveSuggestedRuleset(
   document: AdventureDocument,
-  catalogue: readonly RulesetCatalogueEntry[]
+  catalogue: readonly PickableRulesetEntry[]
 ): { resolved?: { id: string; name: string }; warning?: string } {
   const suggested = document.adventure.suggestedRuleset;
   if (suggested === undefined) {
@@ -127,7 +127,10 @@ function resolveSuggestedRuleset(
   }
   const label = suggested.name ?? suggested.id ?? "";
   return {
-    warning: `This package suggests the ruleset '${label}', which isn't on this server.`,
+    warning:
+      label !== ""
+        ? `This package suggests the ruleset '${label}', which isn't on this server.`
+        : `This package suggests a ruleset that isn't on this server.`,
   };
 }
 
@@ -145,6 +148,26 @@ export async function prepareDocument(
     options.upload ?? ((uploadOptions) => uploadPictures(uploadOptions));
   const folder = adventurePictureFolder(playsetId);
   const warnings: string[] = [];
+
+  // Books first: splitting refuses a missing book file before any
+  // picture is uploaded, and reports splitter problems as warnings
+  // instead of dropping them silently (a checked package has none;
+  // a draft reused through this step may).
+  const books: PreparedDocument["books"] = [];
+  for (const book of document.books) {
+    const blob = fileAt(files, book.file);
+    if (blob === undefined) {
+      throw new Error(
+        `${book.file}: the file ${book.file} is not in the package.`
+      );
+    }
+    const text = await blob.text();
+    const { sections, problems } = splitBook(text, { title: book.title });
+    for (const problem of problems) {
+      warnings.push(`${book.file}: ${problem.message}`);
+    }
+    books.push({ key: book.key, title: book.title, sections });
+  }
 
   // Pictures: every distinct named file that is here, uploaded in
   // document order. Failures are gathered by path and reported in
@@ -208,20 +231,6 @@ export async function prepareDocument(
     if (reason !== undefined) {
       failedPictures.push({ path, reason });
     }
-  }
-
-  // Books: split each book file into its sections, in book order.
-  const books: PreparedDocument["books"] = [];
-  for (const book of document.books) {
-    const blob = fileAt(files, book.file);
-    if (blob === undefined) {
-      throw new Error(
-        `${book.file}: the file ${book.file} is not in the package.`
-      );
-    }
-    const text = await blob.text();
-    const { sections } = splitBook(text, { title: book.title });
-    books.push({ key: book.key, title: book.title, sections });
   }
 
   // Notes: Markdown becomes note content, because the apply

@@ -299,6 +299,24 @@ describe("prepareDocument (#825)", () => {
       name: "Starforged",
     });
     expect(byName.warnings).toEqual([]);
+
+    // The id wins over the name when they disagree.
+    const disagreed = fixtureDocument();
+    disagreed.adventure = {
+      ...disagreed.adventure,
+      suggestedRuleset: { id: "starforged", name: "Ironsworn" },
+    };
+    const byIdFirst = await prepareDocument({
+      playsetId: "playset-1",
+      document: disagreed,
+      files: fixtureFiles(),
+      catalogue: CATALOGUE,
+      upload: fakeUpload(),
+    });
+    expect(byIdFirst.prepared.adventure.suggestedRuleset).toEqual({
+      id: "starforged",
+      name: "Starforged",
+    });
   });
 
   it("suggests no ruleset and warns for an unknown one", async () => {
@@ -339,6 +357,54 @@ describe("prepareDocument (#825)", () => {
     expect(prepared.pictures.map((picture) => picture.key)).toEqual([
       "harbour-map",
       "abbot-letter",
+    ]);
+  });
+
+  it("returns a missing picture file by path and accepts files as a record", async () => {
+    const files: Record<string, File> = {};
+    for (const [path, file] of fixtureFiles()) {
+      if (path !== "pictures/brother-anselm.png") files[path] = file;
+    }
+
+    const { prepared, failedPictures } = await prepareDocument({
+      playsetId: "playset-1",
+      document: fixtureDocument(),
+      files,
+      catalogue: CATALOGUE,
+      upload: fakeUpload(),
+    });
+
+    expect(failedPictures).toEqual([
+      {
+        path: "pictures/brother-anselm.png",
+        reason:
+          "pictures/brother-anselm.png: the file pictures/brother-anselm.png is not in the package.",
+      },
+    ]);
+    expect(prepared.pictures.map((picture) => picture.key)).toEqual([
+      "harbour-map",
+      "abbot-letter",
+    ]);
+    expect(prepared.books[0]?.sections).toHaveLength(4);
+  });
+
+  it("warns about book splitter problems instead of dropping them", async () => {
+    const files = fixtureFiles();
+    files.set(
+      "books/main.md",
+      new File(["# One {#dup}\n\nx\n\n# Two {#dup}\n"], "main.md")
+    );
+
+    const { warnings } = await prepareDocument({
+      playsetId: "playset-1",
+      document: fixtureDocument(),
+      files,
+      catalogue: CATALOGUE,
+      upload: fakeUpload(),
+    });
+
+    expect(warnings).toEqual([
+      'books/main.md: Duplicate section key "dup" on lines 1 and 5.',
     ]);
   });
 });
