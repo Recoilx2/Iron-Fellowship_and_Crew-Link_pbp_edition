@@ -1,12 +1,5 @@
-import {
-  PLAYSET_NPC_COLUMNS,
-  PLAYSET_NPCS_TABLE,
-  playsetNPCInputToColumns,
-  readPlaysetNPCRow,
-  type PlaysetNPCInput,
-  type PlaysetNPCTableRow,
-} from "./_getRef";
-import { createPlaysetItem, type PlaysetItemKind } from "./_playsetItemApi";
+import { npcKindDefinition } from "./adventureKinds/npcKind";
+import { createPlaysetItem } from "./_playsetItemApi";
 
 /**
  * Adds one NPC (#364) to a playset the caller created and returns its
@@ -14,15 +7,10 @@ import { createPlaysetItem, type PlaysetItemKind } from "./_playsetItemApi";
  * which insert through here; row-level security lets only the playset's
  * creator write, and the database refuses a last location from another
  * playset. Any failure throws and takes the usual generic message.
+ * The kind's table, columns, reader, input mapper and messages come
+ * from its definition (#882); the item helper stays the shared body.
  */
-const npcKind: PlaysetItemKind<PlaysetNPCInput, PlaysetNPCTableRow> = {
-  table: PLAYSET_NPCS_TABLE,
-  columns: PLAYSET_NPC_COLUMNS,
-  inputToColumns: playsetNPCInputToColumns,
-  readRow: readPlaysetNPCRow,
-  label: "playset NPC",
-  createFailure: "Failed to create playset NPC.",
-  updateFailure: "Failed to update playset NPC.",
-};
-
-export const createPlaysetNPC = createPlaysetItem(npcKind);
+export const createPlaysetNPC = createPlaysetItem({
+  ...npcKindDefinition,
+  label: npcKindDefinition.labels.singular,
+});

@@ -8,12 +8,15 @@ import {
   getAdventureKindDefinition,
 } from "./adventureKindDefinitions";
 import { loreKindDefinition } from "./adventureKinds/loreKind";
+import { npcKindDefinition } from "./adventureKinds/npcKind";
 import { placeKindDefinition } from "./adventureKinds/placeKind";
 import { randomTableKindDefinition } from "./adventureKinds/randomTableKind";
 import type {
   PlaysetLocationGMDetailsTableRow,
   PlaysetLocationTableRow,
   PlaysetLoreTableRow,
+  PlaysetNPCGMDetailsTableRow,
+  PlaysetNPCTableRow,
   PlaysetRandomTableTableRow,
 } from "./_getRef";
 
@@ -72,6 +75,38 @@ const placeGMDetails: PlaysetLocationGMDetailsTableRow = {
   descriptor: "Ruined and proud",
   trouble: "The tide no longer goes out.",
   location_features: "Old bell tower",
+  updated_at: "2027-01-03T00:00:00.000Z",
+};
+
+const npcRow: PlaysetNPCTableRow = {
+  id: "npc-1",
+  playset_id: "playset-1",
+  name: "Brother Anselm",
+  image_filenames: ["anselm.png"],
+  icon: { name: "keeper" },
+  shared_with_players: false,
+  pronouns: "he/him",
+  species: "human",
+  last_location_id: "place-abbey",
+  character_connections: { "char-1": true },
+  character_bonds: { "char-2": true },
+  character_bond_progress: { "char-2": 3 },
+  rank: "dangerous",
+  callsign: "Bell-Keeper",
+  voice: "Whispers, never finishes a sentence",
+  created_at: "2027-01-03T00:00:00.000Z",
+  updated_at: "2027-01-03T00:00:00.000Z",
+};
+
+const npcGMDetails: PlaysetNPCGMDetailsTableRow = {
+  npc_id: "npc-1",
+  goal: "To keep the bell silent, whatever it costs",
+  role: "Bell-keeper",
+  descriptor: "Grey and patient",
+  disposition: "Kind, then immovable",
+  activity: "Tending the bell rope",
+  first_look: "Ash on his sleeves",
+  revealed_aspect: "He hears the drowned choir",
   updated_at: "2027-01-03T00:00:00.000Z",
 };
 
@@ -272,17 +307,177 @@ describe("adventure kind definitions", () => {
     );
   });
 
+  it("maps an NPC with rank, voice, GM details and a last-seen place to its document item and back, field for field", () => {
+    const placeKeyById = new Map([["place-abbey", "abbey"]]);
+    const item = npcKindDefinition.toDocumentItem({
+      row: npcRow,
+      gmDetails: npcGMDetails,
+      key: "brother-anselm",
+      publicNoteContent: markdownToYjsUpdate(
+        "Keeper of the bell at Saltmere Abbey."
+      ),
+      gmNoteContent: markdownToYjsUpdate("He knows when the bell rings."),
+      pictureKeys: ["anselm-picture"],
+      placeKeyById,
+    });
+
+    expect(item).toEqual({
+      key: "brother-anselm",
+      name: "Brother Anselm",
+      rank: "dangerous",
+      role: "Bell-keeper",
+      wants: "To keep the bell silent, whatever it costs",
+      voice: "Whispers, never finishes a sentence",
+      pronouns: "he/him",
+      species: "human",
+      callsign: "Bell-Keeper",
+      descriptor: "Grey and patient",
+      disposition: "Kind, then immovable",
+      activity: "Tending the bell rope",
+      firstLook: "Ash on his sleeves",
+      revealedAspect: "He hears the drowned choir",
+      lastSeenAt: "abbey",
+      description: "Keeper of the bell at Saltmere Abbey.",
+      gmNotes: "He knows when the bell rings.",
+      pictures: ["anselm-picture"],
+      hidden: true,
+      app: {
+        icon: { name: "keeper" },
+        characterConnections: { "char-1": true },
+        characterBonds: { "char-2": true },
+        characterBondProgress: { "char-2": 3 },
+      },
+    });
+
+    expect(
+      npcKindDefinition.fromDocumentItem(item, {
+        pictureFilenames: ["anselm.png"],
+        placeIdByKey: new Map(
+          [...placeKeyById].map(([id, key]) => [key, id] as const)
+        ),
+      })
+    ).toEqual({
+      name: "Brother Anselm",
+      image_filenames: ["anselm.png"],
+      icon: { name: "keeper" },
+      shared_with_players: false,
+      pronouns: "he/him",
+      species: "human",
+      last_location_id: "place-abbey",
+      character_connections: { "char-1": true },
+      character_bonds: { "char-2": true },
+      character_bond_progress: { "char-2": 3 },
+      rank: "dangerous",
+      callsign: "Bell-Keeper",
+      voice: "Whispers, never finishes a sentence",
+    });
+
+    expect(npcKindDefinition.gmDetailsFromDocumentItem(item)).toEqual({
+      goal: "To keep the bell silent, whatever it costs",
+      role: "Bell-keeper",
+      descriptor: "Grey and patient",
+      disposition: "Kind, then immovable",
+      activity: "Tending the bell rope",
+      first_look: "Ash on his sleeves",
+      revealed_aspect: "He hears the drowned choir",
+    });
+
+    const noteContents = npcKindDefinition.documentItemToNoteContents?.(item);
+    expect(noteContents).toBeDefined();
+    expect(yjsUpdateToMarkdown(noteContents?.publicNoteContent)).toBe(
+      "Keeper of the bell at Saltmere Abbey."
+    );
+    expect(yjsUpdateToMarkdown(noteContents?.gmNoteContent)).toBe(
+      "He knows when the bell rings."
+    );
+  });
+
+  it("maps a bare NPC with no rank, GM details, notes or last-seen place to its document item and back, field for field", () => {
+    const bareRow: PlaysetNPCTableRow = {
+      id: "npc-2",
+      playset_id: "playset-1",
+      name: "Minimal NPC",
+      image_filenames: [],
+      icon: null,
+      shared_with_players: true,
+      pronouns: null,
+      species: null,
+      last_location_id: null,
+      character_connections: {},
+      character_bonds: {},
+      character_bond_progress: {},
+      rank: null,
+      callsign: null,
+      voice: null,
+      created_at: "2027-01-03T00:00:00.000Z",
+      updated_at: "2027-01-03T00:00:00.000Z",
+    };
+    const item = npcKindDefinition.toDocumentItem({
+      row: bareRow,
+      key: "minimal-npc",
+      placeKeyById: new Map([["place-abbey", "abbey"]]),
+    });
+
+    expect(item).toEqual({
+      key: "minimal-npc",
+      name: "Minimal NPC",
+      role: "",
+      wants: "",
+      voice: "",
+      pronouns: "",
+      species: "",
+      callsign: "",
+      descriptor: "",
+      disposition: "",
+      activity: "",
+      firstLook: "",
+      revealedAspect: "",
+      description: "",
+      gmNotes: "",
+      pictures: [],
+      hidden: false,
+    });
+
+    expect(npcKindDefinition.fromDocumentItem(item)).toEqual({
+      name: "Minimal NPC",
+      image_filenames: [],
+      icon: null,
+      shared_with_players: true,
+      pronouns: null,
+      species: null,
+      last_location_id: null,
+      character_connections: {},
+      character_bonds: {},
+      character_bond_progress: {},
+      rank: null,
+      callsign: null,
+      voice: null,
+    });
+
+    expect(npcKindDefinition.gmDetailsFromDocumentItem(item)).toEqual({
+      goal: null,
+      role: null,
+      descriptor: null,
+      disposition: null,
+      activity: null,
+      first_look: null,
+      revealed_aspect: null,
+    });
+  });
+
   it("looks kinds up by id and lists them in dependency order", () => {
     expect(getAdventureKindDefinition("lore")?.id).toBe("lore");
     expect(getAdventureKindDefinition("random-table")?.id).toBe(
       "random-table"
     );
     expect(getAdventureKindDefinition("place")?.id).toBe("place");
+    expect(getAdventureKindDefinition("npc")?.id).toBe("npc");
     expect(getAdventureKindDefinition("no-such-kind")).toBeUndefined();
     expect(adventureKindDefinitions.map((kind) => kind.id)).toEqual([
       "lore",
       "random-table",
       "place",
+      "npc",
     ]);
   });
 });

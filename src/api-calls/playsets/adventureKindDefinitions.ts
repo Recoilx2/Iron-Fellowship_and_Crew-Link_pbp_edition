@@ -1,4 +1,5 @@
 import { loreKindDefinition } from "./adventureKinds/loreKind";
+import { npcKindDefinition } from "./adventureKinds/npcKind";
 import { placeKindDefinition } from "./adventureKinds/placeKind";
 import { randomTableKindDefinition } from "./adventureKinds/randomTableKind";
 import type { AdventureKindDefinition } from "./adventureKinds/kindDefinition";
@@ -21,8 +22,15 @@ import type {
   PlaceToDocumentContext,
 } from "./adventureKinds/placeKind";
 import type {
+  NPCDocumentItem,
+  NPCFromDocumentContext,
+  NPCToDocumentContext,
+} from "./adventureKinds/npcKind";
+import type {
   PlaysetLocationInput,
   PlaysetLocationTableRow,
+  PlaysetNPCInput,
+  PlaysetNPCTableRow,
 } from "./_getRef";
 
 /**
@@ -32,7 +40,8 @@ import type {
  * reference, so export and import can walk the list front to back.
  * Lore entries and random tables reference nothing yet; places
  * reference places (a parent, and the places a hex map cell names);
- * later tickets add each kind as its own definition file plus one
+ * NPCs reference a place (where they were last seen); later
+ * tickets add each kind as its own definition file plus one
  * line here.
  *
  * Free of React and of the store, so the prepare step and export
@@ -59,6 +68,11 @@ export type {
   PlaceFromDocumentContext,
   PlaceToDocumentContext,
 } from "./adventureKinds/placeKind";
+export type {
+  NPCDocumentItem,
+  NPCFromDocumentContext,
+  NPCToDocumentContext,
+} from "./adventureKinds/npcKind";
 
 /** Any one kind's definition, as the registry holds them. */
 export type AnyAdventureKindDefinition =
@@ -82,11 +96,23 @@ export type AnyAdventureKindDefinition =
       PlaceDocumentItem,
       PlaceToDocumentContext,
       PlaceFromDocumentContext
+    >
+  | AdventureKindDefinition<
+      PlaysetNPCTableRow,
+      PlaysetNPCInput,
+      NPCDocumentItem,
+      NPCToDocumentContext,
+      NPCFromDocumentContext
     >;
 
 /** Every adventure content kind's definition, in dependency order. */
 export const adventureKindDefinitions: readonly AnyAdventureKindDefinition[] =
-  [loreKindDefinition, randomTableKindDefinition, placeKindDefinition];
+  [
+    loreKindDefinition,
+    randomTableKindDefinition,
+    placeKindDefinition,
+    npcKindDefinition,
+  ];
 
 /** The definition of the kind with this id, or undefined when the registry holds none. */
 export function getAdventureKindDefinition(
