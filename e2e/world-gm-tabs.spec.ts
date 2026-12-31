@@ -190,15 +190,20 @@ test.describe("world GM tabs", () => {
     );
     expect(wider, "nothing wider than the 390px screen").toBe(false);
     // The strip itself scrolls sideways instead of clipping the
-    // outer tabs: its scroller takes the overflow, wider than the
-    // strip, and the Book tab sits inside the scrolled viewport.
-    const scroller = page
-      .getByRole("tablist")
-      .locator(".MuiTabs-scroller");
-    const strip = await scroller.evaluate((el) => ({
-      overflowX: getComputedStyle(el).overflowX,
-      scrollable: el.scrollWidth > el.clientWidth,
-    }));
+    // outer tabs: MUI's scroller wraps the tablist and takes the
+    // overflow, wider than the strip.
+    const strip = await page.evaluate(() => {
+      const el = document
+        .querySelector('[role="tablist"]')
+        ?.parentElement;
+      if (!el) return null;
+      return {
+        isScroller: el.classList.contains("MuiTabs-scroller"),
+        overflowX: getComputedStyle(el).overflowX,
+        scrollable: el.scrollWidth > el.clientWidth,
+      };
+    });
+    expect(strip?.isScroller, "found the tab strip scroller").toBe(true);
     expect(strip.overflowX, "tab strip scrolls sideways").toBe("auto");
     expect(strip.scrollable, "tab strip content overflows sideways").toBe(
       true
