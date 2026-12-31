@@ -81,6 +81,15 @@ const plotStepProposal = {
   details: "The bell rings only at dusk.",
 };
 
+const sceneProposal = {
+  kind: "scene",
+  title: "Find the drowned bell",
+  opening: "The tolling rolls up from under the lake.",
+  stakes: "The vale drowns again if the bell is not raised.",
+  intent: "The party follows the tolling under the lake.",
+  notes: "The bell rings only at dusk.",
+};
+
 const introductionProposal = {
   kind: "introduction",
   introduction:
@@ -218,11 +227,42 @@ describe("checkPlaysetProposal (#378)", () => {
     });
   });
 
-  it("accepts a plot step proposal with a title, summary and details (#393)", () => {
+  it("accepts a scene proposal with a title, opening, stakes, intent and notes (#866)", () => {
+    expect(checkPlaysetProposal(sceneProposal)).toEqual({
+      ok: true,
+      proposal: sceneProposal,
+    });
+  });
+
+  it("reads a plot step proposal as a scene: summary to intent, details to notes (#866)", () => {
     expect(checkPlaysetProposal(plotStepProposal)).toEqual({
       ok: true,
-      proposal: plotStepProposal,
+      proposal: {
+        kind: "scene",
+        title: "Find the drowned bell",
+        intent: "The party follows the tolling under the lake.",
+        notes: "The bell rings only at dusk.",
+      },
     });
+  });
+
+  it("refuses a scene proposal missing its title (#866)", () => {
+    const missing = checkPlaysetProposal({
+      kind: "scene",
+      intent: "No title here.",
+    });
+    expect(problemOf(missing)).toContain("scene");
+    expect(problemOf(missing)).toContain("title");
+
+    const blank = checkPlaysetProposal({ kind: "scene", title: "  " });
+    expect(problemOf(blank)).toContain("title");
+
+    const notText = checkPlaysetProposal({
+      kind: "scene",
+      title: "Find the drowned bell",
+      opening: 42,
+    });
+    expect(problemOf(notText)).toContain("opening");
   });
 
   it("accepts an introduction proposal carrying its text (#393)", () => {

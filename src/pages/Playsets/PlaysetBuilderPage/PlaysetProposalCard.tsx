@@ -129,7 +129,7 @@ function ProposalPreview(props: {
       ? proposal.notes
       : undefined;
   const title =
-    proposal.kind === "plot-step"
+    proposal.kind === "plot-step" || proposal.kind === "scene"
       ? proposal.title
       : proposal.kind === "introduction"
         ? undefined
@@ -166,6 +166,11 @@ function ProposalPreview(props: {
       {proposal.kind === "plot-step" && proposal.details?.trim() && (
         <ProposalCardField label={"Details"}>
           {proposal.details}
+        </ProposalCardField>
+      )}
+      {proposal.kind === "scene" && proposal.intent?.trim() && (
+        <ProposalCardField label={"Intent"}>
+          {proposal.intent}
         </ProposalCardField>
       )}
       {proposal.kind === "introduction" && (

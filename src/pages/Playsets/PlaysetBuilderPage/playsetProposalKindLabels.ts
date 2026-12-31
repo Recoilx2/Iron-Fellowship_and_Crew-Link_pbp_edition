@@ -10,5 +10,6 @@ export const PLAYSET_PROPOSAL_KIND_LABELS: Record<
   lore: "Lore",
   "random-table": "Random table",
   "plot-step": "Plot step",
+  scene: "Scene",
   introduction: "Introduction",
 };
