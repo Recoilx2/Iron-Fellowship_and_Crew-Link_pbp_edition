@@ -9,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 
 /**
  * One playset's lore (#365, spec #250): a lore entry with a note
@@ -55,6 +56,7 @@ test.describe("playset lore", () => {
       .single();
     failOn("playset", playset.error?.message);
     playsetId = playset.data!.id;
+    await shareAdventure(config, playsetId);
 
     const lore = await creator.client
       .from("playset_lore")

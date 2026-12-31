@@ -12,6 +12,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 import { startCampaignFromPlaysetThroughSteps } from "./playsetStartSteps";
 
 /**
@@ -84,6 +85,7 @@ test.describe("start a campaign from a playset", () => {
       .single();
     failOn("playset", playset.error?.message);
     playsetId = playset.data!.id;
+    await shareAdventure(config, playsetId);
 
     const npc = await creator.client
       .from("playset_npcs")

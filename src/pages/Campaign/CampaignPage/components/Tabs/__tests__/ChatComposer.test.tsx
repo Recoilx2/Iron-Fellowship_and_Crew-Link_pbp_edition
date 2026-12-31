@@ -218,6 +218,7 @@ describe("ChatComposer", () => {
     state.campaigns.currentCampaign.currentCampaign.gmIds = [];
     state.campaigns.currentCampaign.currentCampaign.worldId = undefined;
     state.worlds.currentWorld.currentWorldNPCs.npcMap = {};
+    state.rules.oracleMaps.oracleRollableMap = {};
     state.chat.drafts = {};
     state.chat.pendingRolls = {};
     state.auth.uid = "player-1";
@@ -893,6 +894,103 @@ describe("ChatComposer", () => {
     if (!toggle) {
       throw new Error("no GM eye toggle");
     }
+  });
+
+  it("locks the share switch on with the GM-only line while a GM-only table roll waits (#806)", async () => {
+    createPost.mockResolvedValue("post-1");
+    state.auth.uid = "gm-1";
+    state.campaigns.currentCampaign.currentCampaign.gmIds = ["gm-1"];
+    state.rules.oracleMaps.oracleRollableMap = {
+      "gm-only-table": {
+        _id: "gm-only-table",
+        name: "Harbour rumours",
+        gms_only: true,
+      },
+    } as never;
+    state.chat.pendingRolls["ic"] = {
+      type: ROLL_TYPE.ORACLE_TABLE,
+      rollLabel: "Harbour rumours",
+      timestamp: new Date(),
+      characterId: null,
+      uid: "gm-1",
+      gmsOnly: true,
+      roll: 2,
+      result: "A whisper from the docks",
+      oracleId: "gm-only-table",
+    };
+
+    const view = render(ic);
+
+    // The switch shows on, can't be changed, and says why.
+    const toggle = view.querySelector(
+      'button[aria-label="Rolls on GM-only tables show only to GMs"]'
+    ) as HTMLButtonElement | null;
+    if (!toggle) {
+      throw new Error("no locked GM eye toggle");
+    }
+    expect(toggle.disabled).toBe(true);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(view.textContent).toContain(
+      "Rolls on GM-only tables show only to GMs."
+    );
+
+    // Sending posts the roll GM-only even though the switch shows on.
+    typeText(textBox(view), "the harbour stays quiet");
+    render(ic);
+    const send = view.querySelector(
+      'button[aria-label="Send"]'
+    ) as HTMLButtonElement | null;
+    if (!send) {
+      throw new Error("no send button");
+    }
+    await act(async () => {
+      send.click();
+    });
+    expect(createPost).toHaveBeenCalledWith(
+      expect.objectContaining({
+        gmsOnly: true,
+        roll: expect.objectContaining({
+          type: ROLL_TYPE.ORACLE_TABLE,
+          oracleId: "gm-only-table",
+          gmsOnly: true,
+        }),
+      })
+    );
+  });
+
+  it("leaves the share switch free for a shared table's roll (#806)", () => {
+    state.auth.uid = "gm-1";
+    state.campaigns.currentCampaign.currentCampaign.gmIds = ["gm-1"];
+    state.rules.oracleMaps.oracleRollableMap = {
+      "shared-table": {
+        _id: "shared-table",
+        name: "Coast weather",
+        gms_only: false,
+      },
+    } as never;
+    state.chat.pendingRolls["ic"] = {
+      type: ROLL_TYPE.ORACLE_TABLE,
+      rollLabel: "Coast weather",
+      timestamp: new Date(),
+      characterId: null,
+      uid: "gm-1",
+      gmsOnly: false,
+      roll: 2,
+      result: "Calm",
+      oracleId: "shared-table",
+    };
+
+    const view = render(ic);
+    const toggle = view.querySelector(
+      'button[aria-label="Hide my rolls from players"]'
+    ) as HTMLButtonElement | null;
+    if (!toggle) {
+      throw new Error("no GM eye toggle");
+    }
+    expect(toggle.disabled).toBe(false);
+    expect(view.textContent).not.toContain(
+      "Rolls on GM-only tables show only to GMs."
+    );
   });
 
   it("rolls a condition-meter move from the composer into the current channel as the current speaker", async () => {
