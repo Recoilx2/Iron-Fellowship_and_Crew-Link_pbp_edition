@@ -1,10 +1,7 @@
-import {
-  PLAYSET_LOCATION_GM_DETAILS_COLUMNS,
-  PLAYSET_LOCATION_GM_DETAILS_TABLE,
-  playsetLocationGMDetailsInputToColumns,
-  readPlaysetLocationGMDetailsRow,
-  type PlaysetLocationGMDetailsInput,
-  type PlaysetLocationGMDetailsTableRow,
+import { placeKindDefinition } from "./adventureKinds/placeKind";
+import type {
+  PlaysetLocationGMDetailsInput,
+  PlaysetLocationGMDetailsTableRow,
 } from "./_getRef";
 import { setPlaysetItemGMDetails } from "./_playsetItemApi";
 
@@ -13,7 +10,8 @@ import { setPlaysetItemGMDetails } from "./_playsetItemApi";
  * details row on first write, and returns the row as it now stands.
  * Only the fields given are sent. Row-level security allows the write
  * only for the playset's creator. Any failure throws and takes the
- * usual generic message.
+ * usual generic message. The GM details table, columns, reader,
+ * input mapper and message come from the place definition (#810).
  */
 export const setPlaysetLocationGMDetails = setPlaysetItemGMDetails<
   { locationId: string } & PlaysetLocationGMDetailsInput,
@@ -21,12 +19,12 @@ export const setPlaysetLocationGMDetails = setPlaysetItemGMDetails<
   PlaysetLocationGMDetailsTableRow
 >(
   {
-    table: PLAYSET_LOCATION_GM_DETAILS_TABLE,
-    columns: PLAYSET_LOCATION_GM_DETAILS_COLUMNS,
-    idColumn: "location_id",
-    inputToColumns: playsetLocationGMDetailsInputToColumns,
-    readRow: readPlaysetLocationGMDetailsRow,
-    failure: "Failed to save playset location GM details.",
+    table: placeKindDefinition.gmDetailsTable,
+    columns: placeKindDefinition.gmDetailsColumns,
+    idColumn: placeKindDefinition.gmDetailsIdColumn,
+    inputToColumns: placeKindDefinition.gmDetailsInputToColumns,
+    readRow: placeKindDefinition.readGMDetailsRow,
+    failure: placeKindDefinition.gmDetailsFailure,
   },
   (params) => params.locationId,
   // The input mappers send only their mapped fields, so the id key
