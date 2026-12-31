@@ -1,0 +1,295 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "adventure-package-v1.schema.json",
+  "title": "Adventure package manifest (adventure.json), format version 1",
+  "type": "object",
+  "required": ["format", "formatVersion", "adventure"],
+  "properties": {
+    "format": { "const": "adventure-package" },
+    "formatVersion": { "const": 1 },
+    "generator": { "type": "string", "maxLength": 200 },
+    "adventure": { "$ref": "#/definitions/adventure" },
+    "books": { "type": "array", "maxItems": 20, "items": { "$ref": "#/definitions/book" } },
+    "pictures": { "type": "array", "maxItems": 2000, "items": { "$ref": "#/definitions/picture" } },
+    "places": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/definitions/place" } },
+    "npcs": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/definitions/npc" } },
+    "lore": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/definitions/loreEntry" } },
+    "tables": { "type": "array", "maxItems": 500, "items": { "$ref": "#/definitions/table" } },
+    "handouts": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/definitions/handout" } },
+    "threats": { "type": "array", "maxItems": 200, "items": { "$ref": "#/definitions/threat" } },
+    "chapters": { "type": "array", "maxItems": 200, "items": { "$ref": "#/definitions/chapter" } }
+  },
+  "patternProperties": { "^x-": true },
+  "additionalProperties": false,
+  "definitions": {
+    "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "keyList": { "type": "array", "maxItems": 200, "uniqueItems": true, "items": { "$ref": "#/definitions/key" } },
+    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "shortText": { "type": "string", "maxLength": 2000 },
+    "markdown": { "type": "string", "maxLength": 100000 },
+    "path": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "^[^/\\\\\\u0000-\\u001f][^\\\\\\u0000-\\u001f]*$" },
+    "rank": { "enum": ["troublesome", "dangerous", "formidable", "extreme", "epic"] },
+    "hidden": { "type": "boolean" },
+    "tags": { "type": "array", "maxItems": 30, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 50 } },
+    "appValues": { "type": "object" },
+    "adventure": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/definitions/name" },
+        "description": { "type": "string", "maxLength": 5000 },
+        "introduction": { "$ref": "#/definitions/markdown" },
+        "suggestedRuleset": {
+          "type": "object",
+          "minProperties": 1,
+          "properties": {
+            "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "name": { "type": "string", "minLength": 1, "maxLength": 200 }
+          },
+          "patternProperties": { "^x-": true },
+          "additionalProperties": false
+        },
+        "useSettingTruths": { "type": "boolean" },
+        "contentFilter": {
+          "type": "object",
+          "properties": {
+            "presetId": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "lines": { "type": "array", "maxItems": 500, "items": { "type": "string", "maxLength": 500 } }
+          },
+          "patternProperties": { "^x-": true },
+          "additionalProperties": false
+        }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "book": {
+      "type": "object",
+      "required": ["key", "title", "file"],
+      "properties": {
+        "key": { "$ref": "#/definitions/key" },
+        "title": { "$ref": "#/definitions/name" },
+        "file": { "$ref": "#/definitions/path" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "picture": {
+      "type": "object",
+      "required": ["key", "file"],
+      "properties": {
+        "key": { "$ref": "#/definitions/key" },
+        "file": { "$ref": "#/definitions/path" },
+        "caption": { "$ref": "#/definitions/shortText" },
+        "tags": { "$ref": "#/definitions/tags" },
+        "kind": { "enum": ["map", "portrait", "handout", "lore", "scene", "other"] },
+        "hidden": { "$ref": "#/definitions/hidden" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "hexCell": {
+      "type": "object",
+      "required": ["row", "col"],
+      "properties": {
+        "row": { "type": "integer", "minimum": 0, "maximum": 99 },
+        "col": { "type": "integer", "minimum": 0, "maximum": 99 },
+        "type": { "enum": ["location", "path"] },
+        "color": {
+          "enum": ["grass", "water", "rock", "sand", "dirt", "treeCover", "snow", "mesa", "cherry", "magma", "amethyst", "basalt"]
+        },
+        "places": { "$ref": "#/definitions/keyList" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "hexMap": {
+      "type": "object",
+      "properties": {
+        "rows": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "cols": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "hexSize": { "type": "integer", "minimum": 8, "maximum": 400 },
+        "background": { "$ref": "#/definitions/key" },
+        "backgroundFit": { "enum": ["contain", "cover"] },
+        "strokeColor": { "enum": ["light", "dark"] },
+        "shown": { "type": "boolean" },
+        "cells": { "type": "array", "maxItems": 10000, "items": { "$ref": "#/definitions/hexCell" } }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "place": {
+      "type": "object",
+      "required": ["key", "name"],
+      "properties": {
+        "key": { "$ref": "#/definitions/key" },
+        "name": { "$ref": "#/definitions/name" },
+        "parent": { "$ref": "#/definitions/key" },
+        "description": { "$ref": "#/definitions/markdown" },
+        "gmNotes": { "$ref": "#/definitions/markdown" },
+        "descriptor": { "$ref": "#/definitions/shortText" },
+        "trouble": { "$ref": "#/definitions/shortText" },
+        "features": { "$ref": "#/definitions/shortText" },
+        "pictures": { "$ref": "#/definitions/keyList" },
+        "hexMap": { "$ref": "#/definitions/hexMap" },
+        "hidden": { "$ref": "#/definitions/hidden" },
+        "app": { "$ref": "#/definitions/appValues" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "npc": {
+      "type": "object",
+      "required": ["key", "name"],
+      "properties": {
+        "key": { "$ref": "#/definitions/key" },
+        "name": { "$ref": "#/definitions/name" },
+        "rank": { "$ref": "#/definitions/rank" },
+        "role": { "$ref": "#/definitions/shortText" },
+        "wants": { "$ref": "#/definitions/shortText" },
+        "voice": { "$ref": "#/definitions/shortText" },
+        "pronouns": { "type": "string", "maxLength": 50 },
+        "species": { "type": "string", "maxLength": 100 },
+        "callsign": { "type": "string", "maxLength": 100 },
+        "descriptor": { "$ref": "#/definitions/shortText" },
+        "disposition": { "$ref": "#/definitions/shortText" },
+        "activity": { "$ref": "#/definitions/shortText" },
+        "firstLook": { "$ref": "#/definitions/shortText" },
+        "revealedAspect": { "$ref": "#/definitions/shortText" },
+        "lastSeenAt": { "$ref": "#/definitions/key" },
+        "description": { "$ref": "#/definitions/markdown" },
+        "gmNotes": { "$ref": "#/definitions/markdown" },
+        "pictures": { "$ref": "#/definitions/keyList" },
+        "hidden": { "$ref": "#/definitions/hidden" },
+        "app": { "$ref": "#/definitions/appValues" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "loreEntry": {
+      "type": "object",
+      "required": ["key", "name"],
+      "properties": {
+        "key": { "$ref": "#/definitions/key" },
+        "name": { "$ref": "#/definitions/name" },
+        "tags": { "$ref": "#/definitions/tags" },
+        "text": { "$ref": "#/definitions/markdown" },
+        "gmNotes": { "$ref": "#/definitions/markdown" },
+        "pictures": { "$ref": "#/definitions/keyList" },
+        "hidden": { "$ref": "#/definitions/hidden" },
+        "app": { "$ref": "#/definitions/appValues" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "tableRow": {
+      "type": "object",
+      "required": ["low", "high", "result"],
+      "properties": {
+        "low": { "type": "integer", "minimum": 1 },
+        "high": { "type": "integer", "minimum": 1 },
+        "result": { "type": "string", "minLength": 1, "maxLength": 2000 }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "table": {
+      "type": "object",
+      "required": ["key", "name", "rows"],
+      "properties": {
+        "key": { "$ref": "#/definitions/key" },
+        "name": { "$ref": "#/definitions/name" },
+        "die": { "type": "integer", "minimum": 2, "maximum": 1000 },
+        "gmOnly": { "type": "boolean" },
+        "rows": { "type": "array", "minItems": 1, "maxItems": 1000, "items": { "$ref": "#/definitions/tableRow" } }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "handout": {
+      "type": "object",
+      "required": ["key", "title"],
+      "anyOf": [{ "required": ["text"] }, { "required": ["picture"] }],
+      "properties": {
+        "key": { "$ref": "#/definitions/key" },
+        "title": { "$ref": "#/definitions/name" },
+        "text": { "$ref": "#/definitions/markdown" },
+        "picture": { "$ref": "#/definitions/key" },
+        "hidden": { "$ref": "#/definitions/hidden" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "threat": {
+      "type": "object",
+      "required": ["key", "name"],
+      "properties": {
+        "key": { "$ref": "#/definitions/key" },
+        "name": { "$ref": "#/definitions/name" },
+        "rank": { "$ref": "#/definitions/rank" },
+        "goal": { "$ref": "#/definitions/shortText" },
+        "description": { "$ref": "#/definitions/markdown" },
+        "whenFull": { "$ref": "#/definitions/markdown" },
+        "notes": { "$ref": "#/definitions/markdown" },
+        "menaceTicks": { "type": "integer", "minimum": 0, "maximum": 40 },
+        "pictures": { "$ref": "#/definitions/keyList" },
+        "hidden": { "$ref": "#/definitions/hidden" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "outcomes": {
+      "type": "object",
+      "properties": {
+        "win": { "$ref": "#/definitions/markdown" },
+        "lose": { "$ref": "#/definitions/markdown" },
+        "skip": { "$ref": "#/definitions/markdown" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "passage": {
+      "type": "object",
+      "required": ["section"],
+      "properties": {
+        "book": { "$ref": "#/definitions/key" },
+        "section": { "$ref": "#/definitions/key" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "scene": {
+      "type": "object",
+      "required": ["key", "title"],
+      "properties": {
+        "key": { "$ref": "#/definitions/key" },
+        "title": { "$ref": "#/definitions/name" },
+        "opening": { "$ref": "#/definitions/markdown" },
+        "stakes": { "$ref": "#/definitions/markdown" },
+        "intent": { "$ref": "#/definitions/markdown" },
+        "outcomes": { "$ref": "#/definitions/outcomes" },
+        "npcs": { "$ref": "#/definitions/keyList" },
+        "places": { "$ref": "#/definitions/keyList" },
+        "handouts": { "$ref": "#/definitions/keyList" },
+        "threats": { "$ref": "#/definitions/keyList" },
+        "pictures": { "$ref": "#/definitions/keyList" },
+        "passage": { "$ref": "#/definitions/passage" },
+        "notes": { "$ref": "#/definitions/markdown" }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    },
+    "chapter": {
+      "type": "object",
+      "required": ["key", "title"],
+      "properties": {
+        "key": { "$ref": "#/definitions/key" },
+        "title": { "$ref": "#/definitions/name" },
+        "summary": { "$ref": "#/definitions/markdown" },
+        "scenes": { "type": "array", "maxItems": 500, "items": { "$ref": "#/definitions/scene" } }
+      },
+      "patternProperties": { "^x-": true },
+      "additionalProperties": false
+    }
+  }
+}
