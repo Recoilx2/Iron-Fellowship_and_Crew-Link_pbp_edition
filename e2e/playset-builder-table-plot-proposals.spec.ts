@@ -23,14 +23,16 @@ import {
 } from "../src/api-calls/testing/liveFunctions";
 
 /**
- * Playset proposal cards for random tables, plot steps and the
- * introduction (#380, spec #250): the creator opens the builder
+ * Playset proposal cards for random tables, scenes and the
+ * introduction (#380, spec #250; #866): the creator opens the builder
  * for a playset, the stand-in model proposes a random table, a
- * plot step and an introduction with `propose_playset_item` calls
- * (#393), and the creator applies each from its card -- the table
- * joins the playset's random tables, the step lands last after
- * the step already there, and the introduction replaces the
- * playset's current one. The playset page then shows all three.
+ * pending plot step (read as a scene when it applies) and an
+ * introduction with `propose_playset_item` calls (#393), and the
+ * creator applies each from its card -- the table joins the
+ * playset's random tables, the scene lands last in the first
+ * chapter after the scene already there, and the introduction
+ * replaces the playset's current one. The playset page then shows
+ * the table and the introduction.
  *
  * The fake model server stands in as in the other builder specs:
  * the spec points the stack's functions container at it over
@@ -56,7 +58,7 @@ function resolveEnvFile(value: string): string {
   return resolve(dirname(__dirname), "supabase", basename(value));
 }
 
-test.describe("playset builder table, plot step and introduction proposal cards", () => {
+test.describe("playset builder table, scene and introduction proposal cards", () => {
   let config: StackConfig;
   let functionsBase: string;
   let target: ComposeTarget | null = null;
@@ -64,6 +66,7 @@ test.describe("playset builder table, plot step and introduction proposal cards"
   let fake: FakeAssistantUpstream | null = null;
   let creator: E2EPerson;
   let playsetId = "";
+  let firstChapterId = "";
 
   test.beforeAll(async () => {
     config = stackConfig();
@@ -93,17 +96,34 @@ test.describe("playset builder table, plot step and introduction proposal cards"
     }
     playsetId = playset.data.id;
 
-    // A step already there: the applied step must land after it.
-    const { error: stepError } = await creator.client
-      .from("playset_plot_steps")
+    // A first chapter already there, holding a scene: the applied
+    // scene must land at the end of that chapter, after it.
+    const { data: chapter, error: chapterError } = await creator.client
+      .from("playset_chapters")
       .insert({
         playset_id: playsetId,
+        title: "The opening",
+        sort_order: 5,
+      })
+      .select("id")
+      .single();
+    if (chapterError || !chapter) {
+      throw new Error(
+        `e2e: could not insert the existing chapter: ${chapterError?.message}`
+      );
+    }
+    firstChapterId = chapter.id;
+    const { error: sceneError } = await creator.client
+      .from("playset_scenes")
+      .insert({
+        playset_id: playsetId,
+        chapter_id: firstChapterId,
         title: "Reach the tide gate",
         sort_order: 5,
       });
-    if (stepError) {
+    if (sceneError) {
       throw new Error(
-        `e2e: could not insert the existing plot step: ${stepError.message}`
+        `e2e: could not insert the existing scene: ${sceneError.message}`
       );
     }
 
@@ -154,13 +174,14 @@ test.describe("playset builder table, plot step and introduction proposal cards"
     ).toBeVisible();
   }
 
-  test("the creator applies a proposed random table, plot step and introduction and sees each on the playset page", async ({
+  test("the creator applies a proposed random table, scene and introduction and sees the table and introduction on the playset page", async ({
     page,
   }) => {
     await openBuilder(page);
 
-    // The stand-in proposes a random table, a plot step and an
-    // introduction: one reply, three cards.
+    // The stand-in proposes a random table, a pending plot step
+    // (which applies as a scene, #866) and an introduction: one
+    // reply, three cards.
     if (!fake) {
       throw new Error("e2e: stand-in model server is not running");
     }
@@ -201,7 +222,7 @@ test.describe("playset builder table, plot step and introduction proposal cards"
 
     await page
       .getByPlaceholder(/Ask the builder/)
-      .fill("propose a table, a plot step and an introduction");
+      .fill("propose a table, a scene and an introduction");
     await page.getByRole("button", { name: "Send to builder" }).click();
 
     const tableCard = page
@@ -211,10 +232,10 @@ test.describe("playset builder table, plot step and introduction proposal cards"
     await expect(
       tableCard.getByRole("button", { name: "Apply proposal" })
     ).toBeVisible();
-    const plotStepCard = page
+    const sceneCard = page
       .getByRole("region", { name: "Builder proposal" })
       .filter({ hasText: "Open the tide gate" });
-    await expect(plotStepCard).toBeVisible();
+    await expect(sceneCard).toBeVisible();
     const introductionCard = page
       .getByRole("region", { name: "Builder proposal" })
       .filter({ hasText: "The harbour towns pay the salt tithe at dawn." });
@@ -224,27 +245,28 @@ test.describe("playset builder table, plot step and introduction proposal cards"
     // applied in the same step.
     await tableCard.getByRole("button", { name: "Apply proposal" }).click();
     await expect(tableCard).toContainText("Applied");
-    await plotStepCard
+    await sceneCard
       .getByRole("button", { name: "Apply proposal" })
       .click();
-    await expect(plotStepCard).toContainText("Applied");
+    await expect(sceneCard).toContainText("Applied");
     await introductionCard
       .getByRole("button", { name: "Apply proposal" })
       .click();
     await expect(introductionCard).toContainText("Applied");
 
-    // The plot step was placed last, after the step already there.
+    // The applied scene was placed last in the first chapter,
+    // after the scene already there.
     await expect
       .poll(
         async () => {
           const { data, error } = await creator.client
-            .from("playset_plot_steps")
+            .from("playset_scenes")
             .select("title,sort_order")
-            .eq("playset_id", playsetId)
+            .eq("chapter_id", firstChapterId)
             .order("sort_order", { ascending: true });
           if (error) {
             throw new Error(
-              `e2e: could not read the playset plot steps: ${error.message}`
+              `e2e: could not read the first chapter's scenes: ${error.message}`
             );
           }
           return (data ?? []).map(
@@ -256,8 +278,8 @@ test.describe("playset builder table, plot step and introduction proposal cards"
       .toEqual(["Reach the tide gate", "Open the tide gate"]);
 
     // The playset page now shows the random table with its die and
-    // rows, both plot steps in order, and the new introduction in
-    // place of the old one.
+    // rows and the new introduction in place of the old one. (The
+    // scene's page showing is the Story section ticket's.)
     await signInAs(page, config, creator, `/playsets/${playsetId}`);
     await expect(
       page.getByRole("heading", { name: "Random tables", exact: true })
@@ -266,15 +288,6 @@ test.describe("playset builder table, plot step and introduction proposal cards"
     await expect(page.getByText("Die: d6")).toBeVisible();
     await expect(page.getByText("1 - 3: Calm")).toBeVisible();
     await expect(page.getByText("4 - 6: Storm")).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "Plot steps", exact: true })
-    ).toBeVisible();
-    await expect(page.getByText("Reach the tide gate")).toBeVisible();
-    await expect(page.getByText("Open the tide gate")).toBeVisible();
-    await expect(
-      page.getByText("Miri works the winch at low tide.")
-    ).toBeVisible();
-    await expect(page.getByText("The chain is rusted through.")).toBeVisible();
     await expect(
       page.getByText("The harbour towns pay the salt tithe at dawn.")
     ).toBeVisible();

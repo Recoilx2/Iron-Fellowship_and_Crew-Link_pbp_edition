@@ -109,7 +109,9 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
   // `noted` are the proposal when it has a name or notes,
   // `gmDetails` and `gmLabels` its GM details and their fields.
   const named =
-    proposal.kind === "plot-step" || proposal.kind === "introduction"
+    proposal.kind === "plot-step" ||
+    proposal.kind === "scene" ||
+    proposal.kind === "introduction"
       ? undefined
       : proposal;
   const noted =
@@ -169,13 +171,29 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
       : []
   );
   const [title, setTitle] = useState(
-    proposal.kind === "plot-step" ? proposal.title : ""
+    proposal.kind === "plot-step" || proposal.kind === "scene"
+      ? proposal.title
+      : ""
   );
   const [summary, setSummary] = useState(
-    proposal.kind === "plot-step" ? (proposal.summary ?? "") : ""
+    proposal.kind === "plot-step"
+      ? (proposal.summary ?? "")
+      : proposal.kind === "scene"
+        ? (proposal.intent ?? "")
+        : ""
   );
   const [details, setDetails] = useState(
-    proposal.kind === "plot-step" ? (proposal.details ?? "") : ""
+    proposal.kind === "plot-step"
+      ? (proposal.details ?? "")
+      : proposal.kind === "scene"
+        ? (proposal.notes ?? "")
+        : ""
+  );
+  const [opening, setOpening] = useState(
+    proposal.kind === "scene" ? (proposal.opening ?? "") : ""
+  );
+  const [stakes, setStakes] = useState(
+    proposal.kind === "scene" ? (proposal.stakes ?? "") : ""
   );
   const [introductionText, setIntroductionText] = useState(
     proposal.kind === "introduction" ? proposal.introduction : ""
@@ -215,6 +233,21 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
       if (summaryValue !== undefined) candidate.summary = summaryValue;
       const detailsValue = textOrUndefined(details);
       if (detailsValue !== undefined) candidate.details = detailsValue;
+      return candidate;
+    }
+    if (proposal.kind === "scene") {
+      const candidate: Record<string, unknown> = {
+        kind: proposal.kind,
+        title,
+      };
+      const openingValue = textOrUndefined(opening);
+      if (openingValue !== undefined) candidate.opening = openingValue;
+      const stakesValue = textOrUndefined(stakes);
+      if (stakesValue !== undefined) candidate.stakes = stakesValue;
+      const intentValue = textOrUndefined(summary);
+      if (intentValue !== undefined) candidate.intent = intentValue;
+      const notesValue = textOrUndefined(details);
+      if (notesValue !== undefined) candidate.notes = notesValue;
       return candidate;
     }
     if (proposal.kind === "introduction") {
@@ -425,7 +458,7 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
           </Button>
         </>
       )}
-      {proposal.kind === "plot-step" && (
+      {(proposal.kind === "plot-step" || proposal.kind === "scene") && (
         <>
           <TextField
             label={"Title"}
@@ -434,8 +467,30 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
             fullWidth
             onChange={(event) => setTitle(event.currentTarget.value)}
           />
+          {proposal.kind === "scene" && (
+            <>
+              <TextField
+                label={"Opening"}
+                value={opening}
+                size={"small"}
+                fullWidth
+                multiline
+                minRows={2}
+                onChange={(event) => setOpening(event.currentTarget.value)}
+              />
+              <TextField
+                label={"Stakes"}
+                value={stakes}
+                size={"small"}
+                fullWidth
+                multiline
+                minRows={2}
+                onChange={(event) => setStakes(event.currentTarget.value)}
+              />
+            </>
+          )}
           <TextField
-            label={"Summary"}
+            label={proposal.kind === "scene" ? "Intent" : "Summary"}
             value={summary}
             size={"small"}
             fullWidth
@@ -444,7 +499,7 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
             onChange={(event) => setSummary(event.currentTarget.value)}
           />
           <TextField
-            label={"Details"}
+            label={proposal.kind === "scene" ? "Notes" : "Details"}
             value={details}
             size={"small"}
             fullWidth
