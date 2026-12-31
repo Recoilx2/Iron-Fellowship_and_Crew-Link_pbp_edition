@@ -6,7 +6,9 @@
  * parsing: this module owns the table names, what a row looks like
  * and how a raw row is read (the lore and random table kinds'
  * readers, mappers and tables live with their kind definitions
- * since #798 and are re-exported above). The data layer is the only
+ * since #798 and are re-exported above; the place kind's definition
+ * (#810) takes its tables, columns and readers from here, their one
+ * home). The data layer is the only
  * place that names the backend tables; stores, pages and components
  * stay backend-free.
  */

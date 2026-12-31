@@ -1,4 +1,4 @@
-import { PLAYSET_LOCATIONS_TABLE } from "./_getRef";
+import { placeKindDefinition } from "./adventureKinds/placeKind";
 import { deletePlaysetItem } from "./_playsetItemApi";
 
 /**
@@ -7,10 +7,11 @@ import { deletePlaysetItem } from "./_playsetItemApi";
  * standing. Its GM details, notes and note contents go with the row
  * through cascade deletes. Row-level security refuses anyone else's
  * row (no row comes back), which fails with the usual generic message.
+ * The kind's table and messages come from its definition (#810).
  */
 export const deletePlaysetLocation = deletePlaysetItem<{ locationId: string }>(
-  PLAYSET_LOCATIONS_TABLE,
+  placeKindDefinition.table,
   (params) => params.locationId,
-  "Playset location not found",
-  "Failed to delete playset location."
+  placeKindDefinition.notFoundMessage,
+  placeKindDefinition.deleteFailure
 );

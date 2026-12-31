@@ -8,8 +8,11 @@ import {
   getAdventureKindDefinition,
 } from "./adventureKindDefinitions";
 import { loreKindDefinition } from "./adventureKinds/loreKind";
+import { placeKindDefinition } from "./adventureKinds/placeKind";
 import { randomTableKindDefinition } from "./adventureKinds/randomTableKind";
 import type {
+  PlaysetLocationGMDetailsTableRow,
+  PlaysetLocationTableRow,
   PlaysetLoreTableRow,
   PlaysetRandomTableTableRow,
 } from "./_getRef";
@@ -28,6 +31,47 @@ const loreRow: PlaysetLoreTableRow = {
   shared_with_players: false,
   tags: ["harbour", "bell"],
   created_at: "2027-01-03T00:00:00.000Z",
+  updated_at: "2027-01-03T00:00:00.000Z",
+};
+
+const placeRow: PlaysetLocationTableRow = {
+  id: "place-1",
+  playset_id: "playset-1",
+  name: "Saltmere Abbey",
+  parent_location_id: "place-parent",
+  image_filenames: ["abbey.png"],
+  icon: { name: "abbey" },
+  shared_with_players: true,
+  character_bonds: { "char-1": true },
+  type: "settlement",
+  fields: { population: "40" },
+  map: {
+    "3": {
+      "4": {
+        type: "location",
+        background: { color: "grass" },
+        locationIds: ["place-2", "place-3"],
+      },
+      "5": { type: "path", background: { color: "dirt" } },
+    },
+  },
+  map_rows: 8,
+  map_cols: 10,
+  map_hex_size: 24,
+  map_background_image_filename: "abbey-map.png",
+  map_background_image_fit: "cover",
+  map_stroke_color: "dark",
+  show_map: true,
+  created_at: "2027-01-03T00:00:00.000Z",
+  updated_at: "2027-01-03T00:00:00.000Z",
+};
+
+const placeGMDetails: PlaysetLocationGMDetailsTableRow = {
+  location_id: "place-1",
+  fields: { "bell-rope": "frayed" },
+  descriptor: "Ruined and proud",
+  trouble: "The tide no longer goes out.",
+  location_features: "Old bell tower",
   updated_at: "2027-01-03T00:00:00.000Z",
 };
 
@@ -116,15 +160,129 @@ describe("adventure kind definitions", () => {
     });
   });
 
+  it("maps a place with a parent, a hex map naming two places, GM details and both notes to its document item and back, field for field", () => {
+    const keyById = new Map([
+      ["place-parent", "saltmere"],
+      ["place-2", "abbey"],
+      ["place-3", "quay"],
+    ]);
+    const item = placeKindDefinition.toDocumentItem({
+      row: placeRow,
+      gmDetails: placeGMDetails,
+      key: "saltmere-abbey",
+      publicNoteContent: markdownToYjsUpdate(
+        "A grey abbey above the harbour."
+      ),
+      gmNoteContent: markdownToYjsUpdate("Only the keeper knows."),
+      pictureKeys: ["abbey-picture"],
+      backgroundPictureKey: "abbey-map-picture",
+      placeKeyById: keyById,
+    });
+
+    expect(item).toEqual({
+      key: "saltmere-abbey",
+      name: "Saltmere Abbey",
+      parent: "saltmere",
+      description: "A grey abbey above the harbour.",
+      gmNotes: "Only the keeper knows.",
+      descriptor: "Ruined and proud",
+      trouble: "The tide no longer goes out.",
+      features: "Old bell tower",
+      pictures: ["abbey-picture"],
+      hexMap: {
+        rows: 8,
+        cols: 10,
+        hexSize: 24,
+        background: "abbey-map-picture",
+        backgroundFit: "cover",
+        strokeColor: "dark",
+        shown: true,
+        cells: [
+          {
+            row: 3,
+            col: 4,
+            type: "location",
+            color: "grass",
+            places: ["abbey", "quay"],
+          },
+          { row: 3, col: 5, type: "path", color: "dirt", places: [] },
+        ],
+      },
+      hidden: false,
+      app: {
+        type: "settlement",
+        icon: { name: "abbey" },
+        fields: { population: "40" },
+        gmFields: { "bell-rope": "frayed" },
+        characterBonds: { "char-1": true },
+      },
+    });
+
+    expect(
+      placeKindDefinition.fromDocumentItem(item, {
+        pictureFilenames: ["abbey.png"],
+        backgroundPictureFilename: "abbey-map.png",
+        placeIdByKey: new Map(
+          [...keyById].map(([id, key]) => [key, id] as const)
+        ),
+      })
+    ).toEqual({
+      name: "Saltmere Abbey",
+      parent_location_id: "place-parent",
+      image_filenames: ["abbey.png"],
+      icon: { name: "abbey" },
+      shared_with_players: true,
+      character_bonds: { "char-1": true },
+      type: "settlement",
+      fields: { population: "40" },
+      map: {
+        "3": {
+          "4": {
+            type: "location",
+            background: { color: "grass" },
+            locationIds: ["place-2", "place-3"],
+          },
+          "5": { type: "path", background: { color: "dirt" } },
+        },
+      },
+      map_rows: 8,
+      map_cols: 10,
+      map_hex_size: 24,
+      map_background_image_filename: "abbey-map.png",
+      map_background_image_fit: "cover",
+      map_stroke_color: "dark",
+      show_map: true,
+    });
+
+    expect(placeKindDefinition.gmDetailsFromDocumentItem(item)).toEqual({
+      fields: { "bell-rope": "frayed" },
+      descriptor: "Ruined and proud",
+      trouble: "The tide no longer goes out.",
+      location_features: "Old bell tower",
+    });
+
+    const noteContents =
+      placeKindDefinition.documentItemToNoteContents?.(item);
+    expect(noteContents).toBeDefined();
+    expect(yjsUpdateToMarkdown(noteContents?.publicNoteContent)).toBe(
+      "A grey abbey above the harbour."
+    );
+    expect(yjsUpdateToMarkdown(noteContents?.gmNoteContent)).toBe(
+      "Only the keeper knows."
+    );
+  });
+
   it("looks kinds up by id and lists them in dependency order", () => {
     expect(getAdventureKindDefinition("lore")?.id).toBe("lore");
     expect(getAdventureKindDefinition("random-table")?.id).toBe(
       "random-table"
     );
+    expect(getAdventureKindDefinition("place")?.id).toBe("place");
     expect(getAdventureKindDefinition("no-such-kind")).toBeUndefined();
     expect(adventureKindDefinitions.map((kind) => kind.id)).toEqual([
       "lore",
       "random-table",
+      "place",
     ]);
   });
 });
