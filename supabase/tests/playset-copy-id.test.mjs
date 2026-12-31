@@ -38,9 +38,10 @@ const helperBody = (sql) => {
 };
 
 // The kinds the copy derives ids for (#649): a location, an NPC, a lore
-// entry, a note, a random table and a plot step. A migration calling
-// private.playset_copy_id with any other kind would derive ids the
-// start-from-playset path never recomputes, silently breaking remaps.
+// entry, a note, a random table and a plot step, and a picture (#813).
+// A migration calling private.playset_copy_id with any other kind
+// would derive ids the start-from-playset path never recomputes,
+// silently breaking remaps.
 const ALLOWED_KINDS = new Set([
   "location",
   "npc",
@@ -48,6 +49,7 @@ const ALLOWED_KINDS = new Set([
   "note",
   "random_table",
   "plot_step",
+  "picture",
 ]);
 
 // Every migration file's text, for scanning playset_copy_id calls.
