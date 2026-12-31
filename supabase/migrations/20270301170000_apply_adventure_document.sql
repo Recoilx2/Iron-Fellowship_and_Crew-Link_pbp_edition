@@ -132,12 +132,12 @@ BEGIN
     END IF;
     IF jsonb_typeof(v_item -> 'name') IS DISTINCT FROM 'string'
        OR btrim(v_item ->> 'name') = '' THEN
-      RAISE EXCEPTION 'lore "%s": name must be text', v_key
+      RAISE EXCEPTION 'lore "%": name must be text', v_key
         USING ERRCODE = '23514';
     END IF;
     v_name := v_item ->> 'name';
     IF ids -> 'lore' ? v_key THEN
-      RAISE EXCEPTION 'lore "%s": key is named twice in the document', v_key
+      RAISE EXCEPTION 'lore "%": key is named twice in the document', v_key
         USING ERRCODE = '23514';
     END IF;
 
@@ -146,19 +146,19 @@ BEGIN
     ELSIF jsonb_typeof(v_item -> 'hidden') = 'boolean' THEN
       v_hidden := (v_item ->> 'hidden')::boolean;
     ELSE
-      RAISE EXCEPTION 'lore "%s": hidden must be true or false', v_key
+      RAISE EXCEPTION 'lore "%": hidden must be true or false', v_key
         USING ERRCODE = '23514';
     END IF;
 
     v_tags := '{}'::text[];
     IF v_item -> 'tags' IS NOT NULL AND jsonb_typeof(v_item -> 'tags') <> 'null' THEN
       IF jsonb_typeof(v_item -> 'tags') IS DISTINCT FROM 'array' THEN
-        RAISE EXCEPTION 'lore "%s": tags must be an array of text', v_key
+        RAISE EXCEPTION 'lore "%": tags must be an array of text', v_key
           USING ERRCODE = '23514';
       END IF;
       FOR v_tag IN SELECT value FROM jsonb_array_elements(v_item -> 'tags') LOOP
         IF jsonb_typeof(v_tag) IS DISTINCT FROM 'string' THEN
-          RAISE EXCEPTION 'lore "%s": tags must be an array of text', v_key
+          RAISE EXCEPTION 'lore "%": tags must be an array of text', v_key
             USING ERRCODE = '23514';
         END IF;
         v_tags := v_tags || (v_tag #>> '{}');
@@ -167,17 +167,17 @@ BEGIN
 
     v_icon := v_item -> 'app' -> 'icon';
     IF v_icon IS NOT NULL AND jsonb_typeof(v_icon) NOT IN ('object', 'null') THEN
-      RAISE EXCEPTION 'lore "%s": app icon must be an object', v_key
+      RAISE EXCEPTION 'lore "%": app icon must be an object', v_key
         USING ERRCODE = '23514';
     END IF;
     IF jsonb_typeof(v_item -> 'publicNoteContent') NOT IN ('string', 'null')
        AND v_item -> 'publicNoteContent' IS NOT NULL THEN
-      RAISE EXCEPTION 'lore "%s": publicNoteContent must be text', v_key
+      RAISE EXCEPTION 'lore "%": publicNoteContent must be text', v_key
         USING ERRCODE = '23514';
     END IF;
     IF jsonb_typeof(v_item -> 'gmNoteContent') NOT IN ('string', 'null')
        AND v_item -> 'gmNoteContent' IS NOT NULL THEN
-      RAISE EXCEPTION 'lore "%s": gmNoteContent must be text', v_key
+      RAISE EXCEPTION 'lore "%": gmNoteContent must be text', v_key
         USING ERRCODE = '23514';
     END IF;
 
@@ -189,7 +189,7 @@ BEGIN
     v_filenames := '{}'::text[];
     IF v_item -> 'pictures' IS NOT NULL AND jsonb_typeof(v_item -> 'pictures') <> 'null' THEN
       IF jsonb_typeof(v_item -> 'pictures') IS DISTINCT FROM 'array' THEN
-        RAISE EXCEPTION 'lore "%s": pictures must be an array of references', v_key
+        RAISE EXCEPTION 'lore "%": pictures must be an array of references', v_key
           USING ERRCODE = '23514';
       END IF;
       FOR v_ref IN SELECT value FROM jsonb_array_elements(v_item -> 'pictures') LOOP
@@ -223,7 +223,7 @@ BEGIN
           v_filename := NULL;
         END IF;
         IF v_filename IS NULL THEN
-          RAISE EXCEPTION 'lore "%s": pictures reference % does not resolve in this adventure',
+          RAISE EXCEPTION 'lore "%": pictures reference % does not resolve in this adventure',
             v_key, v_ref
             USING ERRCODE = '23514';
         END IF;
@@ -305,11 +305,11 @@ BEGIN
     END IF;
     IF jsonb_typeof(v_item -> 'name') IS DISTINCT FROM 'string'
        OR btrim(v_item ->> 'name') = '' THEN
-      RAISE EXCEPTION 'tables "%s": name must be text', v_key
+      RAISE EXCEPTION 'tables "%": name must be text', v_key
         USING ERRCODE = '23514';
     END IF;
     IF ids -> 'tables' ? v_key THEN
-      RAISE EXCEPTION 'tables "%s": key is named twice in the document', v_key
+      RAISE EXCEPTION 'tables "%": key is named twice in the document', v_key
         USING ERRCODE = '23514';
     END IF;
 
@@ -319,7 +319,7 @@ BEGIN
     ELSIF jsonb_typeof(v_item -> 'die') IS DISTINCT FROM 'number'
        OR (v_item ->> 'die')::numeric <> trunc((v_item ->> 'die')::numeric)
        OR (v_item ->> 'die')::numeric < 1 THEN
-      RAISE EXCEPTION 'tables "%s": die % is not a positive whole number',
+      RAISE EXCEPTION 'tables "%": die % is not a positive whole number',
         v_key, v_item -> 'die'
         USING ERRCODE = '23514';
     ELSE
@@ -332,12 +332,12 @@ BEGIN
     ELSIF jsonb_typeof(v_item -> 'gmOnly') = 'boolean' THEN
       v_gm_only := (v_item ->> 'gmOnly')::boolean;
     ELSE
-      RAISE EXCEPTION 'tables "%s": gmOnly must be true or false', v_key
+      RAISE EXCEPTION 'tables "%": gmOnly must be true or false', v_key
         USING ERRCODE = '23514';
     END IF;
 
     IF jsonb_typeof(v_item -> 'rows') IS DISTINCT FROM 'array' THEN
-      RAISE EXCEPTION 'tables "%s": rows must be an array', v_key
+      RAISE EXCEPTION 'tables "%": rows must be an array', v_key
         USING ERRCODE = '23514';
     END IF;
     FOR v_row IN SELECT value FROM jsonb_array_elements(v_item -> 'rows') LOOP
@@ -347,7 +347,7 @@ BEGIN
          OR jsonb_typeof(v_row -> 'result') IS DISTINCT FROM 'string'
          OR (v_row ->> 'low')::numeric <> trunc((v_row ->> 'low')::numeric)
          OR (v_row ->> 'high')::numeric <> trunc((v_row ->> 'high')::numeric) THEN
-        RAISE EXCEPTION 'tables "%s": rows must each carry a low, a high and result text', v_key
+        RAISE EXCEPTION 'tables "%": rows must each carry a low, a high and result text', v_key
           USING ERRCODE = '23514';
       END IF;
       v_low := ((v_row ->> 'low')::numeric)::integer;
@@ -355,15 +355,15 @@ BEGIN
       v_range := CASE WHEN v_low = v_high
         THEN v_low::text ELSE v_low::text || '-' || v_high::text END;
       IF v_low > v_high THEN
-        RAISE EXCEPTION 'tables "%s": rows range % starts after it ends', v_key, v_range
+        RAISE EXCEPTION 'tables "%": rows range % starts after it ends', v_key, v_range
           USING ERRCODE = '23514';
       END IF;
       IF v_low < 1 THEN
-        RAISE EXCEPTION 'tables "%s": rows range % starts before 1', v_key, v_range
+        RAISE EXCEPTION 'tables "%": rows range % starts before 1', v_key, v_range
           USING ERRCODE = '23514';
       END IF;
       IF v_high > v_die THEN
-        RAISE EXCEPTION 'tables "%s": rows range % runs past the die size %',
+        RAISE EXCEPTION 'tables "%": rows range % runs past the die size %',
           v_key, v_range, v_die
           USING ERRCODE = '23514';
       END IF;
@@ -378,7 +378,7 @@ BEGIN
       v_range := CASE WHEN v_low = v_high
         THEN v_low::text ELSE v_low::text || '-' || v_high::text END;
       IF v_low > v_expected THEN
-        RAISE EXCEPTION 'tables "%s": rows gap in ranges: no row covers %',
+        RAISE EXCEPTION 'tables "%": rows gap in ranges: no row covers %',
           v_key,
           CASE WHEN v_expected = v_low - 1
             THEN v_expected::text
@@ -386,14 +386,14 @@ BEGIN
           USING ERRCODE = '23514';
       END IF;
       IF v_low < v_expected THEN
-        RAISE EXCEPTION 'tables "%s": rows overlap in ranges: range % overlaps the ranges before it',
+        RAISE EXCEPTION 'tables "%": rows overlap in ranges: range % overlaps the ranges before it',
           v_key, v_range
           USING ERRCODE = '23514';
       END IF;
       v_expected := v_high + 1;
     END LOOP;
     IF v_expected <= v_die THEN
-      RAISE EXCEPTION 'tables "%s": rows gap in ranges: no row covers %',
+      RAISE EXCEPTION 'tables "%": rows gap in ranges: no row covers %',
         v_key,
         CASE WHEN v_expected = v_die
           THEN v_expected::text
