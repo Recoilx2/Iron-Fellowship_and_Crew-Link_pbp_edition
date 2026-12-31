@@ -2,7 +2,7 @@
  * Server tests for the GM assistant reading a channel's recent posts
  * (ticket #406, spec #251): the model reads what players have said lately
  * in a channel the GM can read, so it can suggest ways to nudge them into
- * the story, pairing those posts with the world's next plot steps.
+ * the story, pairing those posts with the world's next scenes.
  *
  * Seam: the handler's HTTP boundary (Request in, streamed Response out)
  * with the PostgREST reads and the stand-in model going through one
@@ -201,7 +201,7 @@ function postReads(calls: Recorded[]): Recorded[] {
 }
 
 describe("gm assistant recent posts (#406)", () => {
-  it("offers the recent-posts tool with nudges built from posts and plot steps", async () => {
+  it("offers the recent-posts tool with nudges built from posts and scenes", async () => {
     const fake = makeFake({ replies: [{ chunks: ["Hello"] }] });
     await runChat(fake, "What should happen next?");
 
@@ -210,9 +210,9 @@ describe("gm assistant recent posts (#406)", () => {
     expect(tool).toBeDefined();
     const description = tool?.function.description.toLowerCase() ?? "";
     // The guidance the model needs: read recent posts, pair them with the
-    // next plot steps, and suggest nudges -- never decide for the players.
+    // next scenes (get_story), and suggest nudges -- never decide for the players.
     expect(description).toContain("recent");
-    expect(description).toContain("plot steps");
+    expect(description).toContain("get_story");
     expect(description).toContain("nudge");
     expect(description).toContain("never decide for the players");
   });
