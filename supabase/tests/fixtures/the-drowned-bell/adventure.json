@@ -1,0 +1,149 @@
+{
+  "format": "adventure-package",
+  "formatVersion": 1,
+  "generator": "Iron Fellowship fixture",
+  "x-fixture-note": "Invented package shared by the reader and import tests.",
+  "adventure": {
+    "name": "The Drowned Bell",
+    "description": "A coastal mystery for two to four players.",
+    "introduction": "The bell of Saltmere Abbey has rung beneath the waves for three nights.",
+    "suggestedRuleset": { "id": "classic", "name": "Ironsworn" },
+    "useSettingTruths": true
+  },
+  "books": [
+    { "key": "main", "title": "The Drowned Bell", "file": "books/main.md" }
+  ],
+  "pictures": [
+    {
+      "key": "harbour-map",
+      "file": "pictures/saltmere-harbour.jpg",
+      "caption": "Saltmere harbour at low tide",
+      "tags": ["harbour", "map"],
+      "kind": "map"
+    },
+    {
+      "key": "anselm",
+      "file": "pictures/brother-anselm.png",
+      "caption": "Brother Anselm, keeper of the bell",
+      "kind": "portrait"
+    },
+    {
+      "key": "abbot-letter",
+      "file": "pictures/letter-from-the-abbot.jpg"
+    }
+  ],
+  "places": [
+    {
+      "key": "saltmere",
+      "name": "Saltmere Harbour",
+      "description": "A grey fishing town under a ruined abbey.",
+      "trouble": "The tide no longer goes out.",
+      "hexMap": {
+        "rows": 8,
+        "cols": 10,
+        "background": "harbour-map",
+        "cells": [
+          { "row": 3, "col": 4, "type": "location", "color": "water", "places": ["abbey"] }
+        ]
+      },
+      "hidden": false
+    },
+    { "key": "abbey", "name": "Saltmere Abbey", "parent": "saltmere" }
+  ],
+  "npcs": [
+    {
+      "key": "anselm",
+      "name": "Brother Anselm",
+      "rank": "dangerous",
+      "role": "Bell-keeper",
+      "wants": "To keep the bell silent, whatever it costs",
+      "voice": "Whispers, never finishes a sentence",
+      "lastSeenAt": "abbey",
+      "pictures": ["anselm"],
+      "x-fixture-note": "Dropped by the reader."
+    },
+    { "key": "mayor-oka", "name": "Mayor Oka" }
+  ],
+  "lore": [
+    {
+      "key": "drowned-bell",
+      "name": "The Drowned Bell",
+      "tags": ["bell", "saltmere"],
+      "text": "When the abbey bell sank, the town stopped arguing about the tide and started listening for it.",
+      "pictures": ["harbour-map"]
+    },
+    { "key": "tide-ledger", "name": "The Tide Ledger" }
+  ],
+  "tables": [
+    {
+      "key": "coast-weather",
+      "name": "Coast weather",
+      "die": 6,
+      "gmOnly": false,
+      "rows": [
+        { "low": 1, "high": 3, "result": "Fog off the water" },
+        { "low": 4, "high": 5, "result": "Driving rain" },
+        { "low": 6, "high": 6, "result": "A squall from the north" }
+      ]
+    },
+    {
+      "key": "omen",
+      "name": "Omen",
+      "rows": [{ "low": 1, "high": 100, "result": "Nothing stirs." }]
+    }
+  ],
+  "handouts": [
+    {
+      "key": "letter",
+      "title": "A letter from the abbot",
+      "text": "Do not ring the bell.",
+      "picture": "abbot-letter"
+    },
+    { "key": "tide-chart", "title": "Tide chart", "picture": "harbour-map" }
+  ],
+  "threats": [
+    {
+      "key": "drowned-choir",
+      "name": "The Drowned Choir",
+      "rank": "formidable",
+      "goal": "Ring the bell at the spring tide",
+      "whenFull": "The bell rings at the spring tide and the drowned walk into Saltmere.",
+      "menaceTicks": 4
+    },
+    { "key": "salt-witch", "name": "The Salt Witch" }
+  ],
+  "chapters": [
+    {
+      "key": "arrival",
+      "title": "Arrival",
+      "summary": "The party reaches Saltmere as the tide refuses to turn.",
+      "scenes": [
+        {
+          "key": "harbour",
+          "title": "The harbour at dusk",
+          "opening": "The ferry grinds against a jetty that should be dry.",
+          "stakes": "Whether the town trusts the newcomers.",
+          "intent": "The party meets Brother Anselm and hears the bell.",
+          "outcomes": {
+            "win": "Anselm takes them to the abbey that night.",
+            "lose": "The town shuts its doors; the choir marks menace.",
+            "skip": "The party goes straight to the abbey; Anselm follows them."
+          },
+          "npcs": ["anselm"],
+          "places": ["saltmere"],
+          "handouts": ["letter"],
+          "threats": ["drowned-choir"],
+          "pictures": ["harbour-map"],
+          "passage": { "section": "the-harbour-at-dusk" },
+          "notes": "Let the bell be heard once, muffled by water."
+        },
+        {
+          "key": "bell-tower",
+          "title": "The bell tower",
+          "passage": { "book": "main", "section": "rumours" }
+        }
+      ]
+    },
+    { "key": "aftermath", "title": "Aftermath" }
+  ]
+}
