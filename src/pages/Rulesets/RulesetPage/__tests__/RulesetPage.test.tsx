@@ -354,6 +354,33 @@ describe("RulesetPage", () => {
     expect(view.textContent).toContain("Copy of Ironsworn");
   });
 
+  it("keeps the Copy dialog open, showing the generic failure with its reference, when the copy is rejected", async () => {
+    copyRuleset.mockRejectedValue(new Error("rulesets_pkey leaked"));
+    const view = await renderAt("/rulesets/classic");
+
+    await act(async () => {
+      (button("Copy") as HTMLElement).click();
+    });
+    const dialogCopy = Array.from(document.body.querySelectorAll("button"))
+      .filter((candidate) => candidate.textContent === "Copy")
+      .pop() as HTMLElement;
+    await act(async () => {
+      dialogCopy.click();
+    });
+    await settle();
+
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toMatch(
+      /Failed to copy ruleset\. \(ref: [A-Z0-9]{6}\)/
+    );
+    expect(dialog?.textContent).not.toContain("rulesets_pkey");
+    expect(view.textContent).not.toContain("rulesets_pkey");
+    expect(
+      document.body.querySelector('[data-testid="where"]')?.textContent
+    ).toBe("/rulesets/classic");
+  });
+
   it("shows a plain not-found state with a link to Rulesets for an unknown id, and loads nothing", async () => {
     const view = await renderAt("/rulesets/nope");
 
