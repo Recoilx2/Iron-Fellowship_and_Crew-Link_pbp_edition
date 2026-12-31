@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { Datasworn } from "@datasworn-community/core";
 import type { WorldRandomTableRow } from "api-calls/world/worldRandomTables";
 import { resolveOracleRoll } from "stores/appState/rollers/resolveOracleRoll";
-import { convertWorldRandomTablesToOracleCollections } from "./convertWorldRandomTablesToOracleCollections";
+import {
+  WORLD_RANDOM_TABLES_COLLECTION_ID,
+  convertWorldRandomTablesToOracleCollections,
+} from "./convertWorldRandomTablesToOracleCollections";
 
 function table(
   overrides: Partial<WorldRandomTableRow>,
@@ -196,4 +199,54 @@ describe("convertWorldRandomTablesToOracleCollections (#369)", () => {
     expect(hitRoll?.roll).toBe(3);
     expect(hitRoll?.result).toBe("Calm");
   });
+
+  it("flags a GM-only table's oracle entry and leaves a shared table's unflagged (#806)", () => {
+    const collections = convertWorldRandomTablesToOracleCollections(
+      "world-1",
+      "Ember Coast",
+      [
+        table({ id: "gm-only", name: "Harbour rumours", shared_with_players: false }),
+        table({ id: "shared", name: "Coast weather", shared_with_players: true }),
+      ],
+    );
+
+    const contents = collections[WORLD_RANDOM_TABLES_COLLECTION_ID]?.contents;
+    expect(
+      (contents?.["gm-only"] as unknown as { gms_only?: boolean }).gms_only,
+    ).toBe(true);
+    expect(
+      (contents?.["shared"] as unknown as { gms_only?: boolean }).gms_only,
+    ).not.toBe(true);
+  });
+
+  it("a roll on a GM-only table posts GM-only with the share switch on or off (#806)", async () => {
+    const collections = convertWorldRandomTablesToOracleCollections(
+      "world-1",
+      "Ember Coast",
+      [
+        table({ id: "gm-only", name: "Harbour rumours", shared_with_players: false }),
+        table({ id: "shared", name: "Coast weather", shared_with_players: true }),
+      ],
+    );
+    const contents = Object.values(collections)[0].contents ?? {};
+    const roller = { rollExpression: () => Promise.resolve(2) };
+
+    for (const gmsOnly of [false, true]) {
+      const gmRoll = await resolveOracleRoll(
+        contents["gm-only"] as Datasworn.OracleRollable,
+        roller,
+        { characterId: null, uid: "gm-1", gmsOnly },
+      );
+      expect(gmRoll?.gmsOnly).toBe(true);
+
+      const sharedRoll = await resolveOracleRoll(
+        contents["shared"] as Datasworn.OracleRollable,
+        roller,
+        { characterId: null, uid: "gm-1", gmsOnly },
+      );
+      // A shared table follows the switch exactly as today.
+      expect(sharedRoll?.gmsOnly).toBe(gmsOnly);
+    }
+  });
 });
+
