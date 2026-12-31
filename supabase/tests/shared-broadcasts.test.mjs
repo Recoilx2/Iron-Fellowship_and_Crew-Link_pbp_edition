@@ -264,9 +264,9 @@ describe("private broadcast shadow phase (#211)", () => {
   it("moves every world table onto the registered argument form (#800)", () => {
     // The triggers this file created for the world tables are
     // dropped and recreated by the registry migration, passing
-    // their family and rule; the no-argument world function is
-    // dropped with them. The campaign-notes, chat and content
-    // triggers above stay as they are.
+    // their family and rule as trigger arguments. The
+    // campaign-notes, chat and content triggers above stay as
+    // they are.
     const registry = read(
       "supabase/migrations/20270301010000_world_broadcast_registry.sql"
     );
@@ -289,11 +289,18 @@ describe("private broadcast shadow phase (#211)", () => {
         `${table} does not broadcast through the registered argument form`
       );
     }
+    // Trigger functions cannot declare arguments, so the generic
+    // function reads its family and rule from TG_ARGV instead of
+    // branching on the table name.
     assert.ok(
-      /DROP FUNCTION IF EXISTS private\.broadcast_world_change\(\)/i.test(
+      /family text := TG_ARGV\[0\];[\s\S]*?rule text := TG_ARGV\[1\]/i.test(
         registry
       ),
-      "the no-argument broadcast_world_change survives"
+      "broadcast_world_change does not read family and rule from TG_ARGV"
+    );
+    assert.ok(
+      !/FUNCTION private\.broadcast_world_change\(family/i.test(registry),
+      "broadcast_world_change declares arguments a trigger function cannot have"
     );
   });
 });

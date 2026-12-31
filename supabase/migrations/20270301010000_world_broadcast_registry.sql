@@ -22,13 +22,15 @@
 -- their location_id / npc_id names, keyed by that column on
 -- delete, as the old GM-only branches did.
 --
--- Every world table that broadcasts through the old no-argument
+-- Every world table that broadcasts through the old
 -- private.broadcast_world_change() or through a world branch of
 -- private.broadcast_gm_only_change() moves onto the argument
 -- form here, keeping its family name, its topics and its
--- behaviour; the no-argument function is dropped and the
--- GM-only function keeps only its assistant tables (owner-only
--- refresh included, #1233). ADR 0002's three pieces (policy,
+-- behaviour. Postgres forbids declared arguments on trigger
+-- functions, so the function is declared with none and reads
+-- its family and rule from TG_ARGV; the GM-only function keeps
+-- only its assistant tables (owner-only refresh included,
+-- #1233). ADR 0002's three pieces (policy,
 -- trigger, client binding) still apply to every family; this
 -- changes only how the trigger is written. No client change:
 -- topic names and payloads stay the same.
@@ -76,14 +78,18 @@ ON CONFLICT (table_name) DO UPDATE
 -- family case replaced by the family argument; the GM-only
 -- branch carries the world behaviour of the current
 -- private.broadcast_gm_only_change() (20270126000000), resolved
--- from the row's own columns instead of its table name.
-CREATE OR REPLACE FUNCTION private.broadcast_world_change(family text, rule text)
+-- from the row's own columns instead of its table name. The
+-- family and rule are the trigger's arguments (TG_ARGV): a
+-- trigger function cannot declare arguments of its own.
+CREATE OR REPLACE FUNCTION private.broadcast_world_change()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+  family text := TG_ARGV[0];
+  rule text := TG_ARGV[1];
   wid uuid;
   cid uuid;
   was_visible boolean;
@@ -92,6 +98,10 @@ DECLARE
   key_value jsonb;
   row_data jsonb;
 BEGIN
+  IF TG_NARGS <> 2 THEN
+    RAISE EXCEPTION 'world broadcast needs a family and a rule argument' USING ERRCODE = '23514';
+  END IF;
+
   IF rule = 'players_see_revealed' THEN
     IF TG_OP = 'DELETE' THEN
       wid := COALESCE(
@@ -374,7 +384,5 @@ DROP TRIGGER IF EXISTS realtime_broadcast_world_plot_steps ON public.world_plot_
 CREATE TRIGGER realtime_broadcast_world_plot_steps
   AFTER INSERT OR UPDATE OR DELETE ON public.world_plot_steps
   FOR EACH ROW EXECUTE FUNCTION private.broadcast_world_change('world', 'gm_only');
-
-DROP FUNCTION IF EXISTS private.broadcast_world_change();
 
 COMMIT;

@@ -110,11 +110,24 @@ describe("world broadcast registry migration (#800)", () => {
 
   it("takes family and rule as arguments and never branches on the table name", () => {
     const sql = text();
-    const body = functionBody(sql, "broadcast_world_change(family text, rule text)");
+    const body = functionBody(sql, "broadcast_world_change()");
     assert.match(
       body,
       /SECURITY DEFINER\s+SET search_path = ''/i,
       "the broadcast function is not SECURITY DEFINER with an empty search_path"
+    );
+    // Trigger functions cannot declare arguments: the family and
+    // rule arrive as trigger arguments, read from TG_ARGV.
+    assert.ok(
+      !/FUNCTION private\.broadcast_world_change\(family/i.test(sql),
+      "the broadcast function declares trigger arguments it cannot have"
+    );
+    assert.match(body, /family text := TG_ARGV\[0\]/i, "the family is not TG_ARGV[0]");
+    assert.match(body, /rule text := TG_ARGV\[1\]/i, "the rule is not TG_ARGV[1]");
+    assert.match(
+      body,
+      /IF TG_NARGS <> 2 THEN[\s\S]*?23514/i,
+      "a trigger without both arguments is not refused"
     );
     assert.ok(
       !/TG_TABLE_NAME\s*(=|IN|WHEN)/i.test(body),
@@ -147,7 +160,7 @@ describe("world broadcast registry migration (#800)", () => {
   });
 
   it("never publishes a GM-only row on a shared topic", () => {
-    const body = functionBody(text(), "broadcast_world_change(family text, rule text)");
+    const body = functionBody(text(), "broadcast_world_change()");
     const gmOnly = body.slice(body.indexOf("rule = 'gm_only'"));
     assert.ok(gmOnly.length > 0, "the gm_only rule branch is missing");
     assert.ok(
@@ -214,12 +227,15 @@ describe("world broadcast registry migration (#800)", () => {
     }
   });
 
-  it("drops the table-name world function and the world branches of the GM-only function", () => {
+  it("removes the world branches of the GM-only function", () => {
     const sql = text();
-    assert.match(
-      sql,
-      /DROP FUNCTION IF EXISTS private\.broadcast_world_change\(\)/i,
-      "the no-argument broadcast_world_change survives"
+    // The world function keeps its no-argument declaration (the
+    // only form a trigger function may take) and reads its two
+    // trigger arguments instead of branching on the table name.
+    const worldBody = functionBody(sql, "broadcast_world_change()");
+    assert.ok(
+      !/CASE TG_TABLE_NAME/i.test(worldBody),
+      "the world function still cases on the table name"
     );
     const gmOnly = functionBody(sql, "broadcast_gm_only_change()");
     for (const table of [
