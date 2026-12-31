@@ -23,6 +23,9 @@ import { useUpdateQueryStringValueWithoutNavigation } from "hooks/useUpdateQuery
 import { useWorldPermissions } from "components/features/worlds/useWorldPermissions";
 import { LocationsSection } from "components/features/worlds/Locations";
 import { PlotStepsSection } from "components/features/worlds/PlotSteps";
+import { ThreatsSection } from "components/features/worlds/Threats";
+import { PicturesSection } from "components/features/worlds/Pictures";
+import { BookSection } from "components/features/worlds/Book";
 
 enum TABS {
   DETAILS = "details",
@@ -30,7 +33,19 @@ enum TABS {
   NPCS = "npcs",
   LORE = "lore",
   PLOT_STEPS = "plot-steps",
+  THREATS = "threats",
+  PICTURES = "pictures",
+  BOOK = "book",
 }
+
+// The GM-only tabs (#803): tabs only a world GM sees, and whose
+// addresses fall back to World Details for anyone else.
+const GM_ONLY_TABS: TABS[] = [
+  TABS.PLOT_STEPS,
+  TABS.THREATS,
+  TABS.PICTURES,
+  TABS.BOOK,
+];
 
 export function WorldSheetPage() {
   const { isWorldGM, gmCheckSettled } = useSyncStore();
@@ -42,12 +57,17 @@ export function WorldSheetPage() {
     (searchParams.get("tab") as TABS) ?? TABS.DETAILS
   );
   useUpdateQueryStringValueWithoutNavigation("tab", selectedTab);
-  // A ?tab=plot-steps visit by a viewer the page knows is not a world GM
-  // falls back to World Details in the address too (#685), not only in
-  // what is displayed. Until the GM check settles the address is left
-  // alone, so a GM whose fetched check lands late stays on plot steps.
+  // A GM-only tab visit (a ?tab=plot-steps one, #685, or one of the
+  // #803 tabs) by a viewer the page knows is not a world GM falls
+  // back to World Details in the address too, not only in what is
+  // displayed. Until the GM check settles the address is left alone,
+  // so a GM whose fetched check lands late stays on their tab.
   useEffect(() => {
-    if (gmCheckSettled && !isWorldGM && selectedTab === TABS.PLOT_STEPS) {
+    if (
+      gmCheckSettled &&
+      !isWorldGM &&
+      GM_ONLY_TABS.includes(selectedTab)
+    ) {
       setSelectedTab(TABS.DETAILS);
     }
   }, [gmCheckSettled, isWorldGM, selectedTab]);
@@ -73,11 +93,13 @@ export function WorldSheetPage() {
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const userId = useStore((store) => store.auth.uid);
 
-  // While the GM check is still in flight, a ?tab=plot-steps visit shows
+  // While the GM check is still in flight, a GM-only tab visit shows
   // World Details rather than a blank content area under the tabs; once
   // the check settles, the address follows (the effect above).
   const effectiveTab =
-    selectedTab === TABS.PLOT_STEPS && !isWorldGM ? TABS.DETAILS : selectedTab;
+    GM_ONLY_TABS.includes(selectedTab) && !isWorldGM
+      ? TABS.DETAILS
+      : selectedTab;
 
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -177,8 +199,7 @@ export function WorldSheetPage() {
             value={effectiveTab}
             onChange={(evt, value) => handleTabChange(value)}
             indicatorColor="primary"
-            centered
-            variant={"standard"}
+            variant={"scrollable"}
             sx={(theme) => ({
               borderTopRightRadius: theme.shape.borderRadius,
               borderTopLeftRadius: theme.shape.borderRadius,
@@ -191,6 +212,13 @@ export function WorldSheetPage() {
             {isWorldGM && (
               <StyledTab value={TABS.PLOT_STEPS} label={"Plot steps"} />
             )}
+            {isWorldGM && (
+              <StyledTab value={TABS.THREATS} label={"Threats"} />
+            )}
+            {isWorldGM && (
+              <StyledTab value={TABS.PICTURES} label={"Pictures"} />
+            )}
+            {isWorldGM && <StyledTab value={TABS.BOOK} label={"Book"} />}
           </StyledTabs>
         </BreakContainer>
         {effectiveTab === TABS.DETAILS && <WorldSheet canEdit={canEdit} />}
@@ -235,6 +263,36 @@ export function WorldSheetPage() {
             })}
           >
             <PlotStepsSection />
+          </BreakContainer>
+        )}
+        {effectiveTab === TABS.THREATS && isWorldGM && (
+          <BreakContainer
+            sx={(theme) => ({
+              backgroundColor: theme.palette.background.paperInlay,
+              flexGrow: 1,
+            })}
+          >
+            <ThreatsSection />
+          </BreakContainer>
+        )}
+        {effectiveTab === TABS.PICTURES && isWorldGM && (
+          <BreakContainer
+            sx={(theme) => ({
+              backgroundColor: theme.palette.background.paperInlay,
+              flexGrow: 1,
+            })}
+          >
+            <PicturesSection />
+          </BreakContainer>
+        )}
+        {effectiveTab === TABS.BOOK && isWorldGM && (
+          <BreakContainer
+            sx={(theme) => ({
+              backgroundColor: theme.palette.background.paperInlay,
+              flexGrow: 1,
+            })}
+          >
+            <BookSection />
           </BreakContainer>
         )}
       </PageContent>
