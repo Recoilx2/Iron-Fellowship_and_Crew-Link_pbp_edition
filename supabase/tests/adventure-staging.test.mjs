@@ -98,10 +98,12 @@ describe("adventure staging migration (#823)", () => {
     );
     assert.match(section, /auth\.uid\(\)/i);
     assert.ok(
-      /NOT private\.is_playset_creator\(p_playset_id\)[\s\S]*?ERRCODE = '42501'/i.test(
-        section
-      ),
+      /p\.creator = v_uid[\s\S]*?ERRCODE = '42501'/i.test(section),
       "begin_adventure_staging does not refuse a non-creator with 42501"
+    );
+    assert.ok(
+      !/private\./i.test(section.replace(/^\s*--.*$/gm, "")),
+      "begin_adventure_staging must not reach into the private schema as the caller"
     );
     assert.ok(
       /created_at < now\(\) - interval '1 day'/i.test(section),

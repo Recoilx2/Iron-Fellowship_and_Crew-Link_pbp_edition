@@ -89,7 +89,14 @@ BEGIN
     RAISE EXCEPTION 'an adventure is needed to start a staging'
       USING ERRCODE = '23514';
   END IF;
-  IF NOT private.is_playset_creator(p_playset_id) THEN
+  -- The creator check is spelled out here rather than through
+  -- private.is_playset_creator: this function runs as the caller, who
+  -- has no usage on the private schema (the row rules above may use
+  -- it, as every playset table's rules do).
+  IF NOT EXISTS (
+    SELECT 1 FROM public.playsets AS p
+     WHERE p.id = p_playset_id AND p.creator = v_uid
+  ) THEN
     RAISE EXCEPTION 'only the adventure creator can stage its document'
       USING ERRCODE = '42501';
   END IF;
