@@ -1,4 +1,5 @@
 import { loreKindDefinition } from "./adventureKinds/loreKind";
+import { placeKindDefinition } from "./adventureKinds/placeKind";
 import { randomTableKindDefinition } from "./adventureKinds/randomTableKind";
 import type { AdventureKindDefinition } from "./adventureKinds/kindDefinition";
 import type {
@@ -14,15 +15,25 @@ import type {
   RandomTableDocumentItem,
   RandomTableToDocumentContext,
 } from "./adventureKinds/randomTableKind";
+import type {
+  PlaceDocumentItem,
+  PlaceFromDocumentContext,
+  PlaceToDocumentContext,
+} from "./adventureKinds/placeKind";
+import type {
+  PlaysetLocationInput,
+  PlaysetLocationTableRow,
+} from "./_getRef";
 
 /**
  * The adventure kind definitions registry (#798): every adventure
  * content kind's definition, looked up by kind id and listed in
  * dependency order — a kind appears after any kind its fields
  * reference, so export and import can walk the list front to back.
- * Lore entries and random tables reference nothing yet; later
- * tickets add each kind as its own definition file plus one line
- * here.
+ * Lore entries and random tables reference nothing yet; places
+ * reference places (a parent, and the places a hex map cell names);
+ * later tickets add each kind as its own definition file plus one
+ * line here.
  *
  * Free of React and of the store, so the prepare step and export
  * can use it.
@@ -43,6 +54,11 @@ export type {
   RandomTableDocumentItem,
   RandomTableToDocumentContext,
 } from "./adventureKinds/randomTableKind";
+export type {
+  PlaceDocumentItem,
+  PlaceFromDocumentContext,
+  PlaceToDocumentContext,
+} from "./adventureKinds/placeKind";
 
 /** Any one kind's definition, as the registry holds them. */
 export type AnyAdventureKindDefinition =
@@ -59,11 +75,18 @@ export type AnyAdventureKindDefinition =
       RandomTableDocumentItem,
       RandomTableToDocumentContext,
       undefined
+    >
+  | AdventureKindDefinition<
+      PlaysetLocationTableRow,
+      PlaysetLocationInput,
+      PlaceDocumentItem,
+      PlaceToDocumentContext,
+      PlaceFromDocumentContext
     >;
 
 /** Every adventure content kind's definition, in dependency order. */
 export const adventureKindDefinitions: readonly AnyAdventureKindDefinition[] =
-  [loreKindDefinition, randomTableKindDefinition];
+  [loreKindDefinition, randomTableKindDefinition, placeKindDefinition];
 
 /** The definition of the kind with this id, or undefined when the registry holds none. */
 export function getAdventureKindDefinition(
