@@ -1,15 +1,4 @@
-import {
-  Alert,
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  TextField,
-} from "@mui/material";
-import { LoadingButton } from "@mui/lab";
-import { useEffect, useId, useState } from "react";
-import type { FormEvent } from "react";
-import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithCloseButton";
+import { NameDialog } from "components/shared/NameDialog";
 
 export interface CopyRulesetDialogProps {
   open: boolean;
@@ -31,82 +20,22 @@ export interface CopyRulesetDialogProps {
  * ruleset page and, later, the Rulesets page. The name starts as
  * "Copy of <source>" each time the dialog opens, and Copy stays off
  * while it is blank. It owns no copying itself: the caller's `onCopy`
- * does the work and, on success, the caller closes the dialog.
+ * does the work and, on success, the caller closes the dialog. The
+ * asking itself is the shared NameDialog's (#1304).
  */
 export function CopyRulesetDialog(props: CopyRulesetDialogProps) {
   const { open, sourceName, onCopy, onClose, failureText } = props;
 
-  const [name, setName] = useState(`Copy of ${sourceName}`);
-  const [copying, setCopying] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const titleId = useId();
-
-  useEffect(() => {
-    if (open) {
-      setName(`Copy of ${sourceName}`);
-      setFailed(false);
-    }
-  }, [open, sourceName]);
-
-  const trimmed = name.trim();
-
-  const handleSubmit = async (evt: FormEvent) => {
-    evt.preventDefault();
-    if (!trimmed || copying) {
-      return;
-    }
-    setCopying(true);
-    setFailed(false);
-    try {
-      await onCopy(trimmed);
-    } catch {
-      setFailed(true);
-    } finally {
-      setCopying(false);
-    }
-  };
-
   return (
-    <Dialog
+    <NameDialog
       open={open}
-      onClose={copying ? undefined : onClose}
-      aria-labelledby={titleId}
-      fullWidth
-      maxWidth={"xs"}
-    >
-      <form onSubmit={handleSubmit}>
-        <DialogTitleWithCloseButton onClose={onClose} titleId={titleId}>
-          Copy ruleset
-        </DialogTitleWithCloseButton>
-        <DialogContent>
-          {failed && failureText && (
-            <Alert severity={"error"} sx={{ mb: 2 }}>
-              {failureText}
-            </Alert>
-          )}
-          <TextField
-            autoFocus
-            fullWidth
-            label={"New ruleset name"}
-            value={name}
-            onChange={(evt) => setName(evt.target.value)}
-            margin={"dense"}
-          />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose} color={"inherit"} disabled={copying}>
-            Cancel
-          </Button>
-          <LoadingButton
-            type={"submit"}
-            variant={"contained"}
-            loading={copying}
-            disabled={!trimmed}
-          >
-            Copy
-          </LoadingButton>
-        </DialogActions>
-      </form>
-    </Dialog>
+      title={"Copy ruleset"}
+      fieldLabel={"New ruleset name"}
+      initialName={`Copy of ${sourceName}`}
+      submitLabel={"Copy"}
+      failureText={failureText}
+      onSubmit={onCopy}
+      onClose={onClose}
+    />
   );
 }
