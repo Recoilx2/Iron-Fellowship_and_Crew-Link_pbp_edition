@@ -363,6 +363,23 @@ describe("threats migration (#817)", () => {
       /family text := TG_ARGV\[0\][\s\S]*?rule text := TG_ARGV\[1\]/i,
       "the replacement broadcast lost the trigger-argument form"
     );
+    assert.match(
+      broadcast,
+      /IF TG_NARGS <> 2 THEN[\s\S]*?23514/i,
+      "the replacement broadcast lost the argument-count refusal"
+    );
+    assert.match(broadcast, /'shared_with_players'/i, "the replacement broadcast lost the shared-flag read");
+    assert.match(broadcast, /'gm_only'/i, "the replacement broadcast lost the gm_only fallback read");
+    assert.match(
+      broadcast,
+      /COALESCE\(\s*\(to_jsonb\(NEW\) ->> 'world_id'\)::uuid,\s*\(to_jsonb\(NEW\) ->> 'id'\)::uuid\s*\)/i,
+      "the replacement broadcast lost the worlds-row own-id fallback"
+    );
+    assert.match(
+      gmOnly,
+      /broadcast_realtime_key_delete\(\s*'campaign-gm:' \|\| cid \|\| ':' \|\| family, key_name, key_value/i,
+      "the replacement broadcast's GM-only deletes lost the resolved key"
+    );
   });
 
   it("never lets a threat move to another adventure or world by a direct update", () => {
