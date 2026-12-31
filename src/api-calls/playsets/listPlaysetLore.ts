@@ -1,9 +1,5 @@
-import {
-  PLAYSET_LORE_COLUMNS,
-  PLAYSET_LORE_TABLE,
-  readPlaysetLoreRow,
-  type PlaysetLoreView,
-} from "./_getRef";
+import { loreKindDefinition } from "./adventureKinds/loreKind";
+import type { PlaysetLoreView } from "./_getRef";
 import { listPlaysetItems } from "./_playsetItemApi";
 
 /**
@@ -13,17 +9,22 @@ import { listPlaysetItems } from "./_playsetItemApi";
  * lore has none either), so there is no GM-details read. Row-level
  * security is creator-only, so any other signed-in user reads an
  * empty list. A failed read rejects: callers must not mistake a
- * failure for no lore.
+ * failure for no lore. The kind's table, columns, reader and notes
+ * column come from its definition (#798).
  */
 export async function listPlaysetLore(params: {
   playsetId: string;
 }): Promise<PlaysetLoreView[]> {
+  const parentColumn = loreKindDefinition.noteParentColumn;
+  if (!parentColumn) {
+    throw new Error("The lore kind definition names no notes column.");
+  }
   const entries = await listPlaysetItems({
     playsetId: params.playsetId,
-    table: PLAYSET_LORE_TABLE,
-    columns: PLAYSET_LORE_COLUMNS,
-    readRow: readPlaysetLoreRow,
-    parentColumn: "lore_id",
+    table: loreKindDefinition.table,
+    columns: loreKindDefinition.columns,
+    readRow: loreKindDefinition.readRow,
+    parentColumn,
     noteParentId: (note) => note.lore_id,
   });
   return entries.map((entry) => ({

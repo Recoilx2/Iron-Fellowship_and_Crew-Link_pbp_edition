@@ -1,4 +1,4 @@
-import { PLAYSET_LORE_TABLE } from "./_getRef";
+import { loreKindDefinition } from "./adventureKinds/loreKind";
 import { deletePlaysetItem } from "./_playsetItemApi";
 
 /**
@@ -6,11 +6,12 @@ import { deletePlaysetItem } from "./_playsetItemApi";
  * stored images go first (#485): when that removal fails the row is
  * left standing. Its notes and note contents go with the row through
  * cascade deletes. Row-level security refuses anyone else's row (no
- * row comes back), which fails with the usual generic message.
+ * row comes back), which fails with the usual generic message. The
+ * kind's table and messages come from its definition (#798).
  */
 export const deletePlaysetLore = deletePlaysetItem<{ loreId: string }>(
-  PLAYSET_LORE_TABLE,
+  loreKindDefinition.table,
   (params) => params.loreId,
-  "Playset lore entry not found",
-  "Failed to delete playset lore entry."
+  loreKindDefinition.notFoundMessage,
+  loreKindDefinition.deleteFailure
 );
