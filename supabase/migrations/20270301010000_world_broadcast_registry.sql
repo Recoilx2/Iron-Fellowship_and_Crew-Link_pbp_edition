@@ -300,23 +300,23 @@ SET search_path = ''
 AS $$
 DECLARE
   cid uuid;
-  family text;
+  fam text;
   ch record;
 BEGIN
   cid := OLD.campaign_id;
-  FOR family IN
+  FOR fam IN
     SELECT DISTINCT f FROM (
-      SELECT family AS f FROM private.world_broadcast_registry
+      SELECT r.family AS f FROM private.world_broadcast_registry AS r
       UNION ALL
       SELECT unnest(ARRAY['notes', 'chat', 'assistant'])
     ) AS families
   LOOP
     PERFORM private.broadcast_realtime_refresh(
-      'campaign-shared:' || cid || ':' || family,
+      'campaign-shared:' || cid || ':' || fam,
       jsonb_build_object('campaign_id', cid)
     );
     PERFORM private.broadcast_realtime_refresh(
-      'campaign-gm:' || cid || ':' || family,
+      'campaign-gm:' || cid || ':' || fam,
       jsonb_build_object('campaign_id', cid)
     );
   END LOOP;

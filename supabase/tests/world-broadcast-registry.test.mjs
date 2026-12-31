@@ -127,6 +127,13 @@ describe("world broadcast registry migration (#800)", () => {
     assert.match(body, /'shared_with_players'/i);
     assert.match(body, /'gm_only'/i);
     assert.match(body, /'world_id'/i);
+    // The worlds table itself has no world_id: its own id is the
+    // world, as the coalesce fallback has always read it.
+    assert.match(
+      body,
+      /COALESCE\(\s*\(to_jsonb\(NEW\) ->> 'world_id'\)::uuid,\s*\(to_jsonb\(NEW\) ->> 'id'\)::uuid\s*\)/i,
+      "a worlds row does not resolve to its own id"
+    );
     assert.match(
       body,
       /TG_OP = 'UPDATE' AND was_visible AND NOT is_visible[\s\S]*?broadcast_realtime_key_delete\(\s*'campaign-shared:' \|\| cid \|\| ':' \|\| family/i,
@@ -152,6 +159,37 @@ describe("world broadcast registry migration (#800)", () => {
       /broadcast_realtime_key_delete\(\s*'campaign-gm:' \|\| cid \|\| ':' \|\| family/i,
       "GM-only deletes are not key-only on campaign-gm"
     );
+    // GM-only rows resolve their world from their own columns:
+    // world_id directly (plot steps), or through the parent row
+    // a location_id / npc_id names (the GM-detail tables, which
+    // have no id key of their own) -- and deletes are keyed by
+    // that same column, as the old branches keyed them.
+    assert.match(gmOnly, /row_data \? 'world_id'/i, "no direct world_id resolution");
+    assert.match(
+      gmOnly,
+      /SELECT world_id INTO wid FROM public\.world_locations\s+WHERE id = \(row_data ->> 'location_id'\)::uuid/i,
+      "location GM details do not resolve through their location"
+    );
+    assert.match(
+      gmOnly,
+      /SELECT world_id INTO wid FROM public\.world_npcs\s+WHERE id = \(row_data ->> 'npc_id'\)::uuid/i,
+      "npc GM details do not resolve through their npc"
+    );
+    assert.match(
+      gmOnly,
+      /key_name := 'location_id';\s*key_value := row_data -> 'location_id'/i,
+      "location GM detail deletes are not keyed by location_id"
+    );
+    assert.match(
+      gmOnly,
+      /key_name := 'npc_id';\s*key_value := row_data -> 'npc_id'/i,
+      "npc GM detail deletes are not keyed by npc_id"
+    );
+    assert.match(
+      gmOnly,
+      /broadcast_realtime_key_delete\(\s*'campaign-gm:' \|\| cid \|\| ':' \|\| family, key_name, key_value/i,
+      "GM-only deletes do not send the resolved key"
+    );
   });
 
   it("reads the membership refresh families from the registry instead of naming world families", () => {
@@ -160,6 +198,13 @@ describe("world broadcast registry migration (#800)", () => {
       body,
       /FROM\s+private\.world_broadcast_registry/i,
       "the membership refresh does not read the registry"
+    );
+    // The registry column is qualified: an unqualified family
+    // would collide with a PL/pgSQL variable of that name.
+    assert.match(
+      body,
+      /SELECT r\.family AS f FROM private\.world_broadcast_registry AS r/i,
+      "the membership refresh reads the family column unqualified"
     );
     for (const family of ["world", "locations", "lore", "npcs", "world_random_tables"]) {
       assert.ok(
