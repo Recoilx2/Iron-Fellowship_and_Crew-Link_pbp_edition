@@ -30,6 +30,21 @@ const copyFile = () => {
 
 const text = () => readFileSync(join(dir, copyFile()), "utf8");
 
+// The latest start definition (#799): the tables and plot-steps
+// carries now live in their per-kind copy functions.
+const latestStartText = () => {
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
+    .filter((f) =>
+      readFileSync(join(dir, f), "utf8").includes(
+        "CREATE FUNCTION public.start_campaign_from_playset"
+      )
+    );
+  assert.ok(files.length > 0, "no migration defines start_campaign_from_playset");
+  return readFileSync(join(dir, files[files.length - 1]), "utf8");
+};
+
 describe("start from playset copies random tables and plot steps migration (#372)", () => {
   it("follows the <UTC timestamp>_<short-name>.sql convention and sorts after the previous copy function", () => {
     assert.match(
@@ -133,5 +148,14 @@ describe("start from playset copies random tables and plot steps migration (#372
       /private\.playset_copy_id\(new_world_id, 'plot_step', src\.id\)/i,
       "copied plot steps do not get fresh ids derived from the new world"
     );
+  });
+
+  it("still copies random tables and undone plot steps in the latest per-kind copy functions (#799)", () => {
+    const sql = latestStartText();
+    assert.match(sql, /CREATE FUNCTION private\.copy_playset_random_tables\(pid text, new_world_id uuid\)/i, "the latest definition has no random-tables copy function");
+    assert.match(sql, /CREATE FUNCTION private\.copy_playset_plot_steps\(pid text, new_world_id uuid\)/i, "the latest definition has no plot-steps copy function");
+    assert.match(sql, /INSERT INTO public\.world_random_tables[\s\S]*?src\.shared_with_players,\s*src\.die_size,\s*src\.rows[\s\S]*?FROM public\.playset_random_tables src\s+WHERE src\.playset_id = pid/i, "the latest random-tables copy drops sharing, die size or rows");
+    assert.match(sql, /INSERT INTO public\.world_plot_steps[\s\S]*?src\.sort_order, false/i, "the latest plot-steps copy does not clear done flags");
+    assert.ok(!/\bmd5\b|\bsha1\b/i.test(sql), "the latest definition uses a forbidden hash for copy ids");
   });
 });

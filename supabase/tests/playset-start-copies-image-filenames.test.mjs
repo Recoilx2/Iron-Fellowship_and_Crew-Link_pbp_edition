@@ -31,6 +31,22 @@ const copyFile = () => {
 
 const text = () => readFileSync(join(dir, copyFile()), "utf8");
 
+// The latest start definition (#799): the filename carries now live
+// in the per-kind copy functions of the newest migration defining
+// start_campaign_from_playset, so the same rules are re-checked there.
+const latestStartText = () => {
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
+    .filter((f) =>
+      readFileSync(join(dir, f), "utf8").includes(
+        "CREATE FUNCTION public.start_campaign_from_playset"
+      )
+    );
+  assert.ok(files.length > 0, "no migration defines start_campaign_from_playset");
+  return readFileSync(join(dir, files[files.length - 1]), "utf8");
+};
+
 describe("playset start copies image filenames migration (#373)", () => {
   it("follows the <UTC timestamp>_<short-name>.sql convention and sorts after the previous copy function", () => {
     assert.match(copyFile(), /^\d{14}_playset_start_copies_image_filenames\.sql$/);
@@ -114,5 +130,19 @@ describe("playset start copies image filenames migration (#373)", () => {
         `the ${table} insert does not carry the playset filenames`
       );
     }
+  });
+
+  it("still carries the filenames in the per-kind copy functions of the latest start definition (#799)", () => {
+    const sql = latestStartText();
+    for (const table of ["world_locations", "world_npcs", "world_lore"]) {
+      const insert = new RegExp(
+        `INSERT INTO public\\.${table} \\(([\\s\\S]*?)\\)\\s*SELECT([\\s\\S]*?)FROM public\\.playset_${table.slice(6)} src`,
+        "i"
+      ).exec(sql);
+      assert.ok(insert, `no ${table} copy insert in the latest definition`);
+      assert.match(insert[1], /\bimage_filenames\b/i, `the latest ${table} insert omits image_filenames`);
+      assert.match(insert[2], /src\.image_filenames/i, `the latest ${table} insert does not carry the playset filenames`);
+    }
+    assert.match(sql, /src\.map_background_image_filename/i, "the latest locations copy drops the map background");
   });
 });
