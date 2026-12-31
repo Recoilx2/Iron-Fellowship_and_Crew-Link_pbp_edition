@@ -132,45 +132,46 @@ async function readAllEntries(
 
 /**
  * Every file inside one dropped entry, recursively, with paths relative to
- * the entry itself when it is a folder (a top-level file keeps its name).
- * An entry that cannot be read contributes nothing.
+ * the dropped folder (a top-level file keeps its name; `prefix` is the
+ * entry's own path from that folder). An entry that cannot be read is
+ * refused by path with its reason, like a file failing the checks.
  */
 async function collectEntryFiles(
-  entry: FileSystemEntry
-): Promise<DroppedFolderFile[]> {
+  entry: FileSystemEntry,
+  prefix: string
+): Promise<DroppedFolder> {
+  const ownPath = normalizeDroppedPath(prefix || entry.name);
   if (entry.isFile) {
     try {
       const file = await entryFile(entry as FileSystemFileEntry);
-      return [{ file, path: normalizeDroppedPath(entry.name) }];
+      return { files: [{ file, path: ownPath }], refused: [] };
     } catch {
-      return [];
+      return {
+        files: [],
+        refused: [{ path: ownPath, reason: "That file could not be read" }],
+      };
     }
   }
   if (entry.isDirectory) {
-    const collected: DroppedFolderFile[] = [];
+    let children: FileSystemEntry[];
     try {
-      const children = await readAllEntries(
-        entry as FileSystemDirectoryEntry
-      );
-      for (const child of children) {
-        if (child.isFile) {
-          collected.push(...(await collectEntryFiles(child)));
-        } else if (child.isDirectory) {
-          const nested = await collectEntryFiles(child);
-          for (const item of nested) {
-            collected.push({
-              file: item.file,
-              path: normalizeDroppedPath(`${child.name}/${item.path}`),
-            });
-          }
-        }
-      }
+      children = await readAllEntries(entry as FileSystemDirectoryEntry);
     } catch {
-      return collected;
+      return {
+        files: [],
+        refused: [{ path: ownPath, reason: "That folder could not be read" }],
+      };
+    }
+    const collected: DroppedFolder = { files: [], refused: [] };
+    for (const child of children) {
+      const childPrefix = prefix ? `${prefix}/${child.name}` : child.name;
+      const nested = await collectEntryFiles(child, childPrefix);
+      collected.files.push(...nested.files);
+      collected.refused.push(...nested.refused);
     }
     return collected;
   }
-  return [];
+  return { files: [], refused: [] };
 }
 
 /**
@@ -180,21 +181,26 @@ async function collectEntryFiles(
  */
 async function collectDroppedFiles(
   dataTransfer: DataTransfer | null
-): Promise<DroppedFolderFile[]> {
+): Promise<DroppedFolder> {
   const entries = Array.from(dataTransfer?.items ?? [])
     .map((item) => item.webkitGetAsEntry())
     .filter((entry): entry is FileSystemEntry => entry !== null);
   if (entries.length > 0) {
-    const collected: DroppedFolderFile[] = [];
+    const collected: DroppedFolder = { files: [], refused: [] };
     for (const entry of entries) {
-      collected.push(...(await collectEntryFiles(entry)));
+      const nested = await collectEntryFiles(entry, "");
+      collected.files.push(...nested.files);
+      collected.refused.push(...nested.refused);
     }
     return collected;
   }
-  return Array.from(dataTransfer?.files ?? []).map((file) => ({
-    file,
-    path: pathFromPickedFile(file),
-  }));
+  return {
+    files: Array.from(dataTransfer?.files ?? []).map((file) => ({
+      file,
+      path: pathFromPickedFile(file),
+    })),
+    refused: [],
+  };
 }
 
 /**
@@ -307,8 +313,12 @@ export function DropTarget(props: DropTargetProps) {
       setIsDragOver(false);
       if (folder && onFiles) {
         setRefusal(null);
-        const candidates = await collectDroppedFiles(event.dataTransfer);
-        onFiles(partitionFiles(candidates));
+        const collected = await collectDroppedFiles(event.dataTransfer);
+        const partitioned = partitionFiles(collected.files);
+        onFiles({
+          files: partitioned.files,
+          refused: [...collected.refused, ...partitioned.refused],
+        });
         return;
       }
       const file = event.dataTransfer?.files?.[0];

@@ -391,7 +391,9 @@ describe("DropTarget", () => {
   }
 
   function fakeDirEntry(name: string, children: unknown[]) {
-    let read = false;
+    // One child per batch, like a large real folder: the walk must keep
+    // reading until an empty batch, not stop after the first.
+    let next = 0;
     return {
       isFile: false,
       isDirectory: true,
@@ -399,14 +401,24 @@ describe("DropTarget", () => {
       fullPath: `/${name}`,
       createReader: () => ({
         readEntries: (success: (entries: unknown[]) => void) => {
-          if (read) {
-            success([]);
-          } else {
-            read = true;
-            success(children);
-          }
+          const batch = children.slice(next, next + 1);
+          next += batch.length;
+          success(batch);
         },
       }),
+    };
+  }
+
+  function fakeUnreadableFileEntry(name: string) {
+    return {
+      isFile: true,
+      isDirectory: false,
+      name,
+      fullPath: `/${name}`,
+      file: (
+        _success: (file: File) => void,
+        error: (reason: unknown) => void
+      ) => error(new Error("unreadable")),
     };
   }
 
@@ -558,6 +570,29 @@ describe("DropTarget", () => {
           path: "notes.txt",
           reason: "That file is a text file; pick a PNG, JPEG or WebP picture",
         },
+      ],
+    });
+  });
+
+  it("folder mode: a file that cannot be read is refused by path and the rest still go through", async () => {
+    const onFiles = vi.fn();
+    const { props } = makeProps({ folder: true, onFiles });
+    renderTarget(props);
+    const okPng = makeFile("ok.png", "image/png");
+    const folder = fakeDirEntry("dropped", [
+      fakeUnreadableFileEntry("broken.png"),
+      fakeFileEntry(okPng),
+    ]);
+
+    await act(async () => {
+      getZone().dispatchEvent(folderDropEvent([folder]));
+    });
+
+    expect(onFiles).toHaveBeenCalledTimes(1);
+    expect(onFiles.mock.calls[0]?.[0]).toEqual({
+      files: [{ file: okPng, path: "ok.png" }],
+      refused: [
+        { path: "broken.png", reason: "That file could not be read" },
       ],
     });
   });
