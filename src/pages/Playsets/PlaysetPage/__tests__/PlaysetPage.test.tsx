@@ -397,7 +397,7 @@ describe("PlaysetPage", () => {
     const view = await renderPage();
 
     const sentence =
-      "New people, places, lore entries and tables start hidden from your players.";
+      "Everything except the introduction starts hidden from your players until you reveal it in a campaign.";
     const alerts = [...view.querySelectorAll('[role="alert"]')];
     expect(alerts).toHaveLength(1);
     expect(alerts[0].textContent?.trim()).toBe(sentence);
@@ -591,7 +591,7 @@ describe("PlaysetPage", () => {
     expect(buttons).not.toContain("More actions");
     // The creator's banner never shows to anyone else (#734).
     expect(view.textContent).not.toContain(
-      "New people, places, lore entries and tables start hidden from your players."
+      "Everything except the introduction starts hidden from your players until you reveal it in a campaign."
     );
     // The Locations, NPCs and Lore sections are the creator's alone
     // (#363, #364, #365): they are not rendered and their content is
@@ -928,7 +928,7 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).toContain("Random tables");
     expect(view.textContent).toContain("Weather");
-    expect(view.textContent).toContain("Hidden from players");
+    expect(view.textContent).toContain("GM only");
     expect(view.textContent).toContain("1 - 3: Calm");
     expect(view.textContent).toContain("4 - 6: Storm");
 
@@ -948,6 +948,31 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).not.toContain("Weather");
     expect(view.textContent).toContain("No random tables yet.");
+  });
+
+  it("shows a shared random table's row as Players can see this, with no GM only chip (#827)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetRandomTables.mockResolvedValue([
+      {
+        id: "table-1",
+        playset_id: "playset-1",
+        name: "Weather",
+        shared_with_players: true,
+        die_size: 6,
+        rows: [
+          { low: 1, high: 3, result: "Calm" },
+          { low: 4, high: 6, result: "Storm" },
+        ],
+        created_at: "2026-12-20T00:00:00.000Z",
+        updated_at: "2026-12-20T00:00:00.000Z",
+      },
+    ]);
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("Weather");
+    expect(view.textContent).toContain("Players can see this");
+    expect(view.textContent).not.toContain("GM only");
   });
 
   it("prints a single-face random-table range as one number, as the oracle dialog does (#683)", async () => {

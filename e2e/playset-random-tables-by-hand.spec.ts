@@ -18,8 +18,8 @@ import { createPlaysetThroughUi } from "./playsetSteps";
  * Edit on each table open the one proposal edit form in hand mode
  * inside the shared form frame, showing the table's name, its die
  * and its rows. Saving writes the table through the adventure
- * item save call: a new table starts hidden from players with the
- * switch off. A table the shared checker refuses (a row with no
+ * item save call: a new table is GM only, with that switch on. A
+ * table the shared checker refuses (a row with no
  * roll range) writes nothing and shows the checker's own words.
  * Editing a 1d8 table by adding a seventh row keeps the die. At
  * 390x844 the form opens full screen with Save in view and the
@@ -67,7 +67,7 @@ test.describe("playset random tables by hand", () => {
     }
   });
 
-  test("the creator adds a 1d6 table with six rows, hidden from players, and a reload keeps every row", async ({
+  test("the creator adds a 1d6 table with six rows, GM only, and a reload keeps every row", async ({
     page,
   }) => {
     const playsetName = `E2E Hand Random Table Coast ${stamp}`;
@@ -90,11 +90,13 @@ test.describe("playset random tables by hand", () => {
     await form.getByLabel("Name", { exact: true }).fill("Harbour rumours");
     await form.getByLabel("Die size", { exact: true }).fill("6");
     const switchControl = form.getByRole("checkbox", {
-      name: "Players can see this",
+      name: "GM only",
     });
-    await expect(switchControl).not.toBeChecked();
+    await expect(switchControl).toBeChecked();
     await expect(
-      form.getByText("New items start hidden from players.")
+      form.getByText(
+        "Players never see a GM-only table, and rolls on it show only to GMs."
+      )
     ).toBeVisible();
 
     for (let index = 0; index < RUMOUR_ROWS.length; index += 1) {
@@ -122,7 +124,7 @@ test.describe("playset random tables by hand", () => {
         })
       ).toBeVisible();
       await expect(
-        tablesPanel.getByText("Hidden from players")
+        tablesPanel.getByText("GM only")
       ).toBeVisible();
       await expect(tablesPanel.getByText("Die: d6")).toBeVisible();
       for (let index = 0; index < RUMOUR_ROWS.length; index += 1) {
@@ -273,7 +275,7 @@ test.describe("playset random tables by hand", () => {
         })
       ).toBeVisible();
       await expect(
-        tablesPanel.getByText("Hidden from players")
+        tablesPanel.getByText("GM only")
       ).toBeVisible();
       // The die stays 1d8, with the new seventh row on it.
       await expect(tablesPanel.getByText("Die: d8")).toBeVisible();

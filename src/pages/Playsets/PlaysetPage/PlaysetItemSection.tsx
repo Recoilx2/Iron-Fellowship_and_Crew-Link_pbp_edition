@@ -219,10 +219,13 @@ export function PlaysetItemImages(props: {
  * An item row's sharing status chip (#760); nothing for a kind with
  * no sharing flag. The chip's words come from the item's sharing
  * setting: shared items read "Players can see this", the rest
- * "Hidden from players".
+ * "Hidden from players" -- unless the kind passes its own labels
+ * (random tables read "GM only" when not shared, #827).
  */
 export function SharedWithPlayersChip(props: {
   shared: boolean | undefined;
+  sharedLabel?: string;
+  unsharedLabel?: string;
 }) {
   if (props.shared === undefined) {
     return null;
@@ -232,7 +235,11 @@ export function SharedWithPlayersChip(props: {
       size={"small"}
       variant={"outlined"}
       icon={props.shared ? <VisibilityIcon /> : <VisibilityOffIcon />}
-      label={props.shared ? "Players can see this" : "Hidden from players"}
+      label={
+        props.shared
+          ? (props.sharedLabel ?? "Players can see this")
+          : (props.unsharedLabel ?? "Hidden from players")
+      }
       sx={{ maxWidth: "100%", flexShrink: 0 }}
     />
   );
@@ -272,6 +279,12 @@ export function PlaysetItemSection<View>(props: {
    * prop stays required so a kind with a flag cannot forget it silently.
    */
   sharedWithPlayersOf: (view: View) => boolean | undefined;
+  /**
+   * The sharing chip's own words for this kind (#827), in place of
+   * the defaults "Players can see this" / "Hidden from players".
+   */
+  sharedChipLabel?: string;
+  unsharedChipLabel?: string;
   /** Extra beside the name in the row header, e.g. a plot step's done marker. */
   renderHeaderExtra?: (view: View) => ReactNode;
   /**
@@ -459,6 +472,8 @@ export function PlaysetItemSection<View>(props: {
                     {props.renderHeaderExtra?.(view)}
                     <SharedWithPlayersChip
                       shared={props.sharedWithPlayersOf(view)}
+                      sharedLabel={props.sharedChipLabel}
+                      unsharedLabel={props.unsharedChipLabel}
                     />
                   </Stack>
                   {props.moveItem && (
