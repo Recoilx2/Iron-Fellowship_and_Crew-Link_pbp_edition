@@ -162,9 +162,9 @@ test.describe("GM-only random table rolls from chat", () => {
       await gmPage.getByRole("textbox", { name: /Post in #/ }).fill(secret);
       await gmPage.getByRole("button", { name: "Send" }).click();
       await expect(gmPage.getByText(secret)).toBeVisible();
-      await expect(
-        gmPage.getByText(secretResult, { exact: true }),
-      ).toBeVisible();
+      // The collapsed roll card's one-liner carries the result; the
+      // expanded card's paragraph stays hidden until tapped.
+      await expect(gmPage.getByText(secretResult).first()).toBeVisible();
 
       // The shared table's roll follows the switch: no lock, no line,
       // and the post is on its way to the player.
