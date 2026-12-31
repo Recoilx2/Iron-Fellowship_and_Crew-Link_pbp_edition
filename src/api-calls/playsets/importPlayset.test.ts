@@ -80,6 +80,8 @@ function seedMocks() {
     description: "",
     introduction: "",
     content_filter: {},
+    suggested_ruleset_id: null,
+    use_setting_truths: false,
     created_at: T,
     updated_at: T,
   });
@@ -90,6 +92,8 @@ function seedMocks() {
     description: "A starter harbour.",
     introduction: "Welcome aboard.",
     content_filter: { lines: ["assets:storm"] },
+    suggested_ruleset_id: null,
+    use_setting_truths: false,
     created_at: T,
     updated_at: T,
   });

@@ -181,6 +181,7 @@ function playsetRow(overrides: Record<string, unknown> = {}) {
     introduction: "",
     content_filter: {},
     suggested_ruleset_id: null,
+    use_setting_truths: false,
     created_at: "2026-12-20T00:00:00.000Z",
     updated_at: "2026-12-20T00:00:00.000Z",
     ...overrides,

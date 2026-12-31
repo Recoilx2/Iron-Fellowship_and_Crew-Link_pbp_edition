@@ -15,5 +15,12 @@ export interface World {
   introduction?: string;
   worldDescription?: Uint8Array;
   newTruths?: Record<string, Truth>;
+  /**
+   * Whether the world shows its setting truths (#812): on by
+   * default, and copied from the adventure a started world came
+   * from. Absent on a document read before the switch existed,
+   * which reads as on.
+   */
+  showTruths?: boolean;
   ownerIds: string[];
 }
