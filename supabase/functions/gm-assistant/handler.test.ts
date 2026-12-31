@@ -717,7 +717,7 @@ describe("gm assistant chat endpoint", () => {
     expect(body.tools.map((tool) => [tool.type, tool.function.name])).toEqual([
       ["function", "search_campaign"],
       ["function", "get_campaign_item"],
-      ["function", "list_plot_steps"],
+      ["function", "get_story"],
       ["function", "get_random_table"],
       ["function", "roll_random_table"],
       ["function", "search_ruleset"],
