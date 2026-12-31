@@ -124,18 +124,21 @@ describe.skipIf(!config)("a world's playset link", () => {
   it("leaves a world made without an adventure with no link", { timeout: 60000 }, async () => {
     const gm = track(await createPerson(cfg, "world-owner"));
 
-    const { data, error } = await gm.client
-      .from("worlds")
-      .insert({
-        name: "Unlinked World",
-        setting_key: "ironlands",
-        owner_ids: [gm.userId],
-      })
-      .select("id, playset_id")
-      .single();
+    // The id is generated here and the insert asks for no RETURNING:
+    // the worlds SELECT policy cannot see a just-inserted row in the
+    // same statement, so insert-then-select always fails RLS (#74,
+    // as in createWorld). The link is read back as the service key.
+    const worldId = crypto.randomUUID();
+    worldIds.push(worldId);
+    const { error } = await gm.client.from("worlds").insert({
+      id: worldId,
+      name: "Unlinked World",
+      setting_key: "ironlands",
+      owner_ids: [gm.userId],
+    });
     expect(error).toBeNull();
-    if (!data) throw new Error("world insert returned no row");
-    worldIds.push(data.id);
-    expect(data.playset_id).toBeNull();
+    const worlds = await readAsAdmin(cfg, "worlds", "id", worldId);
+    expect(worlds).toHaveLength(1);
+    expect(worlds[0].playset_id).toBeNull();
   });
 });

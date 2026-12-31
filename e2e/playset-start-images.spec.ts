@@ -21,7 +21,8 @@ import {
  * (#373, spec #250): a second GM starts a campaign from someone
  * else's playset, the browser copies the location's map background
  * and stored image and the NPC's portrait from `playset-images`
- * into `world-images`, and the creator then deletes the playset —
+ * into `world-images`, and the creator's delete of the playset is
+ * then refused — the world it started names it now (#811) — while
  * the campaign still shows both images. When one image copy is made
  * to fail by intercepting its upload request, the GM sees that
  * image named as missing on step 4 of the New campaign steps
@@ -52,6 +53,19 @@ interface SeededPlayset {
   npcName: string;
   campaignName: string;
 }
+
+const REFUSED_DELETE_CONSOLE_ERRORS: AllowedConsoleError[] = [
+  {
+    pattern: /^Failed to load resource: the server responded with a status of 409 \(/,
+    reason:
+      "this test deletes a playset a campaign was started from and asserts the refusal (#811); the browser logs the refused request",
+  },
+  {
+    pattern: /worlds_playset_id_fkey/,
+    reason:
+      "the app logs the refused playset delete (23503, worlds_playset_id_fkey) that this test asserts (#811)",
+  },
+];
 
 const FORCED_UPLOAD_FAILURE_CONSOLE_ERRORS: AllowedConsoleError[] = [
   {
@@ -300,48 +314,66 @@ test.describe("starting from a playset copies its images", () => {
     }
   });
 
-  test("a second GM's start copies the images, and they still show after the creator deletes the playset", async ({
-    page,
-  }) => {
-    const campaignId = await startCampaign(page, deleteSeed);
-    const worldId = await worldIdOf(campaignId);
+  // A world started from a playset now names it (#811), so deleting
+  // that playset is refused at the database while the world exists.
+  // The archive ticket (#830) rewrites this flow with archiving;
+  // until then this pins the refusal and that the copied images
+  // still show in the campaign.
+  test.describe("the started-from playset refuses deletion (#811)", () => {
+    test.use({
+      allowedConsoleErrors: { errors: REFUSED_DELETE_CONSOLE_ERRORS },
+    });
 
-    // The copies landed in the new world's bucket under its folders.
-    await expect
-      .poll(
-        async () => {
-          const files = await listBucketFiles("world-images", worldId);
-          return files
-            .map((path) => path.split("/").pop() ?? path)
-            .sort();
-        },
-        { timeout: 30000 }
-      )
-      .toEqual([harbourFilename, mapFilename, portraitFilename].sort());
-
-    // The creator deletes the playset from its header's More actions
-    // menu (#734): its row and its stored images go with it.
-    await signInAs(page, config, creator, `/playsets/${deleteSeed.playsetId}`);
-    await expect(
-      page.getByRole("heading", { name: deleteSeed.playsetName, exact: true })
-    ).toBeVisible();
-    await page.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: "Delete" }).click();
-    await page.getByRole("button", { name: "Delete", exact: true }).click();
-    await expect(page).toHaveURL(/\/(playsets|adventures)$/);
-    expect(
-      await listBucketFiles("playset-images", deleteSeed.playsetId)
-    ).toEqual([]);
-
-    // The campaign still shows the NPC portrait and the location's
-    // map background, now read from the new world's own copies.
-    await signInAs(page, config, secondGm, `/campaigns/${campaignId}`);
-    await expectNpcPortrait(page, deleteSeed.npcName);
-    await expectLocationMapBackground(
+    test("a second GM's start copies the images, and they still show after the creator's delete is refused", async ({
       page,
-      worldId,
-      deleteSeed.locationName
-    );
+    }) => {
+      const campaignId = await startCampaign(page, deleteSeed);
+      const worldId = await worldIdOf(campaignId);
+
+      // The copies landed in the new world's bucket under its folders.
+      await expect
+        .poll(
+          async () => {
+            const files = await listBucketFiles("world-images", worldId);
+            return files
+              .map((path) => path.split("/").pop() ?? path)
+              .sort();
+          },
+          { timeout: 30000 }
+        )
+        .toEqual([harbourFilename, mapFilename, portraitFilename].sort());
+
+      // The creator tries to delete the playset from its header's
+      // More actions menu (#734): the database refuses it because
+      // the started world names the playset (#811), so the creator
+      // stays on the playset page and its stored images remain.
+      await signInAs(page, config, creator, `/playsets/${deleteSeed.playsetId}`);
+      await expect(
+        page.getByRole("heading", { name: deleteSeed.playsetName, exact: true })
+      ).toBeVisible();
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Delete" }).click();
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(page).toHaveURL(
+        new RegExp(`/(playsets|adventures)/${deleteSeed.playsetId}$`)
+      );
+      await expect(
+        page.getByRole("heading", { name: deleteSeed.playsetName, exact: true })
+      ).toBeVisible();
+      expect(
+        await listBucketFiles("playset-images", deleteSeed.playsetId)
+      ).not.toEqual([]);
+
+      // The campaign still shows the NPC portrait and the location's
+      // map background, now read from the new world's own copies.
+      await signInAs(page, config, secondGm, `/campaigns/${campaignId}`);
+      await expectNpcPortrait(page, deleteSeed.npcName);
+      await expectLocationMapBackground(
+        page,
+        worldId,
+        deleteSeed.locationName
+      );
+    });
   });
 
   test.describe("a forced image copy failure", () => {
