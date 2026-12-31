@@ -199,7 +199,9 @@ CREATE TRIGGER playset_scenes_updated_at
   BEFORE UPDATE ON public.playset_scenes
   FOR EACH ROW EXECUTE FUNCTION public.handle_playset_updated_at();
 
--- A scene never moves adventures or chapters by a direct update.
+-- A scene never moves adventures by a direct update. Moving a
+-- scene between chapters of the same adventure is allowed, as a
+-- place's parent is: only the adventure it belongs to is fixed.
 CREATE OR REPLACE FUNCTION private.reject_playset_scene_playset_change()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -218,25 +220,6 @@ DROP TRIGGER IF EXISTS playset_scenes_playset_immutable ON public.playset_scenes
 CREATE TRIGGER playset_scenes_playset_immutable
   BEFORE UPDATE OF playset_id ON public.playset_scenes
   FOR EACH ROW EXECUTE FUNCTION private.reject_playset_scene_playset_change();
-
-CREATE OR REPLACE FUNCTION private.reject_playset_scene_chapter_change()
-RETURNS trigger
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-BEGIN
-  IF OLD.chapter_id IS DISTINCT FROM NEW.chapter_id THEN
-    RAISE EXCEPTION 'a playset scene cannot move to another chapter' USING ERRCODE = '23514';
-  END IF;
-  RETURN NEW;
-END;
-$$;
-
-DROP TRIGGER IF EXISTS playset_scenes_chapter_immutable ON public.playset_scenes;
-CREATE TRIGGER playset_scenes_chapter_immutable
-  BEFORE UPDATE OF chapter_id ON public.playset_scenes
-  FOR EACH ROW EXECUTE FUNCTION private.reject_playset_scene_chapter_change();
 
 CREATE TABLE IF NOT EXISTS public.world_chapters (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -387,7 +370,9 @@ CREATE TRIGGER world_scenes_updated_at
   BEFORE UPDATE ON public.world_scenes
   FOR EACH ROW EXECUTE FUNCTION public.handle_world_updated_at();
 
--- A scene never moves worlds or chapters by a direct update.
+-- A scene never moves worlds by a direct update. Moving a scene
+-- between chapters of the same world is allowed, as on the
+-- adventure side.
 CREATE OR REPLACE FUNCTION private.reject_world_scene_world_change()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -406,25 +391,6 @@ DROP TRIGGER IF EXISTS world_scenes_world_immutable ON public.world_scenes;
 CREATE TRIGGER world_scenes_world_immutable
   BEFORE UPDATE OF world_id ON public.world_scenes
   FOR EACH ROW EXECUTE FUNCTION private.reject_world_scene_world_change();
-
-CREATE OR REPLACE FUNCTION private.reject_world_scene_chapter_change()
-RETURNS trigger
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-BEGIN
-  IF OLD.chapter_id IS DISTINCT FROM NEW.chapter_id THEN
-    RAISE EXCEPTION 'a world scene cannot move to another chapter' USING ERRCODE = '23514';
-  END IF;
-  RETURN NEW;
-END;
-$$;
-
-DROP TRIGGER IF EXISTS world_scenes_chapter_immutable ON public.world_scenes;
-CREATE TRIGGER world_scenes_chapter_immutable
-  BEFORE UPDATE OF chapter_id ON public.world_scenes
-  FOR EACH ROW EXECUTE FUNCTION private.reject_world_scene_chapter_change();
 
 -- status_changed_at is when the current status began: a change of
 -- status restamps it, an update that leaves the status alone does

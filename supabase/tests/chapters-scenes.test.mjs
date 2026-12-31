@@ -267,6 +267,11 @@ describe("chapters and scenes migration (#819)", () => {
       /BEFORE UPDATE OF status ON public\.world_scenes[\s\S]*?stamp_world_scene_status/i,
       "a status change does not restamp when the status began"
     );
+    assert.match(
+      sql,
+      /CREATE OR REPLACE FUNCTION private\.stamp_world_scene_status_change\(\)[\s\S]*?IF NEW\.status IS DISTINCT FROM OLD\.status THEN\s+NEW\.status_changed_at := now\(\);/i,
+      "the status stamp does not restamp only when the status actually changes"
+    );
     assert.ok(
       !/UNIQUE[^;]*world_scenes/i.test(sql),
       "a uniqueness fence keeps more than one scene from being in play at once"
@@ -360,7 +365,7 @@ describe("chapters and scenes migration (#819)", () => {
     }
   });
 
-  it("never lets a chapter or scene move to another adventure, world or chapter by a direct update", () => {
+  it("never lets a chapter or scene move to another adventure or world by a direct update", () => {
     const sql = text();
     for (const [table, column, what] of [
       ["playset_chapters", "playset_id", "playset chapter"],
@@ -377,18 +382,8 @@ describe("chapters and scenes migration (#819)", () => {
         `a ${what} can move by a direct update`
       );
     }
-    for (const table of ["playset_scenes", "world_scenes"]) {
-      assert.match(
-        sql,
-        new RegExp(
-          `BEFORE UPDATE OF chapter_id ON public\\.${table}`,
-          "i"
-        ),
-        `a scene in ${table} can move chapters by a direct update`
-      );
-    }
     assert.ok(
-      (sql.match(/RAISE EXCEPTION 'a (?:playset|world) (?:chapter|scene) cannot move[^']*' USING ERRCODE = '23514'/gi) ?? []).length >= 6,
+      (sql.match(/RAISE EXCEPTION 'a (?:playset|world) (?:chapter|scene) cannot move[^']*' USING ERRCODE = '23514'/gi) ?? []).length === 4,
       "the immutability guards do not refuse with 23514"
     );
   });

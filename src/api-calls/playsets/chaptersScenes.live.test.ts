@@ -288,6 +288,19 @@ describe.skipIf(!config)("chapters and scenes end to end", () => {
       otherPlaysetId,
       "foreign-harbour-pic"
     );
+    const foreignPlaceId = await insertRowAs(creator, "playset_locations", {
+      playset_id: otherPlaysetId,
+      name: "Elsewhere Harbour",
+    });
+    const foreignHandoutId = await insertRowAs(creator, "playset_handouts", {
+      playset_id: otherPlaysetId,
+      title: "Another adventure's letter",
+      text: "Not Saltmere's business.",
+    });
+    const foreignThreatId = await insertRowAs(creator, "playset_threats", {
+      playset_id: otherPlaysetId,
+      name: "An Elsewhere Menace",
+    });
 
     const chapterId = await insertRowAs(creator, "playset_chapters", {
       playset_id: playsetId,
@@ -308,9 +321,9 @@ describe.skipIf(!config)("chapters and scenes end to end", () => {
       skip_outcome: "The party goes straight to the abbey.",
       notes: "Ring the bell only once the tide is out.",
       npc_ids: [npc1, npc2, foreignNpc, STRAY_ID],
-      place_ids: [placeId],
-      handout_ids: [handoutId],
-      threat_ids: [threatId],
+      place_ids: [placeId, foreignPlaceId],
+      handout_ids: [handoutId, foreignHandoutId],
+      threat_ids: [threatId, foreignThreatId],
       picture_ids: [pictureId, foreignPictureId],
       passage_book: "main",
       passage_section: "the-harbour-at-dusk",
@@ -378,8 +391,8 @@ describe.skipIf(!config)("chapters and scenes end to end", () => {
       lose_outcome: "The town shuts its doors; the choir marks menace.",
       skip_outcome: "The party goes straight to the abbey.",
       notes: "Ring the bell only once the tide is out.",
-      // Links remapped to their copies in order; the foreign NPC,
-      // the stray id and the foreign picture drop out.
+      // Links remapped to their copies in order; every foreign link
+      // and the stray id drop out.
       npc_ids: [
         sha256CopyId(started.worldId, "npc", npc1),
         sha256CopyId(started.worldId, "npc", npc2),
@@ -464,7 +477,10 @@ describe.skipIf(!config)("chapters and scenes end to end", () => {
     expect(inPlayRows.data).toHaveLength(2);
     for (const row of inPlayRows.data ?? []) {
       expect(row.status).toBe("in_play");
-      expect(String(row.status_changed_at) >= stampBefore).toBe(true);
+      // Restamped at the status change, strictly after the copy's
+      // stamp: a stamp trigger that never fired would leave the
+      // copy-time value here and fail.
+      expect(String(row.status_changed_at) > stampBefore).toBe(true);
     }
 
     // Unknown status and outcome values are refused as shape
