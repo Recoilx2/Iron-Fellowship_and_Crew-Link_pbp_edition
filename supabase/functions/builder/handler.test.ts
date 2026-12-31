@@ -197,7 +197,8 @@ interface FakeOptions {
   playsetNpcs?: Array<Record<string, unknown>>;
   playsetLore?: Array<Record<string, unknown>>;
   playsetRandomTables?: Array<Record<string, unknown>>;
-  playsetPlotSteps?: Array<Record<string, unknown>>;
+  playsetChapters?: Array<Record<string, unknown>>;
+  playsetScenes?: Array<Record<string, unknown>>;
   /** Status for the playset_locations read (#378); non-200 refuses the turn. */
   playsetLocationsStatus?: number;
   /** File names in the playset's builder folder the storage list returns (#383). */
@@ -321,8 +322,11 @@ function makeFake(options: FakeOptions = {}): {
       if (url.includes("/playset_random_tables?")) {
         return Response.json(options.playsetRandomTables ?? []);
       }
-      if (url.includes("/playset_plot_steps?")) {
-        return Response.json(options.playsetPlotSteps ?? []);
+      if (url.includes("/playset_chapters?")) {
+        return Response.json(options.playsetChapters ?? []);
+      }
+      if (url.includes("/playset_scenes?")) {
+        return Response.json(options.playsetScenes ?? []);
       }
       if (url.includes("/rulesets?")) {
         if (options.rulesetRow === null) return Response.json([]);
@@ -1864,13 +1868,21 @@ describe("builder chat playset proposals (#378)", () => {
     return { calls, events };
   }
 
-  it("builds the playset context from the playset's location, NPC, lore, random table and plot step names", async () => {
+  it("builds the playset context from the playset's location, NPC, lore, random table and chapter and scene names", async () => {
     const { calls } = await runPlaysetChat({
       playsetLocations: [{ name: "Lantern Market" }],
       playsetNpcs: [{ name: "Mara Fenwick" }],
       playsetLore: [{ name: "The Drowning" }],
       playsetRandomTables: [{ name: "Weather Omens" }],
-      playsetPlotSteps: [{ title: "Find the drowned bell" }],
+      playsetChapters: [
+        { id: "chapter-arrival", title: "Arrival" },
+        { id: "chapter-deepening", title: "The Deepening" },
+      ],
+      playsetScenes: [
+        { chapter_id: "chapter-arrival", title: "The harbour at dusk" },
+        { chapter_id: "chapter-arrival", title: "Ring the bell" },
+        { chapter_id: "chapter-deepening", title: "Into the drowned vault" },
+      ],
     });
 
     const upstream = upstreamChatCall(calls)?.body as {
@@ -1882,7 +1894,23 @@ describe("builder chat playset proposals (#378)", () => {
     expect(sent).toContain("Mara Fenwick");
     expect(sent).toContain("The Drowning");
     expect(sent).toContain("Weather Omens");
-    expect(sent).toContain("Find the drowned bell");
+    expect(sent).toContain("Arrival");
+    expect(sent).toContain("The harbour at dusk");
+    expect(sent).toContain("Ring the bell");
+    expect(sent).toContain("The Deepening");
+    expect(sent).toContain("Into the drowned vault");
+    // Chapters and their scenes travel in story order, and no
+    // plot step is named anywhere the model is sent.
+    const order = [
+      "Arrival",
+      "The harbour at dusk",
+      "Ring the bell",
+      "The Deepening",
+      "Into the drowned vault",
+    ].map((text) => sent.indexOf(text));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(sent.toLowerCase()).not.toContain("plot step");
     expect(sent).not.toContain("Frontier Voyages");
     // The item tables were read for this playset, with the caller's JWT.
     expect(
@@ -1911,13 +1939,29 @@ describe("builder chat playset proposals (#378)", () => {
           call.url.includes(PLAYSET_ID),
       ),
     ).toBe(true);
+    // The security module reads chapter and scene titles (in story
+    // order), and reads no plot steps at all.
     expect(
       calls.some(
         (call) =>
-          call.url.includes("/playset_plot_steps?") &&
-          call.url.includes(PLAYSET_ID),
+          call.url.includes("/playset_chapters?") &&
+          call.url.includes(PLAYSET_ID) &&
+          call.url.includes("select=id,title") &&
+          call.url.includes("order=sort_order.asc"),
       ),
     ).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url.includes("/playset_scenes?") &&
+          call.url.includes(PLAYSET_ID) &&
+          call.url.includes("select=chapter_id,title") &&
+          call.url.includes("order=sort_order.asc"),
+      ),
+    ).toBe(true);
+    expect(
+      calls.some((call) => call.url.includes("/playset_plot_steps?")),
+    ).toBe(false);
   });
 
   it("saves a scripted NPC proposal as pending and sends a proposal event", async () => {
@@ -2551,7 +2595,10 @@ describe("builder chat playset proposals (#378)", () => {
         npcs: [],
         lore: [" "],
         randomTables: ["Weather Omens"],
-        plotSteps: [],
+        chapters: [
+          { title: "Arrival", scenes: ["The harbour at dusk", "  "] },
+          { title: "The Deepening", scenes: [] },
+        ],
         uploadedImages: ["harbour-map.png"],
       },
     );
@@ -2560,7 +2607,9 @@ describe("builder chat playset proposals (#378)", () => {
     expect(summary).toContain("NPCs:\n- none yet");
     expect(summary).toContain("Lore:\n- none yet");
     expect(summary).toContain("Random tables:\n- Weather Omens");
-    expect(summary).toContain("Plot steps:\n- none yet");
+    expect(summary).toContain(
+      "Chapters:\n- Arrival\n  - The harbour at dusk\n- The Deepening\n  - none yet",
+    );
     expect(summary).toContain("Uploaded images:\n- harbour-map.png");
   });
 
