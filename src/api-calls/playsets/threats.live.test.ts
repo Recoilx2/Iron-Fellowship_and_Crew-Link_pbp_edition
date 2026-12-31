@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { CampaignType } from "api-calls/campaign/_campaign.type";
@@ -16,24 +15,20 @@ import {
 import {
   insertPlaysetAs,
   readAsAdmin,
+  sha256CopyId,
+  sha256Hex,
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
 
 const config = liveStackConfig();
 
-const sha256Hex = (text: string) =>
-  createHash("sha256").update(text, "utf8").digest("hex");
-
-// The copy-id derivation (#649), recomputed independently of Postgres:
-// the first 128 bits of the SHA-256 of `${world}:${kind}:${oldId}`.
-const sha256CopyId = (worldId: string, kind: string, oldId: string) => {
-  const hex = createHash("sha256")
-    .update(`${worldId}:${kind}:${oldId}`, "utf8")
-    .digest("hex")
-    .slice(0, 32);
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
-};
+interface ThreatInsert {
+  playset_id: string;
+  name: string;
+  rank?: string;
+  menace_ticks?: number;
+}
 
 /** A picture record inside one playset's folder, named by its digest. */
 async function insertPictureAs(
@@ -150,11 +145,12 @@ describe.skipIf(!config)("threats end to end", () => {
     });
 
     // Menace outside 0..40 (and an unknown rank) is refused.
-    for (const row of [
+    const refusedRows: ThreatInsert[] = [
       { playset_id: playsetId, name: "Too full", menace_ticks: 41 },
       { playset_id: playsetId, name: "Too empty", menace_ticks: -1 },
       { playset_id: playsetId, name: "Unknown rank", rank: "cosmic" },
-    ]) {
+    ];
+    for (const row of refusedRows) {
       const refused = await creator.client
         .from("playset_threats")
         .insert(row)
@@ -182,6 +178,44 @@ describe.skipIf(!config)("threats end to end", () => {
       .eq("threat_id", threatId);
     expect(strangerDetails.error).toBeNull();
     expect(strangerDetails.data ?? []).toEqual([]);
+
+    // A stranger's update and delete match no rows on either
+    // adventure table, and the creator's rows are unchanged.
+    const strangerUpdate = await stranger.client
+      .from("playset_threats")
+      .update({ name: "Renamed by a stranger" })
+      .eq("id", threatId)
+      .select("id");
+    expect(strangerUpdate.error).toBeNull();
+    expect(strangerUpdate.data ?? []).toEqual([]);
+    const strangerDelete = await stranger.client
+      .from("playset_threats")
+      .delete()
+      .eq("id", threatId)
+      .select("id");
+    expect(strangerDelete.error).toBeNull();
+    expect(strangerDelete.data ?? []).toEqual([]);
+    const strangerDetailsUpdate = await stranger.client
+      .from("playset_threat_gm_details")
+      .update({ goal: "Stranger goal" })
+      .eq("threat_id", threatId)
+      .select("threat_id");
+    expect(strangerDetailsUpdate.error).toBeNull();
+    expect(strangerDetailsUpdate.data ?? []).toEqual([]);
+    const strangerDetailsDelete = await stranger.client
+      .from("playset_threat_gm_details")
+      .delete()
+      .eq("threat_id", threatId)
+      .select("threat_id");
+    expect(strangerDetailsDelete.error).toBeNull();
+    expect(strangerDetailsDelete.data ?? []).toEqual([]);
+    const stillThere = await creator.client
+      .from("playset_threats")
+      .select("name")
+      .eq("id", threatId)
+      .single();
+    expect(stillThere.error).toBeNull();
+    expect(stillThere.data).toEqual({ name: "The Drowned Choir" });
   });
 
   it("copies threats and GM details at start with deterministic ids, menace kept, status active and pictures remapped, then holds the world rules", { timeout: 120000 }, async () => {
@@ -364,6 +398,20 @@ describe.skipIf(!config)("threats end to end", () => {
       .select("id");
     expect(playerDelete.error).toBeNull();
     expect(playerDelete.data ?? []).toEqual([]);
+    const playerDetailsUpdate = await player.client
+      .from("world_threat_gm_details")
+      .update({ goal: "Player goal" })
+      .eq("threat_id", revealedCopyId)
+      .select("threat_id");
+    expect(playerDetailsUpdate.error).toBeNull();
+    expect(playerDetailsUpdate.data ?? []).toEqual([]);
+    const playerDetailsDelete = await player.client
+      .from("world_threat_gm_details")
+      .delete()
+      .eq("threat_id", revealedCopyId)
+      .select("threat_id");
+    expect(playerDetailsDelete.error).toBeNull();
+    expect(playerDetailsDelete.data ?? []).toEqual([]);
     const unchanged = await readAsAdmin(cfg, "world_threats", "world_id", started.worldId);
     expect(unchanged).toHaveLength(2);
     expect(unchanged.find((row) => row.id === revealedCopyId)?.name).toBe(

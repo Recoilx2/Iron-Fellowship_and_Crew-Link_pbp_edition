@@ -141,9 +141,9 @@ describe("threats migration (#817)", () => {
 
   it("creates one GM-details row per threat on both sides, mirroring NPC GM details", () => {
     const sql = text();
-    for (const [table, parent] of [
-      ["playset_threat_gm_details", "playset_threats"],
-      ["world_threat_gm_details", "world_threats"],
+    for (const table of [
+      "playset_threat_gm_details",
+      "world_threat_gm_details",
     ]) {
       const section = tableSection(sql, table);
       assert.match(
@@ -157,7 +157,6 @@ describe("threats migration (#817)", () => {
           `${table} is missing GM-details column: ${column}`
         );
       }
-      void parent;
     }
     assert.match(
       tableSection(sql, "playset_threat_gm_details"),
@@ -331,6 +330,38 @@ describe("threats migration (#817)", () => {
       broadcast,
       /key_name := 'threat_id';\s*key_value := row_data -> 'threat_id'/i,
       "threat GM detail deletes are not keyed by threat_id"
+    );
+    // This migration carries the effective (last) definition of the
+    // generic trigger, so it must keep the whole registry contract
+    // the #800 test pins against the superseded file: the location
+    // and NPC resolutions, a row hidden again dropped for players
+    // by key on the shared topic, and no shared topic in the
+    // GM-only branch.
+    assert.match(
+      broadcast,
+      /SELECT world_id INTO wid FROM public\.world_locations\s+WHERE id = \(row_data ->> 'location_id'\)::uuid/i,
+      "the replacement broadcast lost the location GM-details resolution"
+    );
+    assert.match(
+      broadcast,
+      /SELECT world_id INTO wid FROM public\.world_npcs\s+WHERE id = \(row_data ->> 'npc_id'\)::uuid/i,
+      "the replacement broadcast lost the NPC GM-details resolution"
+    );
+    assert.match(
+      broadcast,
+      /TG_OP = 'UPDATE' AND was_visible AND NOT is_visible[\s\S]*?broadcast_realtime_key_delete\(\s*'campaign-shared:' \|\| cid \|\| ':' \|\| family/i,
+      "the replacement broadcast no longer drops a hidden-again row for players"
+    );
+    const gmOnly = broadcast.slice(broadcast.indexOf("rule = 'gm_only'"));
+    assert.ok(gmOnly.length > 0, "the replacement broadcast lost the gm_only branch");
+    assert.ok(
+      !gmOnly.includes("campaign-shared:"),
+      "the replacement broadcast's gm_only branch names a shared topic"
+    );
+    assert.match(
+      broadcast,
+      /family text := TG_ARGV\[0\][\s\S]*?rule text := TG_ARGV\[1\]/i,
+      "the replacement broadcast lost the trigger-argument form"
     );
   });
 
