@@ -159,6 +159,19 @@ describe("WorldSheetPage GM tabs (#803)", () => {
       expect(at, label).toBeGreaterThan(plotSteps);
     }
 
+    // Clicking a GM tab opens it too (a tab that renders but does
+    // not switch the page on click fails here).
+    const threatsTab = Array.from(view.querySelectorAll("button")).find(
+      (button) => button.textContent === "Threats"
+    );
+    expect(threatsTab, "Threats tab button").toBeDefined();
+    act(() => {
+      threatsTab?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+    });
+    expect(view.textContent).toContain("No threats yet.");
+
     // Opening each tab by its address shows its empty state.
     unmountAll();
     fake.search = "tab=threats";

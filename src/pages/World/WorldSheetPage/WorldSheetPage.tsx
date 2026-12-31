@@ -210,13 +210,15 @@ export function WorldSheetPage() {
             <StyledTab value={TABS.NPCS} label={"NPCs"} />
             <StyledTab value={TABS.LORE} label={"Lore"} />
             {isWorldGM && (
-              <>
-                <StyledTab value={TABS.PLOT_STEPS} label={"Plot steps"} />
-                <StyledTab value={TABS.THREATS} label={"Threats"} />
-                <StyledTab value={TABS.PICTURES} label={"Pictures"} />
-                <StyledTab value={TABS.BOOK} label={"Book"} />
-              </>
+              <StyledTab value={TABS.PLOT_STEPS} label={"Plot steps"} />
             )}
+            {isWorldGM && (
+              <StyledTab value={TABS.THREATS} label={"Threats"} />
+            )}
+            {isWorldGM && (
+              <StyledTab value={TABS.PICTURES} label={"Pictures"} />
+            )}
+            {isWorldGM && <StyledTab value={TABS.BOOK} label={"Book"} />}
           </StyledTabs>
         </BreakContainer>
         {effectiveTab === TABS.DETAILS && <WorldSheet canEdit={canEdit} />}
