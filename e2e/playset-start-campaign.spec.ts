@@ -354,8 +354,8 @@ test.describe("start a campaign from a playset", () => {
   test("a hand-added NPC left hidden copies into the new campaign hidden: its GM finds it, a player does not", async ({
     page,
   }) => {
-    // The creator adds an NPC by hand, leaving "Players can see
-    // this" off (#743).
+    // The creator adds an NPC by hand, leaving "Revealed when a
+    // campaign starts" off (#743).
     await signInAs(
       page,
       config,
@@ -370,7 +370,7 @@ test.describe("start a campaign from a playset", () => {
     await expect(form).toBeVisible();
     await form.getByLabel("Name", { exact: true }).fill(hiddenNpcName);
     const playersSwitch = form.getByRole("checkbox", {
-      name: "Players can see this",
+      name: "Revealed when a campaign starts",
     });
     await expect(playersSwitch).not.toBeChecked();
     await form.getByRole("button", { name: "Save", exact: true }).click();

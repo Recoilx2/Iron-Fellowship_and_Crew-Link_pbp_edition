@@ -31,7 +31,7 @@ const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
 const stamp = Date.now();
 const bannerSentence =
-  "New people, places, lore entries and tables start hidden from your players.";
+  "Everything except the introduction starts hidden from your players until you reveal it in a campaign.";
 
 test.describe("the adventure page header", () => {
   let config: StackConfig;

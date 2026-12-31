@@ -254,7 +254,9 @@ export function PlaysetPage() {
             icon={<LockIcon fontSize={"small"} />}
             sx={{ mb: 2 }}
           >
-            {"New people, places, lore entries and tables start hidden from your players."}
+            {
+              "Everything except the introduction starts hidden from your players until you reveal it in a campaign."
+            }
           </Alert>
         </Container>
       )}

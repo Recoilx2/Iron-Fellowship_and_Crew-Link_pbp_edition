@@ -91,11 +91,11 @@ test.describe("playset NPCs by hand", () => {
       .getByLabel("GM-only note", { exact: true })
       .fill("She owes the harbormaster.");
     const playersSwitch = form.getByRole("checkbox", {
-      name: "Players can see this",
+      name: "Revealed when a campaign starts",
     });
     await expect(playersSwitch).not.toBeChecked();
     await expect(
-      form.getByText("New items start hidden from players.")
+      form.getByText("Leave it off to reveal it during play.")
     ).toBeVisible();
 
     await form.getByRole("button", { name: "Save", exact: true }).click();
@@ -133,7 +133,7 @@ test.describe("playset NPCs by hand", () => {
     ).toHaveCount(1);
   });
 
-  test("editing an NPC's name survives a reload with its picture unchanged, and turning on Players can see this shows that chip", async ({
+  test("editing an NPC's name survives a reload with its picture unchanged, and turning on Revealed when a campaign starts shows that chip", async ({
     page,
   }) => {
     const playsetName = `E2E Hand NPC Edit ${stamp}`;
@@ -217,7 +217,7 @@ test.describe("playset NPCs by hand", () => {
       .getByLabel("Name", { exact: true })
       .fill("Harbour master Ilse");
     await form
-      .getByRole("checkbox", { name: "Players can see this" })
+      .getByRole("checkbox", { name: "Revealed when a campaign starts" })
       .click();
     await form.getByRole("button", { name: "Save", exact: true }).click();
 

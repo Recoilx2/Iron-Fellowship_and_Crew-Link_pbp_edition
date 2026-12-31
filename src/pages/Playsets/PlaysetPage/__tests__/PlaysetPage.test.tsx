@@ -397,7 +397,7 @@ describe("PlaysetPage", () => {
     const view = await renderPage();
 
     const sentence =
-      "New people, places, lore entries and tables start hidden from your players.";
+      "Everything except the introduction starts hidden from your players until you reveal it in a campaign.";
     const alerts = [...view.querySelectorAll('[role="alert"]')];
     expect(alerts).toHaveLength(1);
     expect(alerts[0].textContent?.trim()).toBe(sentence);
@@ -591,7 +591,7 @@ describe("PlaysetPage", () => {
     expect(buttons).not.toContain("More actions");
     // The creator's banner never shows to anyone else (#734).
     expect(view.textContent).not.toContain(
-      "New people, places, lore entries and tables start hidden from your players."
+      "Everything except the introduction starts hidden from your players until you reveal it in a campaign."
     );
     // The Locations, NPCs and Lore sections are the creator's alone
     // (#363, #364, #365): they are not rendered and their content is
@@ -928,7 +928,7 @@ describe("PlaysetPage", () => {
     });
     expect(view.textContent).toContain("Random tables");
     expect(view.textContent).toContain("Weather");
-    expect(view.textContent).toContain("Hidden from players");
+    expect(view.textContent).toContain("GM only");
     expect(view.textContent).toContain("1 - 3: Calm");
     expect(view.textContent).toContain("4 - 6: Storm");
 

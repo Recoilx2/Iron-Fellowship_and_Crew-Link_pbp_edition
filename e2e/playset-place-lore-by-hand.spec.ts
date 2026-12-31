@@ -24,7 +24,7 @@ import { createPlaysetThroughUi } from "./playsetSteps";
  * item starts hidden from players with the switch off, an edit
  * changes only the fields the form shows (a place's map, map
  * background and parent place stay as they are) and turning
- * "Players can see this" on shows that chip. At 390x844 both
+ * "Revealed when a campaign starts" on shows that chip. At 390x844 both
  * forms open full screen with Save in view and the shared layout
  * check passes.
  *
@@ -106,11 +106,11 @@ test.describe("playset places and lore by hand", () => {
       placeForm.getByLabel("Map background image", { exact: true })
     ).toHaveCount(0);
     const placeSwitch = placeForm.getByRole("checkbox", {
-      name: "Players can see this",
+      name: "Revealed when a campaign starts",
     });
     await expect(placeSwitch).not.toBeChecked();
     await expect(
-      placeForm.getByText("New items start hidden from players.")
+      placeForm.getByText("Leave it off to reveal it during play.")
     ).toBeVisible();
 
     await placeForm.getByRole("button", { name: "Save", exact: true }).click();
@@ -162,7 +162,7 @@ test.describe("playset places and lore by hand", () => {
       .getByLabel("GM-only note", { exact: true })
       .fill("Whoever hears it owes the sea a name.");
     const loreSwitch = loreForm.getByRole("checkbox", {
-      name: "Players can see this",
+      name: "Revealed when a campaign starts",
     });
     await expect(loreSwitch).not.toBeChecked();
 
@@ -188,8 +188,8 @@ test.describe("playset places and lore by hand", () => {
       lorePanel.getByRole("heading", { name: "The drowned bell" })
     ).toHaveCount(1);
 
-    // Editing the lore entry and turning on "Players can see
-    // this" shows that chip, and it survives a reload.
+    // Editing the lore entry and turning on "Revealed when a
+    // campaign starts" shows that chip, and it survives a reload.
     await page
       .getByRole("button", { name: "Edit The drowned bell" })
       .click();
@@ -202,7 +202,7 @@ test.describe("playset places and lore by hand", () => {
       editForm.getByLabel("Public note", { exact: true })
     ).toHaveValue("It rings under the harbour at low tide.");
     await editForm
-      .getByRole("checkbox", { name: "Players can see this" })
+      .getByRole("checkbox", { name: "Revealed when a campaign starts" })
       .click();
     await editForm.getByRole("button", { name: "Save", exact: true }).click();
 

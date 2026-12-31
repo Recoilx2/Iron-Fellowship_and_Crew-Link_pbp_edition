@@ -15,7 +15,7 @@ import type { PlaysetProposal } from "../../../../../supabase/functions/shared/p
 // hand on the adventure page. In hand mode the form shows the
 // table's name, its die and its rows (each a roll range and a
 // result) with Add row and remove-row controls, plus the
-// "Players can see this" switch last (off for a new table);
+// "GM only" switch last (on for a new table);
 // saving goes through the adventure item save call under an id
 // the form picked when it opened, and a failed save stays open
 // showing the generic failure wording with its ref while keeping
@@ -166,7 +166,7 @@ describe("PlaysetProposalEditForm hand mode for random tables (#745)", () => {
     });
     const formView = rendered.view;
 
-    expect(switchInput(formView)?.checked).toBe(false);
+    expect(switchInput(formView)?.checked).toBe(true);
     expect(
       (fieldByLabel(formView, "Die size") as HTMLInputElement | null)?.value
     ).toBe("8");
@@ -203,7 +203,7 @@ describe("PlaysetProposalEditForm hand mode for random tables (#745)", () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
-  it("adds a new table by hand with the switch off, keeping every field and the same id when the save call fails, then saves on retry (#745)", async () => {
+  it("adds a new table by hand with the switch on, keeping every field and the same id when the save call fails, then saves on retry (#745)", async () => {
     savePlaysetItem
       .mockRejectedValueOnce(new Error("connection to db-internal-7 refused"))
       .mockResolvedValueOnce({ itemId: "saved-id", itemKind: "random-table" });
@@ -217,8 +217,8 @@ describe("PlaysetProposalEditForm hand mode for random tables (#745)", () => {
       }
     );
 
-    expect(view.textContent).toContain("Players can see this");
-    expect(switchInput(view)?.checked).toBe(false);
+    expect(view.textContent).toContain("GM only");
+    expect(switchInput(view)?.checked).toBe(true);
 
     setFieldValue(fieldByLabel(view, "Name"), "Harbour rumours");
     setFieldValue(fieldByLabel(view, "Die size"), "6");
