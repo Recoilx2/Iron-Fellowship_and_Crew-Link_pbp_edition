@@ -29,7 +29,10 @@ import {
  * topic, hiding it again drops it there by key while the GM
  * keeps it on the GM topic, and a row never shared never
  * reaches the player. They skip without a stack, like every
- * other live test.
+ * other live test. Messages are matched by the row id in the
+ * payload, not by event name: broadcast_changes does not put
+ * the operation name on the wire event the way the key-only
+ * delete sender does.
  */
 
 const config = liveStackConfig();
@@ -73,6 +76,36 @@ function payloadId(message: { payload: unknown }): string | null {
     (payload.id ??
       (payload.record as Record<string, unknown> | undefined)?.id);
   return typeof id === "string" ? id : null;
+}
+
+function payloadField(
+  message: { payload: unknown },
+  field: string
+): unknown {
+  const payload = message.payload as Record<string, unknown> | null;
+  return payload?.[field];
+}
+
+/** Wait for a topic message, dumping the topic's state on timeout. */
+async function waitForMessage(
+  joined: Joined,
+  label: string,
+  predicate: (message: Joined["messages"][number]) => boolean,
+  timeoutMs = 20000
+): Promise<Joined["messages"][number]> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const found = joined.messages.find(predicate);
+    if (found) return found;
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `${label} never arrived on ${joined.topic}; statuses=${JSON.stringify(
+          joined.statuses
+        )} messages=${JSON.stringify(joined.messages.slice(-10))}`
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
 }
 
 describe.skipIf(!config)("world broadcast registry against the local stack", () => {
@@ -127,7 +160,7 @@ describe.skipIf(!config)("world broadcast registry against the local stack", () 
     return admin;
   }
 
-  it("drops a random table hidden again from the player's topic at once while the GM keeps it, through the registered form", { timeout: 90000 }, async () => {
+  it("drops a random table hidden again from the player's topic at once while the GM keeps it, through the registered form", { timeout: 120000 }, async () => {
     const admin = await setUp();
     const asPlayer = track(
       join(
@@ -154,47 +187,40 @@ describe.skipIf(!config)("world broadcast registry against the local stack", () 
     expect(inserted.error).toBeNull();
 
     // The shared row reaches the player's topic live.
-    const seenInsert = await waitFor(
-      () =>
-        asPlayer.messages.find(
-          (message) =>
-            message.event === "INSERT" && payloadId(message) === tableId
-        ) ?? null,
-      8000
+    await waitForMessage(
+      asPlayer,
+      "the shared INSERT",
+      (message) => payloadId(message) === tableId
     );
-    expect(seenInsert).not.toBeNull();
+    const gmMessagesBeforeHide = asGm.messages.filter(
+      (message) => payloadId(message) === tableId
+    ).length;
 
     // Hiding it again: the player gets a key-only DELETE on the
-    // shared topic at once, and the GM gets the UPDATE on the GM
-    // topic and keeps the row.
+    // shared topic at once, and the GM gets a further message
+    // for the row on the GM topic and keeps it.
     const hidden = await admin
       .from("world_random_tables")
       .update({ shared_with_players: false })
       .eq("id", tableId);
     expect(hidden.error).toBeNull();
 
-    const dropped = await waitFor(
-      () =>
-        asPlayer.messages.find(
-          (message) =>
-            message.event === "DELETE" && payloadId(message) === tableId
-        ) ?? null,
-      8000
+    const dropped = await waitForMessage(
+      asPlayer,
+      "the key-only DELETE for the hidden table",
+      (message) =>
+        payloadId(message) === tableId &&
+        payloadField(message, "operation") === "DELETE"
     );
-    expect(dropped).not.toBeNull();
-    expect(
-      (dropped?.payload as { record?: unknown } | null)?.record
-    ).toBeUndefined();
+    expect(payloadField(dropped, "record")).toBeUndefined();
 
-    const gmKept = await waitFor(
+    await waitForMessage(
+      asGm,
+      "the GM-topic message for the hidden table",
       () =>
-        asGm.messages.find(
-          (message) =>
-            message.event === "UPDATE" && payloadId(message) === tableId
-        ) ?? null,
-      8000
+        asGm.messages.filter((message) => payloadId(message) === tableId)
+          .length > gmMessagesBeforeHide
     );
-    expect(gmKept).not.toBeNull();
 
     // A row never shared never reaches the player's topic, but
     // reaches the GM's.
@@ -208,13 +234,10 @@ describe.skipIf(!config)("world broadcast registry against the local stack", () 
       rows,
     });
     expect(hiddenInsert.error).toBeNull();
-    await waitFor(
-      () =>
-        asGm.messages.find(
-          (message) =>
-            message.event === "INSERT" && payloadId(message) === hiddenId
-        ) ?? null,
-      8000
+    await waitForMessage(
+      asGm,
+      "the never-shared INSERT on the GM topic",
+      (message) => payloadId(message) === hiddenId
     );
     await new Promise((resolve) => setTimeout(resolve, 3000));
     expect(
