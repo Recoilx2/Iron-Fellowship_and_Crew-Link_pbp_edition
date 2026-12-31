@@ -204,8 +204,8 @@ test.describe("world GM tabs", () => {
       };
     });
     expect(strip?.isScroller, "found the tab strip scroller").toBe(true);
-    expect(strip.overflowX, "tab strip scrolls sideways").toBe("auto");
-    expect(strip.scrollable, "tab strip content overflows sideways").toBe(
+    expect(strip?.overflowX, "tab strip scrolls sideways").toBe("auto");
+    expect(strip?.scrollable, "tab strip content overflows sideways").toBe(
       true
     );
   });
