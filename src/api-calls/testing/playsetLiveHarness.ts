@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { getSupabaseClient } from "config/supabase.config";
 import {
   adminClient,
@@ -73,6 +75,28 @@ export async function shareAdventure(
     .maybeSingle();
   if (error) throw error;
   if (!data) throw new Error(`could not confirm playset ${playsetId} exists`);
+}
+
+/** The SHA-256 hex digest of a label, for naming test picture files. */
+export function sha256Hex(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+/**
+ * The copy-id derivation (#649), recomputed independently of
+ * Postgres: the first 128 bits of the SHA-256 of
+ * `${world}:${kind}:${oldId}`.
+ */
+export function sha256CopyId(
+  worldId: string,
+  kind: string,
+  oldId: string
+): string {
+  const hex = createHash("sha256")
+    .update(`${worldId}:${kind}:${oldId}`, "utf8")
+    .digest("hex")
+    .slice(0, 32);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
 /** Reads rows as the service key; a failed read throws rather than looking empty. */
