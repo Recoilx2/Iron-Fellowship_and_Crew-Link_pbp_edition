@@ -9,9 +9,10 @@
  * Pure, shared and importable by plain Node (relative `.ts` imports,
  * erasable types only), like the reader. `files` maps each package
  * path to its bytes, or to a reader carrying the file's first bytes
- * and total size — pictures are sniffed from those first bytes,
- * while book checks that need the whole text only run when the
- * whole text is there. A reference in the id form (`{ "id": ... }`)
+ * and total size — pictures are sniffed from those first bytes.
+ * Books must be handed over whole: a head-only book is reported,
+ * because its text, headings and passages cannot be checked from
+ * its first bytes. A reference in the id form (`{ "id": ... }`)
  * names an item already stored in the adventure: these checks skip
  * resolving it and the apply step checks it.
  */
@@ -71,7 +72,6 @@ export interface CheckPackageResult {
 }
 
 interface NormalizedFile {
-  path: string;
   /** The whole file, when the caller gave it whole. */
   fullBytes: Uint8Array | null;
   /** Bytes to sniff a picture type from: the whole file, else its head. */
@@ -90,19 +90,17 @@ function toBytes(
 }
 
 function normalizeFile(
-  path: string,
   entry: PackageFileEntry,
 ): NormalizedFile {
   if (typeof entry === "string" || entry instanceof ArrayBuffer || entry instanceof Uint8Array) {
     const bytes = toBytes(entry);
-    return { path, fullBytes: bytes, sniffBytes: bytes, size: bytes.length };
+    return { fullBytes: bytes, sniffBytes: bytes, size: bytes.length };
   }
   const whole = entry.bytes !== undefined ? toBytes(entry.bytes) : null;
   const head =
     whole ??
     (entry.firstBytes !== undefined ? toBytes(entry.firstBytes) : new Uint8Array());
   return {
-    path,
     fullBytes: whole,
     sniffBytes: head,
     size: entry.size ?? whole?.length ?? head.length,
@@ -118,7 +116,7 @@ function normalizeFiles(
   const entries =
     files instanceof Map ? files.entries() : Object.entries(files);
   for (const [path, entry] of entries) {
-    normalized.set(path, normalizeFile(path, entry));
+    normalized.set(path, normalizeFile(entry));
   }
   return normalized;
 }
@@ -453,20 +451,16 @@ export function checkPackage(
     return found;
   };
 
-  const bookFiles = new Map<string, NormalizedFile | null>();
-  document.books.forEach((book, index) => {
-    bookFiles.set(
-      book.key,
-      checkNamedFile(itemPrefix(`books[${index}]`, book), book.file),
-    );
-  });
-  const pictureFiles: (NormalizedFile | null)[] = [];
+  // Per book, by position: a duplicated book key must not let one
+  // book's file stand in for another's.
+  const bookFiles: (NormalizedFile | null)[] = document.books.map((book, index) =>
+    checkNamedFile(itemPrefix(`books[${index}]`, book), book.file),
+  );
   document.pictures.forEach((picture, index) => {
     const found = checkNamedFile(
       itemPrefix(`pictures[${index}]`, picture),
       picture.file,
     );
-    pictureFiles.push(found);
     if (found === null) return;
     const type =
       /\.svg$/i.test(picture.file) ? "svg" : sniffedPictureType(found.sniffBytes);
@@ -483,30 +477,32 @@ export function checkPackage(
 
   // Books: UTF-8, within size, and the splitter's problems — while
   // collecting each book's section keys and images for later checks.
-  const bookSectionKeys = new Map<string, readonly string[] | null>();
+  const bookSectionKeys: (readonly string[] | null)[] = [];
   const bookImages = new Map<string, string[]>();
   const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
-  for (const book of document.books) {
-    const found = bookFiles.get(book.key) ?? null;
+  document.books.forEach((book, bookIndex) => {
+    const found = bookFiles[bookIndex] ?? null;
     if (found === null) {
-      bookSectionKeys.set(book.key, null);
-      continue;
+      bookSectionKeys[bookIndex] = null;
+      return;
     }
     if (found.size > MAX_BOOK_BYTES) {
       report(`${book.file}: this book is more than 5 MB of text.`);
     }
     if (found.fullBytes === null) {
-      // A head-only reader cannot be read as a book here.
-      bookSectionKeys.set(book.key, null);
-      continue;
+      report(
+        `${book.file}: only the first bytes of this book are here, so its text cannot be checked.`,
+      );
+      bookSectionKeys[bookIndex] = null;
+      return;
     }
     let text: string;
     try {
       text = utf8Decoder.decode(found.fullBytes);
     } catch {
       report(`${book.file}: this file is not valid UTF-8 text.`);
-      bookSectionKeys.set(book.key, null);
-      continue;
+      bookSectionKeys[bookIndex] = null;
+      return;
     }
     const split = splitBook(text, { title: book.title });
     for (const problem of split.problems) {
@@ -522,9 +518,8 @@ export function checkPackage(
         report(`${book.file}: ${problem.message}`);
       }
     }
-    bookSectionKeys.set(
-      book.key,
-      split.sections.map((section) => section.key),
+    bookSectionKeys[bookIndex] = split.sections.map(
+      (section) => section.key,
     );
     const images: string[] = [];
     const imagePattern =
@@ -537,7 +532,7 @@ export function checkPackage(
       }
     }
     bookImages.set(book.file, images);
-  }
+  });
 
   // Scene passages: a book (named, or the only one there is) and a
   // section that exists in it, with a "did you mean" one edit away.
@@ -548,9 +543,9 @@ export function checkPackage(
   }
   const passageBooks: PassageBook[] =
     document.books.length > 0
-      ? document.books.map((book) => ({
+      ? document.books.map((book, bookIndex) => ({
           key: book.key,
-          sectionKeys: bookSectionKeys.get(book.key) ?? null,
+          sectionKeys: bookSectionKeys[bookIndex] ?? null,
         }))
       : storedBooks.map((book) => ({
           key: book.key,
@@ -626,21 +621,24 @@ export function checkPackage(
     const hexMap = place.hexMap;
     if (hexMap === undefined) return;
     const { rows, cols } = hexMap;
-    if (rows === undefined && cols === undefined) return;
-    const sizeText = [
+    const sizeParts = [
       ...(rows !== undefined ? [`${rows} rows`] : []),
       ...(cols !== undefined ? [`${cols} cols`] : []),
-    ].join(", ");
+    ];
+    const sizeText =
+      sizeParts.length > 0 ? ` (${sizeParts.join(", ")})` : "";
     hexMap.cells.forEach((cell, cellIndex) => {
+      // A negative row or column counts from 0 (section 5.4), so it
+      // is outside any map; the far edge only binds on a sized axis.
       const rowOutside =
-        rows !== undefined && (cell.row < 0 || cell.row >= rows);
+        cell.row < 0 || (rows !== undefined && cell.row >= rows);
       const colOutside =
-        cols !== undefined &&
-        (cell.col < 0 ||
+        cell.col < 0 ||
+        (cols !== undefined &&
           cell.col >= cols - (cell.row % 2 === 1 ? 1 : 0));
       if (rowOutside || colOutside) {
         report(
-          `${itemPrefix(`places[${index}]`, place)}hexMap.cells[${cellIndex}] row ${cell.row}, col ${cell.col} is outside the map (${sizeText}).`,
+          `${itemPrefix(`places[${index}]`, place)}hexMap.cells[${cellIndex}] row ${cell.row}, col ${cell.col} is outside the map${sizeText}.`,
         );
       }
     });

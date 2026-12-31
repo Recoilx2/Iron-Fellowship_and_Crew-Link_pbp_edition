@@ -381,6 +381,68 @@ describe("checkPackage", () => {
     };
     expect(checkPackage(document, bigFiles).problems).toEqual([
       "books/main.md: this book is more than 5 MB of text.",
+      "books/main.md: only the first bytes of this book are here, so its text cannot be checked.",
+    ]);
+  });
+
+  it("reports a book handed over by its first bytes only, within size or not", () => {
+    const document = fixtureDocument();
+    const files = fixtureFiles();
+    files["books/main.md"] = {
+      firstBytes: new TextEncoder().encode("# The Drowned Bell\n"),
+      size: 100,
+    };
+
+    expect(checkPackage(document, files).problems).toEqual([
+      "books/main.md: only the first bytes of this book are here, so its text cannot be checked.",
+    ]);
+  });
+
+  it("refuses SVG found by content in a file named .jpg, and words overlapping and overlong table rows", () => {
+    const document = fixtureDocument();
+    const files = fixtureFiles();
+    files["pictures/saltmere-harbour.jpg"] = new TextEncoder().encode(
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>',
+    );
+    const omen = document.tables[1];
+    if (omen) {
+      omen.die = 10;
+      omen.rows = [
+        { low: 1, high: 3, result: "A sign." },
+        { low: 3, high: 10, result: "Another sign." },
+      ];
+    }
+
+    expect(checkPackage(document, files).problems).toEqual([
+      "pictures/saltmere-harbour.jpg: SVG pictures aren't accepted; use PNG, JPEG, WebP or GIF.",
+      'adventure.json: tables[1] "omen" (Omen): rows overlap: range 3-10 overlaps the ranges before it on a d10.',
+    ]);
+
+    const past = fixtureDocument();
+    const pastOmen = past.tables[1];
+    if (pastOmen) {
+      pastOmen.die = 10;
+      pastOmen.rows = [{ low: 1, high: 12, result: "Too far." }];
+    }
+    expect(checkPackage(past, fixtureFiles()).problems).toEqual([
+      'adventure.json: tables[1] "omen" (Omen): rows: range 1-12 runs past the die size 10.',
+    ]);
+  });
+
+  it("checks each book's own file even when two books share a key", () => {
+    const document = fixtureDocument();
+    const files = fixtureFiles();
+    document.books.push({
+      key: "main",
+      title: "Second main",
+      file: "books/second-main.md",
+    });
+    files["books/second-main.md"] = new Uint8Array([0xff]);
+
+    expect(checkPackage(document, files).problems).toEqual([
+      'adventure.json: books[1] "main" (Second main): key "main" is used more than once.',
+      "books/second-main.md: this file is not valid UTF-8 text.",
+      'adventure.json: chapters[0].scenes[0] "harbour" (The harbour at dusk): passage names no book, but the package has 2 books.',
     ]);
   });
 
@@ -458,6 +520,19 @@ describe("checkPackage", () => {
     expect(checkPackage(document, fixtureFiles()).problems).toEqual([
       'adventure.json: places[0] "saltmere" (Saltmere Harbour): hexMap.cells[0] row 8, col 0 is outside the map (8 rows, 10 cols).',
       'adventure.json: places[0] "saltmere" (Saltmere Harbour): hexMap.cells[1] row 1, col 10 is outside the map (8 rows, 10 cols).',
+    ]);
+  });
+
+  it("reports a negative hex cell even when the map gives no size", () => {
+    const document = fixtureDocument();
+    const saltmere = document.places[0];
+    if (!saltmere?.hexMap) throw new Error("fixture hex map missing");
+    delete saltmere.hexMap.rows;
+    delete saltmere.hexMap.cols;
+    saltmere.hexMap.cells = [{ row: -1, col: 0, places: [] }];
+
+    expect(checkPackage(document, fixtureFiles()).problems).toEqual([
+      'adventure.json: places[0] "saltmere" (Saltmere Harbour): hexMap.cells[0] row -1, col 0 is outside the map.',
     ]);
   });
 
