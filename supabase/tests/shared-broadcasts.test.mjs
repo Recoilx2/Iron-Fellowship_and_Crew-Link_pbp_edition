@@ -260,4 +260,40 @@ describe("private broadcast shadow phase (#211)", () => {
       assert.ok(insertPolicy.includes(topic), `presence policy misses ${topic}`);
     }
   });
+
+  it("moves every world table onto the registered argument form (#800)", () => {
+    // The triggers this file created for the world tables are
+    // dropped and recreated by the registry migration, passing
+    // their family and rule; the no-argument world function is
+    // dropped with them. The campaign-notes, chat and content
+    // triggers above stay as they are.
+    const registry = read(
+      "supabase/migrations/20270301010000_world_broadcast_registry.sql"
+    );
+    for (const [table, family, rule] of [
+      ["worlds", "world", "players_see_revealed"],
+      ["world_locations", "locations", "players_see_revealed"],
+      ["world_lore", "lore", "players_see_revealed"],
+      ["world_npcs", "npcs", "players_see_revealed"],
+      ["world_notes", "world", "players_see_revealed"],
+      ["world_random_tables", "world_random_tables", "players_see_revealed"],
+      ["world_location_gm_details", "world", "gm_only"],
+      ["world_npc_gm_details", "world", "gm_only"],
+      ["world_plot_steps", "world", "gm_only"],
+    ]) {
+      assert.ok(
+        new RegExp(
+          `DROP TRIGGER IF EXISTS realtime_broadcast_${table} ON public\\.${table};[\\s\\S]*?CREATE TRIGGER realtime_broadcast_${table}\\s+AFTER INSERT OR UPDATE OR DELETE ON public\\.${table}[\\s\\S]*?private\\.broadcast_world_change\\('${family}', '${rule}'\\)`,
+          "i"
+        ).test(registry),
+        `${table} does not broadcast through the registered argument form`
+      );
+    }
+    assert.ok(
+      /DROP FUNCTION IF EXISTS private\.broadcast_world_change\(\)/i.test(
+        registry
+      ),
+      "the no-argument broadcast_world_change survives"
+    );
+  });
 });

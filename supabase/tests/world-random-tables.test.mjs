@@ -133,50 +133,44 @@ describe("world random tables migration (#390)", () => {
   });
 
   it("broadcasts shared rows to players and hidden rows only to GMs, dropping rows that stop being shared", () => {
-    const sql = text();
-    assert.ok(
-      /WHEN 'world_random_tables' THEN 'world_random_tables'/i.test(sql),
-      "broadcast_world_change has no world_random_tables family"
+    // Since #800 the trigger lives in the world broadcast registry
+    // migration, registered with its family and rule as arguments;
+    // this ticket's own file no longer carries a broadcast function.
+    const registry = readFileSync(
+      join(dir, "20270301010000_world_broadcast_registry.sql"),
+      "utf8"
     );
     assert.ok(
-      /realtime_broadcast_world_random_tables[\s\S]*?AFTER INSERT OR UPDATE OR DELETE ON public\.world_random_tables[\s\S]*?private\.broadcast_world_change/i.test(
-        sql
+      /\('world_random_tables', 'world_random_tables', 'players_see_revealed'\)/i.test(
+        registry
       ),
-      "world_random_tables have no broadcast trigger"
+      "world_random_tables is not in the broadcast registry"
     );
-    // The copied function must keep the tables it already served.
-    for (const table of [
-      "worlds",
-      "world_locations",
-      "world_lore",
-      "world_npcs",
-      "world_notes",
-    ]) {
-      assert.ok(
-        sql.includes(`WHEN '${table}'`),
-        `broadcast_world_change dropped its ${table} branch`
-      );
-    }
+    assert.ok(
+      /realtime_broadcast_world_random_tables[\s\S]*?AFTER INSERT OR UPDATE OR DELETE ON public\.world_random_tables[\s\S]*?private\.broadcast_world_change\('world_random_tables', 'players_see_revealed'\)/i.test(
+        registry
+      ),
+      "world_random_tables have no registered broadcast trigger"
+    );
     // Visibility on UPDATE is read from OLD too: a row that stops
     // being shared sends a key-only delete on the shared topic.
     assert.ok(
       /TG_OP = 'UPDATE' AND was_visible AND NOT is_visible[\s\S]*?broadcast_realtime_key_delete\(\s*'campaign-shared:' \|\| cid \|\| ':' \|\| family/i.test(
-        sql
+        registry
       ),
       "a table that stops being shared is not dropped live for players"
     );
     assert.ok(
       /broadcast_realtime_key_delete\(\s*'campaign-gm:' \|\| cid \|\| ':' \|\| family/i.test(
-        sql
+        registry
       ),
       "hidden deletes do not stay key-only on the GM topic"
     );
-    // A removed member's listener re-fetches on this family too.
+    // A removed member's listener re-fetches on this family too,
+    // because the membership refresh reads the registry.
     assert.ok(
-      /'notes', 'world', 'locations', 'npcs', 'lore', 'world_random_tables', 'chat', 'assistant'/.test(
-        sql
-      ),
-      "the membership refresh never names the world_random_tables family"
+      /FROM\s+private\.world_broadcast_registry/i.test(registry),
+      "the membership refresh does not read the world_random_tables family from the registry"
     );
   });
 });
