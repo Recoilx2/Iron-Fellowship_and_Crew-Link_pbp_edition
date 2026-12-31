@@ -12,13 +12,10 @@ import {
 import type { RulesetCatalogueEntry } from "data/rulesetCatalogue";
 import {
   RULESET_FILE_MAX_BYTES,
-  RULESET_FILE_TOO_LARGE_MESSAGE,
-  parseRulesetFile,
   rulesetFileName,
   writeRulesetFile,
 } from "data/rulesetFile";
 import type { HomebrewCollectionDocument } from "api-calls/homebrew/_homebrewCollection.type";
-import { copyRuleset } from "api-calls/rulesets/copyRuleset";
 import { importRuleset } from "api-calls/rulesets/importRuleset";
 import {
   constructRulesetBuilderPath,
@@ -34,16 +31,14 @@ import { DropTarget } from "components/shared/DropTarget";
 import { PageLoadingBar } from "components/shared/PageLoadingBar";
 import { useLoadCreatorDocuments, useLoadList } from "hooks/useLoadList";
 import { useStore } from "stores/store";
-import { logError, shownReference } from "functions/errorReference";
-
-/** The import picker's own accept attribute, shared with the drop target. */
-const RULESET_FILE_ACCEPT = "application/json,.json";
-
-const SOURCE_LABELS: Record<RulesetCatalogueEntry["source"], string> = {
-  "built-in": "Built-in",
-  mounted: "Config file",
-  user: "User ruleset",
-};
+import { logError } from "functions/errorReference";
+import {
+  RULESET_FILE_ACCEPT,
+  SOURCE_LABELS,
+  copyRulesetUnderName,
+  readRulesetFile,
+  rulesetCopyFailure,
+} from "../rulesetActions";
 
 /**
  * The one place for rules (#729): your rulesets, the built-in and
@@ -150,28 +145,12 @@ export function RulesetsPage() {
   ) => {
     setDialogFailure(undefined);
     try {
-      if (!uid) {
-        throw new Error("Copying a ruleset needs a signed-in user.");
-      }
-      const loaded = await loadRuleset(entry.id);
-      const copyId = await copyRuleset({
-        creator: uid,
-        sourceName: loaded.name,
-        package: loaded.package,
-        settings: loaded.settings,
-        // copied_from references a rulesets row, so a source with no
-        // row yet (a config-file ruleset the table has not caught up
-        // with) copies with it null rather than failing the insert.
-        copiedFrom: entry.hasRow ? entry.id : null,
-        name,
-      });
+      const copyId = await copyRulesetUnderName({ uid, entry, name });
       setCopyOpen(false);
       setNewRulesetOpen(false);
       navigate(constructRulesetPath(copyId));
     } catch (e) {
-      setDialogFailure(
-        `Failed to ${verb} ruleset. (ref: ${shownReference(e)})`
-      );
+      setDialogFailure(rulesetCopyFailure(verb, e));
       throw e;
     }
   };
@@ -189,23 +168,12 @@ export function RulesetsPage() {
 
   const handleImportFile = async (file: File) => {
     setFileError(null);
-    if (file.size > RULESET_FILE_MAX_BYTES) {
-      setFileError(RULESET_FILE_TOO_LARGE_MESSAGE);
+    const read = await readRulesetFile(file, uid);
+    if ("error" in read) {
+      setFileError(read.error);
       return;
     }
-    let contents;
-    try {
-      contents = parseRulesetFile(await file.text());
-    } catch (e) {
-      setFileError(
-        e instanceof Error ? e.message : "Ruleset file could not be read."
-      );
-      return;
-    }
-    if (!uid) {
-      setFileError("Sign in to import a ruleset.");
-      return;
-    }
+    const contents = read.contents;
     setImporting(true);
     try {
       await importRuleset({
@@ -370,7 +338,7 @@ export function RulesetsPage() {
         <input
           ref={fileInputRef}
           type={"file"}
-          accept={"application/json,.json"}
+          accept={RULESET_FILE_ACCEPT}
           hidden
           aria-label={"Import ruleset file"}
           onChange={(e) => {
