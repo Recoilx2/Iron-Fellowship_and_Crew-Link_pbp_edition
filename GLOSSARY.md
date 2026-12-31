@@ -39,11 +39,11 @@ Planned: a scene the group is playing now. Several scenes can be in play at once
 _Avoid_: Active scene, current scene
 
 **Source book**:
-Planned: the Markdown text of a published adventure, or of the GM's own story, kept with an adventure and copied with it into each campaign's world. Only GMs see it. It is split into sections by its headings, so a GM can read it and the builder and the GM assistant can search it and open only the section they need; a scene can point to its passage.
+Planned: the Markdown text of a published adventure, or of the GM's own story, kept with the adventure; campaigns started from it read it there; an adventure can hold more than one. Only GMs see it. It is split into sections by its headings, so a GM can read it and the builder and the GM assistant can search it and open only the section they need; a scene can point to its passage.
 _Avoid_: Document (a file uploaded to the builder), PDF, module
 
 **Picture library**:
-Planned: an adventure's collection of images: maps, portraits, handouts and lore pictures. GMs and the GM assistant can find a picture by its name or caption, place it on an item, or put it in a post. Pictures stay hidden until revealed.
+Planned: an adventure's collection of images: maps, portraits, handouts and lore pictures. Campaigns read its files from the adventure. GMs and the GM assistant can find a picture by its name or caption, place it on an item, or put it in a post. Pictures stay hidden until revealed.
 _Avoid_: Gallery, assets (those are ruleset assets), media
 
 **Adventure package**:
@@ -55,7 +55,7 @@ Planned: a player-facing item in an adventure, such as a letter, a wanted poster
 _Avoid_: Printout, prop
 
 **Reveal**:
-Planned: what a GM does to show a hidden NPC, place, lore entry or handout to a campaign's players, optionally posting it in chat. Everything the builder creates from a source book starts hidden.
+Planned: what a GM does to show a hidden NPC, place, lore entry, handout, threat or picture to a campaign's players, optionally posting it in chat. Everything the builder creates from a source book starts hidden.
 _Avoid_: Share, publish
 
 **Builder**:

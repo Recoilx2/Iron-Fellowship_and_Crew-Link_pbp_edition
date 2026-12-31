@@ -1,8 +1,8 @@
-# Adventure package, format version 1 (draft)
+# Adventure package, format version 1
 
-The adventures work's first slice publishes this draft as the format's reference, with the JSON schema at the end of this file committed beside it as `docs/adventure-package.schema.json`. The importer validates against that same schema file, so the published schema and the app can't drift. ADR 0005 records why the format exists; `GLOSSARY.md` defines the words used here.
+This document is the published reference for adventure package format version 1. The JSON schema is committed beside it as [`docs/adventure-package.schema.json`](adventure-package.schema.json) and reproduced in section 15 below. The importer validates against that same schema file, so the published schema and the app can't drift. ADR 0005 records why the format exists; `GLOSSARY.md` defines the words used here.
 
-Everything in this draft is invented for illustration. No third-party content.
+Everything in this document's example is invented for illustration. No third-party content.
 
 ## 1. What a package is
 
@@ -75,7 +75,7 @@ Only `format`, `formatVersion` and `adventure.name` are required. Every list is 
 | `name` | text, 1 to 200 characters | required | The adventure's name. |
 | `description` | plain text | `""` | One or two lines for the adventure list. |
 | `introduction` | Markdown | `""` | Everyone reads it, players included, from the start. |
-| `suggestedRuleset` | object | none | The ruleset the adventure suggests (Spec 1's suggested ruleset): `id` and/or `name`. Built-in ids are `classic` (Ironsworn) and `starforged` (Starforged, with or without Sundered Isles). On import, the app looks for a ruleset with that id, then one with that name; if neither exists, the adventure suggests none and the summary says so. It is a default for the New campaign steps, never binding. |
+| `suggestedRuleset` | object | none | The ruleset the adventure suggests. It fills Spec 1's suggested-ruleset column: `id` and/or `name`. Built-in ids are `classic` (Ironsworn) and `starforged` (Starforged, with or without Sundered Isles). On import, the app looks for a ruleset with that id, then one with that name; if neither exists, the adventure suggests none and the summary says so. It is a default for the New campaign steps, never binding. |
 | `useSettingTruths` | true or false | `false` | Whether campaigns started from it show the ruleset's setting truths. Off means no Ironsworn or Starforged truths appear in its campaigns. |
 | `contentFilter` | object | none | The app's content filter: `presetId` (text) and `lines` (filter lines, see `docs/research/playset-tags.md`). |
 
@@ -112,9 +112,9 @@ Section 7 covers sizes and how pictures are stored.
 | `gmNotes` | Markdown | `""` | GM. Stored as the place's GM-only note. |
 | `descriptor`, `trouble`, `features` | text | `""` | GM details. |
 | `pictures` | list of picture keys | `[]` | The first is the main one. |
-| `hexMap` | object | none | A hex map: `rows` and `cols` (1 to 100; left out, the app's own layout), `hexSize` (the editor uses 12 to 40), `background` (a picture key), `backgroundFit` (`contain` or `cover`), `strokeColor` (`light` or `dark`), `shown`, and `cells` (below). |
+| `hexMap` | object | none | A hex map: `rows` and `cols` (1 to 100; left out, the app's own layout), `hexSize` (the editor uses 12 to 40; the bounds here are wider, so a stored map outside the editor's ranges still exports), `background` (a picture key), `backgroundFit` (`contain` or `cover`), `strokeColor` (`light` or `dark`), `shown`, and `cells` (below). |
 | `hidden` | true or false | `true` | |
-| `app` | object | none | Values only the app writes and reads back (its location type, icon and custom fields). Outside tools leave it out. |
+| `app` | object | none | App-only values the app writes and reads back: the place's location type, its icon, and its custom fields. Outside tools leave it out. |
 
 **Hex map cells.** `hexMap.cells` lists the cells that hold something; empty cells are left out. Each cell is `{ "row": 2, "col": 4, "type": "location", "color": "water", "places": ["saltmere"] }`:
 
@@ -122,6 +122,8 @@ Section 7 covers sizes and how pictures are stored.
 - `type` is `location` or `path`, and may be left out for a cell that only has a colour.
 - `color` is one of `grass`, `water`, `rock`, `sand`, `dirt`, `treeCover`, `snow`, `mesa`, `cherry`, `magma`, `amethyst` or `basalt`.
 - `places` lists the keys of the places shown on a `location` cell. Like every reference, each must name a place in the package. The app turns the keys into its own ids on import and back into keys on export.
+
+The cell types, colours, background fits and stroke colours above are the app's own values (from `src/types/Locations.type.ts`, with map sizes from `mapDimensions.ts`); the schema's size bounds stay wider than the editor's so every stored map exports.
 
 ### 5.5 `npcs[]`
 
@@ -141,7 +143,7 @@ NPCs never carry stat blocks: rank, role, wants and voice are what the GM and th
 | `gmNotes` | Markdown | `""` | GM (GM-only note). |
 | `pictures` | list of picture keys | `[]` | The first is the portrait. |
 | `hidden` | true or false | `true` | |
-| `app` | object | none | App-only values (icon). |
+| `app` | object | none | App-only values the app writes and reads back: the NPC's icon. Outside tools leave it out. |
 
 ### 5.6 `lore[]`
 
@@ -153,7 +155,7 @@ NPCs never carry stat blocks: rank, role, wants and voice are what the GM and th
 | `gmNotes` | Markdown | `""` | GM. |
 | `pictures` | list of picture keys | `[]` | |
 | `hidden` | true or false | `true` | |
-| `app` | object | none | App-only values (icon). |
+| `app` | object | none | App-only values the app writes and reads back: the lore entry's icon. Outside tools leave it out. |
 
 ### 5.7 `tables[]`: random tables
 
@@ -451,7 +453,7 @@ That excerpt has two sections: `the-drowned-bell` (the title heading and the lin
 
 ## 15. JSON schema (format version 1)
 
-JSON Schema draft-07, because the app already validates with Ajv 6, which reads draft-07. Using it adds no dependency.
+JSON Schema draft-07, because the app already validates with Ajv 6, which reads draft-07. Using it adds no dependency. The published schema file is [`docs/adventure-package.schema.json`](adventure-package.schema.json); the text below is that file.
 
 ```json
 {
@@ -750,9 +752,3 @@ JSON Schema draft-07, because the app already validates with Ajv 6, which reads 
   }
 }
 ```
-
-## 16. Open points for the slice that publishes this
-
-- The hex map values come from `src/types/Locations.type.ts` (cell types, colours, fits, stroke colours) and `mapDimensions.ts`. The schema's size bounds are wider than the editor's (hex size 12 to 40, rows and columns 3 to 30), so every stored map exports. Tighten them only after checking that no stored map falls outside.
-- Confirm the `app` values each kind exports (location type, icon, custom fields) and describe them as app-only.
-- `suggestedRuleset` fills Spec 1's suggested-ruleset column (#707), which lands before this spec.
