@@ -238,10 +238,15 @@ BEGIN
     RETURNING id INTO v_lore_id;
 
     FOR v_gm_only IN SELECT unnest(ARRAY[false, true]) LOOP
+      -- The note id is generated here, as the browser's note
+      -- creation does, so the insert needs no RETURNING: the notes
+      -- table's select rule reads playset_notes itself, which
+      -- cannot see the row this statement has just inserted, and a
+      -- RETURNING check against it refuses the insert.
+      v_note_id := gen_random_uuid();
       INSERT INTO public.playset_notes
-        (playset_id, lore_id, gm_only)
-      VALUES (pid, v_lore_id, v_gm_only)
-      RETURNING id INTO v_note_id;
+        (id, playset_id, lore_id, gm_only)
+      VALUES (v_note_id, pid, v_lore_id, v_gm_only);
       v_content := CASE WHEN v_gm_only
         THEN v_item ->> 'gmNoteContent'
         ELSE v_item ->> 'publicNoteContent' END;
