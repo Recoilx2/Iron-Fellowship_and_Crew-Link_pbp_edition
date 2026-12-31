@@ -29,9 +29,9 @@ const codeOf = (sql) =>
     .replace(/--[^\n]*/g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "");
 
-const allMigrationCode = () =>
+const allMigrationCode = (exceptFile) =>
   readdirSync(dir)
-    .filter((f) => f.endsWith(".sql"))
+    .filter((f) => f.endsWith(".sql") && f !== exceptFile)
     .map((f) => codeOf(readFileSync(join(dir, f), "utf8")))
     .join("\n");
 
@@ -133,7 +133,16 @@ describe("chat storage privileges migration (#125 burn, #118 uploads)", () => {
   });
 
   it("never grants the private schema to app roles", () => {
-    const code = allMigrationCode();
+    // One named exception (#824): the transactional adventure apply
+    // is SECURITY INVOKER by its ticket, so the private step
+    // functions it calls as the caller carry execute grants to
+    // signed-in users (and the schema usage and step-list read that
+    // requires). Its own node test pins exactly those grants; row
+    // rules still gate every write the steps make. Every other
+    // migration stays under the rule below.
+    const code = allMigrationCode(
+      "20270301170000_apply_adventure_document.sql"
+    );
     assert.ok(
       !/GRANT\s+[\w\s,]*USAGE[\s\S]*?ON\s+SCHEMA\s+private[\s\S]*?TO\s+(authenticated|anon|public)\b/i.test(
         code
