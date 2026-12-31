@@ -1,10 +1,12 @@
-import { Box, Typography, useTheme } from "@mui/material";
+import { Box, Button, Typography, useTheme } from "@mui/material";
 import {
+  ChangeEvent,
   DragEvent,
   KeyboardEvent,
   ReactNode,
   RefObject,
   useCallback,
+  useRef,
   useState,
 } from "react";
 import {
@@ -12,6 +14,24 @@ import {
   fileSizeMB,
   fileTypeDisplayName,
 } from "./dropTargetUtils";
+
+/** One accepted file from a folder-mode drop or pick, with its path relative to the dropped or chosen folder. */
+export interface DroppedFolderFile {
+  file: File;
+  path: string;
+}
+
+/** One file a folder-mode drop or pick refused, by its relative path and the plain reason. */
+export interface RefusedDroppedFile {
+  path: string;
+  reason: string;
+}
+
+/** What folder mode hands the caller: the accepted files and the refused ones, each by path. */
+export interface DroppedFolder {
+  files: DroppedFolderFile[];
+  refused: RefusedDroppedFile[];
+}
 
 export interface DropTargetProps {
   /** The file input's accept attribute, e.g. "image/*". The drop check matches it exactly. */
@@ -32,6 +52,16 @@ export interface DropTargetProps {
   subjectNoun?: string;
   /** Called with a dropped file that passes both the type and size checks. */
   onFile: (file: File) => void;
+  /**
+   * Folder mode, opted into by the caller: a dropped folder (walked
+   * recursively) or several dropped files, and a folder chosen through
+   * "Choose a folder", go to `onFiles` instead of `onFile`, each file with
+   * its path relative to the dropped or chosen folder and each refused
+   * file with its reason. The caller decides what to show for refusals.
+   */
+  folder?: boolean;
+  /** Folder mode's handler; see `folder`. */
+  onFiles?: (dropped: DroppedFolder) => void;
   /** Ref to the hidden file input; activation opens the picker through it. */
   fileInputRef?: RefObject<HTMLInputElement | null>;
   /**
@@ -46,6 +76,125 @@ export interface DropTargetProps {
   hint?: string;
   /** The upload control this wraps (the picker's button or area). */
   children: ReactNode;
+}
+
+/** Paths handed to folder-mode callers: forward slashes, never a leading slash. */
+function normalizeDroppedPath(path: string): string {
+  return path
+    .replace(/\\/g, "/")
+    .replace(/^\/+/, "")
+    .replace(/^\.\//, "");
+}
+
+/**
+ * The path of a file from the folder picker: its `webkitRelativePath` is
+ * "<chosen folder>/sub/file", and the caller wants it relative to that
+ * folder, like a dropped folder gives. Without one, the file's own name.
+ */
+function pathFromPickedFile(file: File): string {
+  const relativePath =
+    (file as File & { webkitRelativePath?: string }).webkitRelativePath ?? "";
+  const normalized = normalizeDroppedPath(relativePath);
+  const slash = normalized.indexOf("/");
+  if (slash >= 0) {
+    return normalized.slice(slash + 1) || file.name;
+  }
+  return normalized || file.name;
+}
+
+function entryFile(entry: FileSystemFileEntry): Promise<File> {
+  return new Promise<File>((resolve, reject) => {
+    entry.file(resolve, reject);
+  });
+}
+
+function readEntryBatch(
+  reader: FileSystemDirectoryReader
+): Promise<FileSystemEntry[]> {
+  return new Promise<FileSystemEntry[]>((resolve, reject) => {
+    reader.readEntries(resolve, reject);
+  });
+}
+
+/** Every entry inside a dropped directory, batch by batch until it is drained. */
+async function readAllEntries(
+  directory: FileSystemDirectoryEntry
+): Promise<FileSystemEntry[]> {
+  const reader = directory.createReader();
+  const entries: FileSystemEntry[] = [];
+  let batch = await readEntryBatch(reader);
+  while (batch.length > 0) {
+    entries.push(...batch);
+    batch = await readEntryBatch(reader);
+  }
+  return entries;
+}
+
+/**
+ * Every file inside one dropped entry, recursively, with paths relative to
+ * the entry itself when it is a folder (a top-level file keeps its name).
+ * An entry that cannot be read contributes nothing.
+ */
+async function collectEntryFiles(
+  entry: FileSystemEntry
+): Promise<DroppedFolderFile[]> {
+  if (entry.isFile) {
+    try {
+      const file = await entryFile(entry as FileSystemFileEntry);
+      return [{ file, path: normalizeDroppedPath(entry.name) }];
+    } catch {
+      return [];
+    }
+  }
+  if (entry.isDirectory) {
+    const collected: DroppedFolderFile[] = [];
+    try {
+      const children = await readAllEntries(
+        entry as FileSystemDirectoryEntry
+      );
+      for (const child of children) {
+        if (child.isFile) {
+          collected.push(...(await collectEntryFiles(child)));
+        } else if (child.isDirectory) {
+          const nested = await collectEntryFiles(child);
+          for (const item of nested) {
+            collected.push({
+              file: item.file,
+              path: normalizeDroppedPath(`${child.name}/${item.path}`),
+            });
+          }
+        }
+      }
+    } catch {
+      return collected;
+    }
+    return collected;
+  }
+  return [];
+}
+
+/**
+ * Every file in a drop, walked through the browser's drag-and-drop entries
+ * when it offers them; otherwise the dropped files themselves, each with
+ * its own name (or its picker's relative path) as its path.
+ */
+async function collectDroppedFiles(
+  dataTransfer: DataTransfer | null
+): Promise<DroppedFolderFile[]> {
+  const entries = Array.from(dataTransfer?.items ?? [])
+    .map((item) => item.webkitGetAsEntry())
+    .filter((entry): entry is FileSystemEntry => entry !== null);
+  if (entries.length > 0) {
+    const collected: DroppedFolderFile[] = [];
+    for (const entry of entries) {
+      collected.push(...(await collectEntryFiles(entry)));
+    }
+    return collected;
+  }
+  return Array.from(dataTransfer?.files ?? []).map((file) => ({
+    file,
+    path: pathFromPickedFile(file),
+  }));
 }
 
 /**
@@ -67,6 +216,8 @@ export function DropTarget(props: DropTargetProps) {
     acceptDescription,
     subjectNoun = "file",
     onFile,
+    folder,
+    onFiles,
     fileInputRef,
     onActivate,
     label,
@@ -77,6 +228,39 @@ export function DropTarget(props: DropTargetProps) {
   const theme = useTheme();
   const [isDragOver, setIsDragOver] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const internalFolderInputRef = useRef<HTMLInputElement | null>(null);
+
+  /** The plain refusal reason for one file, or null when it passes both checks. */
+  const refusalFor = useCallback(
+    (file: File): string | null => {
+      if (!fileMatchesAccept(file, accept)) {
+        return `That file is a ${fileTypeDisplayName(file)}; pick ${acceptDescription}`;
+      }
+      if (file.size > maxSizeBytes) {
+        return `That ${subjectNoun} is ${fileSizeMB(file.size)} MB; the limit is ${maxSizeLabel}`;
+      }
+      return null;
+    },
+    [accept, acceptDescription, maxSizeBytes, maxSizeLabel, subjectNoun]
+  );
+
+  /** Splits folder-mode candidates into accepted files and refused ones, by path. */
+  const partitionFiles = useCallback(
+    (candidates: DroppedFolderFile[]): DroppedFolder => {
+      const files: DroppedFolderFile[] = [];
+      const refused: RefusedDroppedFile[] = [];
+      for (const candidate of candidates) {
+        const reason = refusalFor(candidate.file);
+        if (reason) {
+          refused.push({ path: candidate.path, reason });
+        } else {
+          files.push(candidate);
+        }
+      }
+      return { files, refused };
+    },
+    [refusalFor]
+  );
 
   const activate = useCallback(() => {
     if (onActivate) {
@@ -118,28 +302,45 @@ export function DropTarget(props: DropTargetProps) {
   }, []);
 
   const handleDrop = useCallback(
-    (event: DragEvent<HTMLDivElement>) => {
+    async (event: DragEvent<HTMLDivElement>) => {
       event.preventDefault();
       setIsDragOver(false);
-      const file = event.dataTransfer?.files?.[0];
-      if (!file) return;
-      if (!fileMatchesAccept(file, accept)) {
-        setRefusal(
-          `That file is a ${fileTypeDisplayName(file)}; pick ${acceptDescription}`
-        );
+      if (folder && onFiles) {
+        setRefusal(null);
+        const candidates = await collectDroppedFiles(event.dataTransfer);
+        onFiles(partitionFiles(candidates));
         return;
       }
-      if (file.size > maxSizeBytes) {
-        setRefusal(
-          `That ${subjectNoun} is ${fileSizeMB(file.size)} MB; the limit is ${maxSizeLabel}`
-        );
+      const file = event.dataTransfer?.files?.[0];
+      if (!file) return;
+      const reason = refusalFor(file);
+      if (reason) {
+        setRefusal(reason);
         return;
       }
       setRefusal(null);
       onFile(file);
     },
-    [accept, maxSizeBytes, maxSizeLabel, acceptDescription, subjectNoun, onFile]
+    [folder, onFiles, partitionFiles, refusalFor, onFile]
   );
+
+  const handleFolderChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const candidates = Array.from(event.target.files ?? []).map((file) => ({
+        file,
+        path: pathFromPickedFile(file),
+      }));
+      setRefusal(null);
+      onFiles?.(partitionFiles(candidates));
+      // Clearing the value lets the same folder be chosen again.
+      event.target.value = "";
+    },
+    [onFiles, partitionFiles]
+  );
+
+  const openFolderPicker = useCallback(() => {
+    internalFolderInputRef.current?.click();
+  }, []);
 
   return (
     <Box role="group" aria-label={label} display={"inline-block"}>
@@ -164,6 +365,32 @@ export function DropTarget(props: DropTargetProps) {
       >
         {children}
       </Box>
+      {folder && onFiles && (
+        <Box sx={{ mt: 1 }}>
+          <input
+            data-testid={"drop-target-folder-input"}
+            type={"file"}
+            accept={accept}
+            multiple
+            hidden
+            onChange={handleFolderChange}
+            ref={(element) => {
+              internalFolderInputRef.current = element;
+              // React's types have no `webkitdirectory`; it is what makes
+              // the browser offer its own folder picker.
+              if (element) element.setAttribute("webkitdirectory", "");
+            }}
+          />
+          <Button
+            type={"button"}
+            variant={"outlined"}
+            data-testid={"drop-target-folder-button"}
+            onClick={openFolderPicker}
+          >
+            Choose a folder
+          </Button>
+        </Box>
+      )}
       {hint && (
         <Typography variant={"caption"} display={"block"} sx={{ mt: 0.5 }}>
           {hint}

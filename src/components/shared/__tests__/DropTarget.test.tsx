@@ -379,4 +379,186 @@ describe("DropTarget", () => {
     const button = getZone().querySelector("button");
     expect(button?.textContent).toBe("Upload Image");
   });
+
+  function fakeFileEntry(file: File) {
+    return {
+      isFile: true,
+      isDirectory: false,
+      name: file.name,
+      fullPath: `/${file.name}`,
+      file: (success: (file: File) => void) => success(file),
+    };
+  }
+
+  function fakeDirEntry(name: string, children: unknown[]) {
+    let read = false;
+    return {
+      isFile: false,
+      isDirectory: true,
+      name,
+      fullPath: `/${name}`,
+      createReader: () => ({
+        readEntries: (success: (entries: unknown[]) => void) => {
+          if (read) {
+            success([]);
+          } else {
+            read = true;
+            success(children);
+          }
+        },
+      }),
+    };
+  }
+
+  function folderDropEvent(entries: unknown[]): Event {
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+      value: {
+        files: [],
+        items: entries.map((entry) => ({
+          webkitGetAsEntry: () => entry,
+        })),
+      },
+    });
+    return event;
+  }
+
+  it("folder mode: dropping a folder gives every accepted file with its relative path and the refused one with its reason", async () => {
+    const onFiles = vi.fn();
+    const { props } = makeProps({ folder: true, onFiles });
+    renderTarget(props);
+    const aPng = makeFile("a.png", "image/png");
+    const subJpg = makeFile("b.jpg", "image/jpeg");
+    const notes = makeFile("notes.txt", "text/plain");
+    const folder = fakeDirEntry("dropped", [
+      fakeFileEntry(aPng),
+      fakeDirEntry("sub", [fakeFileEntry(subJpg)]),
+      fakeFileEntry(notes),
+    ]);
+
+    await act(async () => {
+      getZone().dispatchEvent(folderDropEvent([folder]));
+    });
+
+    expect(onFiles).toHaveBeenCalledTimes(1);
+    const result = onFiles.mock.calls[0]?.[0];
+    expect(result.files).toEqual([
+      { file: aPng, path: "a.png" },
+      { file: subJpg, path: "sub/b.jpg" },
+    ]);
+    expect(result.refused).toEqual([
+      {
+        path: "notes.txt",
+        reason: "That file is a text file; pick a PNG, JPEG or WebP picture",
+      },
+    ]);
+    expect(props.onFile).not.toHaveBeenCalled();
+  });
+
+  it("folder mode: dropping several files gives each with its own name as its path", async () => {
+    const onFiles = vi.fn();
+    const { props } = makeProps({ folder: true, onFiles });
+    renderTarget(props);
+    const xPng = makeFile("x.png", "image/png");
+    const yJpg = makeFile("y.jpg", "image/jpeg");
+
+    await act(async () => {
+      getZone().dispatchEvent(dragEvent("drop", { files: [xPng, yJpg] }));
+    });
+
+    expect(onFiles).toHaveBeenCalledTimes(1);
+    expect(onFiles.mock.calls[0]?.[0]).toEqual({
+      files: [
+        { file: xPng, path: "x.png" },
+        { file: yJpg, path: "y.jpg" },
+      ],
+      refused: [],
+    });
+  });
+
+  it("folder mode: an oversize file in a drop is refused by path with its reason and the rest still go through", async () => {
+    const onFiles = vi.fn();
+    const { props } = makeProps({
+      folder: true,
+      onFiles,
+      maxSizeBytes: 1024,
+      maxSizeLabel: "1 KB",
+    });
+    renderTarget(props);
+    const bigPng = makeFile("big.png", "image/png", 2 * 1024 * 1024);
+    const okPng = makeFile("ok.png", "image/png");
+
+    await act(async () => {
+      getZone().dispatchEvent(
+        dragEvent("drop", { files: [bigPng, okPng] })
+      );
+    });
+
+    expect(onFiles).toHaveBeenCalledTimes(1);
+    expect(onFiles.mock.calls[0]?.[0]).toEqual({
+      files: [{ file: okPng, path: "ok.png" }],
+      refused: [
+        {
+          path: "big.png",
+          reason: "That picture is 2 MB; the limit is 1 KB",
+        },
+      ],
+    });
+  });
+
+  it("folder mode: choosing a folder through the folder input gives the same list", async () => {
+    const onFiles = vi.fn();
+    const { props } = makeProps({ folder: true, onFiles });
+    renderTarget(props);
+    const input = container?.querySelector(
+      '[data-testid="drop-target-folder-input"]'
+    ) as HTMLInputElement | null;
+    if (!input) throw new Error("folder input not found");
+    expect(input.hasAttribute("webkitdirectory")).toBe(true);
+
+    const button = Array.from(container?.querySelectorAll("button") ?? []).find(
+      (candidate) => candidate.textContent === "Choose a folder"
+    );
+    if (!button) throw new Error("choose a folder button not found");
+    const clickSpy = vi.spyOn(input, "click").mockImplementation(() => {});
+    act(() => {
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(clickSpy).toHaveBeenCalled();
+
+    const aPng = makeFile("a.png", "image/png");
+    Object.defineProperty(aPng, "webkitRelativePath", {
+      value: "picked/a.png",
+    });
+    const subJpg = makeFile("b.jpg", "image/jpeg");
+    Object.defineProperty(subJpg, "webkitRelativePath", {
+      value: "picked/sub/b.jpg",
+    });
+    const notes = makeFile("notes.txt", "text/plain");
+    Object.defineProperty(notes, "webkitRelativePath", {
+      value: "picked/notes.txt",
+    });
+    Object.defineProperty(input, "files", {
+      value: [aPng, subJpg, notes],
+      configurable: true,
+    });
+
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(onFiles).toHaveBeenCalledTimes(1);
+    expect(onFiles.mock.calls[0]?.[0]).toEqual({
+      files: [
+        { file: aPng, path: "a.png" },
+        { file: subJpg, path: "sub/b.jpg" },
+      ],
+      refused: [
+        {
+          path: "notes.txt",
+          reason: "That file is a text file; pick a PNG, JPEG or WebP picture",
+        },
+      ],
+    });
+  });
 });
