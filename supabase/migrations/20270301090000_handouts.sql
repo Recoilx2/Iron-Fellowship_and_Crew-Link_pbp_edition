@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS public.playset_handouts (
   sort_order integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT playset_handouts_has_content CHECK (text <> '' OR picture_id IS NOT NULL)
+  CONSTRAINT playset_handouts_has_content CHECK (char_length(trim(text)) > 0 OR picture_id IS NOT NULL)
 );
 
 CREATE INDEX IF NOT EXISTS playset_handouts_by_playset
@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS public.world_handouts (
   sort_order integer NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT world_handouts_has_content CHECK (text <> '' OR picture_id IS NOT NULL)
+  CONSTRAINT world_handouts_has_content CHECK (char_length(trim(text)) > 0 OR picture_id IS NOT NULL)
 );
 
 CREATE INDEX IF NOT EXISTS world_handouts_by_world
@@ -242,7 +242,7 @@ BEGIN
     FROM public.playset_handouts src
    WHERE src.playset_id = pid
      AND (
-       src.text <> ''
+       char_length(trim(src.text)) > 0
        OR EXISTS (
          SELECT 1 FROM public.playset_pictures named
           WHERE named.id = src.picture_id

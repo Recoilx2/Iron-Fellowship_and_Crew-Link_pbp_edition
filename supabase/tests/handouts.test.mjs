@@ -151,7 +151,7 @@ describe("handouts migration (#816)", () => {
       assert.match(
         section,
         new RegExp(
-          `CONSTRAINT ${table}_has_content CHECK\\s*\\(\\s*text\\s*<>\\s*''\\s+OR\\s+picture_id\\s+IS NOT NULL\\s*\\)`,
+          `CONSTRAINT ${table}_has_content CHECK\\s*\\(\\s*char_length\\(trim\\(text\\)\\)\\s*>\\s*0\\s+OR\\s+picture_id\\s+IS NOT NULL\\s*\\)`,
           "i"
         ),
         `${table} does not refuse a row with neither text nor a picture`

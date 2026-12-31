@@ -308,6 +308,14 @@ describe.skipIf(!config)("handouts end to end", () => {
     expect(neither.error).not.toBeNull();
     expect(neither.error?.code).toBe("23514");
     expect(neither.data ?? []).toEqual([]);
+    // Whitespace-only text renders as nothing, so it is neither too.
+    const blank = await creator.client
+      .from("playset_handouts")
+      .insert({ playset_id: playsetId, title: "Blank", text: "   " })
+      .select("id");
+    expect(blank.error).not.toBeNull();
+    expect(blank.error?.code).toBe("23514");
+    expect(blank.data ?? []).toEqual([]);
 
     // A stranger reads nothing and writes nothing: the insert is
     // refused by the creator-only rule, and update/delete match no
@@ -347,6 +355,22 @@ describe.skipIf(!config)("handouts end to end", () => {
       .select("id")
       .eq("id", textOnly);
     expect(stillThere.data ?? []).toHaveLength(1);
+
+    // The picture the picture-only handout points at cannot be
+    // deleted from under it: nulling its reference would leave that
+    // handout with neither text nor a picture, so the delete is
+    // refused and the picture record stays.
+    const deletePicture = await creator.client
+      .from("playset_pictures")
+      .delete()
+      .eq("id", pictureId)
+      .select("id");
+    expect(deletePicture.error).not.toBeNull();
+    const pictureStillThere = await creator.client
+      .from("playset_pictures")
+      .select("id")
+      .eq("id", pictureId);
+    expect(pictureStillThere.data ?? []).toHaveLength(1);
   });
 
   it("copies handouts at start with deterministic ids and remapped pictures, drops a foreign picture, and lets world GMs write every row while players read only revealed ones", { timeout: 120000 }, async () => {
@@ -399,6 +423,13 @@ describe.skipIf(!config)("handouts end to end", () => {
       picture_id: foreignPictureId,
       sort_order: 40,
     });
+    const pictureOnly = await insertHandoutAs(creator, {
+      playset_id: playsetId,
+      title: "The abbot's letter",
+      text: "",
+      picture_id: pictureId,
+      sort_order: 50,
+    });
 
     await signSingletonInAs(gm);
     const started = await startFromPlayset({
@@ -420,6 +451,11 @@ describe.skipIf(!config)("handouts end to end", () => {
       started.worldId,
       "handout",
       foreignOnly
+    );
+    const pictureOnlyCopyId = sha256CopyId(
+      started.worldId,
+      "handout",
+      pictureOnly
     );
     const pictureCopyId = sha256CopyId(started.worldId, "picture", pictureId);
     const copies = await readAsAdmin(
@@ -452,7 +488,16 @@ describe.skipIf(!config)("handouts end to end", () => {
     // A picture-only handout whose only picture is from elsewhere has
     // nothing left to copy, so it does not start a broken row.
     expect(byId.has(foreignOnlyCopyId)).toBe(false);
-    expect(copies).toHaveLength(3);
+    // A picture-only handout with this adventure's own picture copies
+    // with the picture remapped, text empty as written.
+    expect(byId.get(pictureOnlyCopyId)).toMatchObject({
+      title: "The abbot's letter",
+      text: "",
+      picture_id: pictureCopyId,
+      shared_with_players: false,
+      sort_order: 50,
+    });
+    expect(copies).toHaveLength(4);
 
     // The GM reads and writes every row: update, insert and delete
     // all land directly.
@@ -475,6 +520,19 @@ describe.skipIf(!config)("handouts end to end", () => {
       .single();
     expect(gmMade.error).toBeNull();
     expect(gmMade.data?.shared_with_players).toBe(false);
+    // Even a world GM cannot make a handout with neither text nor a
+    // picture: the same content check holds on the world side.
+    const gmEmpty = await gm.client
+      .from("world_handouts")
+      .insert({
+        world_id: started.worldId,
+        title: "Empty",
+        text: "   ",
+      })
+      .select("id");
+    expect(gmEmpty.error).not.toBeNull();
+    expect(gmEmpty.error?.code).toBe("23514");
+    expect(gmEmpty.data ?? []).toEqual([]);
     const gmDeleted = await gm.client
       .from("world_handouts")
       .delete()
