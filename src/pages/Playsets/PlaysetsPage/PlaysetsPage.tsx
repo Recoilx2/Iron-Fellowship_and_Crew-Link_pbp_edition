@@ -15,6 +15,7 @@ import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
 import { PageHeader } from "components/shared/Layout/PageHeader";
 import { PageLoadingBar } from "components/shared/PageLoadingBar";
+import { standaloneLinkSx } from "components/shared/Layout/standaloneLinkSx";
 import { DropTarget } from "components/shared/DropTarget";
 import { createPlayset } from "api-calls/playsets/createPlayset";
 import {
@@ -294,18 +295,7 @@ export function PlaysetsPage() {
                           component={RouterLink}
                           to={constructPlaysetPath(playset.id)}
                           color={"inherit"}
-                          sx={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            textDecoration: "none",
-                            "&:hover": { textDecoration: "underline" },
-                            // A standalone link is a touch target on a
-                            // phone, so the shared layout check measures
-                            // it: size it here, the way the theme sizes
-                            // the MUI controls (e2e/layoutCheck.ts).
-                            minHeight: { xs: 44, sm: "auto" },
-                            minWidth: { xs: 44, sm: "auto" },
-                          }}
+                          sx={standaloneLinkSx}
                         >
                           {playset.name}
                         </Link>
