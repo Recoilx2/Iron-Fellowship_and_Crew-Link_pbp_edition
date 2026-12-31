@@ -78,13 +78,14 @@ export interface PlaceDocumentItem {
   hidden: boolean;
   /**
    * App-only values (the place's location type, its icon, its custom
-   * fields and its character bonds — the last being app state no
-   * document field names).
+   * fields, its GM details' custom fields and its character bonds —
+   * the last being app state no document field names).
    */
   app?: {
     type?: string;
     icon?: Record<string, unknown>;
     fields?: Record<string, string>;
+    gmFields?: Record<string, string>;
     characterBonds?: Record<string, boolean>;
   };
 }
@@ -202,6 +203,7 @@ function placeRowToDocumentItem(
     ...(row.type !== null ? { type: row.type } : {}),
     ...(row.icon ? { icon: row.icon } : {}),
     ...(row.fields ? { fields: { ...row.fields } } : {}),
+    ...(gmDetails?.fields ? { gmFields: { ...gmDetails.fields } } : {}),
     ...(Object.keys(row.character_bonds).length > 0
       ? { characterBonds: { ...row.character_bonds } }
       : {}),
@@ -312,6 +314,7 @@ function placeGMDetailsDocumentItemToColumns(
   item: PlaceDocumentItem
 ): Record<string, unknown> {
   return {
+    fields: item.app?.gmFields ?? null,
     descriptor: item.descriptor ? item.descriptor : null,
     trouble: item.trouble ? item.trouble : null,
     location_features: item.features ? item.features : null,
@@ -326,7 +329,8 @@ export const placeKindDefinition: PlaceKindDefinition = {
   table: PLAYSET_LOCATIONS_TABLE,
   columns: PLAYSET_LOCATION_COLUMNS,
   worldTable: WORLD_LOCATIONS_TABLE,
-  worldColumns: PLAYSET_LOCATION_COLUMNS.replace("playset_id", "world_id"),
+  worldColumns:
+    "id,world_id,name,parent_location_id,image_filenames,icon,shared_with_players,character_bonds,type,fields,map,map_rows,map_cols,map_hex_size,map_background_image_filename,map_background_image_fit,map_stroke_color,show_map,created_at,updated_at",
   readRow: readPlaysetLocationRow,
   inputToColumns: playsetLocationInputToColumns,
   createFailure: "Failed to create playset location.",
@@ -337,6 +341,11 @@ export const placeKindDefinition: PlaceKindDefinition = {
     {
       documentField: "parent",
       rowField: "parent_location_id",
+      targetKind: "place",
+    },
+    {
+      documentField: "hexMap.cells[].places",
+      rowField: "map",
       targetKind: "place",
     },
   ],

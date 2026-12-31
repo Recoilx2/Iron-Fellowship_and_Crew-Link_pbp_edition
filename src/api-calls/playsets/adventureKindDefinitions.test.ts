@@ -68,7 +68,7 @@ const placeRow: PlaysetLocationTableRow = {
 
 const placeGMDetails: PlaysetLocationGMDetailsTableRow = {
   location_id: "place-1",
-  fields: null,
+  fields: { "bell-rope": "frayed" },
   descriptor: "Ruined and proud",
   trouble: "The tide no longer goes out.",
   location_features: "Old bell tower",
@@ -213,6 +213,7 @@ describe("adventure kind definitions", () => {
         type: "settlement",
         icon: { name: "abbey" },
         fields: { population: "40" },
+        gmFields: { "bell-rope": "frayed" },
         characterBonds: { "char-1": true },
       },
     });
@@ -254,6 +255,7 @@ describe("adventure kind definitions", () => {
     });
 
     expect(placeKindDefinition.gmDetailsFromDocumentItem(item)).toEqual({
+      fields: { "bell-rope": "frayed" },
       descriptor: "Ruined and proud",
       trouble: "The tide no longer goes out.",
       location_features: "Old bell tower",
