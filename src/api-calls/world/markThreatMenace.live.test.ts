@@ -87,7 +87,7 @@ describe.skipIf(!config)("marking menace end to end", () => {
   async function insertThreatAs(
     gm: LivePerson,
     worldId: string,
-    row: { name: string; rank: string; menace_ticks?: number }
+    row: { name: string; rank: string; menace_ticks?: number; status?: string }
   ): Promise<string> {
     const { data, error } = await gm.client
       .from("world_threats")
@@ -167,6 +167,22 @@ describe.skipIf(!config)("marking menace end to end", () => {
       menace_ticks: 40,
       status: "goal_achieved",
     });
+
+    // Filling a defeated threat's track caps its ticks but never
+    // overwrites the defeat with the goal achieved.
+    const defeatedId = await insertThreatAs(gm, worldId, {
+      name: "The Ember Court, already beaten",
+      rank: "formidable",
+      menace_ticks: 38,
+      status: "defeated",
+    });
+    const defeatedMarked = await gm.client.rpc("mark_threat_menace", {
+      p_threat_id: defeatedId,
+    });
+    expect(defeatedMarked.error).toBeNull();
+    expect(defeatedMarked.data).toEqual([
+      { menace_ticks: 40, status: "defeated" },
+    ]);
 
     // A player in the campaign and a stranger are both refused, and
     // the threat is unchanged by either attempt.

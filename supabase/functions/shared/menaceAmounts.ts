@@ -21,25 +21,25 @@ export const MENACE_TRACK_TICKS = 40;
 /** Ticks in one filled box of the track. */
 const MENACE_TICKS_PER_BOX = 4;
 
-/** How many ticks one mark adds, per rank. */
-const MENACE_TICKS_BY_RANK: Record<ThreatRank, number> = {
-  troublesome: 12,
-  dangerous: 8,
-  formidable: 4,
-  extreme: 2,
-  epic: 1,
-};
-
 /**
  * The ticks one mark adds for a threat of the given rank. A rank nobody
  * knows has no amount and is refused rather than guessed at.
  */
 export function menaceTicksForRank(rank: ThreatRank): number {
-  const ticks = MENACE_TICKS_BY_RANK[rank];
-  if (ticks === undefined) {
-    throw new Error(`unknown threat rank: ${String(rank)}`);
+  switch (rank) {
+    case "troublesome":
+      return 12;
+    case "dangerous":
+      return 8;
+    case "formidable":
+      return 4;
+    case "extreme":
+      return 2;
+    case "epic":
+      return 1;
+    default:
+      throw new Error(`unknown threat rank: ${String(rank)}`);
   }
-  return ticks;
 }
 
 /**
@@ -47,6 +47,7 @@ export function menaceTicksForRank(rank: ThreatRank): number {
  * box per four ticks, never fewer than none or more than all ten.
  */
 export function filledBoxes(ticks: number): number {
+  if (Number.isNaN(ticks)) return 0;
   const boxes = Math.floor(ticks / MENACE_TICKS_PER_BOX);
   if (boxes < 0) return 0;
   if (boxes > MENACE_TRACK_TICKS / MENACE_TICKS_PER_BOX) {

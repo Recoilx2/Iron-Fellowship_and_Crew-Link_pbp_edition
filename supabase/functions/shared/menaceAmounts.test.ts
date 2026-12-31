@@ -29,6 +29,9 @@ describe("menaceTicksForRank", () => {
     expect(() =>
       menaceTicksForRank("cosmic" as never)
     ).toThrow(/rank/i);
+    expect(() =>
+      menaceTicksForRank("toString" as never)
+    ).toThrow(/rank/i);
   });
 });
 
@@ -47,5 +50,7 @@ describe("the menace track", () => {
   it("never reports fewer than none or more than the ten boxes", () => {
     expect(filledBoxes(-3)).toBe(0);
     expect(filledBoxes(41)).toBe(10);
+    expect(filledBoxes(Number.NaN)).toBe(0);
+    expect(filledBoxes(Number.POSITIVE_INFINITY)).toBe(10);
   });
 });

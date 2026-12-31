@@ -90,21 +90,22 @@ BEGIN
     RAISE EXCEPTION 'only a world GM marks menace on a threat' USING ERRCODE = '42501';
   END IF;
 
-  v_add := COALESCE(p_ticks, private.menace_ticks_for_rank(v_rank));
-  IF v_add IS NULL THEN
-    RAISE EXCEPTION 'unknown threat rank %', v_rank USING ERRCODE = '23514';
-  END IF;
+  -- Capped here as well as on the stored total, so a very large
+  -- given tick count cannot overflow the addition on its way to
+  -- the cap. Only an active threat's status moves: filling the
+  -- track of a defeated threat never overwrites its defeat.
+  v_add := LEAST(40, COALESCE(p_ticks, private.menace_ticks_for_rank(v_rank)));
 
   UPDATE public.world_threats AS t
      SET menace_ticks = LEAST(40, t.menace_ticks + v_add),
          status = CASE
-           WHEN LEAST(40, t.menace_ticks + v_add) >= 40 THEN 'goal_achieved'
+           WHEN t.status = 'active' AND LEAST(40, t.menace_ticks + v_add) >= 40 THEN 'goal_achieved'
            ELSE t.status
          END
    WHERE t.id = p_threat_id
   RETURNING t.menace_ticks, t.status INTO menace_ticks, status;
 
-  RETURN;
+  RETURN NEXT;
 END;
 $$;
 

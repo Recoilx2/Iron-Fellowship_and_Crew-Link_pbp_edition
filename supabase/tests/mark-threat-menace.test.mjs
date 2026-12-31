@@ -139,6 +139,25 @@ describe("mark threat menace migration (#818)", () => {
     );
     assert.match(
       section,
+      /v_add := LEAST\(40, COALESCE\(p_ticks, private\.menace_ticks_for_rank\(/i,
+      "the added ticks are capped before the addition, so a huge given count cannot overflow int4"
+    );
+    assert.match(
+      section,
+      /WHEN t\.status = 'active' AND LEAST\(40, t\.menace_ticks \+ v_add\) >= 40 THEN 'goal_achieved'/i,
+      "only an active threat filling its track achieves the goal; a defeated threat stays defeated"
+    );
+    assert.match(
+      section,
+      /RETURN NEXT;/i,
+      "the function emits its (menace_ticks, status) row instead of ending bare"
+    );
+    assert.ok(
+      !/^\s*RETURN;\s*$/m.test(section),
+      "a bare RETURN in a RETURNS TABLE function would emit no row"
+    );
+    assert.match(
+      section,
       /p_ticks < 0[\s\S]*?ERRCODE = '23514'/i,
       "negative ticks are not refused with 23514 (undoing a mark is a later spec)"
     );
