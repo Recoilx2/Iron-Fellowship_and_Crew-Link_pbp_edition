@@ -1,25 +1,24 @@
 import { getSupabaseClient } from "config/supabase.config";
 import { createApiFunction } from "api-calls/createApiFunction";
 import { refuseBadRandomTableRanges } from "api-calls/randomTableShared";
-import {
-  PLAYSET_RANDOM_TABLE_COLUMNS,
-  PLAYSET_RANDOM_TABLES_TABLE,
-  playsetRandomTableInputToColumns,
-  readPlaysetRandomTableRow,
-  type PlaysetRandomTableInput,
-  type PlaysetRandomTableTableRow,
-} from "./_getRef";
+import { randomTableKindDefinition } from "./adventureKinds/randomTableKind";
+import type {
+  PlaysetRandomTableInput,
+  PlaysetRandomTableTableRow,
+} from "./adventureKinds/randomTableKind";
 
 export type {
   PlaysetRandomTableInput,
   PlaysetRandomTableTableRow,
-} from "./_getRef";
+} from "./adventureKinds/randomTableKind";
 
 /**
  * The playset random tables API (#366): lists, creates, updates and
  * deletes one playset's random tables. Unlike the other playset items
  * a random table has no notes, GM details or stored images, so this
- * module stands alone instead of sharing the item-kind body.
+ * module stands alone instead of sharing the item-kind body. The
+ * kind's table, columns, reader, input mapper and messages come
+ * from its definition (#798).
  *
  * Every insert and update runs the shared range check
  * (`supabase/functions/shared/randomTableRanges.ts`) before anything
@@ -28,6 +27,8 @@ export type {
  * creator-only, so only the playset's creator ever reads or writes
  * these rows.
  */
+
+const kind = randomTableKindDefinition;
 
 /**
  * Every random table of one playset (#366), oldest first -- everything
@@ -39,17 +40,15 @@ export async function listPlaysetRandomTables(params: {
   playsetId: string;
 }): Promise<PlaysetRandomTableTableRow[]> {
   const { data, error } = await getSupabaseClient()
-    .from(PLAYSET_RANDOM_TABLES_TABLE)
-    .select(PLAYSET_RANDOM_TABLE_COLUMNS)
+    .from(kind.table)
+    .select(kind.columns)
     .eq("playset_id", params.playsetId)
     .order("created_at", { ascending: true });
   if (error) {
-    throw new Error(
-      `${PLAYSET_RANDOM_TABLES_TABLE} request failed: ${error.message}`
-    );
+    throw new Error(`${kind.table} request failed: ${error.message}`);
   }
   return (data ?? [])
-    .map(readPlaysetRandomTableRow)
+    .map(kind.readRow)
     .filter((row): row is PlaysetRandomTableTableRow => row !== undefined);
 }
 
@@ -67,24 +66,24 @@ export const createPlaysetRandomTable = createApiFunction<
   const { playsetId, ...input } = params;
   const name = input.name?.trim() ?? "";
   if (!name) {
-    throw new Error("A playset random table needs a name.");
+    throw new Error(`A ${kind.label} needs a name.`);
   }
   refuseBadRandomTableRanges(input);
-  const columns = playsetRandomTableInputToColumns({ ...input, name });
+  const columns = kind.inputToColumns({ ...input, name });
   const { data, error } = await getSupabaseClient()
-    .from(PLAYSET_RANDOM_TABLES_TABLE)
+    .from(kind.table)
     .insert({ playset_id: playsetId, ...columns })
-    .select(PLAYSET_RANDOM_TABLE_COLUMNS)
+    .select(kind.columns)
     .single();
   if (error) {
     throw error;
   }
-  const row = readPlaysetRandomTableRow(data);
+  const row = kind.readRow(data);
   if (!row) {
-    throw new Error("Failed to create playset random table.");
+    throw new Error(kind.createFailure);
   }
   return row;
-}, "Failed to create playset random table.");
+}, kind.createFailure);
 
 /**
  * Updates one random table (#366) and returns the row as it now
@@ -103,7 +102,7 @@ export const updatePlaysetRandomTable = createApiFunction<
   if (input.name !== undefined) {
     const name = input.name.trim();
     if (!name) {
-      throw new Error("A playset random table needs a name.");
+      throw new Error(`A ${kind.label} needs a name.`);
     }
     input.name = name;
   }
@@ -112,16 +111,16 @@ export const updatePlaysetRandomTable = createApiFunction<
     let rows = input.rows;
     if (rows === undefined || dieSize === undefined) {
       const { data, error } = await getSupabaseClient()
-        .from(PLAYSET_RANDOM_TABLES_TABLE)
-        .select(PLAYSET_RANDOM_TABLE_COLUMNS)
+        .from(kind.table)
+        .select(kind.columns)
         .eq("id", randomTableId)
         .maybeSingle();
       if (error) {
         throw error;
       }
-      const current = readPlaysetRandomTableRow(data);
+      const current = kind.readRow(data);
       if (!current) {
-        throw new Error("Playset random table not found");
+        throw new Error(kind.notFoundMessage);
       }
       // Only an undefined half comes from the stored row: an explicit
       // null die size means the default d100 and must be checked as such.
@@ -134,25 +133,25 @@ export const updatePlaysetRandomTable = createApiFunction<
     }
     refuseBadRandomTableRanges({ dieSize, rows });
   }
-  const columns = playsetRandomTableInputToColumns(input);
+  const columns = kind.inputToColumns(input);
   if (Object.keys(columns).length === 0) {
-    throw new Error("Nothing to update on the playset random table.");
+    throw new Error(`Nothing to update on the ${kind.label}.`);
   }
   const { data, error } = await getSupabaseClient()
-    .from(PLAYSET_RANDOM_TABLES_TABLE)
+    .from(kind.table)
     .update(columns)
     .eq("id", randomTableId)
-    .select(PLAYSET_RANDOM_TABLE_COLUMNS)
+    .select(kind.columns)
     .single();
   if (error) {
     throw error;
   }
-  const row = readPlaysetRandomTableRow(data);
+  const row = kind.readRow(data);
   if (!row) {
-    throw new Error("Failed to update playset random table.");
+    throw new Error(kind.updateFailure);
   }
   return row;
-}, "Failed to update playset random table.");
+}, kind.updateFailure);
 
 /**
  * Deletes one random table (#366) the caller created. A random table
@@ -165,7 +164,7 @@ export const deletePlaysetRandomTable = createApiFunction<
   void
 >(async (params) => {
   const { data, error } = await getSupabaseClient()
-    .from(PLAYSET_RANDOM_TABLES_TABLE)
+    .from(kind.table)
     .delete()
     .eq("id", params.randomTableId)
     .select("id");
@@ -173,6 +172,6 @@ export const deletePlaysetRandomTable = createApiFunction<
     throw error;
   }
   if (!data || data.length === 0) {
-    throw new Error("Playset random table not found");
+    throw new Error(kind.notFoundMessage);
   }
-}, "Failed to delete playset random table.");
+}, kind.deleteFailure);
