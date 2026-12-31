@@ -44,6 +44,14 @@ describe("adventure package schema", () => {
 
     expect(validate({ ...base, stake: 1 })).toBe(false);
     expect(validate({ ...base, "x-note": 1 })).toBe(true);
+
+    const nested = { ...base, adventure: { name: "X" } };
+    expect(validate({ ...nested, adventure: { name: "X", stake: 1 } })).toBe(
+      false,
+    );
+    expect(
+      validate({ ...nested, adventure: { name: "X", "x-note": 1 } }),
+    ).toBe(true);
   });
 
   it("refuses formatVersion 2", () => {
