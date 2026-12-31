@@ -193,7 +193,7 @@ BEGIN
     END IF;
     SELECT array_agg(elem.value ORDER BY elem.ordinality)
       INTO v_tags
-      FROM jsonb_array_elements(p_picture -> 'tags')
+      FROM jsonb_array_elements_text(p_picture -> 'tags')
            WITH ORDINALITY AS elem(value, ordinality);
     v_tags := coalesce(v_tags, '{}'::text[]);
   END IF;

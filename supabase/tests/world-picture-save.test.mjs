@@ -136,6 +136,11 @@ describe("world picture save migration (#814)", () => {
     assert.match(section, /belongs to another world/i);
     assert.match(section, /UPDATE public\.world_pictures/i);
     assert.match(section, /INSERT INTO public\.world_pictures/i);
+    assert.match(
+      section,
+      /jsonb_array_elements_text\(p_picture -> 'tags'\)/i,
+      "tags are not read as plain text (jsonb elements would store quoted words)"
+    );
   });
 
   it("is additive: no row-rule, table or column changes", () => {
