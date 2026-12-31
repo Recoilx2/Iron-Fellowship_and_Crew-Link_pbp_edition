@@ -10,8 +10,9 @@
  * in, `x-` fields dropped, the exact messages for a bad rank, an
  * unknown field, a missing required name and invalid JSON, the
  * "and N more" cut at 50, and the formatVersion 2 refusal. What it
- * misses: package checks beyond the schema, file checking and the old
- * playset upgrade (later tickets).
+ * misses: package checks beyond the schema and file checking (later
+ * tickets); the old playset upgrade's full behaviour is pinned in
+ * playsetUpgrade.test.ts.
  */
 import { readFileSync } from "node:fs";
 
@@ -331,15 +332,63 @@ describe("readPackageManifest", () => {
     });
   });
 
-  it("leaves an old playset.json for the upgrade ticket", () => {
+  it("upgrades an old playset.json instead of reading it as a manifest", () => {
     const result = readPackageManifest({
       manifestPath: "playset.json",
-      manifestText: fixtureText(),
-      filePaths: FILE_PATHS,
+      manifestText: JSON.stringify({
+        schemaVersion: 1,
+        playset: {
+          id: "playset-1",
+          name: "The Drowned Bell",
+          description: "",
+          introduction: "",
+          content_filter: {},
+        },
+        locations: [],
+        npcs: [],
+        lore: [],
+        randomTables: [],
+        plotSteps: [
+          {
+            id: "step-1",
+            playset_id: "playset-1",
+            title: "Arrival at Saltmere",
+            summary: "The party meets Brother Anselm.",
+            details: "Anselm knows more than he says.",
+            sort_order: 0,
+            done: true,
+            created_at: "2027-01-03T00:00:00.000Z",
+            updated_at: "2027-01-03T00:00:00.000Z",
+          },
+        ],
+      }),
+      filePaths: ["playset.json"],
     });
 
-    expect(result).toEqual({
-      problems: ["playset.json: old playset packages are not supported yet."],
-    });
+    expect(result).not.toHaveProperty("problems");
+    if (!("document" in result)) throw new Error("expected a document");
+    expect(result.document.adventure.name).toBe("The Drowned Bell");
+    expect(result.document.chapters).toEqual([
+      {
+        key: "story",
+        title: "Story",
+        summary: "",
+        scenes: [
+          {
+            key: "arrival-at-saltmere",
+            title: "Arrival at Saltmere",
+            opening: "",
+            stakes: "",
+            intent: "The party meets Brother Anselm.",
+            npcs: [],
+            places: [],
+            handouts: [],
+            threats: [],
+            pictures: [],
+            notes: "Anselm knows more than he says.",
+          },
+        ],
+      },
+    ]);
   });
 });
