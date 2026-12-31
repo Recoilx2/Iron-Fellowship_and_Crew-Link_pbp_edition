@@ -31,15 +31,17 @@ const copyFile = () => {
 
 const text = () => readFileSync(join(dir, copyFile()), "utf8");
 
-// The latest start definition (#799): the filter carry stays in the
-// start function of the newest migration defining it.
+// The latest start definition (#799, replaced in place since):
+// the filter carry stays in the start function of the newest
+// migration defining it, CREATE OR REPLACE spellings included
+// (#811, #812).
 const latestStartText = () => {
   const files = readdirSync(dir)
     .filter((f) => f.endsWith(".sql"))
     .sort()
     .filter((f) =>
-      readFileSync(join(dir, f), "utf8").includes(
-        "CREATE FUNCTION public.start_campaign_from_playset"
+      /CREATE (?:OR REPLACE )?FUNCTION public\.start_campaign_from_playset/.test(
+        readFileSync(join(dir, f), "utf8")
       )
     );
   assert.ok(files.length > 0, "no migration defines start_campaign_from_playset");
@@ -111,11 +113,11 @@ describe("playset start copies content filter migration (#488)", () => {
     );
   });
 
-  it("still reads and writes the filter in the latest dispatching start function (#799)", () => {
+  it("still reads and writes the filter in the latest dispatching start function (#799, #812)", () => {
     const sql = latestStartText();
     assert.match(
       sql,
-      /SELECT p\.name, p\.introduction, p\.content_filter\s+INTO playset_name, playset_introduction, playset_content_filter\s+FROM public\.playsets p\s+WHERE p\.id = pid/i,
+      /SELECT p\.introduction, p\.content_filter, p\.use_setting_truths\s+INTO playset_introduction, playset_content_filter, playset_use_setting_truths\s+FROM public\.playsets p\s+WHERE p\.id = pid/i,
       "the latest start does not read the playset's content_filter"
     );
     assert.match(

@@ -31,7 +31,11 @@ const copyFile = () => {
 const text = () => readFileSync(join(dir, copyFile()), "utf8");
 
 // The latest start definition (#799): the tables and plot-steps
-// carries now live in their per-kind copy functions.
+// carries now live in their per-kind copy functions. The plain
+// CREATE FUNCTION spelling is deliberate: migrations after #799
+// replace the dispatching function in place (CREATE OR REPLACE,
+// #811, #812) and carry no per-kind bodies, so #799 stays the
+// latest definition of those functions (#812 review).
 const latestStartText = () => {
   const files = readdirSync(dir)
     .filter((f) => f.endsWith(".sql"))
