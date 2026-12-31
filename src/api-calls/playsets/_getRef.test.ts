@@ -84,6 +84,7 @@ function playsetRow(overrides: Record<string, unknown> = {}) {
     introduction: "Welcome aboard.",
     content_filter: {},
     suggested_ruleset_id: null,
+    use_setting_truths: false,
     created_at: T,
     updated_at: T,
     ...overrides,
@@ -111,6 +112,31 @@ describe("readPlaysetRow", () => {
     expect(readPlaysetRow(withoutColumn)).toMatchObject({
       suggested_ruleset_id: null,
     });
+  });
+
+  it("reads the uses-setting-truths switch, off unless the row says on (#812)", () => {
+    expect(
+      readPlaysetRow(playsetRow({ use_setting_truths: true }))
+    ).toMatchObject({ use_setting_truths: true });
+    expect(readPlaysetRow(playsetRow())).toMatchObject({
+      use_setting_truths: false,
+    });
+    // A read without the column (an older select) reads as off,
+    // like suggested_ruleset_id above.
+    const withoutColumn = playsetRow();
+    delete (withoutColumn as Record<string, unknown>).use_setting_truths;
+    expect(readPlaysetRow(withoutColumn)).toMatchObject({
+      use_setting_truths: false,
+    });
+  });
+
+  it("refuses a uses-setting-truths switch that is not true or false", () => {
+    expect(
+      readPlaysetRow(playsetRow({ use_setting_truths: "yes" }))
+    ).toBeUndefined();
+    expect(
+      readPlaysetRow(playsetRow({ use_setting_truths: 1 }))
+    ).toBeUndefined();
   });
 
   it("refuses a suggested ruleset that is not text or null", () => {

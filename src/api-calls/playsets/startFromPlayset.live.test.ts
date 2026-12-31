@@ -425,7 +425,11 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
 
     const worlds = await readAsAdmin(cfg, "worlds", "id", result.worldId);
     expect(worlds).toHaveLength(1);
-    expect(worlds[0].name).toBe("Harbour Playset");
+    // The world takes the campaign's name, not the playset's (#812).
+    expect(worlds[0].name).toBe("Harbour Campaign");
+    // The seeded playset never turned its truths switch on, so the
+    // started world shows no setting truths (#812).
+    expect(worlds[0].show_truths).toBe(false);
     // The playset description is plain text, but worlds.description
     // holds a base64 Yjs document, so the copy leaves it null like
     // any app-created world (review of PR #647).
@@ -811,7 +815,7 @@ describe.skipIf(!config)("starting a campaign from a playset", () => {
         .from("worlds")
         .select("id", { count: "exact", head: true })
         .contains("owner_ids", [gm.userId])
-        .eq("name", "Harbour Playset");
+        .in("name", doomedNames);
       if (worldError) throw worldError;
       return { campaigns: campaignCount, worlds: worldCount };
     };

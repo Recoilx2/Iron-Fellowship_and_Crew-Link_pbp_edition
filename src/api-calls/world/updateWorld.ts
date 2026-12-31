@@ -4,7 +4,8 @@ import { World } from "api-calls/world/_world.type";
 import { WORLDS_TABLE, worldUpdateToColumns } from "./_getRef";
 
 /**
- * Edits the world row: name, setting, introduction and truths. Only the world's
+ * Edits the world row: name, setting, introduction, truths and the
+ * shows-setting-truths switch (#812). Only the world's
  * GMs (owners and campaign GMs) may write; the database enforces it. The
  * description has its own function because it is a Yjs document on the
  * note server; ownership changes go through the owners-only
