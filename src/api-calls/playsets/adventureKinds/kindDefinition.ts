@@ -16,7 +16,7 @@
  */
 
 /** The id of an adventure content kind, as proposals name it. */
-export type AdventureKindId = "lore" | "random-table" | "place";
+export type AdventureKindId = "lore" | "random-table" | "place" | "npc";
 
 /** A field that references another kind: by id in rows, by key in the document item. */
 export interface KindFieldReference {
