@@ -3,6 +3,7 @@ import MoreVertIcon from "@mui/icons-material/MoreVert";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useIsMobile } from "hooks/useIsMobile";
+import { standaloneLinkSx } from "components/shared/Layout/standaloneLinkSx";
 
 /** One action on a panel row, rendered as a button or a menu item. */
 export interface PanelRowAction {
@@ -50,17 +51,7 @@ export function PanelRow(props: {
             component={Link}
             to={to}
             color={"inherit"}
-            sx={{
-              display: "inline-flex",
-              alignItems: "center",
-              textDecoration: "none",
-              "&:hover": { textDecoration: "underline" },
-              // A standalone link is a touch target on a phone, so the
-              // shared layout check measures it: size it here, the way
-              // the theme sizes the MUI controls (e2e/layoutCheck.ts).
-              minHeight: { xs: 44, sm: "auto" },
-              minWidth: { xs: 44, sm: "auto" },
-            }}
+            sx={standaloneLinkSx}
           >
             {name}
           </Typography>
