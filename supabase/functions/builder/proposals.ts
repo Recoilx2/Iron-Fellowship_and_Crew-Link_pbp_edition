@@ -288,12 +288,12 @@ for (const field of new Set([
 /**
  * The `propose_playset_item` tool offered to the model for a playset
  * target (#378, #393): one call proposes one NPC, location, lore
- * entry, random table, plot step or introduction, its arguments the
+ * entry, random table, scene or introduction, its arguments the
  * item itself. The description carries the shared shape's naming
  * (kind, name, voice, gmDetails, Markdown notes, a random table's
- * dieSize and rows, a plot step's title, summary and details, an
- * introduction's text) because the model sees nothing else of it;
- * the server re-checks every argument with the shared check
+ * dieSize and rows, a scene's title, opening, stakes, intent and
+ * notes, an introduction's text) because the model sees nothing else
+ * of it; the server re-checks every argument with the shared check
  * regardless. The GM details fields each kind carries are named
  * here because the model has no other sight of them.
  */
@@ -308,16 +308,16 @@ export const PROPOSE_PLAYSET_ITEM_TOOL: UpstreamToolDefinition = {
     properties: {
       kind: {
         type: "string",
-        enum: ["npc", "location", "lore", "random-table", "plot-step", "introduction"],
+        enum: ["npc", "location", "lore", "random-table", "scene", "introduction"],
         description:
           "What the item is: an npc, a location, a lore entry, a " +
-          "random table, a plot step or the introduction.",
+          "random table, a scene or the introduction.",
       },
       name: {
         type: "string",
         description:
           "The item's name. Every npc, location, lore entry and " +
-          "random table must have one; a plot step names itself by " +
+          "random table must have one; a scene names itself by " +
           "its title instead, and an introduction has no name.",
       },
       voice: {
@@ -335,17 +335,17 @@ export const PROPOSE_PLAYSET_ITEM_TOOL: UpstreamToolDefinition = {
           "A location's " +
           `${joinFieldNames(PLAYSET_LOCATION_GM_DETAILS_FIELDS)} ` +
           "(fields is a text-by-text object). A lore entry, a random " +
-          "table, a plot step and an introduction have no GM details.",
+          "table, a scene and an introduction have no GM details.",
         properties: GM_DETAILS_PROPERTIES,
         additionalProperties: false,
       },
       notes: {
-        type: "object",
         description:
           "The item's Markdown notes: public (everyone who can read " +
           "the item) and gmOnly (the GM only), each Markdown text. " +
-          "A random table, a plot step and an introduction have no " +
-          "notes.",
+          "A random table and an introduction have no notes. For a " +
+          "scene, notes is instead one Markdown text: the scene's " +
+          "GM-only notes.",
         properties: {
           public: { type: "string", description: "The public note, Markdown." },
           gmOnly: {
@@ -389,19 +389,25 @@ export const PROPOSE_PLAYSET_ITEM_TOOL: UpstreamToolDefinition = {
       title: {
         type: "string",
         description:
-          "Only for a plot step, and required there: the step's " +
+          "Only for a scene, and required there: the scene's " +
           "title.",
       },
-      summary: {
+      opening: {
         type: "string",
         description:
-          "Only for a plot step: a short summary of the step, " +
-          "readable by everyone who can read the step.",
+          "Only for a scene: how the scene opens, Markdown text.",
       },
-      details: {
+      stakes: {
         type: "string",
         description:
-          "Only for a plot step: the step's GM-only details.",
+          "Only for a scene: what is at stake in the scene, " +
+          "Markdown text.",
+      },
+      intent: {
+        type: "string",
+        description:
+          "Only for a scene: what is meant to happen in the " +
+          "scene, Markdown text.",
       },
       introduction: {
         type: "string",

@@ -740,19 +740,23 @@ describe("builder handler access", () => {
       "location",
       "lore",
       "random-table",
-      "plot-step",
+      "scene",
       "introduction",
     ]);
+    expect(proposalProperties?.kind?.enum).not.toContain("plot-step");
     expect(Object.keys(proposalProperties ?? {})).toEqual(
       expect.arrayContaining([
         "dieSize",
         "rows",
         "title",
-        "summary",
-        "details",
+        "opening",
+        "stakes",
+        "intent",
         "introduction",
       ]),
     );
+    expect(Object.keys(proposalProperties ?? {})).not.toContain("summary");
+    expect(Object.keys(proposalProperties ?? {})).not.toContain("details");
     expect(JSON.stringify(body.messages)).toContain("Sunken Vale");
     expect(JSON.stringify(body.messages)).not.toContain("Frontier Voyages");
     // The creator's message and the reply are both saved.
@@ -1824,11 +1828,13 @@ describe("builder chat playset proposals (#378)", () => {
     ],
   };
 
-  const plotStepProposal = {
-    kind: "plot-step",
+  const sceneProposal = {
+    kind: "scene",
     title: "Find the drowned bell",
-    summary: "The party follows the tolling under the lake.",
-    details: "The bell rings only at dusk.",
+    opening: "The tolling rolls up from under the lake.",
+    stakes: "The vale drowns again if the bell is not raised.",
+    intent: "The party follows the tolling under the lake.",
+    notes: "The bell rings only at dusk.",
   };
 
   const introductionProposal = {
@@ -2039,24 +2045,24 @@ describe("builder chat playset proposals (#378)", () => {
     });
   });
 
-  it("saves a scripted plot step proposal as pending", async () => {
+  it("saves a scripted scene proposal as pending", async () => {
     const { calls, events } = await runPlaysetChat({
-      chatChunks: ["Here is the first step."],
+      chatChunks: ["Here is the first scene."],
       chatToolCalls: [
         {
           name: "propose_playset_item",
-          arguments: JSON.stringify(plotStepProposal),
+          arguments: JSON.stringify(sceneProposal),
         },
       ],
     });
     expect(events[1]).toMatchObject({
       type: "proposal",
       messageId: "saved-message-2",
-      change: plotStepProposal,
+      change: sceneProposal,
     });
     expect(messageSaves(calls)[1].body).toMatchObject({
       proposal_state: "pending",
-      proposal: { change: plotStepProposal },
+      proposal: { change: sceneProposal },
     });
   });
 

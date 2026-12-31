@@ -8,6 +8,7 @@ import type {
   PlaysetNPCProposal,
   PlaysetPlotStepProposal,
   PlaysetRandomTableProposal,
+  PlaysetSceneProposal,
 } from "../../../supabase/functions/shared/playsetProposals";
 
 /**
@@ -16,9 +17,10 @@ import type {
  * Markdown. A location may also name its parent location
  * (`parentLocationId`); the database refuses a parent from another
  * playset, writing nothing. A random table, plot step or
- * introduction proposal carries no notes, as the stored items have
- * none: the database adds the table, appends the step last, or
- * replaces the playset's introduction (decision #397). A location
+ * introduction proposal carries no notes object, as the stored items have
+ * none: the database adds the table, appends the step last as a scene, or
+ * replaces the playset's introduction (decision #397). A scene proposal
+ * carries its single Markdown notes text instead (#866). A location
  * proposal may also carry its map background image's file name
  * (#383): the database writes it as the new location's map
  * background, under the caller-generated id the copied image
@@ -38,6 +40,7 @@ export type PlaysetProposalApplyItem =
   | PlaysetLoreProposal
   | PlaysetRandomTableProposal
   | PlaysetPlotStepProposal
+  | PlaysetSceneProposal
   | PlaysetIntroductionProposal;
 
 /**
@@ -71,6 +74,17 @@ export function storedPlaysetProposalItem(
       title: item.title,
       summary: item.summary ?? null,
       details: item.details ?? null,
+      ...extraFields,
+    };
+  }
+  if (item.kind === "scene") {
+    return {
+      kind: item.kind,
+      title: item.title,
+      opening: item.opening ?? null,
+      stakes: item.stakes ?? null,
+      intent: item.intent ?? null,
+      notes: item.notes ?? null,
       ...extraFields,
     };
   }

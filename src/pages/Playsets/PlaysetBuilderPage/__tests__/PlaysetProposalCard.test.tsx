@@ -421,7 +421,7 @@ describe("PlaysetProposalCard", () => {
     expect(view.textContent).not.toContain("6–6");
   });
 
-  it("previews a pending plot step proposal with its title, summary and details (#393)", () => {
+  it("previews a pending plot step proposal read as a scene, with its title and intent (#866)", () => {
     const view = renderCard({
       proposal: {
         kind: "plot-step",
@@ -434,10 +434,9 @@ describe("PlaysetProposalCard", () => {
       onDismiss: vi.fn(),
     });
 
-    expect(view.textContent).toContain("New Plot step");
+    expect(view.textContent).toContain("New Scene");
     expect(view.textContent).toContain("Reach the tide gate");
     expect(view.textContent).toContain("Miri must open the gate at low tide.");
-    expect(view.textContent).toContain("The winch chain is rusted through.");
     expect(hasButton(view, "Apply")).toBe(true);
     expect(hasButton(view, "Dismiss")).toBe(true);
   });
@@ -707,9 +706,9 @@ describe("PlaysetProposalCard", () => {
     });
 
     expect(onEdit).toHaveBeenCalledWith({
-      kind: "plot-step",
+      kind: "scene",
       title: "Row the ferry in",
-      summary: "Miri works the winch at low tide.",
+      intent: "Miri works the winch at low tide.",
     });
   });
 
