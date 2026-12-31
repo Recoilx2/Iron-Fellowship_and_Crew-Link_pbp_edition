@@ -46,7 +46,9 @@ export const saveWorldPicture = createApiFunction<
     p_picture: {
       id: picture.id,
       storage_name: picture.storageName,
-      preview_name: picture.previewName ?? null,
+      ...(picture.previewName === undefined
+        ? {}
+        : { preview_name: picture.previewName }),
       digest: picture.digest,
       original_file_name: picture.originalFileName,
       package_path: picture.packagePath,

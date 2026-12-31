@@ -26,6 +26,33 @@
 
 BEGIN;
 
+-- Whether a picture file name sits directly in one of the two
+-- allowed folders: the world's own worlds/<world id>/ folder or
+-- its own adventure's playsets/<playset id>/ folder. Private with
+-- no grants, like the other helpers: it runs only inside
+-- save_world_picture's definer context.
+CREATE FUNCTION private.world_picture_name_allowed(p_name text, p_world_id uuid, p_playset_id text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $$
+  SELECT
+    (
+      starts_with(p_name, 'worlds/' || p_world_id::text || '/')
+      AND substring(p_name FROM char_length('worlds/' || p_world_id::text || '/') + 1) NOT LIKE '%/%'
+      AND char_length(substring(p_name FROM char_length('worlds/' || p_world_id::text || '/') + 1)) > 0
+    )
+    OR (
+      p_playset_id IS NOT NULL
+      AND starts_with(p_name, 'playsets/' || p_playset_id || '/')
+      AND substring(p_name FROM char_length('playsets/' || p_playset_id || '/') + 1) NOT LIKE '%/%'
+      AND char_length(substring(p_name FROM char_length('playsets/' || p_playset_id || '/') + 1)) > 0
+    );
+$$;
+
+REVOKE EXECUTE ON FUNCTION private.world_picture_name_allowed(text, uuid, text) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.save_world_picture(
   p_world_id uuid,
   p_picture jsonb
@@ -139,35 +166,12 @@ BEGIN
   -- allowed folders: the world's own worlds/<world id>/ folder or
   -- its own adventure's playsets/<playset id>/ folder. A subpath
   -- under either folder is refused too.
-  IF NOT (
-    (
-      starts_with(v_storage_name, 'worlds/' || p_world_id::text || '/')
-      AND substring(v_storage_name FROM char_length('worlds/' || p_world_id::text || '/') + 1) NOT LIKE '%/%'
-      AND char_length(substring(v_storage_name FROM char_length('worlds/' || p_world_id::text || '/') + 1)) > 0
-    )
-    OR (
-      v_playset_id IS NOT NULL
-      AND starts_with(v_storage_name, 'playsets/' || v_playset_id || '/')
-      AND substring(v_storage_name FROM char_length('playsets/' || v_playset_id || '/') + 1) NOT LIKE '%/%'
-      AND char_length(substring(v_storage_name FROM char_length('playsets/' || v_playset_id || '/') + 1)) > 0
-    )
-  ) THEN
+  IF NOT private.world_picture_name_allowed(v_storage_name, p_world_id, v_playset_id) THEN
     RAISE EXCEPTION 'a world picture file must sit in the world folder or its own adventure folder'
       USING ERRCODE = '23514';
   END IF;
-  IF v_preview_name IS NOT NULL AND NOT (
-    (
-      starts_with(v_preview_name, 'worlds/' || p_world_id::text || '/')
-      AND substring(v_preview_name FROM char_length('worlds/' || p_world_id::text || '/') + 1) NOT LIKE '%/%'
-      AND char_length(substring(v_preview_name FROM char_length('worlds/' || p_world_id::text || '/') + 1)) > 0
-    )
-    OR (
-      v_playset_id IS NOT NULL
-      AND starts_with(v_preview_name, 'playsets/' || v_playset_id || '/')
-      AND substring(v_preview_name FROM char_length('playsets/' || v_playset_id || '/') + 1) NOT LIKE '%/%'
-      AND char_length(substring(v_preview_name FROM char_length('playsets/' || v_playset_id || '/') + 1)) > 0
-    )
-  ) THEN
+  IF v_preview_name IS NOT NULL
+     AND NOT private.world_picture_name_allowed(v_preview_name, p_world_id, v_playset_id) THEN
     RAISE EXCEPTION 'a world picture preview must sit in the world folder or its own adventure folder'
       USING ERRCODE = '23514';
   END IF;

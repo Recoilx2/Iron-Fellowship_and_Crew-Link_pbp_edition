@@ -76,6 +76,19 @@ describe("saveWorldPicture", () => {
     });
   });
 
+  it("omits the preview name when none is given, so an update keeps the stored preview", async () => {
+    const { previewName: _previewName, ...withoutPreview } = picture;
+    void _previewName;
+
+    await saveWorldPicture({ worldId, picture: withoutPreview });
+
+    const [, args] = rpc.mock.calls[0] as [
+      string,
+      { p_picture: Record<string, unknown> },
+    ];
+    expect(args.p_picture).not.toHaveProperty("preview_name");
+  });
+
   it("rejects with the database's refusal", async () => {
     const refusal = {
       message: "only a world GM can save a world picture",

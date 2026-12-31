@@ -76,23 +76,36 @@ describe("world picture save migration (#814)", () => {
   });
 
   it("keeps every file and preview inside the world's own folder or its own adventure's folder, with no subpath", () => {
-    const section = functionSection(text(), "public.save_world_picture");
+    const sql = text();
+    const section = functionSection(sql, "public.save_world_picture");
+    const helperStart = sql.indexOf("CREATE FUNCTION private.world_picture_name_allowed");
+    assert.ok(helperStart >= 0, "the folder helper is not defined");
+    const helper = sql.slice(helperStart, sql.indexOf("CREATE OR REPLACE FUNCTION public.save_world_picture"));
     assert.match(
-      section,
-      /starts_with\([^)]*'worlds\/' \|\| p_world_id::text \|\| '\/'\)/i,
+      helper,
+      /starts_with\(p_name, 'worlds\/' \|\| p_world_id::text \|\| '\/'\)/i,
       "worlds/<world id>/ folder is not allowed"
     );
     assert.match(
-      section,
-      /starts_with\([^)]*'playsets\/' \|\| v_playset_id \|\| '\/'\)/i,
+      helper,
+      /starts_with\(p_name, 'playsets\/' \|\| p_playset_id \|\| '\/'\)/i,
       "playsets/<the world's adventure id>/ folder is not allowed"
+    );
+    assert.match(helper, /NOT LIKE '%\/%'/i, "a subpath under a folder is not refused");
+    assert.match(
+      sql,
+      /REVOKE EXECUTE ON FUNCTION private\.world_picture_name_allowed\(text, uuid, text\) FROM PUBLIC, anon, authenticated/i,
+      "the folder helper is granted to an app role"
+    );
+    assert.ok(
+      (section.match(/private\.world_picture_name_allowed\(/gi) ?? []).length === 2,
+      "the save does not check both the file and the preview through the helper"
     );
     assert.match(
       section,
-      /v_playset_id[^;]*playset_id/i,
+      /SELECT w\.playset_id INTO v_playset_id\s+FROM public\.worlds/i,
       "the world's own adventure is not read from the world row"
     );
-    assert.match(section, /NOT LIKE '%\/%'/i, "a subpath under a folder is not refused");
   });
 
   it("starts a new record hidden and never changes an existing record's file, preview, digest or hidden flag", () => {
@@ -111,7 +124,11 @@ describe("world picture save migration (#814)", () => {
       !/storage_name\s*=|preview_name\s*=|digest\s*=|shared_with_players\s*=/i.test(update[0]),
       "the update assigns file, preview, digest or the hidden flag"
     );
-    assert.match(section, /caption\s+is distinct from|must not change|keeps its/i, "a changed file is not refused by name");
+    assert.match(
+      section,
+      /RAISE EXCEPTION 'a world picture keeps its file, preview, digest and hidden flag; only its caption, tags and kind can change'\s+USING ERRCODE = '23514'/i,
+      "a changed file is not refused by name with 23514"
+    );
   });
 
   it("refuses an id belonging to another world and a repeated save updates the one record", () => {
