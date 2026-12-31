@@ -10,4 +10,7 @@ import { createPlaysetItem } from "./_playsetItemApi";
  * reader, input mapper and messages come from its definition
  * (#798); the item helper stays the shared body.
  */
-export const createPlaysetLore = createPlaysetItem(loreKindDefinition);
+export const createPlaysetLore = createPlaysetItem({
+  ...loreKindDefinition,
+  label: loreKindDefinition.labels.singular,
+});

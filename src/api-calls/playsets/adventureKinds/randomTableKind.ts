@@ -110,7 +110,6 @@ export const randomTableKindDefinition: AdventureKindDefinition<
     singular: "playset random table",
     plural: "playset random tables",
   },
-  label: "playset random table",
   documentList: "tables",
   table: PLAYSET_RANDOM_TABLES_TABLE,
   columns: PLAYSET_RANDOM_TABLE_COLUMNS,

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { markdownToYjsUpdate } from "services/export/markdownToYjs";
+import { yjsUpdateToMarkdown } from "services/export/yjsToMarkdown";
 import {
   adventureKindDefinitions,
   getAdventureKindDefinition,
@@ -76,6 +77,15 @@ describe("adventure kind definitions", () => {
       shared_with_players: false,
       tags: ["harbour", "bell"],
     });
+
+    const noteContents = loreKindDefinition.documentItemToNoteContents?.(item);
+    expect(noteContents).toBeDefined();
+    expect(yjsUpdateToMarkdown(noteContents?.publicNoteContent)).toBe(
+      "The bell **rings** beneath the harbour."
+    );
+    expect(yjsUpdateToMarkdown(noteContents?.gmNoteContent)).toBe(
+      "Only the keeper knows."
+    );
   });
 
   it("maps a gap-free 1d6 random table row to its document item and back, field for field", () => {

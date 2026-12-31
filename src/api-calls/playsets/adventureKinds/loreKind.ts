@@ -1,6 +1,7 @@
 import { definedColumns } from "api-calls/definedColumns";
 import { isRecord } from "functions/isRecord";
 import { isStringArray } from "functions/isStringArray";
+import { markdownToYjsUpdate } from "services/export/markdownToYjs";
 import { yjsUpdateToMarkdown } from "services/export/yjsToMarkdown";
 import type { AdventureKindDefinition } from "./kindDefinition";
 
@@ -153,6 +154,16 @@ function loreRowToDocumentItem(context: LoreToDocumentContext): LoreDocumentItem
   };
 }
 
+function loreDocumentItemToNoteContents(item: LoreDocumentItem): {
+  publicNoteContent: Uint8Array;
+  gmNoteContent: Uint8Array;
+} {
+  return {
+    publicNoteContent: markdownToYjsUpdate(item.text),
+    gmNoteContent: markdownToYjsUpdate(item.gmNotes),
+  };
+}
+
 function loreDocumentItemToColumns(
   item: LoreDocumentItem,
   context?: LoreFromDocumentContext
@@ -176,7 +187,6 @@ export const loreKindDefinition: AdventureKindDefinition<
 > = {
   id: "lore",
   labels: { singular: "playset lore entry", plural: "playset lore entries" },
-  label: "playset lore entry",
   documentList: "lore",
   table: PLAYSET_LORE_TABLE,
   columns: PLAYSET_LORE_COLUMNS,
@@ -195,4 +205,5 @@ export const loreKindDefinition: AdventureKindDefinition<
   noteParentColumn: "lore_id",
   toDocumentItem: loreRowToDocumentItem,
   fromDocumentItem: loreDocumentItemToColumns,
+  documentItemToNoteContents: loreDocumentItemToNoteContents,
 };

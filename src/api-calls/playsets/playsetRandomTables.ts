@@ -66,7 +66,7 @@ export const createPlaysetRandomTable = createApiFunction<
   const { playsetId, ...input } = params;
   const name = input.name?.trim() ?? "";
   if (!name) {
-    throw new Error(`A ${kind.label} needs a name.`);
+    throw new Error(`A ${kind.labels.singular} needs a name.`);
   }
   refuseBadRandomTableRanges(input);
   const columns = kind.inputToColumns({ ...input, name });
@@ -102,7 +102,7 @@ export const updatePlaysetRandomTable = createApiFunction<
   if (input.name !== undefined) {
     const name = input.name.trim();
     if (!name) {
-      throw new Error(`A ${kind.label} needs a name.`);
+      throw new Error(`A ${kind.labels.singular} needs a name.`);
     }
     input.name = name;
   }
@@ -135,7 +135,7 @@ export const updatePlaysetRandomTable = createApiFunction<
   }
   const columns = kind.inputToColumns(input);
   if (Object.keys(columns).length === 0) {
-    throw new Error(`Nothing to update on the ${kind.label}.`);
+    throw new Error(`Nothing to update on the ${kind.labels.singular}.`);
   }
   const { data, error } = await getSupabaseClient()
     .from(kind.table)

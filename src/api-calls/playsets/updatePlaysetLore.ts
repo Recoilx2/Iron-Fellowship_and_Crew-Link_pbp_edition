@@ -19,7 +19,7 @@ export const updatePlaysetLore = updatePlaysetItem<
   PlaysetLoreInput,
   PlaysetLoreTableRow
 >(
-  loreKindDefinition,
+  { ...loreKindDefinition, label: loreKindDefinition.labels.singular },
   (params) => params.loreId,
   // The input mappers send only their mapped fields, so the id key
   // riding along on params is never sent.

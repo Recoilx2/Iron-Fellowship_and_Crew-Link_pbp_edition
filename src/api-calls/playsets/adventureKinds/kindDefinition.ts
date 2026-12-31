@@ -49,8 +49,6 @@ export interface AdventureKindDefinition<
   id: AdventureKindId;
   /** Singular and plural labels, for messages such as "Failed to create playset lore entry." */
   labels: { singular: string; plural: string };
-  /** The singular label, as the playset item helper's messages use it. */
-  label: string;
   /** The list this kind's items sit in within the package manifest. */
   documentList: string;
   /** The adventure (playset) table every read and write names. */
@@ -88,4 +86,13 @@ export interface AdventureKindDefinition<
     item: DocumentItem,
     context?: FromDocumentContext
   ) => Record<string, unknown>;
+  /**
+   * Where the kind has notes: a document item's notes back to the
+   * stored note contents the row's notes hold (public and GM-only),
+   * converted with the existing Markdown converters.
+   */
+  documentItemToNoteContents?: (item: DocumentItem) => {
+    publicNoteContent: Uint8Array;
+    gmNoteContent: Uint8Array;
+  };
 }

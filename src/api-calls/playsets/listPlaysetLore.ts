@@ -15,12 +15,16 @@ import { listPlaysetItems } from "./_playsetItemApi";
 export async function listPlaysetLore(params: {
   playsetId: string;
 }): Promise<PlaysetLoreView[]> {
+  const parentColumn = loreKindDefinition.noteParentColumn;
+  if (!parentColumn) {
+    throw new Error("The lore kind definition names no notes column.");
+  }
   const entries = await listPlaysetItems({
     playsetId: params.playsetId,
     table: loreKindDefinition.table,
     columns: loreKindDefinition.columns,
     readRow: loreKindDefinition.readRow,
-    parentColumn: loreKindDefinition.noteParentColumn ?? "lore_id",
+    parentColumn,
     noteParentId: (note) => note.lore_id,
   });
   return entries.map((entry) => ({
