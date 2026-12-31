@@ -9,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 
 /**
  * One playset's NPCs (#364, spec #250): an NPC with a note inserted
@@ -58,6 +59,7 @@ test.describe("playset NPCs", () => {
       .single();
     failOn("playset", playset.error?.message);
     playsetId = playset.data!.id;
+    await shareAdventure(config, playsetId);
 
     const npc = await creator.client
       .from("playset_npcs")
