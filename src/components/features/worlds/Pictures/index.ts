@@ -1,0 +1,1 @@
+export { PicturesSection } from "./PicturesSection";

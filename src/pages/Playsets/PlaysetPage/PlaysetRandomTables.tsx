@@ -23,7 +23,9 @@ import { usePlaysetAddSignal } from "./usePlaysetAddSignal";
  * unused there: the form saves through the adventure item save
  * call itself); a landed save closes the form and reloads the
  * section. The creator deletes a random table here. There is no
- * rolling here.
+ * rolling here. A table that is not shared with players reads
+ * "GM only" on its sharing chip (#827); a shared table keeps the
+ * "Players can see this" chip.
  */
 export function PlaysetRandomTables(props: {
   playsetId: string;
@@ -65,6 +67,7 @@ export function PlaysetRandomTables(props: {
         itemIdOf={(view) => view.id}
         itemNameOf={(view) => view.name}
         sharedWithPlayersOf={(view) => view.shared_with_players}
+        unsharedChipLabel={"GM only"}
         onEditItem={(view) => setEditing({ view })}
         headerAction={
           <Button

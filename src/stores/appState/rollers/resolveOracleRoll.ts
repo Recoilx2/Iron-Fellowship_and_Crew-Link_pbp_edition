@@ -18,6 +18,22 @@ export interface OracleDieRoller {
   rollExpression(expression: string): Promise<number | undefined>;
 }
 
+/**
+ * Whether an oracle entry is flagged GM-only (#806): a world random
+ * table not shared with its players, flagged once where world tables
+ * become oracle entries. Every other oracle is unflagged.
+ */
+export function isGmsOnlyOracle(
+  oracle:
+    | Datasworn.OracleCollection
+    | Datasworn.OracleRollable
+    | undefined,
+): boolean {
+  return (
+    !!oracle && (oracle as { gms_only?: boolean }).gms_only === true
+  );
+}
+
 export interface OracleRollMeta {
   characterId: string | null;
   uid: string;
@@ -360,7 +376,9 @@ export async function resolveOracleRoll(
     timestamp: new Date(),
     characterId: meta.characterId,
     uid: meta.uid,
-    gmsOnly: meta.gmsOnly,
+    // A roll on a GM-only table posts GM-only whatever the roller's
+    // share switch says (#806); every other oracle follows it.
+    gmsOnly: meta.gmsOnly || isGmsOnlyOracle(oracle),
     roll: rolls,
     result: resultString,
     oracleId: oracle._id,

@@ -8,6 +8,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 
 /**
  * One playset's random tables (#366, spec #250): a random table
@@ -53,6 +54,7 @@ test.describe("playset random tables", () => {
       .single();
     failOn("playset", playset.error?.message);
     playsetId = playset.data!.id;
+    await shareAdventure(config, playsetId);
 
     const table = await creator.client
       .from("playset_random_tables")
@@ -96,7 +98,7 @@ test.describe("playset random tables", () => {
       page.getByRole("heading", { name: "Random tables", exact: true })
     ).toBeVisible();
     await expect(page.getByText(tableName)).toBeVisible();
-    await expect(page.getByText("Hidden from players")).toBeVisible();
+    await expect(page.getByText("GM only")).toBeVisible();
     await expect(page.getByText("Die: d6")).toBeVisible();
     await expect(page.getByText(`1 - 3: ${calmResult}`)).toBeVisible();
     await expect(page.getByText(`4 - 6: ${stormResult}`)).toBeVisible();

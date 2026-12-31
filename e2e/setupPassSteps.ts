@@ -582,11 +582,11 @@ export async function driveAdventuresPageToFirstNpc(
     .getByLabel("GM-only note", { exact: true })
     .fill("She owes the harbormaster.");
   const playersSwitch = form.getByRole("checkbox", {
-    name: "Players can see this",
+    name: "Revealed when a campaign starts",
   });
   await expect(playersSwitch).not.toBeChecked();
   await expect(
-    form.getByText("New items start hidden from players."),
+    form.getByText("Leave it off to reveal it during play."),
   ).toBeVisible();
   await form.getByRole("button", { name: "Save", exact: true }).click();
 
@@ -738,11 +738,13 @@ export async function driveAdventureRandomTable(
   await form.getByLabel("Name", { exact: true }).fill(RANDOM_TABLE_NAME);
   await form.getByLabel("Die size", { exact: true }).fill("6");
   const switchControl = form.getByRole("checkbox", {
-    name: "Players can see this",
+    name: "GM only",
   });
-  await expect(switchControl).not.toBeChecked();
+  await expect(switchControl).toBeChecked();
   await expect(
-    form.getByText("New items start hidden from players."),
+    form.getByText(
+      "Players never see a GM-only table, and rolls on it show only to GMs.",
+    ),
   ).toBeVisible();
 
   for (let index = 0; index < RUMOUR_ROWS.length; index += 1) {
@@ -766,7 +768,7 @@ export async function driveAdventureRandomTable(
   await expect(
     tablesPanel.getByRole("heading", { name: RANDOM_TABLE_NAME, exact: true }),
   ).toBeVisible();
-  await expect(tablesPanel.getByText("Hidden from players")).toBeVisible();
+  await expect(tablesPanel.getByText("GM only")).toBeVisible();
   await expect(tablesPanel.getByText("Die: d6")).toBeVisible();
   for (let index = 0; index < RUMOUR_ROWS.length; index += 1) {
     await expect(

@@ -229,7 +229,7 @@ describe("PlaysetContent sections (#760)", () => {
     };
   }
 
-  it("lists the six sections in order with item counts once loaded", async () => {
+  it("lists the ten sections in order with item counts once loaded", async () => {
     listPlaysetNPCs.mockResolvedValue([
       { npc: { id: "npc-1", name: "Miri", shared_with_players: false } },
       { npc: { id: "npc-2", name: "Orrin", shared_with_players: true } },
@@ -259,10 +259,14 @@ describe("PlaysetContent sections (#760)", () => {
     );
     expect(entries).toEqual([
       "Story 3",
+      "Threats",
       "NPCs 2",
       "Locations 1",
       "Lore 0",
       "Random tables 1",
+      "Handouts",
+      "Pictures",
+      "Source books",
       "Rules and filters",
     ]);
   });

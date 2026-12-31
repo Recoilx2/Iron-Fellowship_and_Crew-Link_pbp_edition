@@ -40,8 +40,9 @@ export interface PlaysetProposalEditFormProps {
    * Hand mode (#743, #744, #745): the same form, used on the
    * adventure page for an NPC, a place, a lore entry or a random
    * table made or edited by hand. It opens inside the shared form
-   * frame, shows the
-   * "Players can see this" switch last (off for a new item), and
+   * frame, shows the reveal switch last (#827: "Revealed when a
+   * campaign starts" off for a new NPC, place or lore entry, "GM
+   * only" on for a new random table), and
    * saves through the adventure item save call under `itemId` --
    * the existing item's id for an edit, or an id the form picks
    * when it opens for a new item, so saving again after a failed
@@ -543,16 +544,30 @@ export function PlaysetProposalEditForm(props: PlaysetProposalEditFormProps) {
           <FormControlLabel
             control={
               <Switch
-                checked={sharedWithPlayers}
+                checked={
+                  proposal.kind === "random-table"
+                    ? !sharedWithPlayers
+                    : sharedWithPlayers
+                }
                 onChange={(event) =>
-                  setSharedWithPlayers(event.currentTarget.checked)
+                  setSharedWithPlayers(
+                    proposal.kind === "random-table"
+                      ? !event.currentTarget.checked
+                      : event.currentTarget.checked
+                  )
                 }
               />
             }
-            label={"Players can see this"}
+            label={
+              proposal.kind === "random-table"
+                ? "GM only"
+                : "Revealed when a campaign starts"
+            }
           />
           <Typography variant={"body2"} color={"text.secondary"}>
-            {"New items start hidden from players."}
+            {proposal.kind === "random-table"
+              ? "Players never see a GM-only table, and rolls on it show only to GMs."
+              : "Leave it off to reveal it during play."}
           </Typography>
         </Stack>
       )}
