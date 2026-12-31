@@ -9,6 +9,8 @@ import {
   type StackConfig,
 } from "./fixtures";
 
+import { shareAdventure } from "./adventureSharing";
+
 /**
  * The old adventure addresses forward to /adventures (#730): opening
  * /playsets, /playsets/<id> or /playsets/<id>/builder lands on the
@@ -42,6 +44,9 @@ test.describe("legacy /playsets addresses forward to /adventures", () => {
       );
     }
     playsetId = playset.id;
+    // A new adventure is private to its creator (#828); shared, the
+    // other person's builder page shows its plain refusal.
+    await shareAdventure(config, playsetId);
   });
 
   test.afterAll(async () => {

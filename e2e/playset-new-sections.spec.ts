@@ -9,6 +9,7 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { layoutCheck } from "./layoutCheck";
+import { shareAdventure } from "./adventureSharing";
 
 /**
  * An adventure's new sections (#802, spec #708): Threats, Handouts,
@@ -79,6 +80,9 @@ test.describe("the adventure page's new sections", () => {
       .single();
     failOn("adventure", adventure.error?.message);
     adventureId = adventure.data!.id;
+    // A new adventure is private to its creator (#828); shared, the
+    // other signed-in user can open it and see no new section.
+    await shareAdventure(config, adventureId);
 
     const npc = await creator.client.from("playset_npcs").insert({
       playset_id: adventureId,

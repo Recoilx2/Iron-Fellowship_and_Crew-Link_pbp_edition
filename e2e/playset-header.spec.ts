@@ -9,6 +9,7 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { layoutCheck } from "./layoutCheck";
+import { shareAdventure } from "./adventureSharing";
 
 /**
  * The adventure page's header (spec #707, ticket #734): a back link
@@ -80,6 +81,9 @@ test.describe("the adventure page header", () => {
     headerAdventureId = await seedAdventure(headerAdventureName);
     renameAdventureName = `The Salt Ledger ${stamp}`;
     renameAdventureId = await seedAdventure(renameAdventureName);
+    // A new adventure is private to its creator (#828); shared, the
+    // other user can open the renamed adventure and sees no pencil.
+    await shareAdventure(config, renameAdventureId);
   });
 
   test.afterAll(async () => {

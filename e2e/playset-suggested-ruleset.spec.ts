@@ -9,6 +9,7 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { createPlaysetThroughUi } from "./playsetSteps";
+import { shareAdventure } from "./adventureSharing";
 
 /**
  * An adventure's Suggested ruleset field (#742, spec #707): in the
@@ -140,6 +141,10 @@ test.describe("playset suggested ruleset", () => {
     createdPlaysetNames.push(playsetName);
     await signInAs(page, config, creator, "/adventures");
     const playsetId = await createPlaysetThroughUi(page, playsetName);
+
+    // A new adventure is private to its creator (#828); shared, the
+    // other user reads its suggestion line.
+    await shareAdventure(config, playsetId);
 
     // With no suggestion set, another user sees no line and no picker.
     await signInAs(page, config, otherPerson, `/adventures/${playsetId}`);

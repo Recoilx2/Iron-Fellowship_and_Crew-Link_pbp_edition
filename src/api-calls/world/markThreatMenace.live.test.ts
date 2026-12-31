@@ -15,6 +15,7 @@ import {
 import {
   insertPlaysetAs,
   readAsAdmin,
+  shareAdventure,
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
@@ -70,6 +71,9 @@ describe.skipIf(!config)("marking menace end to end", () => {
     const player = track(await createPerson(cfg, "player"));
     const stranger = track(await createPerson(cfg, "stranger"));
     const playsetId = await insertPlaysetAs(creator, label, playsetIds);
+    // The starting GM did not create the adventure, so the creator
+    // shares it with the other GMs first (#828).
+    await shareAdventure(cfg, playsetId);
 
     await signSingletonInAs(gm);
     const started = await startFromPlayset({

@@ -84,9 +84,9 @@ export class PlaysetExporter implements Exporter {
       return undefined;
     }
     // Export is the creator's alone (#385): the item reads are
-    // creator-only under row-level security anyway, but the playset
-    // row itself is readable by every signed-in user, so refuse here
-    // rather than bundling a hollow file for anyone else.
+    // creator-only under row-level security anyway, but a shared
+    // adventure's row is readable by every signed-in user (#828), so
+    // refuse here rather than bundling a hollow file for anyone else.
     if (playset.creator !== this.userId) {
       throw new Error("Only the playset's creator can export it.");
     }

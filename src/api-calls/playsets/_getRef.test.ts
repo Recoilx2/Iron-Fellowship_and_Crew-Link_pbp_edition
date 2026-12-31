@@ -85,6 +85,7 @@ function playsetRow(overrides: Record<string, unknown> = {}) {
     content_filter: {},
     suggested_ruleset_id: null,
     use_setting_truths: false,
+    shared: false,
     created_at: T,
     updated_at: T,
     ...overrides,
@@ -137,6 +138,24 @@ describe("readPlaysetRow", () => {
     expect(
       readPlaysetRow(playsetRow({ use_setting_truths: 1 }))
     ).toBeUndefined();
+  });
+
+  it("reads the sharing switch, private unless the row says shared (#828)", () => {
+    expect(readPlaysetRow(playsetRow({ shared: true }))).toMatchObject({
+      shared: true,
+    });
+    expect(readPlaysetRow(playsetRow())).toMatchObject({ shared: false });
+    // A read without the column (an older select) reads as private,
+    // the default every new adventure starts with, like the switch
+    // above.
+    const withoutColumn = playsetRow();
+    delete (withoutColumn as Record<string, unknown>).shared;
+    expect(readPlaysetRow(withoutColumn)).toMatchObject({ shared: false });
+  });
+
+  it("refuses a sharing switch that is not true or false", () => {
+    expect(readPlaysetRow(playsetRow({ shared: "yes" }))).toBeUndefined();
+    expect(readPlaysetRow(playsetRow({ shared: 1 }))).toBeUndefined();
   });
 
   it("refuses a suggested ruleset that is not text or null", () => {

@@ -17,6 +17,7 @@ import {
   readAsAdmin,
   sha256CopyId,
   sha256Hex,
+  shareAdventure,
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
@@ -225,6 +226,9 @@ describe.skipIf(!config)("threats end to end", () => {
     const player = track(await createPerson(cfg, "player"));
     const playsetId = await insertPlaysetAs(creator, "Copy Threats Playset", playsetIds);
     const otherPlaysetId = await insertPlaysetAs(stranger, "Other Playset", playsetIds);
+    // The starting GM did not create the adventure, so the creator
+    // shares it with the other GMs first (#828).
+    await shareAdventure(cfg, playsetId);
 
     const pictureId = await insertPictureAs(creator, playsetId, "choir-picture");
     const foreignPictureId = await insertPictureAs(
