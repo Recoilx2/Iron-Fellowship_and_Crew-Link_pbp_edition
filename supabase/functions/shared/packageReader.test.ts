@@ -267,6 +267,43 @@ describe("readPackageManifest", () => {
     expect(result.problems[50]).toBe("and 5 more");
   });
 
+  it("names the fields a handout needs when it has neither text nor picture", () => {
+    const manifest = fixtureManifest();
+    const handouts = manifest.handouts as Array<Record<string, unknown>>;
+    handouts[0] = { key: "empty", title: "Empty" };
+
+    expect(read(manifest)).toEqual({
+      problems: [
+        'adventure.json: handouts[0] "empty" (Empty): text or picture is required.',
+      ],
+    });
+  });
+
+  it("names a scene and its nested field for a problem inside its outcomes", () => {
+    const manifest = fixtureManifest();
+    const chapters = manifest.chapters as Array<Record<string, unknown>>;
+    const scenes = chapters[0]?.scenes as Array<Record<string, unknown>>;
+    scenes[0] = {
+      ...scenes[0],
+      outcomes: { win: "They make it.", stake: "high" },
+    };
+
+    expect(read(manifest)).toEqual({
+      problems: [
+        'adventure.json: chapters[0].scenes[0] "harbour" (The harbour at dusk): outcomes.stake is not a known field.',
+      ],
+    });
+  });
+
+  it("names a root unknown field without an item", () => {
+    const manifest = fixtureManifest();
+    manifest.stake = "high";
+
+    expect(read(manifest)).toEqual({
+      problems: ["adventure.json: stake is not a known field."],
+    });
+  });
+
   it("refuses formatVersion 2 with the exact message", () => {
     const manifest = fixtureManifest();
     manifest.formatVersion = 2;
@@ -275,6 +312,13 @@ describe("readPackageManifest", () => {
       problems: [
         "This package uses format version 2; this app reads versions up to 1. Update the app, or export the package again from a version that matches.",
       ],
+    });
+
+    // A fractional version is no newer version to name: the schema's
+    // whole-number check reports it instead.
+    manifest.formatVersion = 1.5;
+    expect(read(manifest)).toEqual({
+      problems: ["adventure.json: formatVersion must be 1."],
     });
   });
 

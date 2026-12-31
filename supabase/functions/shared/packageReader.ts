@@ -59,6 +59,23 @@ const PACKAGE_FORMAT = "adventure-package";
 /** The newest format version this app reads. */
 const READER_FORMAT_VERSION = 1;
 
+/** Every rank an NPC or threat may carry (format sections 5.5, 5.9). */
+const ADVENTURE_RANKS: readonly AdventureRank[] = [
+  "troublesome",
+  "dangerous",
+  "formidable",
+  "extreme",
+  "epic",
+];
+
+/** The value as an adventure rank, or undefined when it is not one. */
+function asAdventureRank(value: unknown): AdventureRank | undefined {
+  return typeof value === "string" &&
+    ADVENTURE_RANKS.includes(value as AdventureRank)
+    ? (value as AdventureRank)
+    : undefined;
+}
+
 /** What `readPackageManifest` reads. */
 export interface ReadPackageManifestInput {
   /** The manifest's own path, named in every problem message. */
@@ -297,23 +314,13 @@ function buildPlace(raw: Record<string, unknown>): PlaceDocument {
 }
 
 function buildNpc(raw: Record<string, unknown>): NpcDocument {
-  const rank = optionalStringField(raw, "rank");
+  const rank = asAdventureRank(raw.rank);
   const lastSeenAt = optionalReferenceField(raw, "lastSeenAt");
   const app = appField(raw);
-  const ranks: AdventureRank[] = [
-    "troublesome",
-    "dangerous",
-    "formidable",
-    "extreme",
-    "epic",
-  ];
   return {
     key: stringField(raw, "key"),
     name: stringField(raw, "name"),
-    ...(rank !== undefined &&
-    ranks.includes(rank as AdventureRank)
-      ? { rank: rank as AdventureRank }
-      : {}),
+    ...(rank !== undefined ? { rank } : {}),
     role: stringField(raw, "role"),
     wants: stringField(raw, "wants"),
     voice: stringField(raw, "voice"),
@@ -378,21 +385,10 @@ function buildHandout(raw: Record<string, unknown>): HandoutDocument {
 }
 
 function buildThreat(raw: Record<string, unknown>): ThreatDocument {
-  const rank = optionalStringField(raw, "rank");
-  const ranks: AdventureRank[] = [
-    "troublesome",
-    "dangerous",
-    "formidable",
-    "extreme",
-    "epic",
-  ];
   return {
     key: stringField(raw, "key"),
     name: stringField(raw, "name"),
-    rank:
-      rank !== undefined && ranks.includes(rank as AdventureRank)
-        ? (rank as AdventureRank)
-        : "dangerous",
+    rank: asAdventureRank(raw.rank) ?? "dangerous",
     goal: stringField(raw, "goal"),
     description: stringField(raw, "description"),
     whenFull: stringField(raw, "whenFull"),
@@ -526,6 +522,7 @@ export function readPackageManifest(
 
   if (
     typeof parsed.formatVersion === "number" &&
+    Number.isInteger(parsed.formatVersion) &&
     parsed.formatVersion > READER_FORMAT_VERSION
   ) {
     return {

@@ -86,6 +86,8 @@ function valueAtPath(manifest: unknown, segments: readonly PathSegment[]): unkno
 interface ItemContext {
   /** `npcs[2]` or `chapters[0].scenes[3]`, without key and name. */
   path: string;
+  /** The item's kind: its top-level list name. */
+  kind: string;
   /** Segments after the item, naming the field the error is about. */
   rest: PathSegment[];
 }
@@ -106,11 +108,13 @@ function itemContext(segments: readonly PathSegment[]): ItemContext | null {
   if (first === "chapters" && second === "scenes" && typeof secondIndex === "number") {
     return {
       path: `chapters[${firstIndex}].scenes[${secondIndex}]`,
+      kind: first,
       rest: segments.slice(4),
     };
   }
   return {
     path: `${first}[${firstIndex}]`,
+    kind: first,
     rest: segments.slice(2),
   };
 }
@@ -159,6 +163,7 @@ function countWording(limit: unknown, one: string, many: string): string {
 function problemSentence(
   error: PackageSchemaError,
   rest: readonly PathSegment[],
+  itemKind: string | null,
 ): string {
   const restText = renderSegments(rest);
   const withField = (segment: string): string =>
@@ -218,6 +223,9 @@ function problemSentence(
       return `${field} has an invalid format.`;
     case "anyOf":
     case "oneOf":
+      // The schema's only anyOf is a handout's text-or-picture: name
+      // the fields it needs instead of gesturing at allowed shapes.
+      if (itemKind === "handouts") return "text or picture is required.";
       return restText === ""
         ? "doesn't match one of the allowed shapes."
         : `${field} doesn't match one of the allowed shapes.`;
@@ -265,7 +273,7 @@ export function formatPackageProblems(
     }
     // Anything else is about the manifest itself: no item prefix, and
     // the full path is the field (`stake is not a known field.`).
-    const message = `${manifestPath}: ${prefix}${problemSentence(error, rest)}`;
+    const message = `${manifestPath}: ${prefix}${problemSentence(error, rest, item?.kind ?? null)}`;
     if (!messages.includes(message)) messages.push(message);
   }
   return messages;
