@@ -25,14 +25,16 @@ const srcDir = join(
 // settings differently.
 
 // Every migration that defines start_campaign_from_playset, oldest
-// first; the last one is the definition the database runs.
+// first; the last one is the definition the database runs. Later
+// migrations replace the function in place (CREATE OR REPLACE,
+// #811, #812), so both spellings count (#812 review).
 const startFunctionFiles = () =>
   readdirSync(migrationsDir)
     .filter((f) => f.endsWith(".sql"))
     .sort()
     .filter((f) =>
-      readFileSync(join(migrationsDir, f), "utf8").includes(
-        "CREATE FUNCTION public.start_campaign_from_playset"
+      /CREATE (?:OR REPLACE )?FUNCTION public\.start_campaign_from_playset/.test(
+        readFileSync(join(migrationsDir, f), "utf8")
       )
     );
 

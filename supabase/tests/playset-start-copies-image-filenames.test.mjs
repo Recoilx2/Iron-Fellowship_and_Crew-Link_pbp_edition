@@ -34,6 +34,10 @@ const text = () => readFileSync(join(dir, copyFile()), "utf8");
 // The latest start definition (#799): the filename carries now live
 // in the per-kind copy functions of the newest migration defining
 // start_campaign_from_playset, so the same rules are re-checked there.
+// The plain CREATE FUNCTION spelling is deliberate: migrations
+// after #799 replace the dispatching function in place (CREATE OR
+// REPLACE, #811, #812) and carry no per-kind bodies, so #799 stays
+// the latest definition of those functions (#812 review).
 const latestStartText = () => {
   const files = readdirSync(dir)
     .filter((f) => f.endsWith(".sql"))

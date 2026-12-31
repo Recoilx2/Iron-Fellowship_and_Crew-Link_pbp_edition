@@ -52,7 +52,7 @@ export const PLAYSETS_TABLE = "playsets";
 
 /** The playsets-row columns every read selects. */
 export const PLAYSET_ROW_COLUMNS =
-  "id,name,creator,description,introduction,content_filter,suggested_ruleset_id,created_at,updated_at";
+  "id,name,creator,description,introduction,content_filter,suggested_ruleset_id,use_setting_truths,created_at,updated_at";
 
 /**
  * A playset's content filter (#375): the selection shape campaigns
@@ -78,6 +78,12 @@ export interface PlaysetTableRow {
    * binding; export and import do not carry it yet.
    */
   suggested_ruleset_id: string | null;
+  /**
+   * Whether a campaign started from this adventure shows its
+   * setting truths in the new world (#812): off by default, and
+   * copied onto the world's own switch by the start function.
+   */
+  use_setting_truths: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -95,6 +101,7 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
     introduction,
     content_filter,
     suggested_ruleset_id,
+    use_setting_truths,
     created_at,
     updated_at,
   } = value;
@@ -117,6 +124,15 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
   ) {
     return undefined;
   }
+  // A read without the column (an older select) reads as off, the
+  // default an adventure starts with (#812); any other non-boolean
+  // value refuses the row.
+  if (
+    use_setting_truths !== undefined &&
+    typeof use_setting_truths !== "boolean"
+  ) {
+    return undefined;
+  }
   if (typeof created_at !== "string" || typeof updated_at !== "string") {
     return undefined;
   }
@@ -128,6 +144,8 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
     introduction,
     content_filter: normalizeContentFilterSelection(content_filter),
     suggested_ruleset_id: (suggested_ruleset_id as string | null) ?? null,
+    use_setting_truths:
+      (use_setting_truths as boolean | undefined) ?? false,
     created_at,
     updated_at,
   };
