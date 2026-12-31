@@ -1,16 +1,17 @@
 /**
  * The GM assistant's read tools (tickets #402, #404, #405 and #406, spec
  * #251): the model looks up the campaign's NPCs, locations, lore and
- * notes itself, reads the world's plot steps and random tables, rolls a
- * table's die for prep, searches the campaign's ruleset moves and
+ * notes itself, reads the world's chapters and scenes and random tables,
+ * rolls a table's die for prep, searches the campaign's ruleset moves and
  * oracle tables, and reads a channel's recent posts so it can suggest
  * ways to nudge players into the story, in the OpenAI-compatible tools
  * format, through the shared tool loop.
  *
  * Ten tools: `search_campaign` finds items of one kind by name or
  * title, `get_campaign_item` reads one item by kind and id,
- * `list_plot_steps` returns the world's plot steps in order with their
- * done flags, `get_random_table` lists the world's random tables or
+ * `get_story` returns the world's chapters in order, each with its
+ * scenes in order, each scene with its status and outcome,
+ * `get_random_table` lists the world's random tables or
  * reads one table's rows and ranges, `roll_random_table` rolls a
  * table's die and returns the row it lands on (never posted to chat),
  * `search_ruleset` finds ruleset moves and oracle tables by name,
@@ -22,7 +23,7 @@
  * PostgREST with the GM's own JWT (never the service role), so
  * row-level security stays the gate, and every read also names this
  * campaign's id (notes, channels) or its linked world's id (NPCs, locations,
- * lore, plot steps, random tables) in its filters: a GM who runs
+ * lore, chapters, scenes, random tables) in its filters: a GM who runs
  * several campaigns gets only this one's items, and an id from another
  * campaign reads as not found. A campaign with no world answers the
  * world kinds with a "no world linked" result; notes still work. The
@@ -56,7 +57,7 @@ import {
 
 export const SEARCH_CAMPAIGN_TOOL_NAME = "search_campaign";
 export const GET_CAMPAIGN_ITEM_TOOL_NAME = "get_campaign_item";
-export const LIST_PLOT_STEPS_TOOL_NAME = "list_plot_steps";
+export const GET_STORY_TOOL_NAME = "get_story";
 export const GET_RANDOM_TABLE_TOOL_NAME = "get_random_table";
 export const ROLL_RANDOM_TABLE_TOOL_NAME = "roll_random_table";
 export const SEARCH_RULESET_TOOL_NAME = "search_ruleset";
@@ -76,8 +77,8 @@ const QUERY_MAX_CHARS = 100;
 const NOTE_TEXT_MAX_CHARS = 8000;
 
 const NO_WORLD_MESSAGE =
-  "No world linked to this campaign: NPCs, locations, lore, plot steps " +
-  "and random tables are not available. Notes still work.";
+  "No world linked to this campaign: NPCs, locations, lore, chapters, " +
+  "scenes and random tables are not available. Notes still work.";
 const LOOKUP_FAILED_MESSAGE =
   "The lookup failed. Try again, or answer without it.";
 
@@ -356,25 +357,46 @@ async function runGet(session: GmReadToolSession, args: string): Promise<string>
   }
 }
 
-// -- list_plot_steps ----------------------------------------------------------
+// -- get_story ----------------------------------------------------------------
 
-async function runListPlotSteps(session: GmReadToolSession, args: string): Promise<string> {
+async function runGetStory(session: GmReadToolSession, args: string): Promise<string> {
   const parsed = parseArgs(args);
   if (!parsed) return errorResult("The arguments were not a JSON object.");
   try {
     const worldId = await session.worldId();
     if (!worldId) return errorResult(NO_WORLD_MESSAGE);
-    const rows = await readRows(
+    // Both reads carry the GM's token and name this campaign's world,
+    // so the GM-only row rules on chapters and scenes decide (#868).
+    const chapters = await readRows(
       session,
-      `world_plot_steps?world_id=eq.${encodeURIComponent(worldId)}&select=title,summary,details,sort_order,done&order=sort_order.asc`,
+      `world_chapters?world_id=eq.${encodeURIComponent(worldId)}&select=id,title,summary,sort_order&order=sort_order.asc`,
     );
+    const scenes = await readRows(
+      session,
+      `world_scenes?world_id=eq.${encodeURIComponent(worldId)}&select=chapter_id,title,stakes,intent,status,outcome,outcome_note,sort_order&order=sort_order.asc`,
+    );
+    const byChapter = new Map<string, Array<Record<string, unknown>>>();
+    for (const scene of scenes) {
+      if (typeof scene.chapter_id !== "string") continue;
+      const owned = byChapter.get(scene.chapter_id) ?? [];
+      owned.push(scene);
+      byChapter.set(scene.chapter_id, owned);
+    }
     return JSON.stringify({
-      count: rows.length,
-      steps: rows.map((row) => ({
-        title: row.title,
-        sort_order: row.sort_order,
-        done: row.done === true,
-        ...present(row, ["summary", "details"]),
+      count: chapters.length,
+      chapters: chapters.map((chapter) => ({
+        title: chapter.title,
+        sort_order: chapter.sort_order,
+        ...present(chapter, ["summary"]),
+        scenes: (typeof chapter.id === "string" ? byChapter.get(chapter.id) ?? [] : []).map(
+          (scene) => ({
+            title: scene.title,
+            sort_order: scene.sort_order,
+            status: typeof scene.status === "string" ? scene.status : "upcoming",
+            outcome: typeof scene.outcome === "string" ? scene.outcome : "none",
+            ...present(scene, ["stakes", "intent", "outcome_note"]),
+          }),
+        ),
       })),
     });
   } catch (error) {
@@ -770,15 +792,16 @@ export const GM_READ_TOOLS: readonly GmReadTool[] = [
   },
   {
     definition: {
-      name: LIST_PLOT_STEPS_TOOL_NAME,
+      name: GET_STORY_TOOL_NAME,
       description:
-        "Read this campaign world's plot steps: the ordered story steps " +
-        "the GM works through in play, each with its title, summary, " +
-        "GM-only details and a done flag. Use it when the GM asks about " +
-        "the story, what happens next, or where the plot stands.",
+        "Read this campaign world's story: its chapters in order, each " +
+        "with its scenes in order. Each scene carries its title, stakes, " +
+        "intent, status (upcoming, in play or done), outcome and outcome " +
+        "note. Use it when the GM asks about the story, what happens " +
+        "next, or where the story stands.",
       parameters: { type: "object", properties: {} },
     },
-    run: runListPlotSteps,
+    run: runGetStory,
   },
   {
     definition: {
@@ -925,7 +948,7 @@ export const GM_READ_TOOLS: readonly GmReadTool[] = [
         "latest posts, oldest first, each with who spoke it and its text, " +
         "at most `count` of them (default 20, at most 50). GM-only posts " +
         "are included for the GM's eyes. Pair the players' recent posts " +
-        "with the world's next plot steps (list_plot_steps) and suggest " +
+        "with the world's next scenes (get_story) and suggest " +
         "nudges the GM could use; never decide for the players, and never " +
         "write for them.",
       parameters: {

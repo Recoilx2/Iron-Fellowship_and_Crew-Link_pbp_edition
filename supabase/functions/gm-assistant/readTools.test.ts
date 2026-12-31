@@ -129,7 +129,7 @@ describe("gm assistant read tools", () => {
     expect(names).toEqual([
       "search_campaign",
       "get_campaign_item",
-      "list_plot_steps",
+      "get_story",
       "get_random_table",
       "roll_random_table",
       "search_ruleset",
