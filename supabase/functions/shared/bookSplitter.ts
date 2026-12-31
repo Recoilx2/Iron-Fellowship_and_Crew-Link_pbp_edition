@@ -81,12 +81,17 @@ export function slugKey(text: string): string {
 /**
  * The numbering helper for keys within one kind: the key itself when it
  * is free, otherwise `key-2`, `key-3` and so on, whichever is free
- * first. The caller adds the result to `taken`.
+ * first, cut so the numbered key stays within the 64-character key
+ * maximum. The caller adds the result to `taken`.
  */
 export function numberedKey(key: string, taken: ReadonlySet<string>): string {
   if (!taken.has(key)) return key;
   for (let n = 2; ; n += 1) {
-    const candidate = `${key}-${n}`;
+    const suffix = `-${n}`;
+    const base = key
+      .slice(0, Math.max(0, 64 - suffix.length))
+      .replace(/-+$/, "");
+    const candidate = `${base}${suffix}`;
     if (!taken.has(candidate)) return candidate;
   }
 }
@@ -108,14 +113,19 @@ interface Heading {
   text: string;
   /** The explicit key from a trailing `{#key}`, when present and valid. */
   explicitKey: string | null;
+  /** The raw text of a trailing `{#...}` that is not a valid key, if any. */
+  invalidExplicitKey: string | null;
 }
 
 const HEADING_PATTERN = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/;
 // A closing run of `#` at the end of a heading line (needs a space before
 // it, so a word ending in `#` keeps its last character).
 const CLOSING_HASHES = /[ \t]+#+$/;
-// A valid key (package format section 4) in a trailing `{#key}`.
-const EXPLICIT_KEY = /[ \t]*\{#([a-z0-9][a-z0-9-]*)\}$/;
+// A trailing `{#...}`: a valid key follows section 4 (lowercase letters,
+// digits and hyphens, starting with a letter or digit, at most 64
+// characters); anything else in that shape is an invalid explicit key.
+const EXPLICIT_KEY = /[ \t]*\{#([^{}]*)\}$/;
+const VALID_KEY = /^[a-z0-9][a-z0-9-]*$/;
 const FENCE_OPENING = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSING = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 
@@ -124,6 +134,7 @@ function readHeading(line: string): {
   level: number;
   text: string;
   explicitKey: string | null;
+  invalidExplicitKey: string | null;
 } | null {
   const match = HEADING_PATTERN.exec(line);
   if (!match) return null;
@@ -133,12 +144,18 @@ function readHeading(line: string): {
   const level = match[1].length;
   let text = (match[2] ?? "").replace(CLOSING_HASHES, "").trim();
   let explicitKey: string | null = null;
+  let invalidExplicitKey: string | null = null;
   const explicit = EXPLICIT_KEY.exec(text);
-  if (explicit && explicit[1] !== undefined && explicit[1].length <= 64) {
-    explicitKey = explicit[1];
+  if (explicit) {
+    const raw = explicit[1] ?? "";
+    if (VALID_KEY.test(raw) && raw.length <= 64) {
+      explicitKey = raw;
+    } else {
+      invalidExplicitKey = raw;
+    }
     text = text.slice(0, explicit.index).trim();
   }
-  return { level, text, explicitKey };
+  return { level, text, explicitKey, invalidExplicitKey };
 }
 
 /**
@@ -151,9 +168,13 @@ function readHeading(line: string): {
  *
  * Keys (package format section 6): an explicit trailing `{#key}` wins
  * and is not shown in the heading text; a repeat is a problem naming
- * both headings' line numbers. Otherwise the key is `slugKey` of the
- * heading text. Explicit keys are reserved first; then in book order a
- * taken key gets `-2`, `-3` and so on, whichever is free first.
+ * both headings' line numbers, as is an explicit key that breaks the
+ * key rules or collides with the `start` section. Otherwise the key is
+ * `slugKey` of the heading text. Explicit keys are reserved first; then
+ * in book order a taken key gets `-2`, `-3` and so on, whichever is free
+ * first. Blank lines before the first heading belong to no section of
+ * their own but stay in the first section's Markdown, so joining the
+ * sections always gives the cleaned book back byte for byte.
  */
 export function splitBook(
   text: string,
@@ -195,9 +216,29 @@ export function splitBook(
     offset += line.length + 1;
   }
 
+  const firstHeadingOffset = headings[0]?.offset ?? cleaned.length;
+  const preface = cleaned.slice(0, firstHeadingOffset);
+  // The `start` section exists for a non-blank preface, and for a
+  // headingless book with any text at all, so every byte of the cleaned
+  // book belongs to some section and the join stays exact.
+  const hasStartSection =
+    preface.length > 0 &&
+    (/\S/.test(preface) || headings.length === 0);
+
   const problems: BookProblem[] = [];
   const explicitLines = new Map<string, number>();
+  if (hasStartSection) explicitLines.set("start", 1);
   for (const heading of headings) {
+    if (heading.invalidExplicitKey !== null) {
+      problems.push({
+        line: heading.line,
+        message:
+          `Invalid section key "{#${heading.invalidExplicitKey}}" on line ` +
+          `${heading.line}: keys use lowercase letters, digits and ` +
+          `hyphens, start with a letter or digit, and are at most 64 ` +
+          `characters.`,
+      });
+    }
     if (heading.explicitKey === null) continue;
     const firstLine = explicitLines.get(heading.explicitKey);
     if (firstLine === undefined) {
@@ -225,9 +266,7 @@ export function splitBook(
     sections.push({ key, heading, level, position: sections.length, markdown });
   };
 
-  const firstHeadingOffset = headings[0]?.offset ?? cleaned.length;
-  const preface = cleaned.slice(0, firstHeadingOffset);
-  if (/\S/.test(preface)) {
+  if (hasStartSection) {
     addSection("start", options.title, 0, preface);
     taken.add("start");
   }
@@ -236,7 +275,11 @@ export function splitBook(
     const heading = headings[index];
     if (!heading) continue;
     const end = headings[index + 1]?.offset ?? cleaned.length;
-    const markdown = cleaned.slice(heading.offset, end);
+    // A blank-only preface is no section of its own; its bytes stay with
+    // the first heading's section so the join gives the book back exactly.
+    const start =
+      index === 0 && !hasStartSection ? 0 : heading.offset;
+    const markdown = cleaned.slice(start, end);
     if (heading.explicitKey !== null) {
       addSection(heading.explicitKey, heading.text, heading.level, markdown);
     } else {
