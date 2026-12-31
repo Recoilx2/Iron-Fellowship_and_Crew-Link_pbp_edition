@@ -183,6 +183,10 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
   it("applies the fixture's header, lore and tables and deletes the staging", { timeout: 120000 }, async () => {
     const { creator, playsetId } = await setUpPeople("Apply Adventure");
     const prepared = fixturePrepared(playsetId);
+    prepared.adventure.contentFilter = {
+      presetId: "coastal",
+      lines: ["No graphic gore."],
+    };
     await signSingletonInAs(creator);
     const stagingId = await stageDocument(playsetId, prepared);
 
@@ -208,6 +212,10 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
     );
     expect(playset?.suggested_ruleset_id).toBe("classic");
     expect(playset?.use_setting_truths).toBe(true);
+    expect(playset?.content_filter).toEqual({
+      presetId: "coastal",
+      lines: ["No graphic gore."],
+    });
 
     const loreRows = await readAsAdmin(
       cfg,
@@ -387,6 +395,18 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
         ],
       });
 
+    // Header fields the document omits keep their current values:
+    // seed a suggestion and a filter the minimal document does not
+    // carry, and both must survive its apply.
+    const { error: seedError } = await creator.client
+      .from("playsets")
+      .update({
+        suggested_ruleset_id: "classic",
+        content_filter: { presetId: "keep" },
+      })
+      .eq("id", playsetId);
+    expect(seedError).toBeNull();
+
     await signSingletonInAs(creator);
     const ownStaging = await stageDocument(
       playsetId,
@@ -396,6 +416,9 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
       playsetId,
       stagingId: ownStaging,
     });
+    const [seeded] = await readAsAdmin(cfg, "playsets", "id", playsetId);
+    expect(seeded?.suggested_ruleset_id).toBe("classic");
+    expect(seeded?.content_filter).toEqual({ presetId: "keep" });
     expect(applied.counts).toEqual({ lore: 1, tables: 0 });
     const [bell] = await readAsAdmin(
       cfg,

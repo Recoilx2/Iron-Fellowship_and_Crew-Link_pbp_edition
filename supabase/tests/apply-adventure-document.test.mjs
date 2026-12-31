@@ -205,9 +205,12 @@ describe("apply adventure document migration (#824)", () => {
       "the invoker apply cannot read its step list as the caller"
     );
     assert.ok(
-      !/GRANT[^;]*ON TABLE private\.adventure_apply_steps[^;]*\b(INSERT|UPDATE|DELETE)\b/i.test(
+      !/GRANT[^;]*\b(INSERT|UPDATE|DELETE)\b[^;]*ON TABLE private\.adventure_apply_steps/i.test(
         sql
-      ),
+      ) &&
+        !/GRANT[^;]*ON TABLE private\.adventure_apply_steps[^;]*\b(INSERT|UPDATE|DELETE)\b/i.test(
+          sql
+        ),
       "the step list is writable through a grant"
     );
     assert.ok(

@@ -212,6 +212,16 @@ BEGIN
             FROM public.playset_pictures AS p
            WHERE p.id = (v_ref ->> 'id')::uuid AND p.playset_id = pid;
         END IF;
+        -- A document picture's facts are the creator's own staging,
+        -- but its storage name still names a file in this
+        -- adventure's own folder or the reference does not resolve
+        -- (the picture records' own-folder rule, applied here).
+        IF v_filename IS NOT NULL AND NOT (
+          starts_with(v_filename, 'playsets/' || pid || '/')
+          AND position('/' IN substring(v_filename FROM char_length('playsets/' || pid || '/') + 1)) = 0
+        ) THEN
+          v_filename := NULL;
+        END IF;
         IF v_filename IS NULL THEN
           RAISE EXCEPTION 'lore "%s": pictures reference % does not resolve in this adventure',
             v_key, v_ref
@@ -264,6 +274,7 @@ DECLARE
   v_row jsonb;
   v_key text;
   v_die integer;
+  v_die_size integer;
   v_gm_only boolean;
   v_expected integer;
   v_table_id uuid;
@@ -299,6 +310,7 @@ BEGIN
 
     IF v_item -> 'die' IS NULL OR jsonb_typeof(v_item -> 'die') = 'null' THEN
       v_die := 100;
+      v_die_size := NULL;
     ELSIF jsonb_typeof(v_item -> 'die') IS DISTINCT FROM 'number'
        OR (v_item ->> 'die')::numeric <> trunc((v_item ->> 'die')::numeric)
        OR (v_item ->> 'die')::numeric < 1 THEN
@@ -307,6 +319,7 @@ BEGIN
         USING ERRCODE = '23514';
     ELSE
       v_die := ((v_item ->> 'die')::numeric)::integer;
+      v_die_size := v_die;
     END IF;
 
     IF v_item -> 'gmOnly' IS NULL OR jsonb_typeof(v_item -> 'gmOnly') = 'null' THEN
@@ -386,7 +399,7 @@ BEGIN
     INSERT INTO public.playset_random_tables
       (playset_id, name, shared_with_players, die_size, rows)
     VALUES
-      (pid, v_item ->> 'name', NOT v_gm_only, v_die, v_item -> 'rows')
+      (pid, v_item ->> 'name', NOT v_gm_only, v_die_size, v_item -> 'rows')
     RETURNING id INTO v_table_id;
     ids := jsonb_set(ids, ARRAY['tables', v_key], to_jsonb(v_table_id::text));
   END LOOP;
@@ -478,8 +491,13 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
   IF v_header -> 'suggestedRuleset' IS NOT NULL
-     AND jsonb_typeof(v_header -> 'suggestedRuleset') IS DISTINCT FROM 'object' THEN
+     AND jsonb_typeof(v_header -> 'suggestedRuleset') NOT IN ('object', 'null') THEN
     RAISE EXCEPTION 'adventure: suggestedRuleset must be an object'
+      USING ERRCODE = '23514';
+  END IF;
+  IF jsonb_typeof(v_header -> 'suggestedRuleset') = 'object'
+     AND (v_header -> 'suggestedRuleset' ->> 'id') IS NULL THEN
+    RAISE EXCEPTION 'adventure: suggestedRuleset id is required'
       USING ERRCODE = '23514';
   END IF;
   IF (v_header -> 'suggestedRuleset' ->> 'id') IS NOT NULL
@@ -509,7 +527,7 @@ BEGIN
                THEN v_header ->> 'description' ELSE description END,
          introduction = CASE WHEN v_header -> 'introduction' IS NOT NULL
                THEN v_header ->> 'introduction' ELSE introduction END,
-         suggested_ruleset_id = CASE WHEN v_header -> 'suggestedRuleset' IS NOT NULL
+         suggested_ruleset_id = CASE WHEN jsonb_typeof(v_header -> 'suggestedRuleset') = 'object'
                THEN v_header -> 'suggestedRuleset' ->> 'id'
                ELSE suggested_ruleset_id END,
          content_filter = CASE WHEN v_header -> 'contentFilter' IS NOT NULL
