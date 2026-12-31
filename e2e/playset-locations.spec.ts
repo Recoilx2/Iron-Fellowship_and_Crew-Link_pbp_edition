@@ -9,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 
 /**
  * One playset's locations (#363, spec #250): a location with GM
@@ -58,6 +59,7 @@ test.describe("playset locations", () => {
       .single();
     failOn("playset", playset.error?.message);
     playsetId = playset.data!.id;
+    await shareAdventure(config, playsetId);
 
     const location = await creator.client
       .from("playset_locations")

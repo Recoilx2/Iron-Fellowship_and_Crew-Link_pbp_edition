@@ -126,10 +126,14 @@ test.describe("the adventure page's sections", () => {
       )
       .toEqual([
         "Story 2",
+        "Threats",
         "NPCs 2",
         "Locations 0",
         "Lore 0",
         "Random tables 0",
+        "Handouts",
+        "Pictures",
+        "Source books",
         "Rules and filters",
       ]);
 
@@ -268,10 +272,14 @@ test.describe("the adventure page's sections", () => {
       )
       .toEqual([
         "Story 2",
+        "Threats",
         "NPCs 2",
         "Locations 0",
         "Lore 0",
         "Random tables 0",
+        "Handouts",
+        "Pictures",
+        "Source books",
         "Rules and filters",
       ]);
 

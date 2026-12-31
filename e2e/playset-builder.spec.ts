@@ -9,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 import {
   startFakeAssistantUpstream,
   type FakeAssistantUpstream,
@@ -91,6 +92,7 @@ test.describe("the builder for a playset", () => {
       );
     }
     playsetId = playset.data.id;
+    await shareAdventure(config, playsetId);
 
     target = detectComposeProject(envFile);
     fake = await startFakeAssistantUpstream(FAKE_PORT);

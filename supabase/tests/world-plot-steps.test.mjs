@@ -119,40 +119,46 @@ describe("world plot steps migration (#370)", () => {
       "the broadcast migration must run after the table exists"
     );
     const sql = broadcastText();
-    assert.ok(
-      /TG_TABLE_NAME = 'world_plot_steps'[\s\S]*?world_id[\s\S]*?family := 'world'/i.test(
-        sql
-      ),
-      "broadcast_gm_only_change has no world_plot_steps branch"
+    // Since #800 plot steps broadcast through the registry: the
+    // trigger passes the world family and the gm_only rule, and
+    // the GM-only path of the shared function never names a
+    // shared topic. The rest of this test still pins the
+    // publication and replica identity this file set.
+    const registry = readFileSync(
+      join(dir, "20270301010000_world_broadcast_registry.sql"),
+      "utf8"
     );
     assert.ok(
-      /realtime_broadcast_world_plot_steps[\s\S]*?AFTER INSERT OR UPDATE OR DELETE ON public\.world_plot_steps[\s\S]*?private\.broadcast_gm_only_change/i.test(
-        sql
-      ),
-      "plot steps have no GM-only broadcast trigger"
+      /\('world_plot_steps', 'world', 'gm_only'\)/i.test(registry),
+      "world_plot_steps is not in the broadcast registry"
     );
-    // The copied function must keep the tables it already served.
-    for (const table of [
-      "assistant_conversations",
-      "assistant_messages",
-      "assistant_outline_versions",
-      "world_location_gm_details",
-      "world_npc_gm_details",
-    ]) {
-      assert.ok(
-        sql.includes(`'${table}'`),
-        `broadcast_gm_only_change dropped its ${table} branch`
-      );
-    }
+    assert.ok(
+      /realtime_broadcast_world_plot_steps[\s\S]*?AFTER INSERT OR UPDATE OR DELETE ON public\.world_plot_steps[\s\S]*?private\.broadcast_world_change\('world', 'gm_only'\)/i.test(
+        registry
+      ),
+      "plot steps have no registered GM-only broadcast trigger"
+    );
+    assert.ok(
+      !sql.includes("20270301010000"),
+      "the plot steps broadcast migration was edited instead of superseded"
+    );
     // Plot steps broadcast only where campaign GMs may join, and
     // deletes go out as key-only messages on that topic.
     assert.ok(
-      /'campaign-gm:' \|\| cid \|\| ':' \|\| family/.test(sql),
+      /'campaign-gm:' \|\| cid \|\| ':' \|\| family/.test(registry),
       "GM-only broadcasts do not publish on campaign-gm topics"
     );
+    const gmOnlyStart = registry.indexOf("rule = 'gm_only'");
+    const gmOnlyBranch = registry.slice(
+      gmOnlyStart,
+      registry.indexOf(
+        "CREATE OR REPLACE FUNCTION private.broadcast_membership_refresh",
+        gmOnlyStart
+      )
+    );
     assert.ok(
-      !/campaign-shared:/.test(sql),
-      "GM-only broadcasts must never publish on a shared topic"
+      !gmOnlyBranch.includes("campaign-shared:"),
+      "the gm_only rule must never publish on a shared topic"
     );
     assert.ok(
       /broadcast_realtime_key_delete\(/.test(sql),

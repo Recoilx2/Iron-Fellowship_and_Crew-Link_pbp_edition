@@ -8,6 +8,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 
 /**
  * The playsets page (#389, spec #250): a signed-in user creates a
@@ -65,6 +66,8 @@ test.describe("playsets page", () => {
     await dialog.getByLabel("Adventure name").fill(playsetName);
     await dialog.getByRole("button", { name: "Create", exact: true }).click();
     await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
+    const playsetId = page.url().split("/").pop() ?? "";
+    await shareAdventure(config, playsetId);
 
     await page.goto("/adventures");
     await expect(

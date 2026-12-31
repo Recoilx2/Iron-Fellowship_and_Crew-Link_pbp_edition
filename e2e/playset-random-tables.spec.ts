@@ -8,6 +8,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { shareAdventure } from "./adventureSharing";
 
 /**
  * One playset's random tables (#366, spec #250): a random table
@@ -53,6 +54,7 @@ test.describe("playset random tables", () => {
       .single();
     failOn("playset", playset.error?.message);
     playsetId = playset.data!.id;
+    await shareAdventure(config, playsetId);
 
     const table = await creator.client
       .from("playset_random_tables")
