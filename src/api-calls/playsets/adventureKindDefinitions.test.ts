@@ -392,6 +392,79 @@ describe("adventure kind definitions", () => {
     );
   });
 
+  it("maps a bare NPC with no rank, GM details, notes or last-seen place to its document item and back, field for field", () => {
+    const bareRow: PlaysetNPCTableRow = {
+      id: "npc-2",
+      playset_id: "playset-1",
+      name: "Minimal NPC",
+      image_filenames: [],
+      icon: null,
+      shared_with_players: true,
+      pronouns: null,
+      species: null,
+      last_location_id: null,
+      character_connections: {},
+      character_bonds: {},
+      character_bond_progress: {},
+      rank: null,
+      callsign: null,
+      voice: null,
+      created_at: "2027-01-03T00:00:00.000Z",
+      updated_at: "2027-01-03T00:00:00.000Z",
+    };
+    const item = npcKindDefinition.toDocumentItem({
+      row: bareRow,
+      key: "minimal-npc",
+      placeKeyById: new Map([["place-abbey", "abbey"]]),
+    });
+
+    expect(item).toEqual({
+      key: "minimal-npc",
+      name: "Minimal NPC",
+      role: "",
+      wants: "",
+      voice: "",
+      pronouns: "",
+      species: "",
+      callsign: "",
+      descriptor: "",
+      disposition: "",
+      activity: "",
+      firstLook: "",
+      revealedAspect: "",
+      description: "",
+      gmNotes: "",
+      pictures: [],
+      hidden: false,
+    });
+
+    expect(npcKindDefinition.fromDocumentItem(item)).toEqual({
+      name: "Minimal NPC",
+      image_filenames: [],
+      icon: null,
+      shared_with_players: true,
+      pronouns: null,
+      species: null,
+      last_location_id: null,
+      character_connections: {},
+      character_bonds: {},
+      character_bond_progress: {},
+      rank: null,
+      callsign: null,
+      voice: null,
+    });
+
+    expect(npcKindDefinition.gmDetailsFromDocumentItem(item)).toEqual({
+      goal: null,
+      role: null,
+      descriptor: null,
+      disposition: null,
+      activity: null,
+      first_look: null,
+      revealed_aspect: null,
+    });
+  });
+
   it("looks kinds up by id and lists them in dependency order", () => {
     expect(getAdventureKindDefinition("lore")?.id).toBe("lore");
     expect(getAdventureKindDefinition("random-table")?.id).toBe(
