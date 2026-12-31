@@ -19,6 +19,7 @@ import {
   type PlaysetLocationInput,
   type PlaysetLocationTableRow,
 } from "../_getRef";
+import { numericKeys } from "../../../../supabase/functions/shared/numericKeys";
 import type { AdventureKindDefinition } from "./kindDefinition";
 
 /**
@@ -135,13 +136,6 @@ export interface PlaceKindDefinition extends AdventureKindDefinition<
   ) => Record<string, unknown>;
   gmDetailsIdColumn: string;
   gmDetailsFailure: string;
-}
-
-function numericKeys(record: Record<string, unknown>): number[] {
-  return Object.keys(record)
-    .map((key) => Number.parseInt(key, 10))
-    .filter((key) => Number.isFinite(key))
-    .sort((a, b) => a - b);
 }
 
 function storedCellColor(cell: Record<string, unknown>): string | undefined {
