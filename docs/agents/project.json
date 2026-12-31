@@ -61,14 +61,16 @@
       "agent_file": ".opencode/agents/implementer.md"
     },
     "reviewer": {
-      "harness": "OpenCode",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "harness": "Mistral Vibe",
+      "model": "mistral-5-0-flash",
       "effort": "high",
       "model_args": [
         "--model",
-        "opencode-go/deepseek-v4.1-flash#high"
+        "mistral-5-0-flash",
+        "--thinking",
+        "high"
       ],
-      "agent_file": ".opencode/agents/reviewer.md"
+      "agent_file": ".vibe/agents/reviewer.toml"
     },
     "reviewer2": {
       "harness": "OpenCode",
