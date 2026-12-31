@@ -212,7 +212,10 @@ async function collectDroppedFiles(
  * -- it stays the focusable element with its accessible name -- and click,
  * Enter and Space anywhere on the target activate it (opening the file
  * picker by default), so the picker still opens exactly as before. The
- * chat composer keeps its own drop handling.
+ * chat composer keeps its own drop handling. In folder mode the same
+ * checks run per file over a whole dropped or chosen folder, and the
+ * accepted files and the refused ones go to `onFiles` by relative path
+ * instead of the single-file handler and refusal line.
  */
 export function DropTarget(props: DropTargetProps) {
   const {
