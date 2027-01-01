@@ -15,7 +15,7 @@ const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
 // pins the step's position and invoker setting, its caller and shape
 // refusals, the replace-by-key writes and its grants; the live test
 // (applyBooks.live.test.ts) proves the apply itself.
-const FILE = "20270301220000_apply_books.sql";
+const FILE = "20270302220000_apply_books.sql";
 
 // A missing migration reads as empty text, so a revert fails these
 // tests on their assertions rather than on the read itself.
@@ -39,7 +39,7 @@ const functionSection = (sql, qualifiedName) => {
 };
 
 describe("apply books migration (#837)", () => {
-  it("is the agreed file and sorts after the apply, the book tables and the pictures step it waits on", () => {
+  it("is the agreed file and sorts after every migration landed before it", () => {
     assert.match(FILE, /^\d{14}_apply_books\.sql$/);
     const stamp = FILE.slice(0, 14);
     for (const predecessor of [
@@ -47,6 +47,12 @@ describe("apply books migration (#837)", () => {
       "20270301150000_adventure_books.sql",
       "20270301160000_adventure_staging.sql",
       "20270301180000_apply_pictures.sql",
+      // The handouts and threats steps (#869) and the chapters and
+      // scenes steps (#870), which landed on the batch beside this
+      // one, and #866's scene proposals, which landed last of all.
+      "20270301200000_apply_handouts_threats.sql",
+      "20270301210000_apply_chapters_scenes.sql",
+      "20270301235900_scene_proposals.sql",
     ]) {
       assert.ok(
         stamp > predecessor.slice(0, 14),

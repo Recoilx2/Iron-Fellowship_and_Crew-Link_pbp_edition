@@ -17,13 +17,12 @@ import { layoutCheck } from "./layoutCheck";
  * address, and a reload keeps it. At 390x844 the page opens on a hub
  * of tiles; a tile opens its section as its own view with a back
  * arrow, and the back arrow returns to the hub. The introduction
- * shows one heading and no visible editor label, the plot step
- * arrows share one left edge, and the layout check passes on the
- * hub and on each section view.
+ * shows one heading and no visible editor label, and the layout
+ * check passes on the hub and on each section view.
  *
- * The adventure is seeded with NPCs (one hidden, one shared) and
- * plot steps, so the empty-adventure panel a later ticket adds never
- * shows.
+ * The adventure is seeded with NPCs (one hidden, one shared) and a
+ * chapter holding two scenes (#838), so the empty-adventure panel a
+ * later ticket adds never shows, and the Story count reads three.
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
@@ -34,8 +33,9 @@ const stamp = Date.now();
 const adventureName = `E2E Sections Coast ${stamp}`;
 const hiddenNpcName = `E2E Hidden Keeper ${stamp}`;
 const sharedNpcName = `E2E Shared Keeper ${stamp}`;
-const firstStepTitle = `E2E The tide floods ${stamp}`;
-const secondStepTitle = `E2E The lights go out ${stamp}`;
+const chapterTitle = `E2E Low Tide ${stamp}`;
+const firstSceneTitle = `E2E The tide floods ${stamp}`;
+const secondSceneTitle = `E2E The lights go out ${stamp}`;
 
 test.describe("the adventure page's sections", () => {
   let config: StackConfig;
@@ -78,17 +78,30 @@ test.describe("the adventure page's sections", () => {
       failOn("NPC", npc.error?.message);
     }
 
-    for (const [index, title] of [
-      [0, firstStepTitle],
-      [1, secondStepTitle],
-    ] as const) {
-      const step = await creator.client.from("playset_plot_steps").insert({
+    // The Story section holds a chapter of two scenes (#838): one
+    // chapter plus its two scenes is the count it reports.
+    const chapter = await creator.client
+      .from("playset_chapters")
+      .insert({
         playset_id: adventureId,
+        title: chapterTitle,
+        summary: `E2E chapter summary ${stamp}`,
+        sort_order: 0,
+      })
+      .select("id")
+      .single();
+    failOn("chapter", chapter.error?.message);
+    for (const [index, title] of [
+      [0, firstSceneTitle],
+      [1, secondSceneTitle],
+    ] as const) {
+      const scene = await creator.client.from("playset_scenes").insert({
+        playset_id: adventureId,
+        chapter_id: chapter.data!.id,
         title,
-        summary: `E2E summary ${index} ${stamp}`,
         sort_order: index,
       });
-      failOn("plot step", step.error?.message);
+      failOn("scene", scene.error?.message);
     }
   });
 
@@ -125,7 +138,7 @@ test.describe("the adventure page's sections", () => {
           )
       )
       .toEqual([
-        "Story 2",
+        "Story 3",
         "Threats",
         "NPCs 2",
         "Locations 0",
@@ -205,7 +218,7 @@ test.describe("the adventure page's sections", () => {
     ).toHaveAttribute("aria-current", "true");
   });
 
-  test("the introduction has one heading and no visible editor label, and the plot step arrows share one left edge", async ({
+  test("the introduction has one heading and no visible editor label, and the Story section lists its chapter's scenes in order with no move arrows left", async ({
     page,
   }) => {
     await page.setViewportSize(DESKTOP);
@@ -226,16 +239,20 @@ test.describe("the adventure page's sections", () => {
       })
     ).toHaveCount(0);
 
-    const moveButtons = page.getByRole("button", {
-      name: /^Move .+ (up|down)$/,
+    // The Story section shows the chapter's scenes in story order
+    // (#838); the plot step list, and with it the move arrows, left
+    // the page.
+    const chapter = page.getByRole("region", {
+      name: `Chapter 1: ${chapterTitle}`,
     });
-    await expect(moveButtons).toHaveCount(4);
-    const leftEdges = await moveButtons.evaluateAll((buttons) =>
-      buttons.map((b) => b.getBoundingClientRect().left)
-    );
-    expect(Math.max(...leftEdges) - Math.min(...leftEdges)).toBeLessThanOrEqual(
-      1
-    );
+    await expect(chapter).toBeVisible();
+    await expect(chapter.getByRole("heading", { level: 4 })).toHaveText([
+      firstSceneTitle,
+      secondSceneTitle,
+    ]);
+    await expect(
+      page.getByRole("button", { name: /^Move .+ (up|down)$/ })
+    ).toHaveCount(0);
   });
 
   test("hidden and shared NPC rows show their sharing status chips", async ({
@@ -271,7 +288,7 @@ test.describe("the adventure page's sections", () => {
           )
       )
       .toEqual([
-        "Story 2",
+        "Story 3",
         "Threats",
         "NPCs 2",
         "Locations 0",
@@ -291,7 +308,7 @@ test.describe("the adventure page's sections", () => {
 
     const backButton = page.getByRole("button", { name: "Back to sections" });
     const sections = [
-      { tile: /^Story/, title: "Story", content: firstStepTitle },
+      { tile: /^Story/, title: "Story", content: chapterTitle },
       { tile: /^NPCs/, title: "NPCs", content: hiddenNpcName },
       { tile: /^Locations/, title: "Locations", content: "No locations yet." },
       { tile: /^Lore/, title: "Lore", content: "No lore yet." },
