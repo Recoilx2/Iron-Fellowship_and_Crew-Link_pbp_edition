@@ -188,9 +188,11 @@ describe.skipIf(!config)("saving an adventure threat by hand (#840)", () => {
   it("refuses anyone but the adventure's creator, writing nothing", { timeout: 120000 }, async () => {
     const { creator, other } = await setUpPeople();
     const playsetId = await insertPlaysetAs(creator, "Threat Refusal Adventure", playsetIds);
-    const otherPlaysetId = await insertPlaysetAs(
-      other,
-      "Other Threat Adventure",
+    // The same creator's second adventure: an id of the first one is
+    // not that adventure's to take either.
+    const secondOwnPlaysetId = await insertPlaysetAs(
+      creator,
+      "Second Threat Adventure",
       playsetIds
     );
 
@@ -218,21 +220,16 @@ describe.skipIf(!config)("saving an adventure threat by hand (#840)", () => {
       playset_id: playsetId,
     });
 
-    // The creator's own id is not another adventure's to take: saving
-    // it into the other adventure the same person created is refused
-    // rather than moving that threat.
+    // A threat keeps the adventure its id was first saved under: the
+    // creator cannot save it into another of their own adventures.
     await signSingletonInAs(creator);
     await expectRefusal(
-      { playsetId: otherPlaysetId, threat: drownedChoir(threatId) },
+      { playsetId: secondOwnPlaysetId, threat: drownedChoir(threatId) },
       /another playset/i
     );
-    const otherThreats = await readAsAdmin(
-      cfg,
-      "playset_threats",
-      "playset_id",
-      otherPlaysetId
-    );
-    expect(otherThreats).toEqual([]);
+    expect(
+      await readAsAdmin(cfg, "playset_threats", "playset_id", secondOwnPlaysetId)
+    ).toEqual([]);
     expect(
       await readAsAdmin(cfg, "playset_threats", "id", threatId)
     ).toHaveLength(1);

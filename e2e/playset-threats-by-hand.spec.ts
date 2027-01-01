@@ -395,6 +395,11 @@ test.describe("adventure threats by hand", () => {
     const form = page.getByRole("dialog");
     await expect(form).toBeVisible();
 
+    // The empty adventure's panel sits above the section, so tapping
+    // Add threat scrolled the page; the shared layout check reads the
+    // form as it opens, with the page at its top.
+    await page.evaluate(() => window.scrollTo(0, 0));
+
     // Full screen: the dialog covers the whole phone viewport.
     const box = await form.evaluate((el) => {
       const rect = el.getBoundingClientRect();
