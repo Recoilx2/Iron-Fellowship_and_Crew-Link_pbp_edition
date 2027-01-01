@@ -137,11 +137,14 @@ describe("chat storage privileges migration (#125 burn, #118 uploads)", () => {
     // is SECURITY INVOKER by its ticket, so the private step
     // functions it calls as the caller carry execute grants to
     // signed-in users (and the schema usage and step-list read that
-    // requires). Only those exact approved grant statements are
-    // stripped before the scan below, so any other private-schema
-    // grant anywhere — including added to #824's file — still fails
-    // here; its own node test pins the approved grants and row
-    // rules still gate every write the steps make.
+    // requires). The exception names each step exactly — the first
+    // kinds' lore, tables and pictures steps (#824, #835) and the
+    // places and NPCs steps added beside them (#836) — so only those
+    // approved grant statements are stripped before the scan below:
+    // any other private-schema grant anywhere — including added to
+    // #824's file — still fails here; each step's own node test pins
+    // its approved grants and row rules still gate every write the
+    // steps make.
     const code = allMigrationCode()
       .replace(/GRANT USAGE ON SCHEMA private TO authenticated;?/gi, "")
       .replace(
@@ -149,7 +152,7 @@ describe("chat storage privileges migration (#125 burn, #118 uploads)", () => {
         ""
       )
       .replace(
-        /GRANT EXECUTE ON FUNCTION private\.apply_document_(?:lore|tables|pictures)\(text, jsonb, jsonb\) TO authenticated;?/gi,
+        /GRANT EXECUTE ON FUNCTION private\.apply_document_(?:lore|tables|pictures|places|npcs)\(text, jsonb, jsonb\) TO authenticated;?/gi,
         ""
       );
     assert.ok(
