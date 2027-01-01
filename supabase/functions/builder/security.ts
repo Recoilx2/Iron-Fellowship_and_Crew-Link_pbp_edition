@@ -18,6 +18,7 @@
 import type { BuilderEnv, UpstreamFetch } from "./env.ts";
 import { postgrest } from "../_shared/ai/postgrest.ts";
 import type {
+  BuilderPlaysetChapter,
   BuilderPlaysetItemNames,
   BuilderRulesetForSummary,
 } from "./summary.ts";
@@ -146,8 +147,7 @@ export async function readCreatorPlayset(
 
 /**
  * The names in one playset items table, in the order rows come back:
- * the `name` column for locations, NPCs, lore and random tables,
- * the `title` column for plot steps.
+ * the `name` column for locations, NPCs, lore and random tables.
  */
 async function readPlaysetItemNamesFrom(
   env: BuilderEnv,
@@ -170,8 +170,56 @@ async function readPlaysetItemNamesFrom(
 }
 
 /**
+ * The rows of one ordered playset table (chapters, scenes) in story
+ * order (`sort_order` ascending), or null when the read fails.
+ */
+async function readOrderedPlaysetRows(
+  env: BuilderEnv,
+  callerToken: string,
+  table: string,
+  select: string,
+  playsetId: string,
+  fetchImpl: UpstreamFetch,
+): Promise<Record<string, unknown>[] | null> {
+  const { status, rows } = await postgrest(
+    env,
+    callerToken,
+    `${table}?playset_id=eq.${encodeURIComponent(playsetId)}&select=${select}&order=sort_order.asc`,
+    fetchImpl,
+  );
+  if (status !== 200) return null;
+  return rows;
+}
+
+/**
+ * Chapters in story order, each with its scenes' titles in story
+ * order: the scene rows come back ordered, so grouping them by
+ * chapter keeps each chapter's scenes ordered. A scene naming no
+ * chapter read here adds no line (the foreign key forbids it).
+ */
+function chaptersWithScenes(
+  chapterRows: readonly Record<string, unknown>[],
+  sceneRows: readonly Record<string, unknown>[],
+): BuilderPlaysetChapter[] {
+  const scenesByChapter = new Map<string, string[]>();
+  for (const row of sceneRows) {
+    if (typeof row.chapter_id !== "string") continue;
+    if (typeof row.title !== "string") continue;
+    const scenes = scenesByChapter.get(row.chapter_id) ?? [];
+    scenes.push(row.title);
+    scenesByChapter.set(row.chapter_id, scenes);
+  }
+  return chapterRows.map((row) => ({
+    title: typeof row.title === "string" ? row.title : "",
+    scenes:
+      typeof row.id === "string" ? (scenesByChapter.get(row.id) ?? []) : [],
+  }));
+}
+
+/**
  * The playset's location, NPC and lore names, random table names
- * and plot step titles (#378, #393), read with the caller's JWT so
+ * and chapters with their scenes' titles in story order (#378, #393),
+ * read with the caller's JWT so
  * the items' creator-only rules stay the gate; null when any read
  * fails, for the caller to refuse as a failed read — never a
  * partial summary passed off as the playset's.
@@ -183,8 +231,15 @@ export async function readPlaysetItemNames(
   fetchImpl: UpstreamFetch,
   userId: string,
 ): Promise<BuilderPlaysetItemNames | null> {
-  const [locations, npcs, lore, randomTables, plotSteps, uploadedImages] =
-    await Promise.all([
+  const [
+    locations,
+    npcs,
+    lore,
+    randomTables,
+    chapterRows,
+    sceneRows,
+    uploadedImages,
+  ] = await Promise.all([
     readPlaysetItemNamesFrom(
       env,
       callerToken,
@@ -217,31 +272,47 @@ export async function readPlaysetItemNames(
       playsetId,
       fetchImpl,
     ),
-    readPlaysetItemNamesFrom(
+    readOrderedPlaysetRows(
       env,
       callerToken,
-      "playset_plot_steps",
-      "title",
+      "playset_chapters",
+      "id,title",
       playsetId,
       fetchImpl,
     ),
-      listUploadedPlaysetImageNames(
-        env,
-        callerToken,
-        fetchImpl,
-        userId,
-        playsetId,
-      ),
-    ]);
+    readOrderedPlaysetRows(
+      env,
+      callerToken,
+      "playset_scenes",
+      "chapter_id,title",
+      playsetId,
+      fetchImpl,
+    ),
+    listUploadedPlaysetImageNames(
+      env,
+      callerToken,
+      fetchImpl,
+      userId,
+      playsetId,
+    ),
+  ]);
   if (
     locations === null ||
     npcs === null ||
     lore === null ||
     randomTables === null ||
-    plotSteps === null ||
+    chapterRows === null ||
+    sceneRows === null ||
     uploadedImages === null
   ) {
     return null;
   }
-  return { locations, npcs, lore, randomTables, plotSteps, uploadedImages };
+  return {
+    locations,
+    npcs,
+    lore,
+    randomTables,
+    chapters: chaptersWithScenes(chapterRows, sceneRows),
+    uploadedImages,
+  };
 }
