@@ -149,7 +149,7 @@ describe("chat storage privileges migration (#125 burn, #118 uploads)", () => {
         ""
       )
       .replace(
-        /GRANT EXECUTE ON FUNCTION private\.apply_document_(?:lore|tables|pictures)\(text, jsonb, jsonb\) TO authenticated;?/gi,
+        /GRANT EXECUTE ON FUNCTION private\.apply_document_(?:lore|tables|pictures|books)\(text, jsonb, jsonb\) TO authenticated;?/gi,
         ""
       );
     assert.ok(

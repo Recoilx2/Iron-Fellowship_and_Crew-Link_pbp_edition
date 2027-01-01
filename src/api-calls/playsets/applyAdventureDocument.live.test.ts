@@ -219,7 +219,7 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
 
     const result = await applyStagedDocument({ playsetId, stagingId });
 
-    expect(result.counts).toEqual({ pictures: 3, lore: 2, tables: 2 });
+    expect(result.counts).toEqual({ pictures: 3, lore: 2, tables: 2, books: 1 });
     expect(Object.keys(result.ids.lore ?? {}).sort()).toEqual([
       "drowned-bell",
       "tide-ledger",
@@ -446,7 +446,7 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
     const [seeded] = await readAsAdmin(cfg, "playsets", "id", playsetId);
     expect(seeded?.suggested_ruleset_id).toBe("classic");
     expect(seeded?.content_filter).toEqual({ presetId: "keep" });
-    expect(applied.counts).toEqual({ pictures: 0, lore: 1, tables: 0 });
+    expect(applied.counts).toEqual({ pictures: 0, lore: 1, tables: 0, books: 0 });
     const [bell] = await readAsAdmin(
       cfg,
       "playset_lore",
