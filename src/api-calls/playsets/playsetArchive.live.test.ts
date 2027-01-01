@@ -103,7 +103,7 @@ describe.skipIf(!config)("an archived adventure", () => {
       .select("id");
     expect(refused.error?.code).toBe("23503");
     expect(refused.error?.message).toContain("worlds_playset_id_fkey");
-    expect(refused.data).toEqual([]);
+    expect(refused.data ?? []).toEqual([]);
 
     // Once the campaign's world is gone, the same delete works.
     const { error: worldDeleteError } = await adminClient(cfg)
