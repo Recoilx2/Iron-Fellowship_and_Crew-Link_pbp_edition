@@ -24,7 +24,11 @@ import {
   type PackageFiles,
   type PackageSummary,
 } from "api-calls/playsets/importPackage";
-import { readPackageZipFile, zipSizeWarning } from "api-calls/playsets/packageZip";
+import {
+  PackageZipError,
+  readPackageZipFile,
+  zipSizeWarning,
+} from "api-calls/playsets/packageZip";
 
 export interface PackageImportDialogProps {
   open: boolean;
@@ -97,18 +101,17 @@ export function PackageImportDialog(props: PackageImportDialogProps) {
         });
       })
       .catch((error: unknown) => {
-        logError("PackageImportDialog read", error);
         if (cancelled) return;
         // The zip's own problems are the person's to fix, so they are
-        // shown in full rather than behind a reference.
-        setState({
-          status: "problems",
-          problems: [
-            error instanceof Error
-              ? error.message
-              : "This adventure zip could not be read.",
-          ],
-        });
+        // shown in full rather than behind a reference, and not logged
+        // as a failure: a file that is not a package is not an error
+        // in the app. Anything else is unexpected and stays generic.
+        if (error instanceof PackageZipError) {
+          setState({ status: "problems", problems: [error.message] });
+          return;
+        }
+        logError("PackageImportDialog read", error);
+        setState({ status: "failed", text: importFailureText(error) });
       });
     return () => {
       cancelled = true;

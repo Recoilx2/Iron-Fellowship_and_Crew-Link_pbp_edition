@@ -1,4 +1,7 @@
 import { test, expect } from "./test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import {
   createPerson,
   deletePerson,
@@ -9,7 +12,7 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { shareAdventure } from "./adventureSharing";
-import { deleteAdventureWithFiles } from "./packageImport";
+import { PACKAGE_FIXTURE, deleteAdventureWithFiles } from "./packageImport";
 
 /**
  * Importing an old playset zip (#386's format) through the package
@@ -30,19 +33,27 @@ import { deleteAdventureWithFiles } from "./packageImport";
  */
 
 const stamp = Date.now();
-const tinypng = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
-  "base64"
-);
 const playsetName = `E2E Import Playset ${stamp}`;
 const parentName = `E2E Import Harbour ${stamp}`;
 const childName = `E2E Import Lighthouse ${stamp}`;
 const npcName = `E2E Import Keeper ${stamp}`;
 const firstStepTitle = `E2E Import Step one ${stamp}`;
 const secondStepTitle = `E2E Import Step two ${stamp}`;
-const harbourFilename = "harbour.png";
-const mapFilename = "map.png";
+// Three different pictures, because a picture is stored once per its
+// digest: three copies of one image would share one stored file, and
+// the import would have only one picture to carry.
+const harbourFilename = "harbour.jpg";
+const mapFilename = "map.jpg";
 const portraitFilename = "portrait.png";
+const harbourBytes = readFileSync(
+  join(PACKAGE_FIXTURE, "pictures/saltmere-harbour.jpg")
+);
+const mapBytes = readFileSync(
+  join(PACKAGE_FIXTURE, "pictures/letter-from-the-abbot.jpg")
+);
+const portraitBytes = readFileSync(
+  join(PACKAGE_FIXTURE, "pictures/brother-anselm.png")
+);
 const descriptorText = `E2E import descriptor ${stamp}`;
 const noteText = `E2E import harbour note ${stamp}`;
 const gmNoteText = `E2E import GM-only note ${stamp}`;
@@ -53,9 +64,12 @@ function failOn(what: string, message: string | undefined) {
   }
 }
 
+/** The address of a new adventure's page: `/adventures/<id>`. */
+const ADVENTURE_URL = /\/adventures\/[0-9a-f-]{36}/;
+
 /** The id of the adventure a finished import opened. */
 function adventureIdOf(url: string): string {
-  const id = /\/playsets\/([0-9a-f-]{36})/.exec(url)?.[1];
+  const id = /\/adventures\/([0-9a-f-]{36})/.exec(url)?.[1];
   if (!id) {
     throw new Error(`e2e: the import did not open an adventure page: ${url}`);
   }
@@ -63,6 +77,28 @@ function adventureIdOf(url: string): string {
 }
 
 test.describe("playset import", () => {
+  // The upgraded places and people carry their pictures as library
+  // pictures, so the adventure page's legacy item-picture reader asks
+  // the item folder for a file that now lives in the library instead:
+  // it logs a 400 and leaves the picture absent. Showing a library
+  // picture on an item is #846's; this spec imports what an import
+  // writes today, so the two lines are allowed here.
+  test.use({
+    allowedConsoleErrors: {
+      errors: [
+        {
+          pattern: /^Failed to load resource: the server responded with a status of 400 \(/,
+          reason:
+            "the adventure page's legacy item-picture reader asks for a file the import stored in the picture library; showing library pictures on items is #846",
+        },
+        {
+          pattern: /^useResolvedPlaysetImageUrl /,
+          reason:
+            "same read: the app logs the missing legacy item picture while the imported library picture record is what the import wrote (#846)",
+        },
+      ],
+    },
+  });
   let config: StackConfig;
   let creator: E2EPerson;
   let importer: E2EPerson;
@@ -72,11 +108,16 @@ test.describe("playset import", () => {
   let importedId: string | undefined;
   let noteContent: string;
 
-  async function uploadAsCreator(itemId: string, filename: string) {
+  async function uploadAsCreator(
+    itemId: string,
+    filename: string,
+    bytes: Buffer,
+    contentType: string
+  ) {
     const { error } = await creator.client.storage
       .from("playset-images")
-      .upload(`${playsetId}/${itemId}/${filename}`, new Blob([tinypng], { type: "image/png" }), {
-        contentType: "image/png",
+      .upload(`${playsetId}/${itemId}/${filename}`, new Blob([bytes]), {
+        contentType,
         upsert: true,
       });
     failOn("playset image", error?.message);
@@ -217,9 +258,9 @@ test.describe("playset import", () => {
       );
     }
 
-    await uploadAsCreator(parentId, harbourFilename);
-    await uploadAsCreator(parentId, mapFilename);
-    await uploadAsCreator(npcId, portraitFilename);
+    await uploadAsCreator(parentId, harbourFilename, harbourBytes, "image/jpeg");
+    await uploadAsCreator(parentId, mapFilename, mapBytes, "image/jpeg");
+    await uploadAsCreator(npcId, portraitFilename, portraitBytes, "image/png");
   });
 
   test.afterAll(async () => {
@@ -270,7 +311,7 @@ test.describe("playset import", () => {
     await dialog.getByRole("button", { name: "Import" }).click();
 
     // The import lands on the importer's own new adventure.
-    await page.waitForURL(/\/playsets\/[0-9a-f-]{36}/, { timeout: 60_000 });
+    await page.waitForURL(ADVENTURE_URL, { timeout: 60_000 });
     importedId = adventureIdOf(page.url());
     const newPlaysetId = importedId;
     const { data: imported } = await importer.client
