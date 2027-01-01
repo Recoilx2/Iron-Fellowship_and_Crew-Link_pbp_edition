@@ -278,6 +278,10 @@ test.describe("playset handouts by hand", () => {
     await addHandout.click();
     const phoneForm = page.getByRole("dialog");
     await expect(phoneForm).toBeVisible();
+    // The adventure's panel sits above the section, so tapping Add
+    // handout scrolled the page; the shared layout check reads the
+    // form as it opens, with the page at its top.
+    await page.evaluate(() => window.scrollTo(0, 0));
     // Full screen: the dialog covers the whole phone viewport.
     const box = await phoneForm.evaluate((el) => {
       const rect = el.getBoundingClientRect();
@@ -299,6 +303,9 @@ test.describe("playset handouts by hand", () => {
       .fill(
         "A page from the Salt Ledger. One line is legible: 'Owed to the sea'."
       );
+    // Typing scrolls the field into view on the page behind the form;
+    // the check reads the form, so put the page back at its top.
+    await page.evaluate(() => window.scrollTo(0, 0));
     await layoutCheck(
       page,
       phoneForm.getByRole("button", { name: "Save", exact: true })
