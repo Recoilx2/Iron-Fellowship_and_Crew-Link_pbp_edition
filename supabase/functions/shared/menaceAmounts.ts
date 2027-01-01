@@ -19,7 +19,10 @@ export type ThreatRank =
 export const MENACE_TRACK_TICKS = 40;
 
 /** Ticks in one filled box of the track. */
-const MENACE_TICKS_PER_BOX = 4;
+export const MENACE_TICKS_PER_BOX = 4;
+
+/** The track's boxes: ten, as the app draws every progress track. */
+export const MENACE_BOXES = MENACE_TRACK_TICKS / MENACE_TICKS_PER_BOX;
 
 /**
  * The ticks one mark adds for a threat of the given rank. A rank nobody
@@ -50,8 +53,23 @@ export function filledBoxes(ticks: number): number {
   if (Number.isNaN(ticks)) return 0;
   const boxes = Math.floor(ticks / MENACE_TICKS_PER_BOX);
   if (boxes < 0) return 0;
-  if (boxes > MENACE_TRACK_TICKS / MENACE_TICKS_PER_BOX) {
-    return MENACE_TRACK_TICKS / MENACE_TICKS_PER_BOX;
+  if (boxes > MENACE_BOXES) {
+    return MENACE_BOXES;
   }
   return boxes;
+}
+
+/**
+ * The ticks a starting menace of the given boxes is stored as (#840):
+ * a whole number of the track's boxes, from none to all ten. The
+ * threat form asks for a starting menace in boxes and saves ticks, so
+ * a box is added at a time; a count off the track is clamped to it,
+ * as `filledBoxes` clamps ticks.
+ */
+export function ticksForBoxes(boxes: number): number {
+  if (Number.isNaN(boxes)) return 0;
+  const whole = Math.floor(boxes);
+  if (whole < 0) return 0;
+  if (whole > MENACE_BOXES) return MENACE_TRACK_TICKS;
+  return whole * MENACE_TICKS_PER_BOX;
 }

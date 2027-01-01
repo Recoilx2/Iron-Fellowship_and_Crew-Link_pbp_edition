@@ -11,9 +11,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  MENACE_BOXES,
   MENACE_TRACK_TICKS,
   filledBoxes,
   menaceTicksForRank,
+  ticksForBoxes,
 } from "./menaceAmounts";
 
 describe("menaceTicksForRank", () => {
@@ -52,5 +54,24 @@ describe("the menace track", () => {
     expect(filledBoxes(41)).toBe(10);
     expect(filledBoxes(Number.NaN)).toBe(0);
     expect(filledBoxes(Number.POSITIVE_INFINITY)).toBe(10);
+  });
+
+  // The threat form's starting menace (#840) is chosen in boxes of
+  // this track and stored in ticks.
+  it("draws ten boxes and turns a starting menace in boxes into ticks", () => {
+    expect(MENACE_BOXES).toBe(10);
+    expect(ticksForBoxes(0)).toBe(0);
+    expect(ticksForBoxes(1)).toBe(4);
+    expect(ticksForBoxes(10)).toBe(MENACE_TRACK_TICKS);
+    // One box is one box: the two helpers agree on every box.
+    for (let boxes = 0; boxes <= MENACE_BOXES; boxes++) {
+      expect(filledBoxes(ticksForBoxes(boxes))).toBe(boxes);
+    }
+  });
+
+  it("keeps a starting menace inside the track's ten boxes", () => {
+    expect(ticksForBoxes(-2)).toBe(0);
+    expect(ticksForBoxes(11)).toBe(MENACE_TRACK_TICKS);
+    expect(ticksForBoxes(Number.NaN)).toBe(0);
   });
 });
