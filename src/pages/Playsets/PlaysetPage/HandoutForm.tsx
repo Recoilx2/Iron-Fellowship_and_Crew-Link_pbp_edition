@@ -121,6 +121,7 @@ export function HandoutForm(props: {
           fullWidth
           multiline
           minRows={5}
+          helperText={"Markdown."}
           onChange={(event) => setText(event.currentTarget.value)}
         />
         <Stack spacing={0.5}>

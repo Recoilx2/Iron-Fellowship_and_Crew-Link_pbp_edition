@@ -26,18 +26,24 @@ import {
 import { useHandoutPictureUrl } from "./useHandoutPictureUrl";
 
 /**
- * The start of a handout's text (#841): its Markdown with runs of
- * space and newlines collapsed, cut at a word near 240 characters, so
- * a card shows the opening without carrying the whole text. The card
- * renders it through the Markdown renderer, as every rendered Markdown
- * in the app is, so raw HTML never renders.
+ * The start of a handout's text (#841): its first two blocks, cut at a
+ * word near 240 characters, so a card shows the opening without
+ * carrying the whole text while its Markdown -- a heading, a list,
+ * emphasis -- still renders as written. The card renders it through
+ * the Markdown renderer, as every rendered Markdown in the app is, so
+ * raw HTML never renders.
  */
 function handoutTextStart(markdown: string): string {
-  const collapsed = markdown.replace(/\s+/g, " ").trim();
-  if (collapsed.length <= 240) {
-    return collapsed;
+  const blocks = markdown
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter((block) => block !== "")
+    .slice(0, 2);
+  const preview = blocks.join("\n\n");
+  if (preview.length <= 240) {
+    return preview;
   }
-  const cut = collapsed.slice(0, 240);
+  const cut = preview.slice(0, 240);
   return `${cut.replace(/\s+\S*$/, "")}…`;
 }
 
