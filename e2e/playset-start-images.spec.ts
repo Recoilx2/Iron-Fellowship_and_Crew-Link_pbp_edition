@@ -23,8 +23,9 @@ import {
  * else's playset, the browser copies the location's map background
  * and stored image and the NPC's portrait from `playset-images`
  * into `world-images`, and the creator's delete of the playset is
- * then refused — the world it started names it now (#811) — while
- * the campaign still shows both images. When one image copy is made
+ * then refused — the world it started names it now (#811, #830) —
+ * while archiving the adventure instead (#830) leaves the campaign
+ * still showing both images. When one image copy is made
  * to fail by intercepting its upload request, the GM sees that
  * image named as missing on step 4 of the New campaign steps
  * (#746), retries, and lands on the campaign showing it.
@@ -317,16 +318,17 @@ test.describe("starting from a playset copies its images", () => {
   });
 
   // A world started from a playset now names it (#811), so deleting
-  // that playset is refused at the database while the world exists.
-  // The archive ticket (#830) rewrites this flow with archiving;
-  // until then this pins the refusal and that the copied images
-  // still show in the campaign.
-  test.describe("the started-from playset refuses deletion (#811)", () => {
+  // that playset is refused at the database while the world exists
+  // (#830). The creator archives the adventure instead -- its
+  // archived time set through the creator's update call, the call
+  // the Archive screen makes (#833) -- and the copied images still
+  // show in the campaign.
+  test.describe("the started-from playset refuses deletion and can be archived (#830)", () => {
     test.use({
       allowedConsoleErrors: { errors: REFUSED_DELETE_CONSOLE_ERRORS },
     });
 
-    test("a second GM's start copies the images, and they still show after the creator's delete is refused", async ({
+    test("a second GM's start copies the images, and they still show after the creator's delete is refused and the adventure is archived", async ({
       page,
     }) => {
       const campaignId = await startCampaign(page, deleteSeed);
@@ -364,6 +366,18 @@ test.describe("starting from a playset copies its images", () => {
       ).toBeVisible();
       // (No assertion on the playset-images folder: the refused
       // delete flow may already have removed its stored files.)
+
+      // The creator archives the adventure instead (#830): its
+      // archived time set through the creator's own update, under
+      // the creator-only update rule.
+      const archived = await creator.client
+        .from("playsets")
+        .update({ archived_at: new Date().toISOString() })
+        .eq("id", deleteSeed.playsetId)
+        .select("archived_at")
+        .single();
+      failOn("archiving the playset", archived.error?.message);
+      expect(archived.data?.archived_at).not.toBeNull();
 
       // The campaign still shows the NPC portrait and the location's
       // map background, now read from the new world's own copies.

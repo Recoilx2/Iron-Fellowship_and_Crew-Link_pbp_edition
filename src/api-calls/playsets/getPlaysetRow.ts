@@ -8,7 +8,8 @@ import {
 
 /**
  * One playsets-table row by id (#362) -- name, description,
- * introduction, content filter (#375) and sharing switch (#828)
+ * introduction, content filter (#375), sharing switch (#828) and
+ * archived time (#830)
  * included, so the page shows them to the adventure's creator and, once
  * it is shared, to every signed-in user -- or undefined when no such
  * row exists. A failed
