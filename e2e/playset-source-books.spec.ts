@@ -302,6 +302,11 @@ test.describe("an adventure's source books", () => {
     expect(box.width).toBe(390);
     expect(box.height).toBe(844);
 
+    // Tapping Add source book scrolled the page behind the dialog to
+    // bring the button into view; the shared layout check reads the
+    // form with the page at its top, as the threats form's test does.
+    await page.evaluate(() => window.scrollTo(0, 0));
+
     await layoutCheck(
       page,
       dialog.getByRole("button", { name: "Save", exact: true })
