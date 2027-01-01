@@ -106,6 +106,11 @@ export interface PlaceToDocumentContext {
 
 /** What a place document item needs beside itself to become columns. */
 export interface PlaceFromDocumentContext {
+  /** The library pictures its picture keys resolved to, in order. */
+  pictureIds?: string[];
+  /** The library picture its hex map background key resolved to. */
+  backgroundPictureId?: string | null;
+  /** The stored image filenames its picture keys resolved to, in order. */
   pictureFilenames?: string[];
   backgroundPictureFilename?: string | null;
   /** Place keys to ids, for the parent and the hex map cells. */
@@ -287,6 +292,8 @@ function placeDocumentItemToColumns(
       ? (context?.placeIdByKey?.get(item.parent) ?? null)
       : null,
     image_filenames: context?.pictureFilenames ?? [],
+    picture_ids: context?.pictureIds ?? [],
+    map_background_picture_id: context?.backgroundPictureId ?? null,
     icon: item.app?.icon ?? null,
     shared_with_players: !item.hidden,
     character_bonds: item.app?.characterBonds ?? {},

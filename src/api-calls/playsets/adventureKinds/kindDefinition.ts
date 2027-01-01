@@ -59,8 +59,12 @@ export interface AdventureKindDefinition<
   id: AdventureKindId;
   /** Singular and plural labels, for messages such as "Failed to create playset lore entry." */
   labels: { singular: string; plural: string };
-  /** The list this kind's items sit in within the package manifest. */
-  documentList: string;
+  /**
+   * The list this kind's items sit in within the package manifest.
+   * Kinds whose items nest inside another kind's list (scenes, inside
+   * their chapter) leave it out.
+   */
+  documentList?: string;
   /** The adventure (playset) table every read and write names. */
   table: string;
   /** The adventure table's columns every read selects. */

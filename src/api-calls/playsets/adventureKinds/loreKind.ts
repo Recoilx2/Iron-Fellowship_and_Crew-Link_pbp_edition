@@ -147,6 +147,9 @@ export interface LoreToDocumentContext {
 
 /** What a lore document item needs beside itself to become columns. */
 export interface LoreFromDocumentContext {
+  /** The library pictures its picture keys resolved to, in order. */
+  pictureIds?: string[];
+  /** The stored image filenames its picture keys resolved to, in order. */
   pictureFilenames?: string[];
 }
 
@@ -181,6 +184,7 @@ function loreDocumentItemToColumns(
   return {
     name: item.name,
     image_filenames: context?.pictureFilenames ?? [],
+    picture_ids: context?.pictureIds ?? [],
     icon: item.app?.icon ?? null,
     shared_with_players: !item.hidden,
     tags: [...item.tags],

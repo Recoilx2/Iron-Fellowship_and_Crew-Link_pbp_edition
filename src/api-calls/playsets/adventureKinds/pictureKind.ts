@@ -1,6 +1,8 @@
 import { definedColumns } from "api-calls/definedColumns";
+import { isNumberOrNull } from "functions/isNumberOrNull";
 import { isRecord } from "functions/isRecord";
 import { isStringArray } from "functions/isStringArray";
+import type { PictureKind } from "../../../../supabase/functions/shared/adventureDocument";
 import type { AdventureKindDefinition } from "./kindDefinition";
 
 /**
@@ -25,13 +27,7 @@ export const PLAYSET_PICTURE_COLUMNS =
   "id,playset_id,storage_name,preview_name,digest,original_file_name,package_path,mime_type,size_bytes,width,height,caption,tags,kind,shared_with_players,created_at,updated_at";
 
 /** What a picture is, for filtering and suggestions (the database's own values). */
-export type PictureKind =
-  | "map"
-  | "portrait"
-  | "handout"
-  | "lore"
-  | "scene"
-  | "other";
+export type { PictureKind };
 
 /** One row of the playset pictures table (#813). */
 export interface PlaysetPictureTableRow {
@@ -58,7 +54,7 @@ export interface PlaysetPictureTableRow {
   updated_at: string;
 }
 
-function isPictureKind(value: unknown): value is PictureKind {
+function isKnownPictureKind(value: unknown): value is PictureKind {
   return (
     value === "map" ||
     value === "portrait" ||
@@ -67,10 +63,6 @@ function isPictureKind(value: unknown): value is PictureKind {
     value === "scene" ||
     value === "other"
   );
-}
-
-function isCountOrNull(value: unknown): value is number | null {
-  return value === null || typeof value === "number";
 }
 
 /** Reads one playset_pictures row, or undefined when it is not shaped like one. */
@@ -109,11 +101,11 @@ export function readPlaysetPictureRow(
     typeof package_path !== "string" ||
     typeof mime_type !== "string" ||
     typeof size_bytes !== "number" ||
-    !isCountOrNull(width) ||
-    !isCountOrNull(height) ||
+    !isNumberOrNull(width) ||
+    !isNumberOrNull(height) ||
     typeof caption !== "string" ||
     !isStringArray(tags) ||
-    !isPictureKind(kind) ||
+    !isKnownPictureKind(kind) ||
     typeof shared_with_players !== "boolean" ||
     typeof created_at !== "string" ||
     typeof updated_at !== "string"

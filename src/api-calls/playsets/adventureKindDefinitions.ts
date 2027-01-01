@@ -10,7 +10,6 @@ import { threatKindDefinition } from "./adventureKinds/threatKind";
 import type { AdventureKindDefinition } from "./adventureKinds/kindDefinition";
 import type {
   ChapterDocumentItem,
-  ChapterFromDocumentContext,
   ChapterToDocumentContext,
   PlaysetChapterInput,
   PlaysetChapterTableRow,
@@ -62,6 +61,7 @@ import type {
   PlaysetThreatInput,
   PlaysetThreatTableRow,
   ThreatDocumentItem,
+  ThreatFromDocumentContext,
   ThreatToDocumentContext,
 } from "./adventureKinds/threatKind";
 import type {
@@ -121,11 +121,11 @@ export type {
 } from "./adventureKinds/handoutKind";
 export type {
   ThreatDocumentItem,
+  ThreatFromDocumentContext,
   ThreatToDocumentContext,
 } from "./adventureKinds/threatKind";
 export type {
   ChapterDocumentItem,
-  ChapterFromDocumentContext,
   ChapterToDocumentContext,
 } from "./adventureKinds/chapterKind";
 export type {
@@ -176,13 +176,6 @@ export type AnyAdventureKindDefinition =
       undefined
     >
   | AdventureKindDefinition<
-      PlaysetThreatTableRow,
-      PlaysetThreatInput,
-      ThreatDocumentItem,
-      ThreatToDocumentContext,
-      undefined
-    >
-  | AdventureKindDefinition<
       PlaysetHandoutTableRow,
       PlaysetHandoutInput,
       HandoutDocumentItem,
@@ -190,11 +183,18 @@ export type AnyAdventureKindDefinition =
       HandoutFromDocumentContext
     >
   | AdventureKindDefinition<
+      PlaysetThreatTableRow,
+      PlaysetThreatInput,
+      ThreatDocumentItem,
+      ThreatToDocumentContext,
+      ThreatFromDocumentContext
+    >
+  | AdventureKindDefinition<
       PlaysetChapterTableRow,
       PlaysetChapterInput,
       ChapterDocumentItem,
       ChapterToDocumentContext,
-      ChapterFromDocumentContext
+      undefined
     >
   | AdventureKindDefinition<
       PlaysetSceneTableRow,

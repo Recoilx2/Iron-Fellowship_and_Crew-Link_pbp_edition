@@ -11,7 +11,8 @@ import type { SceneDocumentItem } from "./sceneKind";
  * document item (`docs/adventure-package.md` section 5.10). A
  * chapter is always GM-only, so it has no hidden flag, and its scenes
  * ride nested in the chapter's `scenes` list in story order, mapped by
- * the scene kind's own definition.
+ * the scene kind's own definition in both directions — a chapter's own
+ * columns are its title and summary, and it holds no scene ids.
  */
 
 export const PLAYSET_CHAPTERS_TABLE = "playset_chapters";
@@ -92,12 +93,6 @@ export interface ChapterToDocumentContext {
   scenes: SceneDocumentItem[];
 }
 
-/** What a chapter document item needs beside itself to become columns. */
-export interface ChapterFromDocumentContext {
-  /** The chapter's scenes, mapped back to their columns by the scene kind. */
-  scenes?: readonly SceneDocumentItem[];
-}
-
 function chapterRowToDocumentItem(
   context: ChapterToDocumentContext
 ): ChapterDocumentItem {
@@ -125,7 +120,7 @@ export const chapterKindDefinition: AdventureKindDefinition<
   PlaysetChapterInput,
   ChapterDocumentItem,
   ChapterToDocumentContext,
-  ChapterFromDocumentContext
+  undefined
 > = {
   id: "chapter",
   labels: { singular: "playset chapter", plural: "playset chapters" },

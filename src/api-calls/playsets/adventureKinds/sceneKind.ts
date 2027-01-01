@@ -335,7 +335,6 @@ export const sceneKindDefinition: AdventureKindDefinition<
 > = {
   id: "scene",
   labels: { singular: "playset scene", plural: "playset scenes" },
-  documentList: "chapters",
   table: PLAYSET_SCENES_TABLE,
   columns: PLAYSET_SCENE_COLUMNS,
   worldTable: "world_scenes",

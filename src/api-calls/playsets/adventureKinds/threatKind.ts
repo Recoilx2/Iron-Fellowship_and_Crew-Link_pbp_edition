@@ -209,13 +209,19 @@ export interface ThreatToDocumentContext {
   pictureKeys?: string[];
 }
 
+/** What a threat document item needs beside itself to become columns. */
+export interface ThreatFromDocumentContext {
+  /** The library pictures its picture keys resolved to, in order. */
+  pictureIds?: string[];
+}
+
 /** The threat kind's definition, with the GM details the shared shape has no slot for. */
 export interface ThreatKindDefinition extends AdventureKindDefinition<
   PlaysetThreatTableRow,
   PlaysetThreatInput,
   ThreatDocumentItem,
   ThreatToDocumentContext,
-  undefined
+  ThreatFromDocumentContext
 > {
   gmDetailsTable: string;
   gmDetailsColumns: string;
@@ -255,13 +261,15 @@ function threatRowToDocumentItem(
 }
 
 function threatDocumentItemToColumns(
-  item: ThreatDocumentItem
+  item: ThreatDocumentItem,
+  context?: ThreatFromDocumentContext
 ): Record<string, unknown> {
   return {
     name: item.name,
     rank: item.rank,
     menace_ticks: item.menaceTicks,
     description: item.description,
+    picture_ids: context?.pictureIds ?? [],
     shared_with_players: !item.hidden,
   };
 }

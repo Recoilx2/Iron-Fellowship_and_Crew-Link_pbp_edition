@@ -88,6 +88,9 @@ export interface NPCToDocumentContext {
 
 /** What an NPC document item needs beside itself to become columns. */
 export interface NPCFromDocumentContext {
+  /** The library pictures its picture keys resolved to, in order. */
+  pictureIds?: string[];
+  /** The stored image filenames its picture keys resolved to, in order. */
   pictureFilenames?: string[];
   /** Place keys to ids, for `lastSeenAt`. */
   placeIdByKey?: ReadonlyMap<string, string>;
@@ -182,6 +185,7 @@ function npcDocumentItemToColumns(
   return {
     name: item.name,
     image_filenames: context?.pictureFilenames ?? [],
+    picture_ids: context?.pictureIds ?? [],
     icon: item.app?.icon ?? null,
     shared_with_players: !item.hidden,
     pronouns: item.pronouns ? item.pronouns : null,

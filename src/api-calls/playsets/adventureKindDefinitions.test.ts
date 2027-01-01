@@ -279,11 +279,13 @@ describe("adventure kind definitions", () => {
 
     expect(
       loreKindDefinition.fromDocumentItem(item, {
+        pictureIds: ["picture-bell"],
         pictureFilenames: ["bell.png"],
       })
     ).toEqual({
       name: "The Drowned Bell",
       image_filenames: ["bell.png"],
+      picture_ids: ["picture-bell"],
       icon: { name: "bell" },
       shared_with_players: false,
       tags: ["harbour", "bell"],
@@ -387,7 +389,9 @@ describe("adventure kind definitions", () => {
 
     expect(
       placeKindDefinition.fromDocumentItem(item, {
+        pictureIds: ["picture-abbey"],
         pictureFilenames: ["abbey.png"],
+        backgroundPictureId: "picture-abbey-map",
         backgroundPictureFilename: "abbey-map.png",
         placeIdByKey: new Map(
           [...keyById].map(([id, key]) => [key, id] as const)
@@ -397,6 +401,7 @@ describe("adventure kind definitions", () => {
       name: "Saltmere Abbey",
       parent_location_id: "place-parent",
       image_filenames: ["abbey.png"],
+      picture_ids: ["picture-abbey"],
       icon: { name: "abbey" },
       shared_with_players: true,
       character_bonds: { "char-1": true },
@@ -416,6 +421,7 @@ describe("adventure kind definitions", () => {
       map_cols: 10,
       map_hex_size: 24,
       map_background_image_filename: "abbey-map.png",
+      map_background_picture_id: "picture-abbey-map",
       map_background_image_fit: "cover",
       map_stroke_color: "dark",
       show_map: true,
@@ -483,6 +489,7 @@ describe("adventure kind definitions", () => {
 
     expect(
       npcKindDefinition.fromDocumentItem(item, {
+        pictureIds: ["picture-anselm"],
         pictureFilenames: ["anselm.png"],
         placeIdByKey: new Map(
           [...placeKeyById].map(([id, key]) => [key, id] as const)
@@ -491,6 +498,7 @@ describe("adventure kind definitions", () => {
     ).toEqual({
       name: "Brother Anselm",
       image_filenames: ["anselm.png"],
+      picture_ids: ["picture-anselm"],
       icon: { name: "keeper" },
       shared_with_players: false,
       pronouns: "he/him",
@@ -574,6 +582,7 @@ describe("adventure kind definitions", () => {
     expect(npcKindDefinition.fromDocumentItem(item)).toEqual({
       name: "Minimal NPC",
       image_filenames: [],
+      picture_ids: [],
       icon: null,
       shared_with_players: true,
       pronouns: null,
@@ -674,11 +683,16 @@ describe("adventure kind definitions", () => {
       hidden: true,
     });
 
-    expect(threatKindDefinition.fromDocumentItem(item)).toEqual({
+    expect(
+      threatKindDefinition.fromDocumentItem(item, {
+        pictureIds: ["picture-1", "picture-2"],
+      })
+    ).toEqual({
       name: "The Drowned Choir",
       rank: "formidable",
       menace_ticks: 12,
       description: "The choir sings louder each night.",
+      picture_ids: ["picture-1", "picture-2"],
       shared_with_players: false,
     });
 
@@ -720,15 +734,15 @@ describe("adventure kind definitions", () => {
       passage: { book: "saltmere", section: "the-ferry-crossing" },
     });
 
-    expect(
-      sceneKindDefinition.fromDocumentItem(firstScene, {
-        npcIdByKey: new Map([["brother-anselm", "npc-1"]]),
-        placeIdByKey: new Map([["saltmere-abbey", "place-1"]]),
-        handoutIdByKey: new Map([["wanted-bell-thief", "handout-1"]]),
-        threatIdByKey: new Map([["drowned-choir", "threat-1"]]),
-        pictureIdByKey: new Map([["saltmere-harbour", "picture-1"]]),
-      })
-    ).toEqual({
+    const firstSceneColumns = sceneKindDefinition.fromDocumentItem(firstScene, {
+      npcIdByKey: new Map([["brother-anselm", "npc-1"]]),
+      placeIdByKey: new Map([["saltmere-abbey", "place-1"]]),
+      handoutIdByKey: new Map([["wanted-bell-thief", "handout-1"]]),
+      threatIdByKey: new Map([["drowned-choir", "threat-1"]]),
+      pictureIdByKey: new Map([["saltmere-harbour", "picture-1"]]),
+    });
+
+    expect(firstSceneColumns).toEqual({
       title: "The ferry crossing",
       opening: "The ferry is late.",
       stakes: "The party is seen crossing.",
@@ -765,7 +779,10 @@ describe("adventure kind definitions", () => {
       pictures: [],
     });
 
-    expect(sceneKindDefinition.fromDocumentItem(bareScene)).toEqual({
+    const bareSceneColumns =
+      sceneKindDefinition.fromDocumentItem(bareScene);
+
+    expect(bareSceneColumns).toEqual({
       title: "The empty quay",
       opening: "",
       stakes: "",
@@ -800,6 +817,18 @@ describe("adventure kind definitions", () => {
       title: "The Drowned Bell",
       summary: "**Night one.** The harbour goes quiet.",
     });
+
+    expect(
+      chapter.scenes.map((scene) =>
+        sceneKindDefinition.fromDocumentItem(scene, {
+          npcIdByKey: new Map([["brother-anselm", "npc-1"]]),
+          placeIdByKey: new Map([["saltmere-abbey", "place-1"]]),
+          handoutIdByKey: new Map([["wanted-bell-thief", "handout-1"]]),
+          threatIdByKey: new Map([["drowned-choir", "threat-1"]]),
+          pictureIdByKey: new Map([["saltmere-harbour", "picture-1"]]),
+        })
+      )
+    ).toEqual([firstSceneColumns, bareSceneColumns]);
   });
 
   it("maps a place's two pictures and its hex map background to picture references", () => {
@@ -832,12 +861,16 @@ describe("adventure kind definitions", () => {
 
     expect(
       placeKindDefinition.fromDocumentItem(item, {
+        pictureIds: ["picture-1", "picture-2"],
         pictureFilenames: ["saltmere-harbour.jpg", "abbey-portrait.jpg"],
+        backgroundPictureId: "picture-map",
         backgroundPictureFilename: "saltmere-map.jpg",
       })
     ).toMatchObject({
       image_filenames: ["saltmere-harbour.jpg", "abbey-portrait.jpg"],
+      picture_ids: ["picture-1", "picture-2"],
       map_background_image_filename: "saltmere-map.jpg",
+      map_background_picture_id: "picture-map",
     });
 
     for (const definition of [
