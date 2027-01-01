@@ -33,6 +33,7 @@ import { PlaysetRandomTables } from "./PlaysetRandomTables";
 import { PlaysetPlotSteps } from "./PlaysetPlotSteps";
 import { PlaysetContentFilters } from "./PlaysetContentFilters";
 import { PlaysetSuggestedRuleset } from "./PlaysetSuggestedRuleset";
+import { PlaysetShareSwitch } from "./PlaysetShareSwitch";
 import {
   HidePlaysetItemHeaderActionsContext,
   PlaysetSectionTitleRow,
@@ -60,7 +61,8 @@ export interface PlaysetContentProps {
     introduction?: string;
     contentFilter?: PlaysetContentFilter;
     suggestedRulesetId?: string | null;
-  }) => void;
+    shared?: boolean;
+  }) => Promise<void> | void;
 }
 
 export type SectionKey =
@@ -710,6 +712,11 @@ export function PlaysetContent(props: PlaysetContentProps) {
                   onSave={(suggestedRulesetId) =>
                     onUpdate({ suggestedRulesetId })
                   }
+                />
+                <PlaysetShareSwitch
+                  shared={playset.shared}
+                  isCreator={true}
+                  onSave={(shared) => onUpdate({ shared })}
                 />
                 <PlaysetContentFilters
                   contentFilter={playset.content_filter}

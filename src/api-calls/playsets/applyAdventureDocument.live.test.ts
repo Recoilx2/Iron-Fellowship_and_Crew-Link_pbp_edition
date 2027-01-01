@@ -38,6 +38,20 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
 
   afterEach(async () => {
     await signSingletonOut().catch(() => {});
+    for (const playsetId of playsetIds) {
+      const { data } = await adminClient(cfg).storage
+        .from("picture-library")
+        .list(`playsets/${playsetId}`, { limit: 100 });
+      const paths = (data ?? [])
+        .filter((entry) => entry.id)
+        .map((entry) => `playsets/${playsetId}/${entry.name}`);
+      if (paths.length > 0) {
+        await adminClient(cfg).storage
+          .from("picture-library")
+          .remove(paths)
+          .catch(() => {});
+      }
+    }
     if (playsetIds.length > 0) {
       await adminClient(cfg).from("playsets").delete().in("id", playsetIds);
       playsetIds = [];
@@ -187,12 +201,25 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
       presetId: "coastal",
       lines: ["No graphic gore."],
     };
+    // The fixture's three pictures share one stored file (one
+    // digest): uploaded first, as the apply's pictures step (#835)
+    // requires the files to already be in the adventure's folder.
+    const { error: uploadError } = await creator.client.storage
+      .from("picture-library")
+      .upload(
+        `playsets/${playsetId}/${"a".repeat(64)}.jpg`,
+        new File([new Uint8Array([255, 216, 255, 224, 0, 16])], "bell.jpg", {
+          type: "image/jpeg",
+        }),
+        { contentType: "image/jpeg", upsert: false }
+      );
+    expect(uploadError).toBeNull();
     await signSingletonInAs(creator);
     const stagingId = await stageDocument(playsetId, prepared);
 
     const result = await applyStagedDocument({ playsetId, stagingId });
 
-    expect(result.counts).toEqual({ lore: 2, tables: 2 });
+    expect(result.counts).toEqual({ pictures: 3, lore: 2, tables: 2 });
     expect(Object.keys(result.ids.lore ?? {}).sort()).toEqual([
       "drowned-bell",
       "tide-ledger",
@@ -419,7 +446,7 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
     const [seeded] = await readAsAdmin(cfg, "playsets", "id", playsetId);
     expect(seeded?.suggested_ruleset_id).toBe("classic");
     expect(seeded?.content_filter).toEqual({ presetId: "keep" });
-    expect(applied.counts).toEqual({ lore: 1, tables: 0 });
+    expect(applied.counts).toEqual({ pictures: 0, lore: 1, tables: 0 });
     const [bell] = await readAsAdmin(
       cfg,
       "playset_lore",
