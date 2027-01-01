@@ -38,6 +38,10 @@ export interface LocationRow {
   map_background_image_fit: string | null;
   map_stroke_color: string | null;
   show_map: boolean | null;
+  /** The library pictures this place carries, in order (#820). */
+  picture_ids: string[];
+  /** The library picture this place uses as its hex map background (#820), or null for none. */
+  map_background_picture_id: string | null;
   created_at: string;
   updated_at: string;
 }

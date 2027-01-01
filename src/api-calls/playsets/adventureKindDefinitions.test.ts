@@ -33,6 +33,7 @@ const loreRow: PlaysetLoreTableRow = {
   icon: { name: "bell" },
   shared_with_players: false,
   tags: ["harbour", "bell"],
+  picture_ids: ["picture-bell"],
   created_at: "2027-01-03T00:00:00.000Z",
   updated_at: "2027-01-03T00:00:00.000Z",
 };
@@ -65,6 +66,8 @@ const placeRow: PlaysetLocationTableRow = {
   map_background_image_fit: "cover",
   map_stroke_color: "dark",
   show_map: true,
+  picture_ids: ["picture-abbey"],
+  map_background_picture_id: "picture-abbey-map",
   created_at: "2027-01-03T00:00:00.000Z",
   updated_at: "2027-01-03T00:00:00.000Z",
 };
@@ -94,6 +97,7 @@ const npcRow: PlaysetNPCTableRow = {
   rank: "dangerous",
   callsign: "Bell-Keeper",
   voice: "Whispers, never finishes a sentence",
+  picture_ids: ["picture-anselm"],
   created_at: "2027-01-03T00:00:00.000Z",
   updated_at: "2027-01-03T00:00:00.000Z",
 };
@@ -409,6 +413,7 @@ describe("adventure kind definitions", () => {
       rank: null,
       callsign: null,
       voice: null,
+      picture_ids: [],
       created_at: "2027-01-03T00:00:00.000Z",
       updated_at: "2027-01-03T00:00:00.000Z",
     };

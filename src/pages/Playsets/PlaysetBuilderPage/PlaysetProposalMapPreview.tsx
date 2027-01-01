@@ -41,6 +41,8 @@ export function PlaysetProposalMapPreview(props: {
       map_background_image_fit: null,
       map_stroke_color: null,
       show_map: true,
+      picture_ids: [],
+      map_background_picture_id: null,
       created_at: "2026-12-23T00:00:00.000Z",
       updated_at: "2026-12-23T00:00:00.000Z",
     },

@@ -18,7 +18,7 @@ import type { AdventureKindDefinition } from "./kindDefinition";
 export const PLAYSET_LORE_TABLE = "playset_lore";
 
 export const PLAYSET_LORE_COLUMNS =
-  "id,playset_id,name,image_filenames,icon,shared_with_players,tags,created_at,updated_at";
+  "id,playset_id,name,image_filenames,icon,shared_with_players,tags,picture_ids,created_at,updated_at";
 
 /**
  * One row of the playset lore table (#365), mirroring a world lore
@@ -32,6 +32,8 @@ export interface PlaysetLoreTableRow {
   icon: Record<string, unknown> | null;
   shared_with_players: boolean;
   tags: string[];
+  /** The library pictures this lore entry carries, in order (#820). */
+  picture_ids: string[];
   created_at: string;
   updated_at: string;
 }
@@ -51,6 +53,7 @@ export function readPlaysetLoreRow(
     icon,
     shared_with_players,
     tags,
+    picture_ids,
     created_at,
     updated_at,
   } = value;
@@ -62,6 +65,7 @@ export function readPlaysetLoreRow(
     !(icon === null || isRecord(icon)) ||
     typeof shared_with_players !== "boolean" ||
     !isStringArray(tags) ||
+    !isStringArray(picture_ids) ||
     typeof created_at !== "string" ||
     typeof updated_at !== "string"
   ) {
@@ -75,6 +79,7 @@ export function readPlaysetLoreRow(
     icon,
     shared_with_players,
     tags,
+    picture_ids,
     created_at,
     updated_at,
   };
