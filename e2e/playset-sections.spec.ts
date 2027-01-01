@@ -132,7 +132,7 @@ test.describe("the adventure page's sections", () => {
         "Lore 0",
         "Random tables 0",
         "Handouts",
-        "Pictures",
+        "Pictures 0",
         "Source books",
         "Rules and filters",
       ]);
@@ -278,7 +278,7 @@ test.describe("the adventure page's sections", () => {
         "Lore 0",
         "Random tables 0",
         "Handouts",
-        "Pictures",
+        "Pictures 0",
         "Source books",
         "Rules and filters",
       ]);

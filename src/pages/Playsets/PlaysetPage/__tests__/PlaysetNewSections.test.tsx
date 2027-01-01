@@ -16,6 +16,8 @@ const listPlaysetRandomTables = vi.hoisted(() =>
   vi.fn().mockResolvedValue([])
 );
 const listPlaysetPlotSteps = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const listPlaysetPictures = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const countPlaysetPictures = vi.hoisted(() => vi.fn().mockResolvedValue(0));
 
 vi.mock("api-calls/playsets/listPlaysetLocations", () => ({
   listPlaysetLocations,
@@ -43,6 +45,24 @@ vi.mock("api-calls/playsets/playsetPlotSteps", () => ({
   listPlaysetPlotSteps,
   deletePlaysetPlotStep: vi.fn(),
   reorderPlaysetPlotSteps: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("api-calls/playsets/playsetPictures", () => ({
+  listPlaysetPictures,
+  countPlaysetPictures,
+  PICTURE_KIND_CHIPS: [
+    { value: "all", label: "All" },
+    { value: "map", label: "Map" },
+    { value: "portrait", label: "Portrait" },
+    { value: "handout", label: "Handout" },
+    { value: "lore", label: "Lore" },
+    { value: "scene", label: "Scene" },
+    { value: "other", label: "Other" },
+  ],
+  adventurePictureAdapter: () => ({ save: vi.fn() }),
+  loadPicturePreview: vi.fn(),
+  loadPictureFile: vi.fn(),
+  updatePlaysetPicture: vi.fn(),
+  deletePlaysetPicture: vi.fn(),
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => vi.fn().mockResolvedValue(undefined),
@@ -168,7 +188,7 @@ describe("PlaysetContent's new sections (#802)", () => {
     return [...nav!.querySelectorAll("button")];
   }
 
-  it("lists the ten sections in order for the creator, the new four empty and showing no count", async () => {
+  it("lists the ten sections in order for the creator, the placeholders empty, and Pictures counting its library", async () => {
     const view = await renderContent(true);
 
     const entries = sidebarButtons(view).map((b) =>
@@ -182,7 +202,7 @@ describe("PlaysetContent's new sections (#802)", () => {
       "Lore 0",
       "Random tables 0",
       "Handouts",
-      "Pictures",
+      "Pictures 0",
       "Source books",
       "Rules and filters",
     ]);
