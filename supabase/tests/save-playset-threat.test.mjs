@@ -65,13 +65,20 @@ describe("save playset threat migration (#840)", () => {
     }
   });
 
-  it("defines one save_playset_threat(adventure id, threat) returning the saved id, invoker-rights with an empty search path so the row rules decide", () => {
+  it("defines one save_playset_threat(adventure id, threat) returning the saved id under a name of its own, invoker-rights with an empty search path so the row rules decide", () => {
     const sql = text();
     const section = functionSection(sql, "public.save_playset_threat");
     assert.match(
       section,
-      /^\(\s*p_playset_id text,\s*p_threat jsonb\s*\)\s*RETURNS TABLE \(threat_id uuid\)\s*LANGUAGE plpgsql\s*SECURITY INVOKER\s*SET search_path = ''/i,
+      /^\(\s*p_playset_id text,\s*p_threat jsonb\s*\)\s*RETURNS TABLE \(saved_threat_id uuid\)\s*LANGUAGE plpgsql\s*SECURITY INVOKER\s*SET search_path = ''/i,
       "save_playset_threat does not take (p_playset_id text, p_threat jsonb) returning the saved id as a SECURITY INVOKER function with an empty search path"
+    );
+    // The returned column keeps a name of its own: `threat_id` would be
+    // ambiguous with the GM details row's column inside this function
+    // (the live test caught Postgres refusing exactly that).
+    assert.ok(
+      !/RETURNS TABLE \(threat_id /i.test(section),
+      "the returned column is named threat_id, which is ambiguous with the GM details row's column"
     );
     assert.ok(
       !/SECURITY DEFINER/i.test(sql),

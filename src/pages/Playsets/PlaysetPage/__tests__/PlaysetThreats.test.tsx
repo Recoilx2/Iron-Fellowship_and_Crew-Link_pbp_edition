@@ -36,6 +36,7 @@ vi.mock("components/features/ProgressTrack/assets", () => ({
 }));
 
 import { PlaysetThreats } from "../PlaysetThreats";
+import { HidePlaysetItemHeaderActionsContext } from "../PlaysetItemSection";
 import type { PlaysetThreatView } from "api-calls/playsets/listPlaysetThreats";
 
 // Seam under test: the adventure page's Threats section (#840) as the
@@ -99,14 +100,38 @@ describe("PlaysetThreats (#840)", () => {
     vi.clearAllMocks();
   });
 
-  async function renderSection() {
+  /** The page-wide view of the section: the card in it, the form in a portal on the body. */
+  function rowButton(view: HTMLElement, text: string): HTMLElement | undefined {
+    return [...view.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === text
+    );
+  }
+
+  /** The form's field with this label, whatever kind of control it is. */
+  function fieldValue(view: HTMLElement, label: string): string {
+    const labels = [...view.querySelectorAll("label")];
+    const match = labels.find((entry) => entry.textContent === label);
+    const field = match?.htmlFor
+      ? view.querySelector<
+          HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+        >(`[id='${match.htmlFor}']`)
+      : null;
+    if (!field) throw new Error(`field "${label}" not found`);
+    return field.value;
+  }
+
+  async function renderSection(panelHidesAddButtons = false) {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <PlaysetThreats playsetId={"playset-1"} />
+          <HidePlaysetItemHeaderActionsContext.Provider
+            value={panelHidesAddButtons}
+          >
+            <PlaysetThreats playsetId={"playset-1"} />
+          </HidePlaysetItemHeaderActionsContext.Provider>
         </ThemeProvider>
       );
     });
@@ -182,30 +207,16 @@ describe("PlaysetThreats (#840)", () => {
     ]);
     const view = await renderSection();
 
-    const findButton = (text: string) =>
-      [...view.querySelectorAll("button")].find(
-        (button) => button.textContent?.trim() === text
-      );
-    const fieldValue = (label: string) => {
-      const labels = [...view.querySelectorAll("label")];
-      const match = labels.find((entry) => entry.textContent === label);
-      const field = match?.htmlFor
-        ? view.querySelector<HTMLInputElement>(`[id='${match.htmlFor}']`)
-        : null;
-      if (!field) throw new Error(`field "${label}" not found`);
-      return field.value;
-    };
-
     act(() => {
-      findButton("Add threat")?.click();
+      rowButton(view, "Add threat")?.click();
     });
     expect(view.textContent).toContain("Add threat");
-    expect(fieldValue("Name")).toBe("");
-    expect(fieldValue("Rank")).toBe("dangerous");
+    expect(fieldValue(view, "Name")).toBe("");
+    expect(fieldValue(view, "Rank")).toBe("dangerous");
 
     // Closing the add form, then editing one opens it filled in.
     act(() => {
-      findButton("Cancel")?.click();
+      rowButton(view, "Cancel")?.click();
     });
     expect(view.querySelector("label")).toBeNull();
 
@@ -217,10 +228,10 @@ describe("PlaysetThreats (#840)", () => {
         )
         ?.click();
     });
-    expect(fieldValue("Name")).toBe("The Drowned Choir");
-    expect(fieldValue("Rank")).toBe("formidable");
-    expect(fieldValue("Goal")).toBe("Ring the bell at the spring tide");
-    expect(fieldValue("Starting menace")).toBe("1");
+    expect(fieldValue(view, "Name")).toBe("The Drowned Choir");
+    expect(fieldValue(view, "Rank")).toBe("formidable");
+    expect(fieldValue(view, "Goal")).toBe("Ring the bell at the spring tide");
+    expect(fieldValue(view, "Starting menace")).toBe("1");
   });
 
   it("asks before deleting a threat", async () => {
@@ -248,5 +259,21 @@ describe("PlaysetThreats (#840)", () => {
     expect(confirm.mock.calls[0][0]).toMatchObject({
       title: expect.stringMatching(/delete/i),
     });
+  });
+
+  // The empty adventure's panel (#748) offers no threat, so this
+  // section keeps its own Add threat while the panel hides the other
+  // sections' Add buttons: without it a brand-new adventure could
+  // never gain its first threat (the browser spec caught that).
+  it("keeps Add threat when the empty adventure's panel hides the sections' Add buttons", async () => {
+    const view = await renderSection(true);
+
+    expect(view.textContent).toContain("No threats yet.");
+    const addThreat = rowButton(view, "Add threat");
+    expect(addThreat).toBeDefined();
+    act(() => {
+      addThreat!.click();
+    });
+    expect(fieldValue(view, "Name")).toBe("");
   });
 });

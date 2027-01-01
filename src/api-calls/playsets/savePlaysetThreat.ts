@@ -59,11 +59,11 @@ export const savePlaysetThreat = createApiFunction<
     throw error;
   }
   const rows = (Array.isArray(data) ? data : []) as Array<{
-    threat_id?: unknown;
+    saved_threat_id?: unknown;
   }>;
   const row = rows[0];
-  if (!row || typeof row.threat_id !== "string") {
+  if (!row || typeof row.saved_threat_id !== "string") {
     throw new Error("The threat was saved but no saved threat was returned.");
   }
-  return { threatId: row.threat_id };
+  return { threatId: row.saved_threat_id };
 }, "Failed to save the threat to the playset.");

@@ -37,11 +37,15 @@
 
 BEGIN;
 
+-- The saved threat's id is returned under its own name: calling the
+-- column `threat_id` would make the GM details row's `threat_id`
+-- below ambiguous with this function's out parameter, and Postgres
+-- refuses that rather than guessing (the live test caught it).
 CREATE OR REPLACE FUNCTION public.save_playset_threat(
   p_playset_id text,
   p_threat jsonb
 )
-RETURNS TABLE (threat_id uuid)
+RETURNS TABLE (saved_threat_id uuid)
 LANGUAGE plpgsql
 SECURITY INVOKER
 SET search_path = ''
@@ -214,7 +218,7 @@ BEGIN
         when_full = EXCLUDED.when_full,
         notes = EXCLUDED.notes;
 
-  threat_id := v_id;
+  saved_threat_id := v_id;
   RETURN NEXT;
 END;
 $$;
