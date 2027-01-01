@@ -144,7 +144,7 @@ test.describe("the adventure page's sections", () => {
         "Locations 0",
         "Lore 0",
         "Random tables 0",
-        "Handouts",
+        "Handouts 0",
         "Pictures",
         "Source books",
         "Rules and filters",
@@ -218,7 +218,7 @@ test.describe("the adventure page's sections", () => {
     ).toHaveAttribute("aria-current", "true");
   });
 
-  test("the introduction has one heading and no visible editor label, and the Story section lists its chapter's scenes in order with no move arrows left", async ({
+  test("the introduction has one heading and no visible editor label, and the Story section lists its chapter's scenes in order with only the chapter's own move arrows", async ({
     page,
   }) => {
     await page.setViewportSize(DESKTOP);
@@ -241,7 +241,10 @@ test.describe("the adventure page's sections", () => {
 
     // The Story section shows the chapter's scenes in story order
     // (#838); the plot step list, and with it the move arrows, left
-    // the page.
+    // the page. The arrows that remain are the chapter's own pair at
+    // its title row (#884): a chapter is moved through the story by
+    // hand, while its scenes carry none -- scenes are edited by their
+    // own ticket.
     const chapter = page.getByRole("region", {
       name: `Chapter 1: ${chapterTitle}`,
     });
@@ -252,7 +255,13 @@ test.describe("the adventure page's sections", () => {
     ]);
     await expect(
       page.getByRole("button", { name: /^Move .+ (up|down)$/ })
-    ).toHaveCount(0);
+    ).toHaveCount(2);
+    await expect(
+      chapter.getByRole("button", { name: `Move ${chapterTitle} up` })
+    ).toBeVisible();
+    await expect(
+      chapter.getByRole("button", { name: `Move ${chapterTitle} down` })
+    ).toBeVisible();
   });
 
   test("hidden and shared NPC rows show their sharing status chips", async ({
@@ -294,7 +303,7 @@ test.describe("the adventure page's sections", () => {
         "Locations 0",
         "Lore 0",
         "Random tables 0",
-        "Handouts",
+        "Handouts 0",
         "Pictures",
         "Source books",
         "Rules and filters",

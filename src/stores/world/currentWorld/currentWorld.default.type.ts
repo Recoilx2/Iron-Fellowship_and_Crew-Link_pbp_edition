@@ -7,6 +7,8 @@ export const defaultCurrentWorldSlice: Omit<
   | "currentWorldLore"
   | "currentWorldPlotSteps"
   | "currentWorldRandomTables"
+  | "currentWorldChapters"
+  | "currentWorldScenes"
 > = {
   doAnyDocsHaveImages: false,
   currentWorld: undefined,
