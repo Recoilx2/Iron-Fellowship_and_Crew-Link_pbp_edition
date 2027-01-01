@@ -1,5 +1,6 @@
 import { test, expect } from "./test";
 import {
+  createPerson,
   deletePerson,
   noteContentBase64,
   signInAs,
