@@ -1086,6 +1086,22 @@ describe("PlaysetPage", () => {
     ]);
   });
 
+  it("says the story could not be loaded when its read fails, and that there are no chapters when there are none (#838)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetChapters.mockRejectedValue(new Error("boom"));
+
+    const failed = await renderPage();
+    expect(failed.textContent).toContain("The story could not be loaded.");
+
+    act(() => root?.unmount());
+    container?.remove();
+
+    listPlaysetChapters.mockResolvedValue([]);
+    const empty = await renderPage();
+    expect(empty.textContent).toContain("No chapters yet.");
+    expect(empty.textContent).not.toContain("The story could not be loaded.");
+  });
+
   it("reports the Story section's loaded chapters and scenes so an adventure holding either is not empty (#838, #748)", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow({ introduction: "" }));
     listPlaysetChapters.mockResolvedValue([
