@@ -33,11 +33,12 @@ const adventureName = `E2E New Sections Coast ${stamp}`;
 
 // The ten entries once every loaded section has reported its count:
 // the seeded adventure's Story (one plot step) and NPCs (one NPC)
-// report 1, Locations, Lore and Random tables report 0, and the
-// four new sections report none, so they carry no number.
+// report 1, and Threats, Locations, Lore and Random tables report 0,
+// so each carries its number; the three sections still to be filled
+// report none and carry no number.
 const ENTRY_TITLES = [
   "Story 1",
-  "Threats",
+  "Threats 0",
   "NPCs 1",
   "Locations 0",
   "Lore 0",

@@ -16,6 +16,7 @@ const listPlaysetRandomTables = vi.hoisted(() =>
   vi.fn().mockResolvedValue([])
 );
 const listPlaysetPlotSteps = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const listPlaysetThreats = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 
 vi.mock("api-calls/playsets/listPlaysetLocations", () => ({
   listPlaysetLocations,
@@ -43,6 +44,13 @@ vi.mock("api-calls/playsets/playsetPlotSteps", () => ({
   listPlaysetPlotSteps,
   deletePlaysetPlotStep: vi.fn(),
   reorderPlaysetPlotSteps: vi.fn().mockResolvedValue(undefined),
+}));
+// The Threats section loads the adventure's threats (#840).
+vi.mock("api-calls/playsets/listPlaysetThreats", () => ({
+  listPlaysetThreats,
+}));
+vi.mock("api-calls/playsets/deletePlaysetThreat", () => ({
+  deletePlaysetThreat: vi.fn(),
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => vi.fn().mockResolvedValue(undefined),
@@ -124,6 +132,7 @@ describe("PlaysetContent's new sections (#802)", () => {
     listPlaysetLore.mockResolvedValue([]);
     listPlaysetRandomTables.mockResolvedValue([]);
     listPlaysetPlotSteps.mockResolvedValue([]);
+    listPlaysetThreats.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -168,7 +177,7 @@ describe("PlaysetContent's new sections (#802)", () => {
     return [...nav!.querySelectorAll("button")];
   }
 
-  it("lists the ten sections in order for the creator, the new four empty and showing no count", async () => {
+  it("lists the ten sections in order for the creator, the new four empty and reporting no items", async () => {
     const view = await renderContent(true);
 
     const entries = sidebarButtons(view).map((b) =>
@@ -176,7 +185,7 @@ describe("PlaysetContent's new sections (#802)", () => {
     );
     expect(entries).toEqual([
       "Story 0",
-      "Threats",
+      "Threats 0",
       "NPCs 0",
       "Locations 0",
       "Lore 0",
