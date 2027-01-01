@@ -166,7 +166,6 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
               sx={{
                 display: "flex",
                 alignItems: "center",
-                flexWrap: "wrap",
                 gap: 0.5,
               }}
             >
