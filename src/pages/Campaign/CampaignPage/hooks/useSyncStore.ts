@@ -33,6 +33,14 @@ export function useSyncStore() {
     (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
   );
   const isCampaignGM = useCurrentUserIsGm();
+  const uid = useStore((store) => store.auth?.uid ?? "");
+  const worldOwnerIds = useStore(
+    (store) => store.worlds.currentWorld.currentWorld?.ownerIds
+  );
+  // A campaign's GM is a world GM (ticket #370, decision #394), and so is
+  // the world's owner even when this campaign casts them as a player.
+  const isWorldGM =
+    isCampaignGM || (!!uid && (worldOwnerIds?.includes(uid) ?? false));
 
   useEffect(() => {
     setCampaignId(campaignId);
@@ -62,11 +70,11 @@ export function useSyncStore() {
   useListenToLoreDocuments();
   useListenToWorldRandomTables();
 
-  // Chapters and scenes are GM-only end to end (#826): a campaign's GM is
-  // a world GM, and a player starts neither listener, so no player joins
-  // a GM topic or reads the GM-only tables.
-  useListenToWorldChapters(isCampaignGM);
-  useListenToWorldScenes(isCampaignGM);
+  // Chapters and scenes are GM-only end to end (#826): only one of the
+  // world's GMs starts either listener, so no player joins a GM topic or
+  // reads the GM-only tables.
+  useListenToWorldChapters(isWorldGM);
+  useListenToWorldScenes(isWorldGM);
 
   useListenToNotes();
 
