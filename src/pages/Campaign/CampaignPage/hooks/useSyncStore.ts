@@ -11,6 +11,9 @@ import { useListenToLocations } from "stores/world/currentWorld/locations/useLis
 import { useListenToNPCs } from "stores/world/currentWorld/npcs/useListenToNPCs";
 import { useListenToLoreDocuments } from "stores/world/currentWorld/lore/useListenToLoreDocuments";
 import { useListenToWorldRandomTables } from "stores/world/currentWorld/randomTables/useListenToWorldRandomTables";
+import { useListenToWorldChapters } from "stores/world/currentWorld/chapters/useListenToWorldChapters";
+import { useListenToWorldScenes } from "stores/world/currentWorld/scenes/useListenToWorldScenes";
+import { useCurrentUserIsGm } from "hooks/useCurrentUserIsGm";
 import { useListenToSharedAssets } from "stores/campaign/currentCampaign/sharedAssets/useListenToSharedAssets";
 import { useListenToLogs } from "stores/gameLog/useListenToLogs";
 import { usePlayContextRules } from "hooks/usePlayContextRules";
@@ -29,6 +32,7 @@ export function useSyncStore() {
   const rulesetId = useStore(
     (store) => store.campaigns.currentCampaign.currentCampaign?.rulesetId
   );
+  const isCampaignGM = useCurrentUserIsGm();
 
   useEffect(() => {
     setCampaignId(campaignId);
@@ -57,6 +61,12 @@ export function useSyncStore() {
   useListenToNPCs();
   useListenToLoreDocuments();
   useListenToWorldRandomTables();
+
+  // Chapters and scenes are GM-only end to end (#826): a campaign's GM is
+  // a world GM, and a player starts neither listener, so no player joins
+  // a GM topic or reads the GM-only tables.
+  useListenToWorldChapters(isCampaignGM);
+  useListenToWorldScenes(isCampaignGM);
 
   useListenToNotes();
 
