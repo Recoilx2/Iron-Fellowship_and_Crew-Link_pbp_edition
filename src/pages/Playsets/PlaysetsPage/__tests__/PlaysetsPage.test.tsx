@@ -359,9 +359,11 @@ describe("PlaysetsPage", () => {
   it("hides archived adventures until Show archived is on, then lists them with the Archived chip (#833)", async () => {
     const all = [
       playsetRow({ id: "live-1", name: "Live Adventure" }),
+      // The archived adventure's name carries no "Archived", so the chip
+      // below is the chip and not the title (#833).
       playsetRow({
         id: "archived-1",
-        name: "Archived Adventure",
+        name: "Old Ledger",
         archived_at: "2027-01-01T00:00:00.000Z",
       }),
     ];
@@ -377,7 +379,7 @@ describe("PlaysetsPage", () => {
 
     expect(listPlaysets).toHaveBeenCalledWith({ includeArchived: false });
     expect(view.textContent).toContain("Live Adventure");
-    expect(view.textContent).not.toContain("Archived Adventure");
+    expect(view.textContent).not.toContain("Old Ledger");
 
     const toggle = view.querySelector<HTMLInputElement>(
       "input[type='checkbox']"
@@ -391,8 +393,11 @@ describe("PlaysetsPage", () => {
     });
 
     expect(listPlaysets).toHaveBeenCalledWith({ includeArchived: true });
-    expect(view.textContent).toContain("Archived Adventure");
-    expect(view.textContent).toContain("Archived");
+    expect(view.textContent).toContain("Old Ledger");
+    const chips = [...view.querySelectorAll(".MuiChip-label")].map((chip) =>
+      chip.textContent?.trim()
+    );
+    expect(chips).toContain("Archived");
   });
 
   it("opens a playset's page within the app from its name", async () => {
