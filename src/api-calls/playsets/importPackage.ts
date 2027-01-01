@@ -400,10 +400,15 @@ export async function importPackage(
     });
     if (failedPictures.length > 0) {
       // A package is all or nothing: a picture that did not arrive
-      // would leave an adventure missing its art.
-      logError("importPackage pictures", failedPictures);
+      // would leave an adventure missing its art. The reasons are
+      // logged as one line, because the person sees the generic
+      // message.
+      const reasons = failedPictures
+        .map((failure) => failure.reason)
+        .join(" / ");
+      logError("importPackage pictures", reasons);
       throw new Error(
-        `the package's pictures could not all be uploaded (${failedPictures.length})`
+        `the package's pictures could not all be uploaded (${failedPictures.length}): ${reasons}`
       );
     }
     onProgress?.({ phase: "staging" });

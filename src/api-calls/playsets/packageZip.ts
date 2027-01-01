@@ -37,6 +37,18 @@ export interface PackageArchive {
   sizeBytes: number;
 }
 
+/**
+ * A zip the person can fix: it is not a zip, it is over the limit, or
+ * it holds no package. The dialog shows these in full, unlike an
+ * unexpected failure, which shows the generic message with its "ref:".
+ */
+export class PackageZipError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PackageZipError";
+  }
+}
+
 /** The package's manifest names, newest first: the format, then the old export. */
 const MANIFEST_NAMES = ["adventure.json", "playset.json"] as const;
 
@@ -84,7 +96,7 @@ function packageRootPrefix(paths: readonly string[]): string | undefined {
 export async function readPackageZipFile(file: Blob): Promise<PackageArchive> {
   const sizeBytes = file.size;
   if (sizeBytes > MAX_PACKAGE_ZIP_SIZE) {
-    throw new Error(
+    throw new PackageZipError(
       `This adventure zip is over the ${MAX_PACKAGE_ZIP_SIZE_LABEL} limit.`
     );
   }
@@ -92,7 +104,7 @@ export async function readPackageZipFile(file: Blob): Promise<PackageArchive> {
   try {
     zip = await JSZip.loadAsync(file);
   } catch (e) {
-    throw new Error(
+    throw new PackageZipError(
       `This adventure zip could not be read: ${
         e instanceof Error ? e.message : String(e)
       }`
@@ -104,7 +116,7 @@ export async function readPackageZipFile(file: Blob): Promise<PackageArchive> {
   const paths = entries.map((entry) => entry.name);
   const prefix = packageRootPrefix(paths);
   if (prefix === undefined) {
-    throw new Error(
+    throw new PackageZipError(
       "This zip has no adventure.json at its root or in a single top-level folder; it is not an adventure package."
     );
   }

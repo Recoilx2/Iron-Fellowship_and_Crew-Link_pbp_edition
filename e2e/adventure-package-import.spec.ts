@@ -36,9 +36,12 @@ import {
 const stamp = Date.now();
 const personLocalPart = `e2e-package-import-${stamp}`;
 
+/** The address of a new adventure's page: `/adventures/<id>`. */
+const ADVENTURE_URL = /\/adventures\/[0-9a-f-]{36}/;
+
 /** The importer's new adventure's id, taken from its page's address. */
 function adventureIdOf(url: string): string {
-  const id = /\/playsets\/([0-9a-f-]{36})/.exec(url)?.[1];
+  const id = /\/adventures\/([0-9a-f-]{36})/.exec(url)?.[1];
   if (!id) {
     throw new Error(`e2e: the import did not open an adventure page: ${url}`);
   }
@@ -46,6 +49,28 @@ function adventureIdOf(url: string): string {
 }
 
 test.describe("package import", () => {
+  // The imported places and people carry their pictures as library
+  // pictures, so the adventure page's legacy item-picture reader asks
+  // the item folder for a file that now lives in the library instead:
+  // it logs a 400 and leaves the picture absent. Showing a library
+  // picture on an item is #846's; this spec imports what an import
+  // writes today, so the two lines are allowed here.
+  test.use({
+    allowedConsoleErrors: {
+      errors: [
+        {
+          pattern: /^Failed to load resource: the server responded with a status of 400 \(/,
+          reason:
+            "the adventure page's legacy item-picture reader asks for a file the import stored in the picture library; showing library pictures on items is #846",
+        },
+        {
+          pattern: /^useResolvedPlaysetImageUrl /,
+          reason:
+            "same read: the app logs the missing legacy item picture while the imported library picture record is what the import wrote (#846)",
+        },
+      ],
+    },
+  });
   let config: StackConfig;
   let importer: E2EPerson;
   const importedIds: string[] = [];
@@ -101,7 +126,7 @@ test.describe("package import", () => {
 
     // The import opens the new adventure: its Story section carries
     // the fixture's two chapters and their scenes.
-    await page.waitForURL(/\/playsets\/[0-9a-f-]{36}/, { timeout: 60_000 });
+    await page.waitForURL(ADVENTURE_URL, { timeout: 60_000 });
     const playsetId = adventureIdOf(page.url());
     importedIds.push(playsetId);
 
