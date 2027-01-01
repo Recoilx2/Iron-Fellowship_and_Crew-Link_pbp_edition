@@ -27,6 +27,8 @@ import type { Page } from "@playwright/test";
  */
 
 const PHONE = { width: 390, height: 844 };
+// MUI's switch input exposes the checkbox role, as the form
+// switches other specs toggle do.
 const SWITCH_LABEL = "Share with other GMs on this server";
 const ON_LINE =
   "Other GMs can see this adventure and start campaigns from it, and the campaigns they start can read its book and pictures.";
@@ -116,8 +118,10 @@ test.describe("playset sharing switch", () => {
     await signInAs(page, config, creator, "/adventures");
     const playsetId = await createPlaysetThroughUi(page, playsetName);
 
-    const shareSwitch = page.getByRole("switch", { name: SWITCH_LABEL });
-    await expect(shareSwitch).toBeVisible();
+    const shareSwitch = page.getByRole("checkbox", { name: SWITCH_LABEL });
+    await expect(
+      page.getByText(SWITCH_LABEL, { exact: true })
+    ).toBeVisible();
     await expect(shareSwitch).not.toBeChecked();
     await expect(page.getByText(OFF_LINE)).toBeVisible();
     await expect(page.getByText(ON_LINE)).toHaveCount(0);
@@ -154,10 +158,10 @@ test.describe("playset sharing switch", () => {
 
     // The creator turns sharing on; the save lands in the row.
     await signInAs(page, config, creator, `/adventures/${playsetId}`);
-    await page.getByRole("switch", { name: SWITCH_LABEL }).click();
+    await page.getByRole("checkbox", { name: SWITCH_LABEL }).click();
     await expectStoredShared(config, playsetId, true);
     await expect(
-      page.getByRole("switch", { name: SWITCH_LABEL })
+      page.getByRole("checkbox", { name: SWITCH_LABEL })
     ).toBeChecked();
     await expect(page.getByText(ON_LINE)).toBeVisible();
 
@@ -173,10 +177,10 @@ test.describe("playset sharing switch", () => {
 
     // The creator turns sharing off again.
     await signInAs(page, config, creator, `/adventures/${playsetId}`);
-    await page.getByRole("switch", { name: SWITCH_LABEL }).click();
+    await page.getByRole("checkbox", { name: SWITCH_LABEL }).click();
     await expectStoredShared(config, playsetId, false);
     await expect(
-      page.getByRole("switch", { name: SWITCH_LABEL })
+      page.getByRole("checkbox", { name: SWITCH_LABEL })
     ).not.toBeChecked();
     await expect(page.getByText(OFF_LINE)).toBeVisible();
 
@@ -196,14 +200,14 @@ test.describe("playset sharing switch", () => {
     createdPlaysetNames.push(playsetName);
     await signInAs(page, config, creator, "/adventures");
     const playsetId = await createPlaysetThroughUi(page, playsetName);
-    await page.getByRole("switch", { name: SWITCH_LABEL }).click();
+    await page.getByRole("checkbox", { name: SWITCH_LABEL }).click();
     await expectStoredShared(config, playsetId, true);
 
     await signInAs(page, config, secondGm, `/adventures/${playsetId}`);
     await expect(
       page.getByRole("heading", { name: playsetName, exact: true })
     ).toBeVisible();
-    await expect(page.getByRole("switch", { name: SWITCH_LABEL })).toHaveCount(
+    await expect(page.getByRole("checkbox", { name: SWITCH_LABEL })).toHaveCount(
       0
     );
     await expect(
@@ -228,8 +232,10 @@ test.describe("playset sharing switch", () => {
       .getByRole("button", { name: /^Rules and filters/ })
       .click();
 
-    const shareSwitch = page.getByRole("switch", { name: SWITCH_LABEL });
-    await expect(shareSwitch).toBeVisible();
+    const shareSwitch = page.getByRole("checkbox", { name: SWITCH_LABEL });
+    await expect(
+      page.getByText(SWITCH_LABEL, { exact: true })
+    ).toBeVisible();
     await expect(page.getByText(OFF_LINE)).toBeVisible();
 
     // Spans the section's width (the phone viewport minus its
