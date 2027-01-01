@@ -259,7 +259,8 @@ export function PlaysetPage() {
   const playset = pageState.playset;
   const isCreator = playset.creator !== null && playset.creator === uid;
   // Empty (#748): the creator's adventure, with no introduction and
-  // no items in any section (the Story count is its plot steps).
+  // no items in any section (the Story count is its chapters and
+  // scenes, #838).
   // Known only once every item section has reported its count, so
   // the panel and Start campaign's disabled state never flash on
   // counts that have not landed yet. No data change: the counts
