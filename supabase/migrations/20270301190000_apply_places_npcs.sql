@@ -159,7 +159,7 @@ BEGIN
         USING ERRCODE = '23514';
     END IF;
     ids := jsonb_set(ids, ARRAY['places', v_key],
-      to_jsonb(gen_random_uuid()::text)));
+      to_jsonb(gen_random_uuid()::text));
   END LOOP;
 
   FOR v_item IN SELECT value FROM jsonb_array_elements(v_items) LOOP
