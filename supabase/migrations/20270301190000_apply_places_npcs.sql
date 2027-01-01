@@ -116,6 +116,7 @@ DECLARE
   v_type text;
   v_color text;
   v_location_ids jsonb;
+  v_cell_value jsonb;
   v_map jsonb;
   v_item_doc jsonb;
   v_uuid_pattern constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
@@ -410,13 +411,19 @@ BEGIN
             END LOOP;
           END IF;
 
+          v_cell_value := jsonb_strip_nulls(jsonb_build_object(
+            'type', v_type,
+            'background', CASE WHEN v_color IS NOT NULL
+              THEN jsonb_build_object('color', v_color) END,
+            'locationIds', CASE WHEN jsonb_array_length(v_location_ids) > 0
+              THEN v_location_ids END));
+          -- jsonb_set fills the last path step only where every step
+          -- before it exists, so the row is made before its cell.
+          IF NOT (v_map ? (v_row_num::text)) THEN
+            v_map := jsonb_set(v_map, ARRAY[v_row_num::text], '{}'::jsonb);
+          END IF;
           v_map := jsonb_set(v_map, ARRAY[v_row_num::text, v_col_num::text],
-            jsonb_strip_nulls(jsonb_build_object(
-              'type', v_type,
-              'background', CASE WHEN v_color IS NOT NULL
-                THEN jsonb_build_object('color', v_color) END,
-              'locationIds', CASE WHEN jsonb_array_length(v_location_ids) > 0
-                THEN v_location_ids END)));
+            v_cell_value);
         END LOOP;
       END IF;
     END IF;
