@@ -23,6 +23,7 @@ import {
 import {
   prepareDocument,
   type PickableRulesetEntry,
+  type PrepareDocumentOptions,
   type PrepareDocumentResult,
 } from "./prepareAdventureDocument";
 import {
@@ -274,13 +275,9 @@ export function importProgressText(progress: ImportProgress): string {
 export interface ImportPackageDeps {
   createAdventure: (name: string) => Promise<{ id: string }>;
   catalogue: () => Promise<readonly PickableRulesetEntry[]>;
-  prepare: (options: {
-    playsetId: string;
-    document: AdventureDocument;
-    files: PackageFiles;
-    catalogue: readonly PickableRulesetEntry[];
-    onProgress?: (progress: { done: number; total: number }) => void;
-  }) => Promise<PrepareDocumentResult>;
+  prepare: (
+    options: PrepareDocumentOptions
+  ) => Promise<PrepareDocumentResult>;
   stage: (playsetId: string, prepared: PreparedDocument) => Promise<string>;
   discard: (stagingId: string) => Promise<void>;
   apply: (params: {
