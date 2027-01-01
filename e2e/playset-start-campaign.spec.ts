@@ -358,13 +358,23 @@ test.describe("start a campaign from a playset", () => {
         { timeout: 30000 }
       )
       .toEqual([firstSceneTitle, secondSceneTitle]);
-    // Every copied scene is still to come, and the scene's own text came
-    // across with it.
+    // Every copied scene is still to come.
     await expect(
       chapterPanel.getByText("Upcoming", { exact: true })
     ).toHaveCount(2);
-    await expect(chapterPanel.getByText(sceneStakes)).toBeVisible();
-    await expect(chapterPanel.getByText(sceneOpening)).toBeVisible();
+
+    // Putting one in play shows the copied scene's own text: its
+    // chapter, what is at stake and how it opens.
+    await chapterPanel
+      .getByRole("button", { name: `Put ${firstSceneTitle} in play` })
+      .click();
+    const inPlay = page.getByRole("region", { name: "In play" });
+    await expect(
+      inPlay.getByRole("heading", { name: firstSceneTitle, exact: true })
+    ).toBeVisible({ timeout: 30000 });
+    await expect(inPlay.getByText(chapterTitle)).toBeVisible();
+    await expect(inPlay.getByText(sceneStakes)).toBeVisible();
+    await expect(inPlay.getByText(sceneOpening)).toBeVisible();
   });
 
   test("a hand-added NPC left hidden copies into the new campaign hidden: its GM finds it, a player does not", async ({
