@@ -227,8 +227,10 @@ export function NewCampaignPage() {
     pickedId: cataloguePickedId,
   } = useRulesetCatalogue({ hasRowOnly: true });
 
+  // An archived adventure is never listed here (#833): the exclude
+  // rides in the list call's query parameters.
   const { items: adventures, loadFailed: adventuresLoadFailed } = useLoadList(
-    listPlaysets,
+    () => listPlaysets({ includeArchived: false }),
     "NewCampaignPage adventures"
   );
 

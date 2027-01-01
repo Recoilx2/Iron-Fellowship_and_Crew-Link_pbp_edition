@@ -18,6 +18,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 const getPlaysetRow = vi.hoisted(() => vi.fn());
 const updatePlayset = vi.hoisted(() => vi.fn());
 const deletePlayset = vi.hoisted(() => vi.fn());
+const countPlaysetCampaignWorlds = vi.hoisted(() => vi.fn());
 const listPlaysetLocations = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const deletePlaysetLocation = vi.hoisted(() => vi.fn());
 const listPlaysetNPCs = vi.hoisted(() => vi.fn().mockResolvedValue([]));
@@ -55,6 +56,9 @@ vi.mock("api-calls/playsets/updatePlayset", () => ({
 }));
 vi.mock("api-calls/playsets/deletePlayset", () => ({
   deletePlayset,
+}));
+vi.mock("api-calls/playsets/countPlaysetCampaignWorlds", () => ({
+  countPlaysetCampaignWorlds,
 }));
 vi.mock("api-calls/playsets/listPlaysetLocations", () => ({
   listPlaysetLocations,
@@ -208,6 +212,7 @@ describe("PlaysetPage", () => {
     reorderPlaysetPlotSteps.mockResolvedValue(undefined);
     state.auth.uid = "me";
     confirm.mockResolvedValue(undefined);
+    countPlaysetCampaignWorlds.mockResolvedValue(0);
   });
 
   afterEach(() => {
@@ -1081,9 +1086,9 @@ describe("PlaysetPage", () => {
     expect(view.textContent).toContain("Miri's confession");
   });
 
-  it("holds Export, then a divider, then Delete in red in the More actions menu (#734)", async () => {
+  it("holds Export, then a divider, then Archive, then Delete in red in the More actions menu (#734, #833)", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow());
-    deletePlayset.mockResolvedValue(undefined);
+    deletePlayset.mockResolvedValue({ outcome: "deleted", campaignCount: 0 });
 
     await renderPage();
     await openMoreMenu();
@@ -1093,8 +1098,14 @@ describe("PlaysetPage", () => {
     ].map((node) =>
       node.tagName === "HR" ? "separator" : node.getAttribute("role")
     );
-    expect(items).toEqual(["menuitem", "separator", "menuitem"]);
+    expect(items).toEqual([
+      "menuitem",
+      "separator",
+      "menuitem",
+      "menuitem",
+    ]);
     expect(menuItem("Export")).toBeTruthy();
+    expect(menuItem("Archive")).toBeTruthy();
     const remove = menuItem("Delete") as HTMLElement;
     expect(remove).toBeTruthy();
     expect(getComputedStyle(remove).color).not.toBe(
@@ -1105,6 +1116,92 @@ describe("PlaysetPage", () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(deletePlayset).toHaveBeenCalledWith({ playsetId: "playset-1" });
     expect(navigate).toHaveBeenCalledWith("/adventures");
+  });
+
+  it("offers Archive instead of deleting when campaigns use the adventure, and archiving shows the chip and disables Start campaign (#833)", async () => {
+    countPlaysetCampaignWorlds.mockResolvedValue(2);
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    updatePlayset.mockResolvedValue(
+      playsetRow({
+        archived_at: "2027-01-01T00:00:00.000Z",
+        updated_at: "2027-01-01T00:00:00.000Z",
+      })
+    );
+
+    await renderPage();
+    await openMoreMenu();
+    await clickMenuItem("Delete");
+
+    // The explanation stands, and nothing was deleted (or confirmed).
+    expect(countPlaysetCampaignWorlds).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(deletePlayset).not.toHaveBeenCalled();
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain(
+      "2 campaigns use this adventure, so it can't be deleted. Archive it instead: it leaves your list and keeps working in those campaigns."
+    );
+
+    await clickDialogButton("Archive");
+
+    expect(updatePlayset).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+      archivedAt: expect.any(String),
+    });
+    expect(deletePlayset).not.toHaveBeenCalled();
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.textContent).toContain("Archived");
+    expect(
+      document.body.textContent
+    ).toContain(
+      "Unarchive this adventure to start a campaign from it."
+    );
+    const startButton = [
+      ...document.body.querySelectorAll("button"),
+    ].find((b) => b.textContent?.trim() === "Start campaign");
+    expect(startButton).toBeTruthy();
+    expect((startButton as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows an archived adventure's chip and line, and Unarchive in place of Archive restores Start campaign (#833)", async () => {
+    getPlaysetRow.mockResolvedValue(
+      playsetRow({ archived_at: "2027-01-01T00:00:00.000Z" })
+    );
+    updatePlayset.mockResolvedValue(
+      playsetRow({
+        archived_at: null,
+        updated_at: "2027-01-02T00:00:00.000Z",
+      })
+    );
+
+    const view = await renderPage();
+
+    expect(view.textContent).toContain("Archived");
+    expect(view.textContent).toContain(
+      "Unarchive this adventure to start a campaign from it."
+    );
+    const startButton = [...view.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Start campaign"
+    ) as HTMLButtonElement | undefined;
+    expect(startButton?.disabled).toBe(true);
+
+    await openMoreMenu();
+    expect(menuItem("Unarchive")).toBeTruthy();
+    expect(menuItem("Archive")).toBeUndefined();
+    await clickMenuItem("Unarchive");
+
+    expect(updatePlayset).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+      archivedAt: null,
+    });
+    // The restored row's Start campaign is a link again.
+    const restored = [...document.body.querySelectorAll("a")].find(
+      (a) => a.textContent?.trim() === "Start campaign"
+    );
+    expect(restored?.getAttribute("href")).toBe(
+      "/campaigns/new?adventure=playset-1"
+    );
   });
 
   it("says the adventure was not found when no row stands under the id", async () => {

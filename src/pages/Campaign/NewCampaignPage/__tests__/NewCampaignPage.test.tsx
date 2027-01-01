@@ -101,6 +101,7 @@ function adventureRow(
     name?: string;
     description?: string;
     suggested_ruleset_id?: string | null;
+    archived_at?: string | null;
   } = {}
 ) {
   return {
@@ -112,6 +113,7 @@ function adventureRow(
     content_filter: {},
     suggested_ruleset_id: null,
     use_setting_truths: false,
+    archived_at: null,
     created_at: "2026-12-20T00:00:00.000Z",
     updated_at: "2026-12-20T00:00:00.000Z",
     ...fields,
@@ -249,6 +251,34 @@ describe("NewCampaignPage", () => {
 
     await fillCampaignName("Debts of Skarn");
     expect(buttonWithText("Next: Rules")?.disabled).toBe(false);
+  });
+
+  it("never lists an archived adventure in the adventure step (#833)", async () => {
+    listRulesets.mockResolvedValue(catalogueEntries());
+    const all = [
+      adventureRow(),
+      adventureRow({
+        id: "adventure-archived",
+        name: "The Archived Ledger",
+        archived_at: "2027-01-01T00:00:00.000Z",
+      }),
+    ];
+    // The fake boundary honours the list call's exclusion (#833).
+    listPlaysets.mockImplementation(
+      async (options?: { includeArchived?: boolean }) =>
+        options?.includeArchived
+          ? all
+          : all.filter((row) => !row.archived_at)
+    );
+
+    const view = await renderPage(
+      "/campaigns/new?step=3&name=Debts%20of%20Skarn"
+    );
+
+    expect(listPlaysets).toHaveBeenCalledWith({ includeArchived: false });
+    expect(view.textContent).toContain("Step 3 of 4");
+    expect(view.textContent).toContain("The Salt Ledger");
+    expect(view.textContent).not.toContain("The Archived Ledger");
   });
 
   it("shows the generic message with a ref code and keeps Next disabled when the catalogue read fails", async () => {

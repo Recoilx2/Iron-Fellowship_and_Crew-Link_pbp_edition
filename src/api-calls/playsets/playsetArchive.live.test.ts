@@ -4,6 +4,7 @@ import { CampaignType } from "api-calls/campaign/_campaign.type";
 import { countPlaysetCampaignWorlds } from "api-calls/playsets/countPlaysetCampaignWorlds";
 import { createPlaysetLocation } from "api-calls/playsets/createPlaysetLocation";
 import { startFromPlayset } from "api-calls/playsets/startFromPlayset";
+import { listPlaysets } from "api-calls/playsets/listPlaysets";
 import { updatePlayset } from "api-calls/playsets/updatePlayset";
 import {
   adminClient,
@@ -270,5 +271,32 @@ describe.skipIf(!config)("an archived adventure", () => {
         campaignType: CampaignType.Guided,
       })
     );
+  });
+
+  it("filters archived adventures out of the list query unless asked to include them (#833)", { timeout: 120000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+
+    const playsetId = await insertPlaysetAs(
+      creator,
+      "The Filtered Ledger",
+      playsetIds
+    );
+    await signSingletonInAs(creator);
+
+    expect((await listPlaysets()).map((row) => row.id)).toContain(playsetId);
+
+    await updatePlayset({
+      playsetId,
+      archivedAt: new Date().toISOString(),
+    });
+
+    // The default read's query excludes the archived adventure; only
+    // an explicit includeArchived brings it back.
+    expect((await listPlaysets()).map((row) => row.id)).not.toContain(
+      playsetId
+    );
+    expect(
+      (await listPlaysets({ includeArchived: true })).map((row) => row.id)
+    ).toContain(playsetId);
   });
 });

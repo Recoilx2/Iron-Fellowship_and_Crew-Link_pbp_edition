@@ -76,6 +76,7 @@ function playsetRow(overrides: Record<string, unknown>) {
     creator: "me",
     description: "",
     introduction: "",
+    archived_at: null,
     created_at: "2026-12-20T00:00:00.000Z",
     updated_at: "2026-12-20T00:00:00.000Z",
     ...overrides,
@@ -353,6 +354,45 @@ describe("PlaysetsPage", () => {
     expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
       "/"
     );
+  });
+
+  it("hides archived adventures until Show archived is on, then lists them with the Archived chip (#833)", async () => {
+    const all = [
+      playsetRow({ id: "live-1", name: "Live Adventure" }),
+      playsetRow({
+        id: "archived-1",
+        name: "Archived Adventure",
+        archived_at: "2027-01-01T00:00:00.000Z",
+      }),
+    ];
+    // The fake boundary honours the list call's query choice (#833).
+    listPlaysets.mockImplementation(
+      async (options?: { includeArchived?: boolean }) =>
+        options?.includeArchived
+          ? all
+          : all.filter((row) => !row.archived_at)
+    );
+
+    const view = await renderPage();
+
+    expect(listPlaysets).toHaveBeenCalledWith({ includeArchived: false });
+    expect(view.textContent).toContain("Live Adventure");
+    expect(view.textContent).not.toContain("Archived Adventure");
+
+    const toggle = view.querySelector<HTMLInputElement>(
+      "input[type='checkbox']"
+    );
+    expect(toggle).not.toBeNull();
+    await act(async () => {
+      toggle!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(listPlaysets).toHaveBeenCalledWith({ includeArchived: true });
+    expect(view.textContent).toContain("Archived Adventure");
+    expect(view.textContent).toContain("Archived");
   });
 
   it("opens a playset's page within the app from its name", async () => {
