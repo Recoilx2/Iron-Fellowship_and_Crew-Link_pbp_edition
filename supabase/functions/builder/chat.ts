@@ -496,7 +496,7 @@ export async function handleChat(
   // parseChatBody drops every other field, so anything context-like
   // the browser sends never reaches the model. A playset target's
   // summary lists its location, NPC and lore names, random table
-  // names and plot step titles (#378, #393), read here with the
+  // names and chapters with their scenes' titles (#378, #393), read here with the
   // caller's JWT; a failed read refuses the turn rather than
   // summarizing a playset the server could not read.
   let instruction: string;

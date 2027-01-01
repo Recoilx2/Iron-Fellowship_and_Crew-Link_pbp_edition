@@ -1,11 +1,17 @@
 /**
  * The playset summary the builder sends the model in place of the
  * playset's items (tickets #378 and #393): the playset's location,
- * NPC and lore names, random table names and plot step titles only
- * — never a note's or GM detail's text, which stays with the
+ * NPC and lore names, random table names and chapter and scene
+ * titles only — never a note's or GM detail's text, which stays with the
  * documents the creator ticks and the items themselves. A name
  * that is blank in the stored row contributes no line.
  */
+
+/** One chapter in story order, with its scenes' titles in story order. */
+export interface BuilderPlaysetChapter {
+  title: string;
+  scenes: readonly string[];
+}
 
 /** One playset's item names, as the summary lists them (#378, #393). */
 export interface BuilderPlaysetItemNames {
@@ -13,7 +19,7 @@ export interface BuilderPlaysetItemNames {
   npcs: readonly string[];
   lore: readonly string[];
   randomTables: readonly string[];
-  plotSteps: readonly string[];
+  chapters: readonly BuilderPlaysetChapter[];
   /** Images uploaded to the playset's builder folder, by file name (#383). */
   uploadedImages: readonly string[];
 }
@@ -27,11 +33,33 @@ function namedLines(names: readonly string[]): string[] {
   return lines.length > 0 ? lines : ["- none yet"];
 }
 
+/** The trimmed non-blank titles one chapter lists under its own line. */
+function chapterLines(chapters: readonly BuilderPlaysetChapter[]): string[] {
+  const lines: string[] = [];
+  for (const chapter of chapters) {
+    const title =
+      typeof chapter.title === "string" ? chapter.title.trim() : "";
+    const scenes = chapter.scenes
+      .map((name) => (typeof name === "string" ? name.trim() : ""))
+      .filter((name) => name.length > 0);
+    if (!title && scenes.length === 0) continue;
+    if (title) lines.push(`- ${title}`);
+    if (scenes.length > 0) {
+      for (const scene of scenes) {
+        lines.push(title ? `  - ${scene}` : `- ${scene}`);
+      }
+    } else if (title) {
+      lines.push("  - none yet");
+    }
+  }
+  return lines.length > 0 ? lines : ["- none yet"];
+}
+
 /**
  * Builds the summary text sent to the model for a playset target: the
  * playset's name and id, then its location, NPC and lore names, its
- * random table names and its plot step titles. Nothing else from
- * the playset or its items travels.
+ * random table names and its chapters with their scenes' titles in
+ * story order. Nothing else from the playset or its items travels.
  */
 export function buildPlaysetSummary(
   playset: { id: string; name: string },
@@ -39,8 +67,8 @@ export function buildPlaysetSummary(
 ): string {
   return [
     `Playset summary for "${playset.name}" (${playset.id}): ` +
-      `location, NPC and lore names, random table names, plot ` +
-      `step titles and uploaded image file names. ` +
+      `location, NPC and lore names, random table names, chapter ` +
+      `and scene titles in story order and uploaded image file names. ` +
       `Notes and GM details are not included.`,
     "",
     "Locations:",
@@ -55,8 +83,8 @@ export function buildPlaysetSummary(
     "Random tables:",
     ...namedLines(items.randomTables),
     "",
-    "Plot steps:",
-    ...namedLines(items.plotSteps),
+    "Chapters:",
+    ...chapterLines(items.chapters),
     "",
     "Uploaded images:",
     ...namedLines(items.uploadedImages),
