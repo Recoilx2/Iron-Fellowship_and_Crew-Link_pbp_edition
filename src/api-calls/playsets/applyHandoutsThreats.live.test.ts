@@ -16,6 +16,7 @@ import {
   sha256Hex,
   signSingletonInAs,
   signSingletonOut,
+  uploadPictureFilesAs,
 } from "api-calls/testing/playsetLiveHarness";
 import type {
   HandoutDocument,
@@ -30,8 +31,6 @@ import { applyStagedDocument } from "./applyAdventureDocument";
 import { stageDocument } from "./stageAdventureDocument";
 
 const config = liveStackConfig();
-
-const BUCKET = "picture-library";
 
 // Seam under test: the apply's handouts (60) and threats (70)
 // steps (#869, spec #708) through the real client — the fixture's
@@ -61,38 +60,6 @@ describe.skipIf(!config)("applying a staged document's handouts and threats", ()
     people.push(creator);
     const playsetId = await insertPlaysetAs(creator, label, playsetIds);
     return { creator, playsetId };
-  }
-
-  /** A tiny file by signature: the bucket checks the declared type, never the picture. */
-  function pictureFile(mimeType: string): File {
-    const bytes =
-      mimeType === "image/jpeg"
-        ? new Uint8Array([255, 216, 255, 224, 0, 16])
-        : new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-    return new File([bytes], "picture", { type: mimeType });
-  }
-
-  /** Uploads a picture's file and preview into one adventure folder, as its creator. */
-  async function uploadPictureFiles(
-    person: LivePerson,
-    storageName: string,
-    previewName: string,
-    mimeType: string
-  ): Promise<void> {
-    const file = await person.client.storage
-      .from(BUCKET)
-      .upload(storageName, pictureFile(mimeType), {
-        contentType: mimeType,
-        upsert: false,
-      });
-    expect(file.error).toBeNull();
-    const preview = await person.client.storage
-      .from(BUCKET)
-      .upload(previewName, pictureFile("image/jpeg"), {
-        contentType: "image/jpeg",
-        upsert: false,
-      });
-    expect(preview.error).toBeNull();
   }
 
   /** One prepared picture item naming the given digest's files in the adventure's folder. */
@@ -129,10 +96,10 @@ describe.skipIf(!config)("applying a staged document's handouts and threats", ()
   ): Promise<PreparedPictureDocument> {
     const digest = sha256Hex(label);
     const item = pictureItem(playsetId, digest, { key });
-    await uploadPictureFiles(
+    await uploadPictureFilesAs(
       creator,
       item.storageName,
-      item.previewName as string,
+      item.previewName ?? null,
       item.mimeType
     );
     return item;
@@ -195,7 +162,7 @@ describe.skipIf(!config)("applying a staged document's handouts and threats", ()
       const mimeType = extension === "png" ? "image/png" : "image/jpeg";
       const storageName = `playsets/${playsetId}/${digest}.${extension}`;
       const previewName = `playsets/${playsetId}/${digest}-preview.jpg`;
-      await uploadPictureFiles(creator, storageName, previewName, mimeType);
+      await uploadPictureFilesAs(creator, storageName, previewName, mimeType);
       pictures.push({
         key: picture.key,
         caption: picture.caption,
