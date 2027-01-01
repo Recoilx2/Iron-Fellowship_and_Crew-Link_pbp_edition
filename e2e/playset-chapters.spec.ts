@@ -319,6 +319,15 @@ test.describe("an adventure's chapters by hand", () => {
     await page.getByRole("button", { name: "Add chapter", exact: true }).click();
     const form = page.getByRole("dialog");
     await expect(form).toBeVisible();
+
+    // Add chapter sits under the last chapter, so tapping it scrolled
+    // the page down to it. The shared layout check reads a screen as
+    // it opens, with the page at its top (as the threat form's spec
+    // does, #840), so put the page back there: the form is full
+    // screen and fixed above the page, and scrolling the page behind
+    // it moves nothing the creator sees of it.
+    await page.evaluate(() => window.scrollTo(0, 0));
+
     // Full screen: the dialog covers the whole phone viewport.
     const box = await form.evaluate((el) => {
       const rect = el.getBoundingClientRect();
