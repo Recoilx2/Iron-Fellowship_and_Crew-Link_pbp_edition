@@ -4,42 +4,50 @@ import { FormFrame } from "components/shared/FormFrame";
 import { shownReference } from "functions/errorReference";
 
 /**
- * One chapter as the chapter form edits it (#884): the id the form
- * picked when it opened and the two fields the creator edits. The id
- * is what makes a retried save update the chapter it already wrote,
- * so it travels with the chapter, not with the save.
+ * The chapter form (#884, spec #708, user stories 1 and 20): the one
+ * form for a chapter the creator builds by hand, shown on the
+ * adventure page now and reused by a campaign's copy of the story. It
+ * takes the chapter it edits (`chapter`, its id absent for a new one)
+ * and a save adapter, so the form itself knows nothing about
+ * adventures, campaigns or the database: the host it is opened from
+ * supplies the adapter that writes it.
+ *
+ * The fields are what a chapter is: its title and its summary, a
+ * Markdown line or few that render through the app's Markdown
+ * renderer. Saving goes through the adapter under the id the form
+ * picks when it opens (the chapter's own id for an edit, a fresh uuid
+ * for a new chapter), held in state so a retry after a failed or lost
+ * save updates that one chapter instead of adding a second. A failed
+ * save keeps every field on screen and says so in one generic line
+ * with the code of the log line that carries the details: the
+ * database's own wording never reaches the creator. `onSaved` runs
+ * once a save lands, for the host to close the form and reload its
+ * list.
  */
-export interface ChapterFormChapter {
-  /** The chapter's id, chosen when the form opened. */
-  id: string;
+
+/** A chapter as the form holds and saves it. */
+export interface ChapterValues {
+  /** The chapter's id; absent for one being made. */
+  id?: string;
   title: string;
   /** The chapter's Markdown summary; GM only. */
   summary: string;
 }
 
-/**
- * The chapter form's save adapter: what the one chapter form hands
- * the side it is saving to, so the same form serves an adventure now
- * and a campaign (and the scene tickets) later without knowing any
- * table.
- */
-export type ChapterSaveAdapter = (chapter: ChapterFormChapter) => Promise<void>;
+/** A chapter with the id the form fixed when it opened. */
+export type SavedChapter = ChapterValues & { id: string };
 
 /**
- * The one chapter form (#884): title and Markdown summary in the
- * shared form frame, saving through the adapter the host gives it.
- * The form fixes the chapter's id when it opens and sends that same
- * id on every save, so pressing Save again after a lost reply
- * updates the chapter instead of adding a second one. A failed save
- * keeps the form open, with its fields as typed, showing the generic
- * message and the reference the failure logged; a save that lands
- * reports through `onSaved` and the host closes the form.
+ * The chapter form's save adapter: what the form hands the side it is
+ * saving to, so the same form serves an adventure now and a campaign
+ * (and the scene tickets) later without knowing any table.
  */
-export function PlaysetChapterForm(props: {
+export type ChapterSaveAdapter = (chapter: SavedChapter) => Promise<void>;
+
+export function ChapterForm(props: {
   /** The frame's title: "Add chapter", or "Edit <the chapter's title>". */
   title: string;
-  /** The chapter the form opens with, its id included. */
-  chapter: ChapterFormChapter;
+  chapter: ChapterValues;
   save: ChapterSaveAdapter;
   /** The save landed: the host closes the form and reloads its list. */
   onSaved: () => void;
@@ -48,7 +56,7 @@ export function PlaysetChapterForm(props: {
   const { chapter, save, onSaved, onCancel } = props;
   // Fixed at opening: every save of this form carries this id, so a
   // reply lost on the way leaves no second chapter behind.
-  const [chapterId] = useState(chapter.id);
+  const [chapterId] = useState(chapter.id ?? crypto.randomUUID());
   const [title, setTitle] = useState(chapter.title);
   const [summary, setSummary] = useState(chapter.summary);
   const [saving, setSaving] = useState(false);

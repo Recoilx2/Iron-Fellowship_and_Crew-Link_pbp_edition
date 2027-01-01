@@ -21,13 +21,13 @@ import {
 import {
   deleteAdventureChapter,
   reorderAdventureChapters,
-  saveAdventureChapter,
 } from "api-calls/playsets/adventureChapters";
-import { logError } from "functions/errorReference";
 import {
-  PlaysetChapterForm,
-  type ChapterFormChapter,
-} from "./PlaysetChapterForm";
+  ChapterForm,
+  type ChapterValues,
+} from "components/features/chapters/ChapterForm";
+import { logError } from "functions/errorReference";
+import { adventureChapterAdapter } from "./adventureChapterAdapter";
 
 type StoryState =
   | { status: "loading" }
@@ -36,7 +36,7 @@ type StoryState =
 
 /** The chapter the form is editing, with the story position it saves at. */
 interface ChapterEditing {
-  chapter: ChapterFormChapter;
+  chapter: ChapterValues;
   sortOrder: number;
   /** True while the chapter is new: the form's title reads "Add chapter". */
   adding: boolean;
@@ -74,16 +74,17 @@ function deletePrompt(view: PlaysetChapterView): string {
  *
  * The creator builds the story here: Add chapter, under the last
  * chapter, and Edit, the up and down arrows and Delete at the right
- * of each chapter's title row. All of them open the one chapter form,
- * through the adventure save adapter this section supplies (the form
- * writes through `saveAdventureChapter`, under the id it fixed when
- * it opened). An arrow swaps the chapter with its neighbour and
- * writes the whole new order before showing it; every arrow is
- * disabled while a move is in flight, so none reads stale order.
- * Delete asks first, naming the chapter and how many of its scenes go
- * with it, and the database takes those scenes with the chapter. Row
- * level security is the creator's, so anyone else reads no chapters
- * and sees none of these controls.
+ * of each chapter's title row. Add and Edit open the one chapter
+ * form, through the adventure save adapter this section supplies
+ * (`adventureChapterAdapter`, which writes through the adventure
+ * chapter calls under the id the form fixed when it opened). An
+ * arrow swaps the chapter with its neighbour and writes the whole new
+ * order before showing it; every arrow is disabled while a move is in
+ * flight, so none reads stale order. Delete asks first, naming the
+ * chapter and how many of its scenes go with it, and the database
+ * takes those scenes with the chapter. Row level security is the
+ * creator's, so anyone else reads no chapters and sees none of these
+ * controls.
  *
  * The chapters come through the chapter and scene kind definitions
  * (#822). It reports the loaded count upward as the other sections do
@@ -139,7 +140,9 @@ export function PlaysetStory(props: {
 
   const openAdd = useCallback(() => {
     setEditing({
-      chapter: { id: crypto.randomUUID(), title: "", summary: "" },
+      // No id: the form picks one when it opens, so a retried save
+      // updates that chapter rather than adding a second.
+      chapter: { title: "", summary: "" },
       sortOrder: nextSortOrder(state.status === "ready" ? state.chapters : []),
       adding: true,
     });
@@ -355,20 +358,17 @@ export function PlaysetStory(props: {
         </Stack>
       )}
       {editing && (
-        <PlaysetChapterForm
-          key={editing.chapter.id}
+        <ChapterForm
+          key={editing.chapter.id ?? "new"}
           title={
             editing.adding ? "Add chapter" : `Edit ${editing.chapter.title}`
           }
           chapter={editing.chapter}
-          save={(chapter) =>
-            saveAdventureChapter({
+          save={
+            adventureChapterAdapter({
               playsetId,
-              chapterId: chapter.id,
-              title: chapter.title,
-              summary: chapter.summary,
               sortOrder: editing.sortOrder,
-            })
+            }).save
           }
           onSaved={() => {
             setEditing(null);

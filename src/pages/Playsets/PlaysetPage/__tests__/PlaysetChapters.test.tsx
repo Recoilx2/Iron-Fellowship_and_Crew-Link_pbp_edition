@@ -47,7 +47,7 @@ vi.mock("components/shared/MarkdownRenderer", () => ({
   ),
 }));
 
-import { PlaysetChapterForm } from "../PlaysetChapterForm";
+import { ChapterForm } from "components/features/chapters/ChapterForm";
 import { PlaysetStory } from "../PlaysetStory";
 
 function chapterRow(overrides: {
@@ -176,13 +176,9 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
     const onCancel = vi.fn();
 
     await render(
-      <PlaysetChapterForm
+      <ChapterForm
         title={"Add chapter"}
-        chapter={{
-          id: "chapter-1",
-          title: "Arrival",
-          summary: "The party wades ashore.",
-        }}
+        chapter={{ title: "Arrival", summary: "The party wades ashore." }}
         save={save}
         onSaved={onSaved}
         onCancel={onCancel}
@@ -191,10 +187,13 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
 
     await clickButton(document.body, "Save");
 
-    // The first save carried the chapter as typed.
+    // The first save carried the chapter as typed, under an id the
+    // form picked when it opened.
     expect(save).toHaveBeenCalledTimes(1);
-    expect(save.mock.calls[0][0]).toEqual({
-      id: "chapter-1",
+    const firstSave = save.mock.calls[0][0];
+    expect(typeof firstSave.id).toBe("string");
+    expect({ ...firstSave, id: undefined }).toEqual({
+      id: undefined,
       title: "Arrival",
       summary: "The party wades ashore.",
     });
@@ -215,7 +214,7 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
 
     expect(save).toHaveBeenCalledTimes(2);
     expect(save.mock.calls[1][0]).toEqual({
-      id: "chapter-1",
+      id: firstSave.id,
       title: "Arrival",
       summary: "The party wades ashore at dawn.",
     });
@@ -227,7 +226,7 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
     const onSaved = vi.fn();
 
     await render(
-      <PlaysetChapterForm
+      <ChapterForm
         title={"Add chapter"}
         chapter={{ id: "chapter-2", title: "Arrival", summary: "" }}
         save={save}
