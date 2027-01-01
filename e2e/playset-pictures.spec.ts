@@ -420,6 +420,12 @@ test.describe("the adventure's Pictures section", () => {
     const save = dialog.getByRole("button", { name: "Save", exact: true });
     await expect(save).toBeVisible();
     await expect(save).toBeInViewport();
+
+    // Tapping a card below the fold scrolls the page to it, and the
+    // shared layout check reads the form as it opens, with the page at
+    // its top.
+    await page.evaluate(() => window.scrollTo(0, 0));
+
     // The picture viewer opens full screen on a phone.
     await expect
       .poll(async () =>
