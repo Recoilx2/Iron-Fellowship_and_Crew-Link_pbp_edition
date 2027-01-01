@@ -19,12 +19,18 @@ import type { AdventureKindDefinition } from "./kindDefinition";
  * when the picture came from an upload rather than a package; the
  * way back writes the record's own facts only, because an import
  * stores the file itself before it writes the record.
+ *
+ * Neither picture table has an `updated_at` column (20270301060000
+ * created them with `created_at` alone, and a record never moves), so
+ * neither column list names one: selecting it answers "column
+ * playset_pictures.updated_at does not exist" and every library read
+ * fails (#843).
  */
 
 export const PLAYSET_PICTURES_TABLE = "playset_pictures";
 
 export const PLAYSET_PICTURE_COLUMNS =
-  "id,playset_id,storage_name,preview_name,digest,original_file_name,package_path,mime_type,size_bytes,width,height,caption,tags,kind,shared_with_players,created_at,updated_at";
+  "id,playset_id,storage_name,preview_name,digest,original_file_name,package_path,mime_type,size_bytes,width,height,caption,tags,kind,shared_with_players,created_at";
 
 /** What a picture is, for filtering and suggestions (the database's own values). */
 export type { PictureKind };
@@ -51,7 +57,6 @@ export interface PlaysetPictureTableRow {
   kind: PictureKind;
   shared_with_players: boolean;
   created_at: string;
-  updated_at: string;
 }
 
 function isKnownPictureKind(value: unknown): value is PictureKind {
@@ -89,7 +94,6 @@ export function readPlaysetPictureRow(
     kind,
     shared_with_players,
     created_at,
-    updated_at,
   } = value;
   if (
     typeof id !== "string" ||
@@ -107,8 +111,7 @@ export function readPlaysetPictureRow(
     !isStringArray(tags) ||
     !isKnownPictureKind(kind) ||
     typeof shared_with_players !== "boolean" ||
-    typeof created_at !== "string" ||
-    typeof updated_at !== "string"
+    typeof created_at !== "string"
   ) {
     return undefined;
   }
@@ -129,7 +132,6 @@ export function readPlaysetPictureRow(
     kind,
     shared_with_players,
     created_at,
-    updated_at,
   };
 }
 
@@ -220,7 +222,7 @@ export const pictureKindDefinition: AdventureKindDefinition<
   columns: PLAYSET_PICTURE_COLUMNS,
   worldTable: "world_pictures",
   worldColumns:
-    "id,world_id,storage_name,preview_name,digest,original_file_name,package_path,mime_type,size_bytes,width,height,caption,tags,kind,shared_with_players,created_at,updated_at",
+    "id,world_id,storage_name,preview_name,digest,original_file_name,package_path,mime_type,size_bytes,width,height,caption,tags,kind,shared_with_players,created_at",
   readRow: readPlaysetPictureRow,
   inputToColumns: playsetPictureInputToColumns,
   createFailure: "Failed to create picture.",

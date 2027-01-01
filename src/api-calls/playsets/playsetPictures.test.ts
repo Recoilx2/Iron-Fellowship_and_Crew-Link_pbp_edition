@@ -107,7 +107,6 @@ const picture = {
   kind: "map" as const,
   shared_with_players: false,
   created_at: "2026-12-20T00:00:00.000Z",
-  updated_at: "2026-12-20T00:00:00.000Z",
 };
 
 const blob = new Blob([new Uint8Array(64)], { type: "image/png" });
