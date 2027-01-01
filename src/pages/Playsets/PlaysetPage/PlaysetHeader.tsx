@@ -1,6 +1,12 @@
 import {
   Box,
   Button,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   Divider,
   IconButton,
   Menu,
@@ -18,6 +24,7 @@ import { PageHeader } from "components/shared/Layout/PageHeader";
 import { FormFrame } from "components/shared/FormFrame";
 import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
 import { basePaths, BASE_ROUTES } from "routes";
+import { useIsMobile } from "hooks/useIsMobile";
 import { constructCampaignNewPath } from "pages/Campaign/routes";
 import { constructPlaysetBuilderPath } from "../routes";
 
@@ -38,6 +45,21 @@ export interface PlaysetHeaderProps {
   /** Opens the export dialog for this playset (#385); shown to the
    * creator only, like the other creator actions. */
   onExport?: () => void;
+  /** Archives this adventure (#833): its archived time is set, so it
+   * leaves the Adventures list and can't start a campaign. */
+  onArchive?: () => void;
+  /** Unarchives this adventure (#833): its archived time is cleared. */
+  onUnarchive?: () => void;
+  /** An archive or unarchive save is in flight (#833). */
+  archiveBusy?: boolean;
+  /** Deleting offered Archive instead because campaigns use this
+   * adventure (#833): the count those campaigns make, while the
+   * explanation dialog stands; null or unset keeps it closed. */
+  archiveOfferCount?: number | null;
+  /** The creator pressed Archive in the explanation dialog (#833). */
+  onArchiveOfferConfirm?: () => void;
+  /** The creator pressed Cancel in the explanation dialog (#833). */
+  onArchiveOfferCancel?: () => void;
 }
 
 /**
@@ -46,9 +68,14 @@ export interface PlaysetHeaderProps {
  * as the heading with its description as the subtitle under it, and
  * its actions. Start campaign is the one filled primary, except on
  * the creator's still-empty adventure (#748), where it is disabled
- * outlined and says to add something first; Open
- * builder is outlined for the creator; Export and (apart, in red)
- * Delete live in the "More actions" menu. The creator's pencil
+ * outlined and says to add something first; an archived adventure
+ * (#833) likewise disables it, saying to unarchive first, and wears
+ * an "Archived" chip by its title. Open
+ * builder is outlined for the creator; Export, Archive (or Unarchive
+ * while archived) and (apart, in red)
+ * Delete live in the "More actions" menu; when Delete finds campaigns
+ * using the adventure, an explanation dialog offers Archive instead
+ * (#833). The creator's pencil
  * opens the name and description for editing in a dialog and saves
  * both through the existing update call.
  */
@@ -62,7 +89,16 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
     canStartCampaign,
     isEmptyAdventure,
     onExport,
+    onArchive,
+    onUnarchive,
+    archiveBusy,
+    archiveOfferCount,
+    onArchiveOfferConfirm,
+    onArchiveOfferCancel,
   } = props;
+
+  const isMobile = useIsMobile();
+  const isArchived = Boolean(playset.archived_at);
 
   const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
   const [editOpen, setEditOpen] = useState(false);
@@ -126,7 +162,13 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
             >
               Adventure
             </Typography>
-            <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+            <Box
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 0.5,
+              }}
+            >
               <Typography
                 variant={"h4"}
                 component={"h1"}
@@ -135,6 +177,14 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
               >
                 {playset.name}
               </Typography>
+              {isArchived && (
+                <Chip
+                  size={"small"}
+                  variant={"outlined"}
+                  label={"Archived"}
+                  sx={{ flexShrink: 0 }}
+                />
+              )}
               {isCreator && (
                 <IconButton
                   aria-label={"Edit name and description"}
@@ -166,7 +216,32 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
               }}
             >
               {canStartCampaign &&
-                (isEmptyAdventure ? (
+                (isArchived ? (
+                  <Box
+                    sx={{
+                      flexGrow: { xs: 1, sm: 0 },
+                      flexBasis: { xs: "100%", sm: "auto" },
+                    }}
+                  >
+                    <Button
+                      disabled
+                      variant={"outlined"}
+                      aria-label={"Start campaign"}
+                      fullWidth
+                    >
+                      Start campaign
+                    </Button>
+                    <Typography
+                      variant={"body2"}
+                      color={"text.secondary"}
+                      sx={{ mt: 0.5 }}
+                    >
+                      {
+                        "Unarchive this adventure to start a campaign from it."
+                      }
+                    </Typography>
+                  </Box>
+                ) : isEmptyAdventure ? (
                   <Box
                     sx={{
                       flexGrow: { xs: 1, sm: 0 },
@@ -252,9 +327,25 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
                         <Divider />
                       </>
                     )}
+                    {(onArchive || onUnarchive) && (
+                      <MenuItem
+                        sx={{ minHeight: 44 }}
+                        disabled={Boolean(archiveBusy) || deleting}
+                        onClick={() => {
+                          setMoreAnchor(null);
+                          if (isArchived) {
+                            onUnarchive?.();
+                          } else {
+                            onArchive?.();
+                          }
+                        }}
+                      >
+                        {isArchived ? "Unarchive" : "Archive"}
+                      </MenuItem>
+                    )}
                     <MenuItem
                       sx={{ minHeight: 44, color: "error.main" }}
-                      disabled={deleting}
+                      disabled={deleting || Boolean(archiveBusy)}
                       onClick={() => {
                         setMoreAnchor(null);
                         onDelete();
@@ -295,6 +386,46 @@ export function PlaysetHeader(props: PlaysetHeaderProps) {
           </Stack>
         </FormFrame>
       )}
+      <Dialog
+        open={archiveOfferCount !== null && archiveOfferCount !== undefined}
+        onClose={(_, reason) => {
+          if (reason === "escapeKeyDown") onArchiveOfferCancel?.();
+        }}
+        fullScreen={isMobile}
+        fullWidth={!isMobile}
+        maxWidth={"sm"}
+        aria-describedby={"archive-offer-description"}
+      >
+        <DialogTitle>
+          {`Delete ${playset.name}?`}
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText id={"archive-offer-description"}>
+            {archiveOfferCount === 1
+              ? "1 campaign uses this adventure, so it can't be deleted. Archive it instead: it leaves your list and keeps working in those campaigns."
+              : `${archiveOfferCount ?? 0} campaigns use this adventure, so it can't be deleted. Archive it instead: it leaves your list and keeps working in those campaigns.`}
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            variant={"text"}
+            onClick={() => onArchiveOfferCancel?.()}
+            disabled={archiveBusy}
+            sx={{ minHeight: 44, minWidth: 44 }}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant={"contained"}
+            color={"primary"}
+            onClick={() => onArchiveOfferConfirm?.()}
+            disabled={archiveBusy}
+            sx={{ minHeight: 44, minWidth: 44 }}
+          >
+            Archive
+          </Button>
+        </DialogActions>
+      </Dialog>
     </>
   );
 }

@@ -30,7 +30,7 @@ import { PlaysetLocations } from "./PlaysetLocations";
 import { PlaysetNPCs } from "./PlaysetNPCs";
 import { PlaysetLore } from "./PlaysetLore";
 import { PlaysetRandomTables } from "./PlaysetRandomTables";
-import { PlaysetPlotSteps } from "./PlaysetPlotSteps";
+import { PlaysetStory } from "./PlaysetStory";
 import { PlaysetContentFilters } from "./PlaysetContentFilters";
 import { PlaysetSuggestedRuleset } from "./PlaysetSuggestedRuleset";
 import { PlaysetShareSwitch } from "./PlaysetShareSwitch";
@@ -166,13 +166,13 @@ function PhoneBackBar(props: { title: string; onBack: () => void }) {
  * description are edited in the header, #734).
  *
  * The creator alone sees the sections, in order: Story (the
- * introduction, then the plot steps), Threats, NPCs, Locations,
+ * introduction, then its chapters of scenes, #838), Threats, NPCs, Locations,
  * Lore, Random tables, Handouts, Pictures, Source books, and Rules
  * and filters (the suggested ruleset first (#742), then today's
- * content filters). The Threats, Handouts, Pictures and Source
- * books sections are empty placeholders for now (#802), each its
- * own component so the tickets that fill them need not touch this
- * page again; until they load items they report no count. Anyone
+ * content filters). The Threats, Handouts, Pictures and
+ * Source books sections are empty placeholders for now (#802), each
+ * its own component so the tickets that fill them need not touch
+ * this page again; until they load items they report no count. Anyone
  * else sees the Story
  * section's introduction alone, with no section list or hub, plus
  * the suggested ruleset line when the creator set one. On desktop a sticky section list sits beside
@@ -618,7 +618,7 @@ export function PlaysetContent(props: PlaysetContentProps) {
             <PlaysetSectionTitleRow title={"Story"} />
             <Box sx={{ px: 2, py: 2 }}>{introductionBlock}</Box>
             <Divider />
-            <PlaysetPlotSteps
+            <PlaysetStory
               playsetId={playset.id}
               onCountChange={reportCount("story")}
             />

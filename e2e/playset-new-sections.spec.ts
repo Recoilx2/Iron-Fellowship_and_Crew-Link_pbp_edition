@@ -32,12 +32,13 @@ const stamp = Date.now();
 const adventureName = `E2E New Sections Coast ${stamp}`;
 
 // The ten entries once every loaded section has reported its count:
-// the seeded adventure's Story (one plot step) and NPCs (one NPC)
-// report 1, Locations, Lore, Random tables and Pictures report 0, and
-// the three remaining placeholders report none, so they carry no
-// number.
+// The ten entries once every loaded section has reported its count:
+// the seeded adventure's Story (one chapter with one scene) and NPCs
+// (one NPC) report 2 and 1, Locations, Lore, Random tables and
+// Pictures report 0, and the three remaining placeholders report
+// none, so they carry no number.
 const ENTRY_TITLES = [
-  "Story 1",
+  "Story 2",
   "Threats",
   "NPCs 1",
   "Locations 0",
@@ -93,13 +94,25 @@ test.describe("the adventure page's new sections", () => {
     });
     failOn("NPC", npc.error?.message);
 
-    const step = await creator.client.from("playset_plot_steps").insert({
+    // The Story section reads chapters of scenes (#838): one chapter
+    // holding one scene, which reports as two story items.
+    const chapter = await creator.client
+      .from("playset_chapters")
+      .insert({
+        playset_id: adventureId,
+        title: `E2E New Sections chapter ${stamp}`,
+        sort_order: 0,
+      })
+      .select("id")
+      .single();
+    failOn("chapter", chapter.error?.message);
+    const scene = await creator.client.from("playset_scenes").insert({
       playset_id: adventureId,
-      title: `E2E New Sections step ${stamp}`,
-      summary: `E2E new sections summary ${stamp}`,
+      chapter_id: chapter.data!.id,
+      title: `E2E New Sections scene ${stamp}`,
       sort_order: 0,
     });
-    failOn("plot step", step.error?.message);
+    failOn("scene", scene.error?.message);
   });
 
   test.afterAll(async () => {

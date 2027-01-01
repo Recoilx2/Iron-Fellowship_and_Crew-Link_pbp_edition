@@ -18,6 +18,8 @@ const listPlaysetRandomTables = vi.hoisted(() =>
 const listPlaysetPlotSteps = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const listPlaysetPictures = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const countPlaysetPictures = vi.hoisted(() => vi.fn().mockResolvedValue(0));
+// The Story section reads the adventure's chapters and scenes (#838).
+const listPlaysetChapters = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 
 vi.mock("api-calls/playsets/listPlaysetLocations", () => ({
   listPlaysetLocations,
@@ -45,6 +47,9 @@ vi.mock("api-calls/playsets/playsetPlotSteps", () => ({
   listPlaysetPlotSteps,
   deletePlaysetPlotStep: vi.fn(),
   reorderPlaysetPlotSteps: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("api-calls/playsets/listPlaysetChapters", () => ({
+  listPlaysetChapters,
 }));
 vi.mock("api-calls/playsets/playsetPictures", () => ({
   listPlaysetPictures,
@@ -144,6 +149,7 @@ describe("PlaysetContent's new sections (#802)", () => {
     listPlaysetLore.mockResolvedValue([]);
     listPlaysetRandomTables.mockResolvedValue([]);
     listPlaysetPlotSteps.mockResolvedValue([]);
+    listPlaysetChapters.mockResolvedValue([]);
   });
 
   afterEach(() => {

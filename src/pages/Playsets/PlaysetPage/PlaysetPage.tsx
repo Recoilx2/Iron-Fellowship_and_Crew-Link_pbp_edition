@@ -10,6 +10,7 @@ import { EmptyState } from "components/shared/EmptyState";
 import { getPlaysetRow } from "api-calls/playsets/getPlaysetRow";
 import { updatePlayset } from "api-calls/playsets/updatePlayset";
 import { deletePlayset } from "api-calls/playsets/deletePlayset";
+import { countPlaysetCampaignWorlds } from "api-calls/playsets/countPlaysetCampaignWorlds";
 import type {
   PlaysetContentFilter,
   PlaysetTableRow,
@@ -44,6 +45,12 @@ export function PlaysetPage() {
   const confirm = useConfirm();
   const [pageState, setPageState] = useState<PageState>({ status: "loading" });
   const [deleting, setDeleting] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  // The count Delete found campaigns using this adventure with (#833):
+  // while set, the header's explanation dialog offers Archive instead.
+  const [archiveOfferCount, setArchiveOfferCount] = useState<number | null>(
+    null
+  );
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   // Bumped when a save fails, so the editors remount showing the row
   // as it stands instead of the text that never landed.
@@ -129,30 +136,71 @@ export function PlaysetPage() {
     [playsetId]
   );
 
+  // Archive (#833) sets the archived time, Unarchive clears it: both
+  // go through updatePlayset, and the returned row replaces the
+  // page's, so the chip and Start campaign follow at once. A failure
+  // has already shown its generic message; the row as it stands stays.
+  const handleSetArchived = useCallback(
+    (archivedAt: string | null) => {
+      if (!playsetId) {
+        return;
+      }
+      const save = ++latestSave.current;
+      setArchiveBusy(true);
+      return updatePlayset({ playsetId, archivedAt })
+        .then((row) => {
+          if (save === latestSave.current) {
+            setPageState({ status: "ready", playset: row });
+            setArchiveOfferCount(null);
+          }
+        })
+        .catch(() => {
+          // updatePlayset already showed the generic failure.
+        })
+        .finally(() => {
+          setArchiveBusy(false);
+        });
+    },
+    [playsetId]
+  );
+
   const handleDelete = useCallback(() => {
     if (!playsetId || pageState.status !== "ready") {
       return;
     }
     const playset = pageState.playset;
-    confirm({
-      title: `Delete ${playset.name}`,
-      description:
-        "Are you sure you want to delete this adventure? This cannot be undone.",
-      confirmationText: "Delete",
-      confirmationButtonProps: {
-        variant: "contained",
-        color: "error",
-      },
-    })
-      .then(() => {
-        setDeleting(true);
-        return deletePlayset({ playsetId });
-      })
-      .then(() => {
-        navigate(basePaths[BASE_ROUTES.PLAYSETS]);
+    // The count comes first (#833): while campaigns use this
+    // adventure, Delete offers Archive in the explanation dialog and
+    // no file or row is touched (deletePlayset counts again before
+    // removing anything, in case one started in between).
+    setDeleting(true);
+    countPlaysetCampaignWorlds({ playsetId })
+      .then((campaignCount) => {
+        if (campaignCount > 0) {
+          setArchiveOfferCount(campaignCount);
+          return undefined;
+        }
+        return confirm({
+          title: `Delete ${playset.name}`,
+          description:
+            "Are you sure you want to delete this adventure? This cannot be undone.",
+          confirmationText: "Delete",
+          confirmationButtonProps: {
+            variant: "contained",
+            color: "error",
+          },
+        })
+          .then(() => deletePlayset({ playsetId }))
+          .then((result) => {
+            if (result?.outcome === "in-use") {
+              setArchiveOfferCount(result.campaignCount);
+              return;
+            }
+            navigate(basePaths[BASE_ROUTES.PLAYSETS]);
+          });
       })
       .catch(() => {
-        // Cancelled, or deletePlayset already showed the failure.
+        // Cancelled, or the calls already showed the failure.
       })
       .finally(() => {
         setDeleting(false);
@@ -211,7 +259,8 @@ export function PlaysetPage() {
   const playset = pageState.playset;
   const isCreator = playset.creator !== null && playset.creator === uid;
   // Empty (#748): the creator's adventure, with no introduction and
-  // no items in any section (the Story count is its plot steps).
+  // no items in any section (the Story count is its chapters and
+  // scenes, #838).
   // Known only once every item section has reported its count, so
   // the panel and Start campaign's disabled state never flash on
   // counts that have not landed yet. No data change: the counts
@@ -253,6 +302,14 @@ export function PlaysetPage() {
         canStartCampaign={Boolean(uid)}
         isEmptyAdventure={isEmptyAdventure}
         onExport={uid ? () => setExportDialogOpen(true) : undefined}
+        onArchive={() => void handleSetArchived(new Date().toISOString())}
+        onUnarchive={() => void handleSetArchived(null)}
+        archiveBusy={archiveBusy}
+        archiveOfferCount={archiveOfferCount}
+        onArchiveOfferConfirm={() =>
+          void handleSetArchived(new Date().toISOString())
+        }
+        onArchiveOfferCancel={() => setArchiveOfferCount(null)}
       />
       {isCreator && (
         <Container maxWidth={"xl"}>
