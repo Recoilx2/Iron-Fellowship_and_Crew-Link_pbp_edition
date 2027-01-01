@@ -28,6 +28,7 @@ function npcRow(overrides: Partial<NPCRow> = {}): NPCRow {
     rank: null,
     callsign: null,
     voice: "Speaks in short, clipped sentences.",
+    picture_ids: [],
     created_at: NOW,
     updated_at: NOW,
     ...overrides,

@@ -35,6 +35,8 @@ export interface NPCRow {
   rank: string | null;
   callsign: string | null;
   voice: string | null;
+  /** The library pictures this NPC carries, in order (#820). */
+  picture_ids: string[];
   created_at: string;
   updated_at: string;
 }
