@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-  adminClient,
   createPerson,
   deletePerson,
   liveStackConfig,
@@ -11,7 +10,9 @@ import {
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
 import {
+  deleteAdventuresAndFiles,
   insertPlaysetAs,
+  noteContent,
   readAsAdmin,
   signSingletonInAs,
   signSingletonOut,
@@ -38,24 +39,8 @@ describe.skipIf(!config)("applying an adventure's places and NPCs", () => {
 
   afterEach(async () => {
     await signSingletonOut().catch(() => {});
-    for (const playsetId of playsetIds) {
-      const { data } = await adminClient(cfg).storage
-        .from("picture-library")
-        .list(`playsets/${playsetId}`, { limit: 100 });
-      const paths = (data ?? [])
-        .filter((entry) => entry.id)
-        .map((entry) => `playsets/${playsetId}/${entry.name}`);
-      if (paths.length > 0) {
-        await adminClient(cfg).storage
-          .from("picture-library")
-          .remove(paths)
-          .catch(() => {});
-      }
-    }
-    if (playsetIds.length > 0) {
-      await adminClient(cfg).from("playsets").delete().in("id", playsetIds);
-      playsetIds = [];
-    }
+    await deleteAdventuresAndFiles(cfg, playsetIds);
+    playsetIds = [];
     await Promise.all(
       people.map((person) => deletePerson(cfg, person.userId).catch(() => {}))
     );
@@ -73,8 +58,6 @@ describe.skipIf(!config)("applying an adventure's places and NPCs", () => {
     "../../../supabase/tests/fixtures/the-drowned-bell/",
     import.meta.url
   );
-  const noteContent = (markdown: string) =>
-    Buffer.from(markdown, "utf8").toString("base64");
 
   /** The fixture's two knowing places and two NPCs, as a prepared document. */
   function fixturePrepared(): PreparedDocument {

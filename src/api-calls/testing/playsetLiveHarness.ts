@@ -113,3 +113,42 @@ export async function readAsAdmin(
   if (error) throw error;
   return data ?? [];
 }
+
+/**
+ * Deletes the given adventures and every picture file under their
+ * folders, for a live test's cleanup: the files first, so removing an
+ * adventure never leaves one behind in the bucket.
+ */
+export async function deleteAdventuresAndFiles(
+  config: LiveStackConfig,
+  playsetIds: readonly string[]
+): Promise<void> {
+  for (const playsetId of playsetIds) {
+    const { data } = await adminClient(config).storage
+      .from("picture-library")
+      .list(`playsets/${playsetId}`, { limit: 100 });
+    const paths = (data ?? [])
+      .filter((entry) => entry.id)
+      .map((entry) => `playsets/${playsetId}/${entry.name}`);
+    if (paths.length > 0) {
+      await adminClient(config)
+        .storage.from("picture-library")
+        .remove(paths)
+        .catch(() => {});
+    }
+  }
+  if (playsetIds.length > 0) {
+    await adminClient(config)
+      .from("playsets")
+      .delete()
+      .in("id", [...playsetIds]);
+  }
+}
+
+/**
+ * The note content a live test stages for a note it writes as text:
+ * the stored JSON form, base64 of the bytes.
+ */
+export function noteContent(markdown: string): string {
+  return Buffer.from(markdown, "utf8").toString("base64");
+}
