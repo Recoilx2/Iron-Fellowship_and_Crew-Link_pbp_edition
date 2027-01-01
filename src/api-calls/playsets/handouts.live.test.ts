@@ -17,6 +17,7 @@ import {
 import {
   insertPlaysetAs,
   readAsAdmin,
+  shareAdventure,
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
@@ -388,6 +389,9 @@ describe.skipIf(!config)("handouts end to end", () => {
       "Elsewhere Playset",
       playsetIds
     );
+    // The starting GM did not create the adventure, so the creator
+    // shares it with the other GMs first (#828).
+    await shareAdventure(cfg, playsetId);
     const pictureId = await insertPictureAs(creator, playsetId, "letter-pic");
     const foreignPictureId = await insertPictureAs(
       creator,
@@ -599,6 +603,9 @@ describe.skipIf(!config)("handouts end to end", () => {
       "Live Handouts Playset",
       playsetIds
     );
+    // The starting GM did not create the adventure, so the creator
+    // shares it with the other GMs first (#828).
+    await shareAdventure(cfg, playsetId);
     const revealed = await insertHandoutAs(creator, {
       playset_id: playsetId,
       title: "A letter from the abbot",

@@ -52,7 +52,7 @@ export const PLAYSETS_TABLE = "playsets";
 
 /** The playsets-row columns every read selects. */
 export const PLAYSET_ROW_COLUMNS =
-  "id,name,creator,description,introduction,content_filter,suggested_ruleset_id,use_setting_truths,created_at,updated_at";
+  "id,name,creator,description,introduction,content_filter,suggested_ruleset_id,use_setting_truths,shared,created_at,updated_at";
 
 /**
  * A playset's content filter (#375): the selection shape campaigns
@@ -84,6 +84,13 @@ export interface PlaysetTableRow {
    * copied onto the world's own switch by the start function.
    */
   use_setting_truths: boolean;
+  /**
+   * Whether every other signed-in user reads this adventure and may
+   * start a campaign from it (#828): off for every new adventure,
+   * the imports included, on for the ones that existed when sharing
+   * arrived, and written by the share switch.
+   */
+  shared: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -102,6 +109,7 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
     content_filter,
     suggested_ruleset_id,
     use_setting_truths,
+    shared,
     created_at,
     updated_at,
   } = value;
@@ -133,6 +141,12 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
   ) {
     return undefined;
   }
+  // A read without the column (an older select) reads as private, the
+  // default a new adventure starts with (#828); any other
+  // non-boolean value refuses the row.
+  if (shared !== undefined && typeof shared !== "boolean") {
+    return undefined;
+  }
   if (typeof created_at !== "string" || typeof updated_at !== "string") {
     return undefined;
   }
@@ -146,6 +160,7 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
     suggested_ruleset_id: (suggested_ruleset_id as string | null) ?? null,
     use_setting_truths:
       (use_setting_truths as boolean | undefined) ?? false,
+    shared: (shared as boolean | undefined) ?? false,
     created_at,
     updated_at,
   };

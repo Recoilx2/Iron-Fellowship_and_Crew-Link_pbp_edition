@@ -58,11 +58,10 @@ export async function setNoteContentAs(
 
 /**
  * Makes an adventure readable by every signed-in user, so a GM who
- * did not create it can start from it (#883). Today every adventure
- * already is, so this only confirms the row exists with the admin
- * client; the ticket that makes new adventures private to their
- * creator changes this helper to set the adventure's shared switch
- * instead, and no test changes.
+ * did not create it can open it or start from it (#883, #828). New
+ * adventures are private to their creator, so the helper turns the
+ * adventure's shared switch on with the admin client; a test that
+ * starts from another person's adventure calls it in its setup.
  */
 export async function shareAdventure(
   config: LiveStackConfig,
@@ -70,11 +69,12 @@ export async function shareAdventure(
 ): Promise<void> {
   const { data, error } = await adminClient(config)
     .from("playsets")
-    .select("id")
+    .update({ shared: true })
     .eq("id", playsetId)
+    .select("id")
     .maybeSingle();
   if (error) throw error;
-  if (!data) throw new Error(`could not confirm playset ${playsetId} exists`);
+  if (!data) throw new Error(`could not share playset ${playsetId}`);
 }
 
 /** The SHA-256 hex digest of a label, for naming test picture files. */

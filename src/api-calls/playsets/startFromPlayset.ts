@@ -15,8 +15,10 @@ export interface PlaysetImageCopy {
  * campaign, creates a new world owned by the caller and linked to it, and
  * copies the playset's locations, NPCs, lore, their GM details and notes
  * (public and GM-only, contents included) and its introduction into that
- * world, remapping every id. Any signed-in user may start from any
- * playset; the copy is independent of the playset from then on, and a
+ * world, remapping every id. The adventure's creator, or any signed-in
+ * user starting from an adventure shared with the other GMs (#828), may
+ * start from it; anyone else is refused. The copy is independent of the
+ * playset from then on, and a
  * failure leaves no campaign or world behind. Returns the new campaign
  * and world ids, the recorded playset start, and every playset image to
  * copy into the new world (#486): the caller may read those images until

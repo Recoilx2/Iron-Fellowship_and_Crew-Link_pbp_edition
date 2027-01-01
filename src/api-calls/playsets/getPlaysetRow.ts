@@ -8,9 +8,10 @@ import {
 
 /**
  * One playsets-table row by id (#362) -- name, description,
- * introduction and content filter (#375) included, so the playset
- * page can show them to every signed-in user -- or undefined when no
- * such row exists. A failed
+ * introduction, content filter (#375) and sharing switch (#828)
+ * included, so the page shows them to the adventure's creator and, once
+ * it is shared, to every signed-in user -- or undefined when no such
+ * row exists. A failed
  * read rejects: callers must not mistake a failure for a missing row.
  */
 export async function getPlaysetRow(params: {

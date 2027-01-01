@@ -14,6 +14,7 @@ import {
 import {
   insertPlaysetAs,
   readAsAdmin,
+  shareAdventure,
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
@@ -120,6 +121,9 @@ describe.skipIf(!config)("a started world's name and truths switch", () => {
       "The Drowned Bell",
       playsetIds
     );
+    // The starting GM did not create the adventure, so the creator
+    // shares it with the other GMs first (#828).
+    await shareAdventure(cfg, playsetId);
 
     // The adventure's switch is off by default, so the started
     // world shows no setting truths -- and takes the campaign's
@@ -188,6 +192,9 @@ describe.skipIf(!config)("a started world's name and truths switch", () => {
       "The Drowned Bell",
       playsetIds
     );
+    // The starting GM did not create the adventure, so the creator
+    // shares it with the other GMs first (#828).
+    await shareAdventure(cfg, playsetId);
 
     // A copy of Starforged: content still carries the source
     // package (#314, #684).

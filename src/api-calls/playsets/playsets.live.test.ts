@@ -13,6 +13,7 @@ import {
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
 import {
+  shareAdventure,
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
@@ -62,6 +63,9 @@ describe.skipIf(!config)("playsets table", () => {
     await signSingletonInAs(creator);
     const row = await createPlayset({ name: "My Playset" });
     rowIds.push(row.id);
+    // A new adventure is private to its creator (#828), so the
+    // creator shares it before another signed-in user reads it.
+    await shareAdventure(cfg, row.id);
 
     expect(typeof row.id).toBe("string");
     expect(row.id.length).toBeGreaterThan(0);
@@ -94,6 +98,9 @@ describe.skipIf(!config)("playsets table", () => {
       .single();
     expect(insertError).toBeNull();
     rowIds.push(inserted.id);
+    // Shared, so the other user's refused write below proves the
+    // write rule rather than the row being invisible (#828).
+    await shareAdventure(cfg, inserted.id);
 
     // Another signed-in user changes nothing.
     const outsiderUpdate = await outsider.client
@@ -147,6 +154,9 @@ describe.skipIf(!config)("playsets table", () => {
       .single();
     expect(insertError).toBeNull();
     rowIds.push(inserted.id);
+    // Shared, so the other user's refused write below proves the
+    // write rule rather than the row being invisible (#828).
+    await shareAdventure(cfg, inserted.id);
 
     // Another signed-in user cannot change the introduction, directly
     // or through the playsets API call the page uses.
@@ -196,6 +206,9 @@ describe.skipIf(!config)("playsets table", () => {
     expect(await readRowAsAdmin(inserted.id)).toMatchObject({
       content_filter: {},
     });
+    // A new adventure is private to its creator (#828), so the
+    // creator shares it before another signed-in user reads it.
+    await shareAdventure(cfg, inserted.id);
 
     const filter = {
       presetId: "no-supernatural",

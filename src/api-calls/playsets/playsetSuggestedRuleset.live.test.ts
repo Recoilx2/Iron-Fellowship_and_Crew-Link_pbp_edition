@@ -10,6 +10,7 @@ import {
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
 import {
+  shareAdventure,
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
@@ -66,6 +67,9 @@ describe.skipIf(!config)("playset suggested ruleset", () => {
       .single();
     expect(insertError).toBeNull();
     playsetIds.push(inserted.id);
+    // A new adventure is private to its creator (#828), so the
+    // creator shares it before another signed-in user reads it.
+    await shareAdventure(cfg, inserted.id);
     return inserted;
   }
 

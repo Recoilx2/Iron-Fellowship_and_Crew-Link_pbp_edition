@@ -25,6 +25,7 @@ import {
   insertPlaysetAs,
   readAsAdmin,
   setNoteContentAs,
+  shareAdventure,
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
@@ -99,9 +100,11 @@ describe.skipIf(!config)("starting a campaign copies each kind by its own step",
     encodeNoteContent(new TextEncoder().encode(text));
 
   // A fresh playset owned by the creator, signed in as them so the
-  // singleton-client item helpers write as the creator.
+  // singleton-client item helpers write as the creator. The starting
+  // GM is someone else, so the creator shares it first (#828).
   async function seedPlayset(creator: LivePerson, name: string) {
     const playsetId = await insertPlaysetAs(creator, name, playsetIds);
+    await shareAdventure(cfg, playsetId);
     await signSingletonInAs(creator);
     return playsetId;
   }

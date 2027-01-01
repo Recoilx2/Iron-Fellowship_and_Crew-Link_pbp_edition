@@ -15,6 +15,7 @@ import {
 import {
   insertPlaysetAs,
   readAsAdmin,
+  shareAdventure,
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
@@ -240,6 +241,9 @@ describe.skipIf(!config)("picture library records end to end", () => {
     const gm = track(await createPerson(cfg, "starting-gm"));
     const player = track(await createPerson(cfg, "player"));
     const playsetId = await insertPlaysetAs(creator, "Copy Playset", playsetIds);
+    // The starting GM did not create the adventure, so the creator
+    // shares it with the other GMs first (#828).
+    await shareAdventure(cfg, playsetId);
 
     const revealedRow = pictureRow(playsetId, "revealed-harbour", {
       caption: "Saltmere harbour at dawn",
