@@ -4,6 +4,8 @@ import { NPCsSlice } from "./npcs/npcs.slice.type";
 import { LoreSlice } from "./lore/lore.slice.type";
 import { PlotStepsSlice } from "./plotSteps/plotSteps.slice.type";
 import { RandomTablesSlice } from "./randomTables/randomTables.slice.type";
+import { ChaptersSlice } from "./chapters/chapters.slice.type";
+import { ScenesSlice } from "./scenes/scenes.slice.type";
 
 export interface CurrentWorldSliceData {
   currentWorldId?: string;
@@ -15,6 +17,8 @@ export interface CurrentWorldSliceData {
   currentWorldLore: LoreSlice;
   currentWorldPlotSteps: PlotStepsSlice;
   currentWorldRandomTables: RandomTablesSlice;
+  currentWorldChapters: ChaptersSlice;
+  currentWorldScenes: ScenesSlice;
 }
 
 export interface CurrentWorldSliceActions {

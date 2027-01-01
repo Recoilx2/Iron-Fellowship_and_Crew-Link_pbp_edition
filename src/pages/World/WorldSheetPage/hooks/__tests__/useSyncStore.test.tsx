@@ -9,6 +9,8 @@ const store = vi.hoisted(() => ({
   setCurrentWorldId: vi.fn(),
   setRuleset: vi.fn(async () => {}),
   subscribePlotSteps: vi.fn(() => () => undefined),
+  subscribeChapters: vi.fn(() => () => undefined),
+  subscribeScenes: vi.fn(() => () => undefined),
   getIsWorldGM: vi.fn(() => Promise.resolve(false)),
   state: {
     auth: { uid: "" as string, status: 0 as number },
@@ -23,6 +25,8 @@ const store = vi.hoisted(() => ({
           | { settingKey: string; ownerIds: string[] }
           | undefined,
         currentWorldPlotSteps: { subscribe: () => () => undefined },
+        currentWorldChapters: { subscribe: () => () => undefined },
+        currentWorldScenes: { subscribe: () => () => undefined },
         setCurrentWorldId: () => {},
       },
     },
@@ -56,6 +60,10 @@ store.state.worlds.currentWorld.setCurrentWorldId = store.setCurrentWorldId;
 store.state.rules.setRuleset = store.setRuleset;
 store.state.worlds.currentWorld.currentWorldPlotSteps.subscribe =
   store.subscribePlotSteps;
+store.state.worlds.currentWorld.currentWorldChapters.subscribe =
+  store.subscribeChapters;
+store.state.worlds.currentWorld.currentWorldScenes.subscribe =
+  store.subscribeScenes;
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -100,6 +108,8 @@ beforeEach(() => {
   store.setCurrentWorldId.mockClear();
   store.setRuleset.mockClear();
   store.subscribePlotSteps.mockClear();
+  store.subscribeChapters.mockClear();
+  store.subscribeScenes.mockClear();
   store.getIsWorldGM.mockClear();
   store.getIsWorldGM.mockImplementation(() => Promise.resolve(false));
   store.state.auth.uid = "";
@@ -184,6 +194,43 @@ describe("WorldSheetPage useSyncStore", () => {
 
     expect(store.getIsWorldGM).not.toHaveBeenCalled();
     expect(store.subscribePlotSteps).toHaveBeenCalledWith("world-1");
+
+    unmountProbe(root, container);
+  });
+
+  it("starts the chapters and scenes listeners for a world GM (#826)", async () => {
+    signInViewer("owner-1", ["owner-1"]);
+
+    const { root, container } = await renderProbe();
+
+    // Chapters and scenes are GM-only end to end, so the page follows
+    // the same world-GM rule as the plot steps listener.
+    expect(store.subscribeChapters).toHaveBeenCalledWith("world-1", true);
+    expect(store.subscribeScenes).toHaveBeenCalledWith("world-1", true);
+
+    unmountProbe(root, container);
+  });
+
+  it("never starts the chapters or scenes listeners for a player (#826)", async () => {
+    signInViewer("player-1", ["owner-1"]);
+
+    const { root, container } = await renderProbe();
+
+    expect(store.getIsWorldGM).toHaveBeenCalledWith("world-1", "player-1");
+    expect(store.subscribeChapters).not.toHaveBeenCalled();
+    expect(store.subscribeScenes).not.toHaveBeenCalled();
+
+    unmountProbe(root, container);
+  });
+
+  it("starts the chapters and scenes listeners for a linked-campaign GM once the fetched check lands (#826)", async () => {
+    signInViewer("gm-1", ["owner-1"]);
+    store.getIsWorldGM.mockImplementation(() => Promise.resolve(true));
+
+    const { root, container } = await renderProbe();
+
+    expect(store.subscribeChapters).toHaveBeenCalledWith("world-1", true);
+    expect(store.subscribeScenes).toHaveBeenCalledWith("world-1", true);
 
     unmountProbe(root, container);
   });

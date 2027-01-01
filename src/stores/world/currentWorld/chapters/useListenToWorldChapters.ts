@@ -1,0 +1,30 @@
+import { Unsubscribe } from "api-calls/helpers.type";
+import { useEffect } from "react";
+import { useStore } from "stores/store";
+
+/**
+ * Follows the world's chapters, but only for a world GM (#826): chapters
+ * are GM-only end to end, so a player's page never starts the listener —
+ * no denied GM-topic join and no reads of the GM-only table. A GM whose
+ * check lands late starts it when `isWorldGM` turns true.
+ */
+export function useListenToWorldChapters(isWorldGM: boolean) {
+  const worldId = useStore(
+    (store) => store.worlds.currentWorld.currentWorldId
+  );
+  const subscribe = useStore(
+    (store) => store.worlds.currentWorld.currentWorldChapters.subscribe
+  );
+
+  useEffect(() => {
+    let unsubscribe: Unsubscribe;
+
+    if (worldId && isWorldGM) {
+      unsubscribe = subscribe(worldId, true);
+    }
+
+    return () => {
+      unsubscribe && unsubscribe();
+    };
+  }, [worldId, isWorldGM, subscribe]);
+}

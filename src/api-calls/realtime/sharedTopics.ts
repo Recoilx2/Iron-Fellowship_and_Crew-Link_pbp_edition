@@ -16,6 +16,8 @@ export type SharedFamily =
   | "npcs"
   | "lore"
   | "world_random_tables"
+  | "chapters"
+  | "scenes"
   | "chat"
   | "assistant";
 
