@@ -23,9 +23,12 @@ const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
 // deterministic ids (kinds 'chapter' and 'scene'), every copied
 // scene starting upcoming with no outcome, and both world tables
 // register in the broadcast registry as GMs only (#800).
+// The apply's chapters and scenes steps (#870) live in
+// 20270301210000_apply_chapters_scenes.sql, which ends the same way:
+// this is the table migration, so the step file is left out here.
 const chaptersScenesFile = () => {
-  const files = readdirSync(dir).filter((f) =>
-    f.endsWith("_chapters_scenes.sql")
+  const files = readdirSync(dir).filter(
+    (f) => f.endsWith("_chapters_scenes.sql") && !f.includes("_apply_")
   );
   assert.equal(
     files.length,
