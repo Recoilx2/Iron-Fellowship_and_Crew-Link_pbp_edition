@@ -57,6 +57,11 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 test.describe("the adventure's Pictures section", () => {
+  // Each test loads the page a couple of times and nothing in it waits on
+  // a fixed delay, so a minute is generous; a slower timeout would only
+  // stretch a failing run, and the whole suite shares one 30-minute job.
+  test.setTimeout(60_000);
+
   let config: StackConfig;
   let creator: E2EPerson;
   let adventureId: string;
