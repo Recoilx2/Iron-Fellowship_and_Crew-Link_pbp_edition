@@ -82,6 +82,12 @@ ruleset_changes              one row per applied builder change to a
                              the ruleset's creator reads or writes it,
                              and writes go through apply_ruleset_change
                              in one transaction
+(function) ruleset_usage     where a ruleset is used: the campaigns
+                             playing by it and the characters on it (and,
+                             given an asset id, those holding that asset);
+                             answers only the ruleset's creator, naming
+                             the campaigns they belong to and their own
+                             characters and counting the rest
 worlds                       one row per world (+ locations, lore, npcs,
                              notes, images metadata; no sectors: Starforged
                              locations replaced them, see ticket #21)

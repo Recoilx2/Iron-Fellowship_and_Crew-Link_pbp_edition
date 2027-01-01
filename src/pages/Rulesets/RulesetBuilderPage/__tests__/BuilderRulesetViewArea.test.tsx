@@ -24,6 +24,17 @@ vi.mock("api-calls/rulesets/listRulesetChanges", () => ({
 vi.mock("api-calls/rulesets/undoRulesetChange", () => ({
   undoRulesetChange,
 }));
+vi.mock("react-router-dom", () => ({
+  Link: (props: {
+    to?: string;
+    className?: string;
+    children?: React.ReactNode;
+  }) => (
+    <a href={props.to ?? ""} className={props.className}>
+      {props.children}
+    </a>
+  ),
+}));
 
 import { BuilderRulesetViewArea } from "../BuilderRulesetViewArea";
 
@@ -204,6 +215,9 @@ describe("BuilderRulesetViewArea (#322)", () => {
         settings: RulesetSettings;
         updatedAt: string;
       } | null>;
+      campaignCount?: number;
+      campaignNames?: string[];
+      otherCampaigns?: number;
     } = {}
   ) {
     if (overrides.listError) {
@@ -227,6 +241,9 @@ describe("BuilderRulesetViewArea (#322)", () => {
             updatedAt={"2026-12-15T12:00:00.000Z"}
             onRulesetApplied={overrides.onRulesetApplied}
             refreshRulesetSnapshot={overrides.refreshRulesetSnapshot}
+            campaignCount={overrides.campaignCount}
+            campaignNames={overrides.campaignNames}
+            otherCampaigns={overrides.otherCampaigns}
           />
         </ThemeProvider>
       );
@@ -253,38 +270,96 @@ describe("BuilderRulesetViewArea (#322)", () => {
     return button;
   }
 
-  it("lists each content kind and the settings as the ruleset stands", async () => {
+  it("summarises each content kind with its count, expanding to its names", async () => {
     const view = await renderView();
 
     expect(view.textContent).toContain("Copy of Starforged");
-    expect(view.textContent).toContain("Moves");
+    // Collapsed, each kind reads as its count; its names hide until
+    // the row expands.
+    expect(view.textContent).toContain("Moves (2)");
+    expect(view.textContent).toContain("Oracle tables (1)");
+    expect(view.textContent).toContain("Assets (1)");
+    expect(view.textContent).toContain("Stats (1)");
+    expect(view.textContent).toContain("Condition meters (1)");
+    expect(view.textContent).not.toContain("Strike");
+
+    act(() => {
+      buttonByLabel(view, "Moves (2)").click();
+    });
     expect(view.textContent).toContain("Strike");
     expect(view.textContent).toContain("Feint");
-    expect(view.textContent).toContain("Oracle tables");
+
+    act(() => {
+      buttonByLabel(view, "Oracle tables (1)").click();
+    });
     expect(view.textContent).toContain("Explore an action");
-    expect(view.textContent).toContain("Assets");
+
+    act(() => {
+      buttonByLabel(view, "Assets (1)").click();
+    });
     expect(view.textContent).toContain("Cat");
-    expect(view.textContent).toContain("Stats");
+
+    act(() => {
+      buttonByLabel(view, "Stats (1)").click();
+    });
     expect(view.textContent).toContain("Edge");
-    expect(view.textContent).toContain("Condition meters");
+
+    act(() => {
+      buttonByLabel(view, "Condition meters (1)").click();
+    });
     expect(view.textContent).toContain("Health");
-    expect(view.textContent).toContain("Settings");
-    expect(view.textContent).toContain("actionTotalCap");
-    expect(view.textContent).toContain("8");
-    expect(view.textContent).toContain("progressTracks");
-    expect(view.textContent).toContain("Oath");
+
+    // The summary links on to the ruleset's own page.
+    const pageLink = view.querySelector('a[href="/rulesets/ruleset-1"]');
+    expect(pageLink?.textContent).toContain("Copy of Starforged");
   });
 
-  it("lists the effective settings, defaults included, when no values are stored", async () => {
+  it("shows the settings in words, with no braces or quotes, defaults included", async () => {
+    const view = await renderView();
+
+    act(() => {
+      buttonByLabel(view, "Settings (6)").click();
+    });
+    const settings = sectionByLabel(view, "Ruleset view").textContent ?? "";
+    expect(settings).toContain(
+      "Action total cap: an action total is capped at 8"
+    );
+    expect(settings).toContain("Starting progress tracks: Oath and Trail");
+    expect(settings).not.toContain("{");
+    expect(settings).not.toContain("}");
+    expect(settings).not.toContain('"');
+  });
+
+  it("shows the effective settings, defaults included, when no values are stored", async () => {
     const view = await renderView({ settings: {} });
 
+    act(() => {
+      buttonByLabel(view, "Settings (6)").click();
+    });
     // A copy stores only the settings that differ; the rest stand at
-    // their registered defaults, and the view shows them as they stand.
-    expect(view.textContent).toContain("actionTotalCap: 10");
-    expect(view.textContent).toContain("momentumBurn");
-    expect(view.textContent).toContain("progressTracks");
-    expect(view.textContent).toContain("Journey");
-    expect(view.textContent).toContain("oracleThresholds");
+    // their registered defaults, shown in words as they stand.
+    expect(view.textContent).toContain(
+      "Action total cap: an action total is capped at 10"
+    );
+    expect(view.textContent).toContain("Momentum burn:");
+    expect(view.textContent).toContain(
+      "Starting progress tracks: Combat, Vow and Journey"
+    );
+    expect(view.textContent).toContain("Ask the Oracle odds:");
+  });
+
+  it("shows the creator the usage notice, singular for one campaign", async () => {
+    const view = await renderView({ campaignCount: 1 });
+
+    expect(view.textContent).toContain(
+      "1 campaign uses this ruleset; changes apply to it"
+    );
+  });
+
+  it("shows no usage notice when no campaign plays by the ruleset", async () => {
+    const view = await renderView({ campaignCount: 0 });
+
+    expect(view.textContent).not.toContain("uses this ruleset");
   });
 
   it("lists the applied changes newest first, with Undo only on a live change and an undone note on an undone one", async () => {
@@ -406,6 +481,10 @@ describe("BuilderRulesetViewArea (#322)", () => {
     const view = await renderView({ listError: new Error("boom") });
 
     expect(view.textContent).toContain("Error loading applied changes.");
+    expect(view.textContent).toContain("Moves (2)");
+    act(() => {
+      buttonByLabel(view, "Moves (2)").click();
+    });
     expect(view.textContent).toContain("Strike");
   });
 
@@ -414,6 +493,10 @@ describe("BuilderRulesetViewArea (#322)", () => {
     const changes = sectionByLabel(view, "Applied changes");
 
     expect(changes.textContent).toContain("No changes applied yet.");
+    expect(view.textContent).toContain("Moves (2)");
+    act(() => {
+      buttonByLabel(view, "Moves (2)").click();
+    });
     expect(view.textContent).toContain("Strike");
   });
 });

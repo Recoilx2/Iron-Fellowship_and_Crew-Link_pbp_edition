@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { applyRulesetChange } from "api-calls/rulesets/applyRulesetChange";
+import { listRulesetChanges } from "api-calls/rulesets/listRulesetChanges";
+import { undoRulesetChange } from "api-calls/rulesets/undoRulesetChange";
 import { getSupabaseClient } from "config/supabase.config";
 import {
   adminClient,
@@ -425,6 +427,103 @@ describe.skipIf(!config)("applying a ruleset change (#320)", () => {
     expect(
       Object.keys(after.content.moves as Record<string, unknown>)
     ).toEqual(["mid", "zeta", "alpha"]);
+  });
+
+  it("applies and undoes a change with no proposal message as the creator, and refuses anyone else both (#717)", { timeout: 120000 }, async () => {
+    const { creator, other } = await setUpPeople();
+    const row = await createUserRuleset(creator);
+    const lowerCap = {
+      kind: "setting",
+      operation: "edit",
+      targetId: "actionTotalCap",
+      value: 10,
+    } as const;
+    const alwaysValid = () => "";
+
+    // The path the hand editors take: no proposal message at all.
+    await signInAs(creator);
+    const applied = await applyRulesetChange({
+      rulesetId: row.id,
+      content: row.content,
+      settings: { actionTotalCap: 10 },
+      change: lowerCap,
+      before: 12,
+      after: 10,
+      expectedUpdatedAt: row.updated_at,
+    });
+    const recorded = (await listRulesetChanges({ rulesetId: row.id })).find(
+      (entry) => entry.id === applied.changeId
+    );
+    expect(recorded).toMatchObject({
+      change: lowerCap,
+      before: 12,
+      after: 10,
+      undone: false,
+      undoOf: null,
+    });
+    expect((await readRuleset(row.id)).settings).toEqual({
+      actionTotalCap: 10,
+    });
+
+    // Another signed-in user is refused both the apply and the undo,
+    // and the ruleset and its history stay as the creator left them.
+    await expectRefusal(
+      other,
+      {
+        rulesetId: row.id,
+        content: row.content,
+        settings: { actionTotalCap: 8 },
+        change: { ...lowerCap, value: 8 },
+        before: 10,
+        after: 8,
+        expectedUpdatedAt: applied.updatedAt,
+      },
+      /only the ruleset creator can apply a change/i
+    );
+    await signInAs(other);
+    let undoRefusal: unknown;
+    try {
+      await undoRulesetChange({
+        rulesetId: row.id,
+        content: row.content,
+        settings: { actionTotalCap: 10 },
+        expectedUpdatedAt: applied.updatedAt,
+        recorded: recorded as NonNullable<typeof recorded>,
+        validate: alwaysValid,
+      });
+    } catch (error) {
+      undoRefusal = error;
+    }
+    expect((undoRefusal as { message?: unknown } | undefined)?.message).toMatch(
+      /only the ruleset creator can apply a change/i
+    );
+    expect(await readChanges(row.id)).toHaveLength(1);
+    expect((await readRuleset(row.id)).settings).toEqual({
+      actionTotalCap: 10,
+    });
+
+    // The creator undoes it: the setting is restored and the change
+    // is marked undone beside its recorded inverse.
+    await signInAs(creator);
+    const undone = await undoRulesetChange({
+      rulesetId: row.id,
+      content: row.content,
+      settings: { actionTotalCap: 10 },
+      expectedUpdatedAt: applied.updatedAt,
+      recorded: recorded as NonNullable<typeof recorded>,
+      validate: alwaysValid,
+    });
+    expect((await readRuleset(row.id)).settings).toEqual({
+      actionTotalCap: 12,
+    });
+    const changes = await readChanges(row.id);
+    expect(changes).toHaveLength(2);
+    expect(changes[0]).toMatchObject({ id: applied.changeId, undone: true });
+    expect(changes[1]).toMatchObject({
+      id: undone.changeId,
+      undo_of: applied.changeId,
+      undone: false,
+    });
   });
 
   async function insertProposal(

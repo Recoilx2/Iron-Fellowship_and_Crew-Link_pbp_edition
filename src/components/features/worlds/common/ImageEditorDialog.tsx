@@ -10,13 +10,21 @@ import {
   Typography,
 } from "@mui/material";
 import { DialogTitleWithCloseButton } from "components/shared/DialogTitleWithCloseButton";
+import { DropTarget } from "components/shared/DropTarget";
 import { GameIcon } from "components/shared/GameIcons/GameIcon";
 import { IconColorSelector } from "components/shared/GameIcons/IconColorSelector";
 import { IconSelector } from "components/shared/GameIcons/IconSelector";
-import { imageSizeError } from "api-calls/storage/imageLimits";
+import {
+  MAX_FILE_SIZE,
+  MAX_FILE_SIZE_LABEL,
+  imageSizeError,
+} from "api-calls/storage/imageLimits";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { ChangeEvent, useCallback, useRef, useState } from "react";
 import { IconColors, IconDefinition } from "types/Icon.type";
+
+/** The picture picker's own accept attribute, shared with the drop target. */
+const IMAGE_ACCEPT = "image/*";
 
 export interface ImageEditorDialogProps {
   name: string;
@@ -90,7 +98,7 @@ export function ImageEditorDialog(props: ImageEditorDialogProps) {
           <Box mr={{ xs: 0, sm: 2 }} mt={{ xs: 2, sm: 0 }} flexGrow={1}>
             <input
               type="file"
-              accept={"image/*"}
+              accept={IMAGE_ACCEPT}
               hidden
               ref={fileInputRef}
               onChange={onFileUpload}
@@ -106,12 +114,21 @@ export function ImageEditorDialog(props: ImageEditorDialogProps) {
             </Tabs>
             {openTab === "image" && (
               <Stack spacing={1} mt={2} alignItems={"flex-start"}>
-                <Button
-                  variant={"contained"}
-                  onClick={() => fileInputRef.current?.click()}
+                <DropTarget
+                  accept={IMAGE_ACCEPT}
+                  maxSizeBytes={MAX_FILE_SIZE}
+                  maxSizeLabel={MAX_FILE_SIZE_LABEL}
+                  acceptDescription="a PNG, JPEG or WebP picture"
+                  subjectNoun="picture"
+                  onFile={handleImageUpload}
+                  fileInputRef={fileInputRef}
+                  label="Picture upload"
+                  hint="Drop a picture here or choose a file"
                 >
-                  {imageUrl ? "Replace Image" : "Upload Image"}
-                </Button>
+                  <Button variant={"contained"}>
+                    {imageUrl ? "Replace Image" : "Upload Image"}
+                  </Button>
+                </DropTarget>
                 {imageUrl && (
                   <Button
                     color={"inherit"}

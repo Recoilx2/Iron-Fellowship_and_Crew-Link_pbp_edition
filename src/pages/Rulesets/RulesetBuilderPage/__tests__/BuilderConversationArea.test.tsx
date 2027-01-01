@@ -15,6 +15,7 @@ import type {
   RulesetSettings,
 } from "../../../../../supabase/functions/shared/rulesetChanges";
 import { BuilderRequestError } from "api-calls/builder/builderClient";
+import { MemoryRouter } from "react-router-dom";
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -31,6 +32,7 @@ const saveBuilderSettings = vi.hoisted(() => vi.fn());
 const applyRulesetChange = vi.hoisted(() => vi.fn());
 const applyPlaysetProposal = vi.hoisted(() => vi.fn());
 const saveBuilderProposalState = vi.hoisted(() => vi.fn());
+const getRulesetUsage = vi.hoisted(() => vi.fn());
 const logError = vi.hoisted(() => vi.fn());
 
 // The builder data calls are the boundary this suite mocks; the shared
@@ -70,6 +72,7 @@ vi.mock("api-calls/builder/applyPlaysetProposal", () => ({
 vi.mock("api-calls/builder/saveBuilderProposalState", () => ({
   saveBuilderProposalState,
 }));
+vi.mock("api-calls/rulesets/getRulesetUsage", () => ({ getRulesetUsage }));
 vi.mock("functions/errorReference", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("functions/errorReference")>();
@@ -206,8 +209,37 @@ describe("BuilderConversationArea", () => {
     container = undefined;
     serverMessages = [];
     localStorage.clear();
+    delete (window as unknown as { matchMedia?: unknown }).matchMedia;
     vi.clearAllMocks();
   });
+
+  // Width-aware matchMedia stub (the AssetCardDialog.test.tsx
+  // pattern): the area's phone check answers from the query string.
+  function mockViewportWidth(width: number) {
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: (query: string) => {
+        const minWidth = query.match(/min-width:\s*([\d.]+)px/);
+        const maxWidth = query.match(/max-width:\s*([\d.]+)px/);
+        let matches = true;
+        if (minWidth) {
+          matches = width >= parseFloat(minWidth[1]);
+        } else if (maxWidth) {
+          matches = width <= parseFloat(maxWidth[1]);
+        }
+        return {
+          matches,
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+          dispatchEvent: () => false,
+        };
+      },
+    });
+  }
 
   async function flush() {
     await act(async () => {
@@ -228,6 +260,12 @@ describe("BuilderConversationArea", () => {
     });
     fetchBuilderSettings.mockResolvedValue(null);
     saveBuilderSettings.mockResolvedValue(undefined);
+    const noUsage = { named: [], others: 0 };
+    getRulesetUsage.mockResolvedValue({
+      campaigns: noUsage,
+      characters: noUsage,
+      asset: noUsage,
+    });
     listBuilderConversations.mockResolvedValue(conversations);
     fetchBuilderConversation.mockImplementation(
       async ({ conversationId }: { conversationId: string }) => ({
@@ -251,6 +289,8 @@ describe("BuilderConversationArea", () => {
       }) => void;
       documentIds?: string[];
       target?: BuilderTarget;
+      phonePanel?: "conversation" | "earlier";
+      onOpenConversationPanel?: () => void;
     } = {}
   ) {
     container = document.createElement("div");
@@ -258,19 +298,23 @@ describe("BuilderConversationArea", () => {
     root = createRoot(container);
     act(() => {
       root?.render(
-        <ThemeProvider theme={theme}>
-          <BuilderConversationArea
-            uid={"me"}
-            target={snapshot.target ?? { rulesetId: "ruleset-1" }}
-            rulesetContent={snapshot.content ?? {}}
-            rulesetSettings={snapshot.settings ?? {}}
-            rulesetUpdatedAt={
-              snapshot.updatedAt ?? "2026-12-15T12:00:00.000Z"
-            }
-            onRulesetApplied={snapshot.onRulesetApplied}
-            documentIds={snapshot.documentIds}
-          />
-        </ThemeProvider>
+        <MemoryRouter>
+          <ThemeProvider theme={theme}>
+            <BuilderConversationArea
+              uid={"me"}
+              target={snapshot.target ?? { rulesetId: "ruleset-1" }}
+              rulesetContent={snapshot.content ?? {}}
+              rulesetSettings={snapshot.settings ?? {}}
+              rulesetUpdatedAt={
+                snapshot.updatedAt ?? "2026-12-15T12:00:00.000Z"
+              }
+              onRulesetApplied={snapshot.onRulesetApplied}
+              documentIds={snapshot.documentIds}
+              phonePanel={snapshot.phonePanel}
+              onOpenConversationPanel={snapshot.onOpenConversationPanel}
+            />
+          </ThemeProvider>
+        </MemoryRouter>
       );
     });
     await flush();
@@ -344,6 +388,95 @@ describe("BuilderConversationArea", () => {
       }
     );
   }
+
+  it("says there are no earlier conversations when the conversations button is pressed and none exist (#773)", async () => {
+    stubServerReads([]);
+
+    const view = await renderArea();
+    click(view, "Conversations");
+    await flush();
+
+    const entry = Array.from(
+      view.querySelectorAll('[role="menuitem"]')
+    ).find(
+      (candidate) =>
+        candidate.textContent?.trim() === "No earlier conversations yet"
+    );
+    expect(entry).toBeTruthy();
+  });
+
+  it("lists earlier conversations for the phone tab and opens the pressed one in the Conversation view (#776)", async () => {
+    mockViewportWidth(390);
+    stubServerReads([
+      conversationRow(),
+      conversationRow({
+        id: "conv-2",
+        title: "Stats last week",
+        updatedAt: "2026-12-08T12:01:00.000Z",
+      }),
+    ]);
+    const onOpenConversationPanel = vi.fn();
+
+    const view = await renderArea({
+      phonePanel: "earlier",
+      onOpenConversationPanel,
+    });
+
+    const entry = Array.from(view.querySelectorAll('[role="button"]')).find(
+      (candidate) => candidate.textContent?.trim() === "Stats last week"
+    );
+    expect(entry).toBeTruthy();
+
+    act(() => {
+      entry?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flush();
+
+    expect(fetchBuilderConversation).toHaveBeenCalledWith({
+      conversationId: "conv-2",
+    });
+    expect(onOpenConversationPanel).toHaveBeenCalledTimes(1);
+    // Text typed while the list shows is still in the box when
+    // the Conversation view comes back (#776): the thread stayed
+    // mounted beside the list rather than being rebuilt.
+    typeMessage(view, "still typed");
+    act(() => {
+      root?.render(
+        <MemoryRouter>
+          <ThemeProvider theme={theme}>
+            <BuilderConversationArea
+              uid={"me"}
+              target={{ rulesetId: "ruleset-1" }}
+              rulesetContent={{}}
+              rulesetSettings={{}}
+              rulesetUpdatedAt={"2026-12-15T12:00:00.000Z"}
+              phonePanel={"conversation"}
+              onOpenConversationPanel={onOpenConversationPanel}
+            />
+          </ThemeProvider>
+        </MemoryRouter>
+      );
+    });
+    await flush();
+    expect(
+      (view.querySelector("textarea") as HTMLTextAreaElement | null)?.value
+    ).toBe("still typed");
+  });
+
+  it("says there are no earlier conversations yet in the phone tab when none exist (#776)", async () => {
+    mockViewportWidth(390);
+    stubServerReads([]);
+    const onOpenConversationPanel = vi.fn();
+
+    const view = await renderArea({
+      phonePanel: "earlier",
+      onOpenConversationPanel,
+    });
+
+    const list = view.querySelector('[aria-label="Earlier conversations"]');
+    expect(list?.textContent).toContain("No earlier conversations yet");
+    expect(onOpenConversationPanel).not.toHaveBeenCalled();
+  });
 
   it("sends the ticked document ids with each message (#326)", async () => {
     stubServerReads([conversationRow()]);
@@ -1035,6 +1168,167 @@ describe("BuilderConversationArea", () => {
     expect(modelPicker(view)).toBeNull();
     expect(view.textContent).toContain("Add a move.");
     expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("shows the not-set-up notice with a ruleset link and a disabled composer at once (#732)", async () => {
+    stubServerReads([conversationRow()]);
+    fetchBuilderModels.mockRejectedValue(
+      new BuilderRequestError("NOT_SET_UP", "The builder request failed.", {
+        status: 503,
+        ref: "srv-ref-1",
+      })
+    );
+
+    const view = await renderArea();
+
+    expect(view.textContent).toContain(
+      "The builder isn't set up on this server"
+    );
+    const link = Array.from(view.querySelectorAll("a")).find((entry) =>
+      entry.getAttribute("href")?.includes("/rulesets/ruleset-1")
+    );
+    expect(link?.getAttribute("href")).toBe("/rulesets/ruleset-1");
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.disabled).toBe(true);
+    expect(
+      (buttonByLabel(view, "Send to builder") as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("links the not-set-up notice to the adventure page for an adventure target (#732)", async () => {
+    stubServerReads([
+      conversationRow({ rulesetId: null, playsetId: "playset-1" }),
+    ]);
+    fetchBuilderModels.mockRejectedValue(
+      new BuilderRequestError("NOT_SET_UP", "The builder request failed.", {
+        status: 503,
+        ref: "srv-ref-1",
+      })
+    );
+
+    const view = await renderArea({ target: { playsetId: "playset-1" } });
+
+    expect(view.textContent).toContain(
+      "The builder isn't set up on this server"
+    );
+    const link = Array.from(view.querySelectorAll("a")).find((entry) =>
+      entry.getAttribute("href")?.includes("/adventures/playset-1")
+    );
+    expect(link?.getAttribute("href")).toBe("/adventures/playset-1");
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.disabled).toBe(true);
+    expect(
+      (buttonByLabel(view, "Send to builder") as HTMLButtonElement).disabled
+    ).toBe(true);
+    // No on-screen playset wording in the conversation area (#732).
+    expect(view.textContent).not.toContain("this playset");
+  });
+
+  it("shows no notice and leaves the composer enabled when the model list fails any other way (#732)", async () => {
+    stubServerReads([conversationRow()]);
+    fetchBuilderModels.mockRejectedValue(new Error("functions down"));
+
+    const view = await renderArea();
+
+    expect(view.textContent).not.toContain(
+      "The builder isn't set up on this server"
+    );
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.disabled).toBe(false);
+  });
+
+  it("keeps the typed message when sending fails, shows the generic failure with its ref, and a second Send retries with the same text (#732)", async () => {
+    stubServerReads([conversationRow()]);
+    streamBuilderChat.mockRejectedValueOnce(
+      new BuilderRequestError("UPSTREAM_ERROR", "secret upstream wording", {
+        status: 502,
+        ref: "FAIL12",
+      })
+    );
+    stubReply("Here it is.");
+
+    const view = await renderArea();
+    typeMessage(view, "Add a harbour master");
+    click(view, "Send to builder");
+    await flush();
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.value).toBe("Add a harbour master");
+    expect(view.textContent).toContain("The builder request failed.");
+    expect(view.textContent).toContain("(ref: FAIL12)");
+    expect(view.textContent).not.toContain("secret upstream wording");
+
+    click(view, "Send to builder");
+    await vi.waitFor(() => {
+      expect(view.textContent).toContain("Here it is.");
+    });
+    expect(streamBuilderChat).toHaveBeenCalledTimes(2);
+    expect(streamBuilderChat.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({ message: "Add a harbour master" })
+    );
+    expect(streamBuilderChat.mock.calls[1]?.[0]).toEqual(
+      expect.objectContaining({ message: "Add a harbour master" })
+    );
+    // The retry succeeded, so the kept text is cleared once the
+    // stream settles (the reply text lands a beat before that).
+    await vi.waitFor(() => {
+      expect(box?.value).toBe("");
+    });
+  });
+
+  it("drops the not-set-up notice at once when the target changes, before the new model list loads (#732)", async () => {
+    stubServerReads([conversationRow()]);
+    fetchBuilderModels.mockRejectedValueOnce(
+      new BuilderRequestError("NOT_SET_UP", "The builder request failed.", {
+        status: 503,
+        ref: "srv-ref-1",
+      })
+    );
+    // The next target's model list never resolves in this test: the
+    // notice must still go the moment the target changes, not when
+    // that fetch settles.
+    fetchBuilderModels.mockImplementationOnce(
+      () => new Promise(() => {})
+    );
+    const pendingSettings = fetchBuilderSettings.mockResolvedValue(null);
+
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const view = container;
+    const renderTarget = (rulesetId: string) => {
+      act(() => {
+        root?.render(
+          <MemoryRouter>
+            <ThemeProvider theme={theme}>
+              <BuilderConversationArea
+                uid={"me"}
+                target={{ rulesetId }}
+                rulesetContent={{}}
+                rulesetSettings={{}}
+                rulesetUpdatedAt={""}
+              />
+            </ThemeProvider>
+          </MemoryRouter>
+        );
+      });
+    };
+    renderTarget("ruleset-1");
+    await flush();
+    await pendingSettings;
+    expect(view.textContent).toContain(
+      "The builder isn't set up on this server"
+    );
+
+    renderTarget("ruleset-2");
+    await flush();
+
+    expect(view.textContent).not.toContain(
+      "The builder isn't set up on this server"
+    );
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.disabled).toBe(false);
   });
 
   it("hosts a pending proposal card and applies it through the apply function", async () => {

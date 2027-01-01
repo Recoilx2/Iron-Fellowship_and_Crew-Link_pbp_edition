@@ -6,9 +6,12 @@ import { useStore } from "stores/store";
 import { useSnackbar } from "providers/SnackbarProvider";
 import { useConfirm } from "material-ui-confirm";
 import {
+  MAX_FILE_SIZE,
+  MAX_FILE_SIZE_LABEL,
   imageSizeError,
   showImageSizeRefusal,
 } from "api-calls/storage/imageLimits";
+import { DropTarget } from "components/shared/DropTarget";
 import { ResizeMapDialog } from "./ResizeMapDialog";
 
 export interface MapOverflowOptionsMenuProps {
@@ -17,6 +20,9 @@ export interface MapOverflowOptionsMenuProps {
   mapStrokeColor: MapStrokeColors;
   mapBackgroundImageFit: MapBackgroundImageFit;
 }
+
+/** The map background picker's own accept attribute, shared with the drop target. */
+const MAP_IMAGE_ACCEPT = "image/*";
 
 export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
   const {
@@ -75,17 +81,29 @@ export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
 
   return (
     <>
-      <IconButton
-        color={"inherit"}
-        ref={menuParentRef}
-        aria-label={"Map Options"}
-        aria-haspopup={"menu"}
-        aria-expanded={isMenuOpen}
-        aria-controls={isMenuOpen ? menuId : undefined}
-        onClick={() => setIsMenuOpen(true)}
+      <DropTarget
+        accept={MAP_IMAGE_ACCEPT}
+        maxSizeBytes={MAX_FILE_SIZE}
+        maxSizeLabel={MAX_FILE_SIZE_LABEL}
+        acceptDescription="a PNG, JPEG or WebP picture"
+        subjectNoun="picture"
+        onFile={handleFileUpload}
+        onActivate={() => setIsMenuOpen(true)}
+        label="Map background upload"
+        hint="Drop a picture here or choose a file"
       >
-        <OverflowMenuIcon />
-      </IconButton>
+        <IconButton
+          color={"inherit"}
+          ref={menuParentRef}
+          aria-label={"Map Options"}
+          aria-haspopup={"menu"}
+          aria-expanded={isMenuOpen}
+          aria-controls={isMenuOpen ? menuId : undefined}
+          onClick={() => setIsMenuOpen(true)}
+        >
+          <OverflowMenuIcon />
+        </IconButton>
+      </DropTarget>
       <Menu
         id={menuId}
         open={isMenuOpen}
@@ -155,7 +173,7 @@ export function MapOverflowOptionsMenu(props: MapOverflowOptionsMenuProps) {
       <input
         ref={mapInputRef}
         hidden
-        accept="image/*"
+        accept={MAP_IMAGE_ACCEPT}
         multiple
         type="file"
         onChange={(evt) => {

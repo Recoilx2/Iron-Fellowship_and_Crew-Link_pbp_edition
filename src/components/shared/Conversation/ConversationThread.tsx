@@ -135,6 +135,12 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     caption?: ReactNode;
     noConversationMessage?: string;
     emptyConversationMessage?: string;
+    /**
+     * Shown in the history menu when there are no earlier conversations
+     * to list (#773, the builder). Without it the menu is simply empty,
+     * as before.
+     */
+    emptyHistoryText?: string;
     /** Extra buttons beside Copy on an assistant reply. */
     renderAssistantActions?: (message: Message) => ReactNode;
     /** Extra content under a message (a preview, say). */
@@ -143,6 +149,12 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     proposalCards?: ConversationThreadProposalCards;
     /** Extra controls in the composer row, beside send and stop. */
     composerExtra?: ReactNode;
+    /**
+     * When true, the message box and Send are disabled (#732, the
+     * builder's not-set-up notice); off by default, so other surfaces
+     * keep today's enabled composer.
+     */
+    composerDisabled?: boolean;
     /**
      * A notice rendered at the start of every assistant reply that
      * carries no notice of its own (#410): the words a surface shows
@@ -189,10 +201,12 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
     caption,
     noConversationMessage = "Start a new conversation.",
     emptyConversationMessage = "Ask a question to get started.",
+    emptyHistoryText,
     renderAssistantActions,
     renderMessageExtra,
     proposalCards,
     composerExtra,
+    composerDisabled = false,
     assistantReplyNotice,
     streamingAssistantReplyNotice,
     images,
@@ -340,6 +354,9 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
           anchorEl={historyAnchor}
           onClose={() => setHistoryAnchor(null)}
         >
+          {conversations.length === 0 && emptyHistoryText !== undefined && (
+            <MenuItem disabled>{emptyHistoryText}</MenuItem>
+          )}
           {conversations.map((entry) => (
             <MenuItem
               key={entry.id}
@@ -558,11 +575,16 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
             maxRows={6}
             fullWidth
             size={"small"}
+            disabled={composerDisabled}
             placeholder={inputPlaceholder}
             value={input}
             onChange={(event) => onInputChange(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !composerDisabled
+              ) {
                 event.preventDefault();
                 // Enter sends exactly as the Send button does (#1231):
                 // while an image is still uploading, neither sends, so a
@@ -600,6 +622,7 @@ export function ConversationThread<Message extends ConversationThreadMessage>(
               color={"primary"}
               onClick={onSend}
               disabled={
+                composerDisabled ||
                 (input.trim().length === 0 &&
                   !(images?.pending ?? []).some((image) => image.path)) ||
                 imageUploading

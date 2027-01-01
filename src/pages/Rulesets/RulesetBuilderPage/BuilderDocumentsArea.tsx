@@ -1,7 +1,17 @@
-import { Alert, Box, Button, Checkbox, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Checkbox,
+  FormControlLabel,
+  Stack,
+  Typography,
+} from "@mui/material";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BUILDER_DOCUMENT_TOO_LARGE_MESSAGE,
+  MAX_BUILDER_DOCUMENT_BYTES,
+  MAX_BUILDER_DOCUMENT_LABEL,
   getBuilderDocumentImageUrl,
   listBuilderDocuments,
   listPlaysetBuilderDocuments,
@@ -13,7 +23,14 @@ import {
 } from "api-calls/rulesets/builderDocuments";
 import { isImageDocumentId } from "../../../../supabase/functions/builder/protocol";
 import { PDF_NO_TEXT_MESSAGE } from "api-calls/rulesets/pdfText";
+import { DropTarget } from "components/shared/DropTarget";
 import { logError } from "functions/errorReference";
+
+/** The document picker's accept attribute, shared with the drop target (#773). */
+const BUILDER_DOCUMENT_ACCEPT =
+  ".md,.txt,.pdf,text/markdown,text/plain,application/pdf";
+const PLAYSET_BUILDER_DOCUMENT_ACCEPT =
+  ".md,.txt,.pdf,.png,.jpg,.jpeg,.webp,text/markdown,text/plain,application/pdf,image/png,image/jpeg,image/webp";
 
 function formatDocumentSize(bytes: number): string {
   const scaled = (value: number): string => {
@@ -100,7 +117,11 @@ type BuilderDocumentsAreaProps = {
  * and size, behind an upload picker for Markdown, plain-text and PDF
  * files -- and, for the builder for a playset, PNG, JPEG and WebP
  * images, listed with a thumbnail -- and a tick beside each file
- * offering it to the conversation (#326). A refused pick (another type,
+ * offering it to the conversation (#326), beside its visible
+ * "Use in this conversation" label (#773). Upload document also takes a
+ * dropped file through the shared drop target, with exactly the picker's
+ * type and size checks, down the same upload path a picked file takes
+ * (#773). A refused pick (another type,
  * over 10 MB, or a PDF with no text to read) shows its message here and
  * stores nothing; upload and delete refresh the listing from storage,
  * so the list always shows what is really stored for this target. The
@@ -249,22 +270,48 @@ export function BuilderDocumentsArea(props: BuilderDocumentsAreaProps) {
         </Alert>
       )}
       <Box sx={{ mt: 1 }}>
-        <Button
-          variant={"outlined"}
-          aria-label={"Upload document"}
-          disabled={uploading}
-          onClick={() => fileInputRef.current?.click()}
+        <DropTarget
+          accept={
+            allowImages
+              ? PLAYSET_BUILDER_DOCUMENT_ACCEPT
+              : BUILDER_DOCUMENT_ACCEPT
+          }
+          maxSizeBytes={MAX_BUILDER_DOCUMENT_BYTES}
+          maxSizeLabel={MAX_BUILDER_DOCUMENT_LABEL}
+          acceptDescription={
+            allowImages
+              ? "a Markdown (.md), plain text (.txt), PDF (.pdf) or image (.png, .jpg, .jpeg, .webp) file"
+              : "a Markdown (.md), plain text (.txt) or PDF (.pdf) file"
+          }
+          subjectNoun={"document"}
+          onFile={(file) => {
+            if (!uploading) {
+              void handleUpload(file);
+            }
+          }}
+          onActivate={() => {
+            if (!uploading) {
+              fileInputRef.current?.click();
+            }
+          }}
+          label={"Upload document"}
         >
-          Upload document
-        </Button>
+          <Button
+            variant={"outlined"}
+            aria-label={"Upload document"}
+            disabled={uploading}
+          >
+            Upload document
+          </Button>
+        </DropTarget>
       </Box>
       <input
         ref={fileInputRef}
         type={"file"}
         accept={
           allowImages
-            ? ".md,.txt,.pdf,.png,.jpg,.jpeg,.webp,text/markdown,text/plain,application/pdf,image/png,image/jpeg,image/webp"
-            : ".md,.txt,.pdf,text/markdown,text/plain,application/pdf"
+            ? PLAYSET_BUILDER_DOCUMENT_ACCEPT
+            : BUILDER_DOCUMENT_ACCEPT
         }
         hidden
         aria-label={"Upload document file"}
@@ -298,14 +345,20 @@ export function BuilderDocumentsArea(props: BuilderDocumentsAreaProps) {
                 px: { xs: 2, sm: 0 },
               }}
             >
-              <Checkbox
-                checked={selectedDocumentIds.includes(document.path)}
-                onChange={(e) =>
-                  handleToggleDocument(document, e.target.checked)
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={selectedDocumentIds.includes(document.path)}
+                    onChange={(e) =>
+                      handleToggleDocument(document, e.target.checked)
+                    }
+                    inputProps={{
+                      "aria-label": `Use in this conversation: ${document.name}`,
+                    }}
+                  />
                 }
-                inputProps={{
-                  "aria-label": `Use ${document.name} in conversation`,
-                }}
+                label={"Use in this conversation"}
+                sx={{ mr: 0 }}
               />
               {allowImages && isImageDocumentId(document.name) && (
                 <BuilderDocumentThumbnail document={document} />

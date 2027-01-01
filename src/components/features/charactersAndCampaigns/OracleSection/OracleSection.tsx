@@ -1,3 +1,4 @@
+import type { Datasworn } from "@datasworn-community/core";
 import { Box, Input, InputAdornment, List, Typography } from "@mui/material";
 import SearchIcon from "@mui/icons-material/Search";
 import { useFilterOracles } from "./useFilterOracles";
@@ -8,10 +9,14 @@ import { useReferenceMode } from "hooks/useReferenceMode";
 
 export interface OraclesSectionProps {
   actionIsHide?: boolean
+  /** Edits an oracle table by hand; each table row shows its Edit button only when given. */
+  onEditOracleTable?: (table: Datasworn.OracleRollableTable) => void;
+  /** Removes an oracle table; each table row shows its Remove button only when given. */
+  onRemoveOracleTable?: (table: Datasworn.OracleRollableTable) => void;
 }
 
 export function OracleSection(props: OraclesSectionProps) {
-  const { actionIsHide = false } = props;
+  const { actionIsHide = false, onEditOracleTable, onRemoveOracleTable } = props;
   const isReferenceMode = useReferenceMode();
 
   const {
@@ -94,6 +99,8 @@ export function OracleSection(props: OraclesSectionProps) {
               visibleOracles={visibleOracleIds}
               enhancesCollections={enhancesCollections}
               actionIsHide={actionIsHide}
+              onEditOracleTable={onEditOracleTable}
+              onRemoveOracleTable={onRemoveOracleTable}
             />
           ))}
         </List>

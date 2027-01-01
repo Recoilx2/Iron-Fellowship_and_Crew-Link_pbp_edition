@@ -1,4 +1,13 @@
-import { Alert, Box, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  List,
+  ListItemButton,
+  ListItemText,
+  Stack,
+  Typography,
+} from "@mui/material";
 import {
   useCallback,
   useEffect,
@@ -53,6 +62,11 @@ import {
 } from "components/shared/Conversation/useConversationStream";
 import { logError } from "functions/errorReference";
 import { toBuilderFailure } from "./builderFailure";
+import { constructRulesetPath } from "pages/Rulesets/routes";
+import { constructPlaysetPath } from "pages/Playsets/routes";
+import { Link } from "react-router-dom";
+import { useIsMobile } from "hooks/useIsMobile";
+import type { BuilderPanelId } from "./BuilderPageFrame";
 
 // The builder server saves the reply as the stream closes (a partial
 // one as stopped partway when the caller hangs up), so the read-back
@@ -153,11 +167,13 @@ function rememberLastConversationId(
  * the first allowed model. Picking saves to their builder settings
  * (reverting with a failure shown when the save fails, as the GM
  * assistant panel does) and every message is sent with the pick
- * showing. When the model list cannot be loaded there is no picker
- * and the conversation works as before: the server's own answer to a
- * send carries any not-set-up or upstream failure. A not-set-up
- * refusal here is that expected state, so it is not logged as a
- * failure (#610); any other model-list failure still logs.
+ * showing. When the model list cannot be loaded there is no picker.
+ * A not-set-up refusal (#732) shows the notice at once with a link to
+ * editing the target by hand and disables the composer, and is that
+ * expected state, so it is not logged as a failure (#610); any other
+ * model-list failure keeps today's empty list with no notice and
+ * still logs. A failed send keeps its typed text in the box beside
+ * the generic failure, so Send again retries it (#732).
  *
  * A reply carrying a proposal (#319) hosts its proposal card: on a
  * playset target the playset card (#379), on a ruleset target the
@@ -199,6 +215,11 @@ export function BuilderConversationArea(props: {
   /** Called after an apply lands, with the snapshot it leaves. */
   onRulesetApplied?: (applied: AppliedRulesetSnapshot) => void;
   /**
+   * Called after a playset proposal applies (#752), so the page can
+   * re-read what the adventure holds for its contents panel.
+   */
+  onPlaysetApplied?: () => void;
+  /**
    * Re-reads the ruleset row and hands the page's refreshed snapshot
    * back, or null when the refresh fails or cannot be trusted. Called
    * after a refused apply so a retry computes against current
@@ -210,6 +231,20 @@ export function BuilderConversationArea(props: {
    * request from here, never saved on the conversation.
    */
   documentIds?: string[];
+  /**
+   * The phone tab showing (#776) in the builder page frame. On a
+   * phone, "earlier" shows this area's earlier-conversations
+   * list in place of the thread; anything else (and every wider
+   * screen) shows the thread as today.
+   */
+  phonePanel?: BuilderPanelId;
+  /**
+   * Called when an earlier conversation is pressed in the phone
+   * list (#776), so the page can bring the Conversation tab --
+   * and this area's thread, now showing the pressed
+   * conversation -- back into view.
+   */
+  onOpenConversationPanel?: () => void;
 }) {
   const {
     uid,
@@ -218,9 +253,17 @@ export function BuilderConversationArea(props: {
     rulesetSettings,
     rulesetUpdatedAt,
     onRulesetApplied,
+    onPlaysetApplied,
     refreshRulesetSnapshot,
     documentIds,
+    phonePanel,
+    onOpenConversationPanel,
   } = props;
+  const isMobile = useIsMobile();
+  // The phone's Earlier conversations tab (#776): the list this
+  // area builds from the conversations it already loads, in place
+  // of the thread. Both stay mounted, so typed text survives.
+  const showEarlierConversations = isMobile && phonePanel === "earlier";
   // The target's kind and id as primitives, so the effects below key
   // off the target itself rather than a fresh object each render.
   const rulesetId = "rulesetId" in target ? target.rulesetId : undefined;
@@ -244,6 +287,10 @@ export function BuilderConversationArea(props: {
   // saved pick (null until settings load or they save one).
   const [models, setModels] = useState<BuilderModelOption[] | null>(null);
   const [savedModel, setSavedModel] = useState<string | null>(null);
+  // True only when the model list fetch itself reported NOT_SET_UP
+  // (#732): the notice shows at once and the composer is disabled.
+  // Any other fetch failure leaves it false, as today.
+  const [notSetUp, setNotSetUp] = useState(false);
   // Mirrors of the open conversation and its messages for callbacks
   // that run after a send settles, when the render closures are stale.
   const selectedIdRef = useRef<string | null>(null);
@@ -321,6 +368,9 @@ export function BuilderConversationArea(props: {
 
   useEffect(() => {
     let cancelled = false;
+    // A new target starts unsettled: any notice from the previous
+    // target drops at once, not when this fetch lands (#732 review).
+    setNotSetUp(false);
     Promise.all([
       fetchBuilderModels(targetForCalls),
       // A settings read that fails counts as no saved pick (the GM
@@ -337,18 +387,23 @@ export function BuilderConversationArea(props: {
         if (cancelled) {
           return;
         }
+        setNotSetUp(false);
         setModels(Array.isArray(list.models) ? list.models : []);
         setSavedModel(saved?.model ?? null);
       })
       .catch((e) => {
         // NOT_SET_UP is the expected state when the operator has not
-        // configured a model server (#610): no picker shows and a send
-        // carries the refusal to the creator, so it is not logged as a
-        // failure here. Every other failure keeps logging.
-        if (!(e instanceof BuilderRequestError && e.code === "NOT_SET_UP")) {
+        // configured a model server (#610): no picker shows, the
+        // notice shows at once (#732) and the composer is disabled,
+        // so it is not logged as a failure here. Every other failure
+        // keeps logging and keeps today's empty list with no notice.
+        const notSetUpNow =
+          e instanceof BuilderRequestError && e.code === "NOT_SET_UP";
+        if (!notSetUpNow) {
           logError("BuilderConversationArea", e);
         }
         if (!cancelled) {
+          setNotSetUp(notSetUpNow);
           setModels([]);
         }
       });
@@ -495,6 +550,9 @@ export function BuilderConversationArea(props: {
     ensureConversation,
     toFailure: toBuilderFailure,
     estimateTokens: approximateTokensForChars,
+    // A failed send keeps its typed text here, so Send again retries
+    // it (#732); the GM assistant's stream leaves this unset.
+    keepInputOnFailure: true,
   });
 
   // A landed outcome shows on the card at once, ahead of any
@@ -556,6 +614,7 @@ export function BuilderConversationArea(props: {
     showEditedProposal,
     uid,
     playsetId,
+    onApplied: onPlaysetApplied,
   });
 
   const replyGroups = groupIdenticalAssistantReplies(messages);
@@ -624,6 +683,7 @@ export function BuilderConversationArea(props: {
         before={saved.before}
         content={rulesetContent ?? {}}
         settings={rulesetSettings ?? {}}
+        rulesetId={rulesetId}
         state={{
           status: message.proposalState,
           ...(problem ? { problem } : {}),
@@ -709,7 +769,9 @@ export function BuilderConversationArea(props: {
         flex: "2 1 320px",
         display: "flex",
         flexDirection: "column",
-        height: "min(720px, 72vh)",
+        // Shorter on a phone (#776) by the tab row's height, so
+        // the message box and Send stay in view on load.
+        height: { xs: "min(720px, calc(72vh - 88px))", sm: "min(720px, 72vh)" },
         minHeight: 320,
       }}
     >
@@ -735,6 +797,30 @@ export function BuilderConversationArea(props: {
           Error loading conversations.
         </Alert>
       )}
+      {notSetUp && (
+        <Alert
+          severity={"warning"}
+          sx={{ mb: 1 }}
+          action={
+            <Button
+              component={Link}
+              to={
+                targetKind === "playset"
+                  ? constructPlaysetPath(playsetId ?? "")
+                  : constructRulesetPath(rulesetId ?? "")
+              }
+              size={"small"}
+              color={"inherit"}
+            >
+              {targetKind === "playset"
+                ? "Edit the adventure by hand"
+                : "Edit the ruleset by hand"}
+            </Button>
+          }
+        >
+          {"The builder isn't set up on this server"}
+        </Alert>
+      )}
       <Box
         sx={{
           flexGrow: 1,
@@ -747,8 +833,16 @@ export function BuilderConversationArea(props: {
           overflow: "hidden",
         }}
       >
-        <ConversationThread
-          conversations={conversations}
+        <Box
+          sx={{
+            display: showEarlierConversations ? "none" : "flex",
+            flexDirection: "column",
+            flexGrow: 1,
+            minHeight: 0,
+          }}
+        >
+          <ConversationThread
+            conversations={conversations}
           selectedId={selectedId}
           onSelectConversation={selectConversation}
           onNewConversation={() => void startConversation()}
@@ -761,20 +855,59 @@ export function BuilderConversationArea(props: {
           onDismissFailure={stream.clearFailure}
           onSend={() => void stream.send()}
           onStop={stream.stop}
+          composerDisabled={notSetUp}
           sendLabel={"Send to builder"}
           inputPlaceholder={"Ask the builder…"}
           noConversationMessage={
             targetKind === "playset"
-              ? "Start a new conversation to talk through this playset."
+              ? "Start a new conversation to talk through this adventure."
               : "Start a new conversation to talk through this ruleset."
           }
           emptyConversationMessage={
             targetKind === "playset"
-              ? "Ask the builder about this playset to get started."
+              ? "Ask the builder about this adventure to get started."
               : "Ask the builder about this ruleset to get started."
           }
           renderMessageExtra={renderMessageExtra}
-        />
+            emptyHistoryText={"No earlier conversations yet"}
+          />
+        </Box>
+        <Box
+          aria-label={"Earlier conversations"}
+          sx={{
+            display: showEarlierConversations ? "flex" : "none",
+            flexDirection: "column",
+            flexGrow: 1,
+            minHeight: 0,
+            overflowY: "auto",
+          }}
+        >
+          {conversations.length === 0 ? (
+            <Typography sx={{ p: 2 }}>
+              {"No earlier conversations yet"}
+            </Typography>
+          ) : (
+            <List disablePadding>
+              {conversations.map((entry) => (
+                <ListItemButton
+                  key={entry.id}
+                  selected={entry.id === selectedId}
+                  onClick={() => {
+                    selectConversation(entry.id);
+                    stream.clearFailure();
+                    onOpenConversationPanel?.();
+                  }}
+                  sx={{ minHeight: 44 }}
+                >
+                  <ListItemText
+                    primary={entry.title}
+                    sx={{ overflowWrap: "anywhere" }}
+                  />
+                </ListItemButton>
+              ))}
+            </List>
+          )}
+        </Box>
       </Box>
     </Box>
   );

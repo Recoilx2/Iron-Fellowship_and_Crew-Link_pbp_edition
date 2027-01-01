@@ -16,6 +16,8 @@ export interface AppliedRulesetChange {
   after: unknown;
   undone: boolean;
   undoOf: string | null;
+  /** Who applied it: a user id, or null when that user is gone. */
+  appliedBy?: string | null;
   createdAt: string;
 }
 
@@ -26,6 +28,7 @@ interface RulesetChangeRow {
   after_object: unknown;
   undone: boolean;
   undo_of: string | null;
+  applied_by: string | null;
   created_at: string;
 }
 
@@ -39,7 +42,7 @@ export async function listRulesetChanges(params: {
   const { data, error } = await getSupabaseClient()
     .from(RULESET_CHANGES_TABLE)
     .select(
-      "id,change,before_object,after_object,undone,undo_of,created_at"
+      "id,change,before_object,after_object,undone,undo_of,applied_by,created_at"
     )
     .eq("ruleset_id", params.rulesetId)
     .order("created_at", { ascending: false });
@@ -55,6 +58,7 @@ export async function listRulesetChanges(params: {
       after: row.after_object ?? null,
       undone: row.undone === true,
       undoOf: typeof row.undo_of === "string" ? row.undo_of : null,
+      appliedBy: typeof row.applied_by === "string" ? row.applied_by : null,
       createdAt: row.created_at,
     }));
 }

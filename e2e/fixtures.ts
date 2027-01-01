@@ -255,20 +255,6 @@ export async function signInAs(
   await page.goto(target);
 }
 
-/** Creates a playset through the UI as the signed-in creator and returns its id. */
-export async function createPlaysetThroughUi(
-  page: Page,
-  playsetName: string
-): Promise<string> {
-  await page.getByLabel("Playset name").fill(playsetName);
-  await page.getByRole("button", { name: "Create playset" }).click();
-  await page.getByRole("link", { name: playsetName }).click();
-  await expect(page).toHaveURL(/\/playsets\/[^/]+$/);
-  const playsetId = page.url().split("/").pop() ?? "";
-  expect(playsetId.length).toBeGreaterThan(0);
-  return playsetId;
-}
-
 /**
  * A named saved copy: its note kind and id (the world id for a world
  * description). Mirrors the Note document module's `NoteRef` kinds

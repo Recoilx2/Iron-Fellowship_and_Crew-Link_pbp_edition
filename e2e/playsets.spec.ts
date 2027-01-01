@@ -1,5 +1,4 @@
 import { test, expect } from "./test";
-import type { Page } from "@playwright/test";
 import {
   adminClient,
   createPerson,
@@ -13,7 +12,7 @@ import {
 /**
  * The playsets page (#389, spec #250): a signed-in user creates a
  * playset from a name and it appears in every signed-in user's list,
- * naming its creator. The page is linked from the user settings menu.
+ * naming its creator. The page is linked from the main menu.
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
@@ -49,24 +48,28 @@ test.describe("playsets page", () => {
     }
   });
 
-  async function openSettingsMenu(page: Page): Promise<void> {
-    await page.getByRole("button", { name: "User Settings" }).first().click();
-    await expect(
-      page.getByRole("menuitem", { name: "Playsets" })
-    ).toBeVisible();
-  }
-
   test("one user creates a playset by name and it is listed for them as creator", async ({
     page,
   }) => {
-    await signInAs(page, config, creator, "/playsets");
+    await signInAs(page, config, creator, "/adventures");
 
     await expect(
-      page.getByRole("heading", { name: "Playsets", exact: true })
+      page.getByRole("heading", { name: "Adventures", exact: true })
     ).toBeVisible();
 
-    await page.getByLabel("Playset name").fill(playsetName);
-    await page.getByRole("button", { name: "Create playset" }).click();
+    await page
+      .getByRole("button", { name: "New adventure", exact: true })
+      .first()
+      .click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Adventure name").fill(playsetName);
+    await dialog.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(page).toHaveURL(/\/adventures\/[^/]+$/);
+
+    await page.goto("/adventures");
+    await expect(
+      page.getByRole("heading", { name: "Adventures", exact: true })
+    ).toBeVisible();
 
     await expect(
       page.getByRole("heading", { name: playsetName, exact: true })
@@ -82,7 +85,7 @@ test.describe("playsets page", () => {
   test("another signed-in user sees the playset in the list", async ({
     page,
   }) => {
-    await signInAs(page, config, otherPerson, "/playsets");
+    await signInAs(page, config, otherPerson, "/adventures");
 
     await expect(
       page.getByRole("heading", { name: playsetName, exact: true })
@@ -101,13 +104,16 @@ test.describe("playsets page", () => {
     ).toHaveCount(0);
   });
 
-  test("the settings menu links to the playsets page", async ({ page }) => {
+  test("the main menu links to the playsets page", async ({ page }) => {
     await signInAs(page, config, creator, "/campaigns");
-    await openSettingsMenu(page);
-    await page.getByRole("menuitem", { name: "Playsets" }).click();
-    await expect(page).toHaveURL(/\/playsets$/);
+    await page
+      .locator("nav")
+      .first()
+      .getByRole("link", { name: "Adventures", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/adventures$/);
     await expect(
-      page.getByRole("heading", { name: "Playsets", exact: true })
+      page.getByRole("heading", { name: "Adventures", exact: true })
     ).toBeVisible();
   });
 });

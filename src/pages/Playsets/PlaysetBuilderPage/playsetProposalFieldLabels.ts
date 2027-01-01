@@ -31,16 +31,37 @@ export function gmDetailLines(
   labels: Array<[string, string]>,
   row: object | undefined
 ): string[] {
-  if (!row) {
-    return [];
-  }
-  const columns = row as Record<string, unknown>;
+  const values = storedGMDetailValues(labels, row);
   const lines: string[] = [];
   for (const [field, label] of labels) {
-    const value = columns[field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)];
-    if (typeof value === "string" && value.length > 0) {
+    const value = values[field];
+    if (value) {
       lines.push(`${label}: ${value}`);
     }
   }
   return lines;
+}
+
+/**
+ * One stored GM details row back as proposal fields (#743): the
+ * camel-case field each label names, with its stored snake-case
+ * column's value, skipping empties -- the reverse of the lines
+ * above, so a hand edit opens with the GM details the page shows.
+ */
+export function storedGMDetailValues(
+  labels: Array<[string, string]>,
+  row: object | undefined
+): Record<string, string> {
+  const values: Record<string, string> = {};
+  if (!row) {
+    return values;
+  }
+  const columns = row as Record<string, unknown>;
+  for (const [field] of labels) {
+    const value = columns[field.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)];
+    if (typeof value === "string" && value.length > 0) {
+      values[field] = value;
+    }
+  }
+  return values;
 }

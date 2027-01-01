@@ -10,13 +10,21 @@ import {
   Typography,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
-import { ChangeEventHandler, useId, useState } from "react";
+import { ChangeEventHandler, useId, useRef, useState } from "react";
 import AvatarEditor from "react-avatar-editor";
 import { useSnackbar } from "providers/SnackbarProvider/useSnackbar";
 import ZoomInIcon from "@mui/icons-material/ZoomIn";
 import ZoomOutIcon from "@mui/icons-material/ZoomOut";
 import { LoadingButton } from "@mui/lab";
-import { imageSizeError } from "api-calls/storage/imageLimits";
+import {
+  MAX_FILE_SIZE,
+  MAX_FILE_SIZE_LABEL,
+  imageSizeError,
+} from "api-calls/storage/imageLimits";
+import { DropTarget } from "components/shared/DropTarget";
+
+/** The portrait picker's own accept attribute, shared with the drop target. */
+const PORTRAIT_ACCEPT = "image/*";
 
 export interface PortraitUploaderDialogProps {
   open: boolean;
@@ -78,6 +86,15 @@ export function PortraitUploaderDialog(props: PortraitUploaderDialogProps) {
     }
   };
 
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // A dropped picture goes down the picked-file path: the drop target has
+  // already run the picker's own type and size checks, so the file only
+  // needs to open the same crop step picking opens.
+  const handleDroppedFile = (dropped: File) => {
+    setFile(dropped);
+  };
+
   const onUpload = () => {
     if (file) {
       setLoading(true);
@@ -115,16 +132,29 @@ export function PortraitUploaderDialog(props: PortraitUploaderDialogProps) {
         </Box>
       </DialogTitle>
       <DialogContent>
-        <Button variant="outlined" component="label" color={"inherit"}>
-          {file ? "Change Image" : "Upload Image"}
-          <input
-            hidden
-            accept="image/*"
-            multiple
-            type="file"
-            onChange={handleFileInputChange}
-          />
-        </Button>
+        <input
+          hidden
+          accept={PORTRAIT_ACCEPT}
+          multiple
+          type="file"
+          onChange={handleFileInputChange}
+          ref={fileInputRef}
+        />
+        <DropTarget
+          accept={PORTRAIT_ACCEPT}
+          maxSizeBytes={MAX_FILE_SIZE}
+          maxSizeLabel={MAX_FILE_SIZE_LABEL}
+          acceptDescription="a PNG, JPEG or WebP picture"
+          subjectNoun="picture"
+          onFile={handleDroppedFile}
+          fileInputRef={fileInputRef}
+          label="Portrait upload"
+          hint="Drop a picture here or choose a file"
+        >
+          <Button variant="outlined" color={"inherit"}>
+            {file ? "Change Image" : "Upload Image"}
+          </Button>
+        </DropTarget>
         {file && (
           <Box display={"flex"} flexDirection={"column"} mt={1}>
             <AvatarEditor

@@ -35,7 +35,6 @@ function buttonByLabel(view: HTMLDivElement, label: string) {
   return found as HTMLButtonElement;
 }
 
-/** Presses Enter (no Shift) in the composer, as the keyboard would. */
 function pressEnter(view: HTMLDivElement) {
   const box = view.querySelector("textarea");
   if (!box) {
@@ -64,6 +63,8 @@ const initialMessages: ConversationThreadMessage[] = [
  */
 function Harness(props: {
   streamReply: ConversationStreamReply;
+  composerDisabled?: boolean;
+  keepInputOnFailure?: boolean;
   /** A notice the thread shows at the start of each assistant reply. */
   assistantReplyNotice?: string;
   /** Extra messages seeded beside the opening user message. */
@@ -75,6 +76,7 @@ function Harness(props: {
   ]);
   const stream = useConversationStream({
     conversationId: "ruleset-conversation-1",
+    keepInputOnFailure: props.keepInputOnFailure,
     messages,
     streamReply: async (args) => {
       const result = (await props.streamReply(args)) as
@@ -116,6 +118,7 @@ function Harness(props: {
       onDismissFailure={stream.clearFailure}
       onSend={() => void stream.send()}
       onStop={stream.stop}
+      composerDisabled={props.composerDisabled}
       inputPlaceholder={"Ask about the ruleset…"}
       caption={"Requests go to builder.example via this server."}
       assistantReplyNotice={props.assistantReplyNotice}
@@ -141,7 +144,12 @@ describe("shared ConversationThread", () => {
 
   function render(
     streamReply: ConversationStreamReply,
-    options?: { assistantReplyNotice?: string; extraMessages?: ConversationThreadMessage[] }
+    options: {
+      composerDisabled?: boolean;
+      keepInputOnFailure?: boolean;
+      assistantReplyNotice?: string;
+      extraMessages?: ConversationThreadMessage[];
+    } = {}
   ) {
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -149,11 +157,7 @@ describe("shared ConversationThread", () => {
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
-          <Harness
-            streamReply={streamReply}
-            assistantReplyNotice={options?.assistantReplyNotice}
-            extraMessages={options?.extraMessages}
-          />
+          <Harness streamReply={streamReply} {...options} />
         </ThemeProvider>
       );
     });
@@ -245,6 +249,182 @@ describe("shared ConversationThread", () => {
     expect(view.textContent).toContain("The request failed.");
     expect(view.textContent).toContain("ZZ9Q12");
     expect(view.textContent).not.toContain("ECONNREFUSED");
+  });
+
+  it("leaves the composer enabled and clears the box on a failed send by default (#732)", async () => {
+    const view = render(async () => {
+      throw new ConversationRequestError(
+        "UPSTREAM_ERROR",
+        "connect ECONNREFUSED secret-host",
+        { status: 502, ref: "ZZ9Q12" }
+      );
+    });
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.disabled).toBe(false);
+
+    typeMessage(view, "Hello?");
+    expect(
+      (buttonByLabel(view, "Send message") as HTMLButtonElement).disabled
+    ).toBe(false);
+    act(() => {
+      buttonByLabel(view, "Send message").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(box?.value).toBe("");
+    expect(view.textContent).toContain("The request failed.");
+  });
+
+  it("keeps the typed text on a failed send when keepInputOnFailure is set (#732)", async () => {
+    const view = render(
+      async () => {
+        throw new ConversationRequestError(
+          "UPSTREAM_ERROR",
+          "connect ECONNREFUSED secret-host",
+          { status: 502, ref: "ZZ9Q12" }
+        );
+      },
+      { keepInputOnFailure: true }
+    );
+
+    typeMessage(view, "Hello?");
+    act(() => {
+      buttonByLabel(view, "Send message").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.value).toBe("Hello?");
+    expect(view.textContent).toContain("The request failed.");
+    expect(view.textContent).toContain("(ref: ZZ9Q12)");
+  });
+
+  it("clears the kept text after a successful send when keepInputOnFailure is set (#732)", async () => {
+    const view = render(
+      async ({ onChunk }) => {
+        onChunk("Done.");
+        return { text: "Done.", aborted: false };
+      },
+      { keepInputOnFailure: true }
+    );
+
+    typeMessage(view, "Hello?");
+    act(() => {
+      buttonByLabel(view, "Send message").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.value).toBe("");
+    expect(view.textContent).toContain("Done.");
+  });
+
+  it("keeps text typed during streaming after a kept send succeeds (#732)", async () => {
+    let finish: ((value: { text: string; aborted: boolean }) => void) | null =
+      null;
+    const view = render(
+      () =>
+        new Promise<{ text: string; aborted: boolean }>((resolve) => {
+          finish = resolve;
+        }),
+      { keepInputOnFailure: true }
+    );
+
+    typeMessage(view, "First draft");
+    act(() => {
+      buttonByLabel(view, "Send message").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+    // While the reply streams, the creator starts a new message.
+    typeMessage(view, "Second draft");
+    act(() => {
+      finish?.({ text: "Reply.", aborted: false });
+    });
+    await flush();
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.value).toBe("Second draft");
+  });
+
+  function renderBareThread(emptyHistoryText?: string) {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root?.render(
+        <ThemeProvider theme={theme}>
+          <ConversationThread
+            conversations={[]}
+            selectedId={null}
+            onSelectConversation={() => {}}
+            onNewConversation={() => {}}
+            onDeleteConversation={() => {}}
+            messages={[]}
+            input={""}
+            onInputChange={() => {}}
+            streamingText={null}
+            failure={null}
+            onDismissFailure={() => {}}
+            onSend={() => {}}
+            onStop={() => {}}
+            {...(emptyHistoryText !== undefined ? { emptyHistoryText } : {})}
+          />
+        </ThemeProvider>
+      );
+    });
+    return container as HTMLDivElement;
+  }
+
+  it("says there are no earlier conversations in the history menu when emptyHistoryText is passed and none exist (#773)", async () => {
+    const view = renderBareThread("No earlier conversations yet");
+    act(() => {
+      buttonByLabel(view, "Conversations").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    const entry = Array.from(
+      view.querySelectorAll('[role="menuitem"]')
+    ).find(
+      (candidate) => candidate.textContent?.trim() === "No earlier conversations yet"
+    );
+    expect(entry).toBeTruthy();
+  });
+
+  it("renders the history menu as today with no empty text when no emptyHistoryText is passed (#773)", async () => {
+    const view = renderBareThread();
+    act(() => {
+      buttonByLabel(view, "Conversations").dispatchEvent(
+        new MouseEvent("click", { bubbles: true })
+      );
+    });
+    await flush();
+
+    expect(view.querySelectorAll('[role="menuitem"]')).toHaveLength(0);
+    expect(view.textContent).not.toContain("No earlier conversations yet");
+  });
+
+  it("disables the message box and Send when composerDisabled is set (#732)", () => {
+    const view = render(
+      async () => ({ text: "unused", aborted: false }),
+      { composerDisabled: true }
+    );
+
+    const box = view.querySelector("textarea") as HTMLTextAreaElement | null;
+    expect(box?.disabled).toBe(true);
+    expect(
+      (buttonByLabel(view, "Send message") as HTMLButtonElement).disabled
+    ).toBe(true);
   });
 
   it("starts a fallback reply with the no-tools notice (#410)", async () => {
@@ -351,6 +531,7 @@ describe("shared ConversationThread", () => {
     expect(view.textContent).not.toContain("can't look things up");
   });
 });
+
 
 /**
  * A thread that takes images (spec #251, #413): the GM's attachments sit on
@@ -621,7 +802,8 @@ describe("shared ConversationThread images (#413)", () => {
 
 // Seam under test: the shared model picker. The parent owns the model
 // list and the choice; the picker only reports a change.
-describe("shared ConversationModelPicker", () => {  let root: Root | undefined;
+describe("shared ConversationModelPicker", () => {
+  let root: Root | undefined;
   let container: HTMLDivElement | undefined;
 
   afterEach(() => {

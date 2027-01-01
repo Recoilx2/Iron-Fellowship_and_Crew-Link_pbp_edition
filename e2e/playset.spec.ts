@@ -2,13 +2,13 @@ import { test, expect } from "./test";
 import {
   adminClient,
   createPerson,
-  createPlaysetThroughUi,
   deletePerson,
   signInAs,
   stackConfig,
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { createPlaysetThroughUi } from "./playsetSteps";
 
 /**
  * One playset's page (#362, spec #250): opening a playset from the
@@ -60,15 +60,21 @@ test.describe("playset page", () => {
     const introductionText = `E2E introduction opening ${stamp}`;
     createdPlaysetNames.push(playsetName);
 
-    await signInAs(page, config, creator, "/playsets");
+    await signInAs(page, config, creator, "/adventures");
     const playsetId = await createPlaysetThroughUi(page, playsetName);
 
-    // The creator edits the name in the header itself.
-    await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
+    // The header shows the name as its heading (#734).
+    await expect(
+      page.getByRole("heading", { name: playsetName, exact: true })
+    ).toBeVisible();
 
-    const description = page.getByLabel("Description");
-    await description.fill(descriptionText);
-    await description.blur();
+    // The creator writes the description through the pencil dialog.
+    await page
+      .getByRole("button", { name: "Edit name and description" })
+      .click();
+    const editDialog = page.getByRole("dialog");
+    await editDialog.getByLabel("Description").fill(descriptionText);
+    await editDialog.getByRole("button", { name: "Save" }).click();
 
     const introduction = page.getByRole("textbox", {
       name: "Introduction",
@@ -96,8 +102,10 @@ test.describe("playset page", () => {
       });
 
     await page.reload();
-    await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
-    await expect(page.getByLabel("Description")).toHaveValue(descriptionText);
+    await expect(
+      page.getByRole("heading", { name: playsetName, exact: true })
+    ).toBeVisible();
+    await expect(page.getByText(descriptionText)).toBeVisible();
     await expect(
       page.getByRole("textbox", { name: "Introduction" })
     ).toContainText(introductionText);
@@ -134,13 +142,24 @@ test.describe("playset page", () => {
     await expect(page.getByText(descriptionText)).toBeVisible();
     await expect(page.getByText(introductionText)).toBeVisible();
 
-    await expect(page.getByLabel("Playset name")).toHaveCount(0);
+    // No pencil, no edit fields, and no More actions menu (#734):
+    // another user sees no edit or delete controls.
+    await expect(
+      page.getByRole("button", { name: "Edit name and description" })
+    ).toHaveCount(0);
+    await expect(page.getByLabel("Name", { exact: true })).toHaveCount(0);
     await expect(page.getByLabel("Description")).toHaveCount(0);
     await expect(
       page.getByRole("textbox", { name: "Introduction" })
     ).toHaveCount(0);
     await expect(
+      page.getByRole("button", { name: "More actions" })
+    ).toHaveCount(0);
+    await expect(
       page.getByRole("button", { name: "Delete playset" })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("menuitem", { name: "Delete" })
     ).toHaveCount(0);
   });
 
@@ -150,16 +169,20 @@ test.describe("playset page", () => {
     const playsetName = `E2E Playset Page Delete ${stamp}`;
     createdPlaysetNames.push(playsetName);
 
-    await signInAs(page, config, creator, "/playsets");
+    await signInAs(page, config, creator, "/adventures");
     const playsetId = await createPlaysetThroughUi(page, playsetName);
 
-    await expect(page.getByLabel("Playset name")).toHaveValue(playsetName);
-    await page.getByRole("button", { name: "Delete playset" }).click();
+    await expect(
+      page.getByRole("heading", { name: playsetName, exact: true })
+    ).toBeVisible();
+    // Delete sits in the More actions menu, apart from Export (#734).
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
 
-    await expect(page).toHaveURL(/\/playsets$/);
+    await expect(page).toHaveURL(/\/adventures$/);
     await expect(
-      page.getByRole("heading", { name: "Playsets", exact: true })
+      page.getByRole("heading", { name: "Adventures", exact: true })
     ).toBeVisible();
     await expect(
       page.getByRole("link", { name: playsetName })

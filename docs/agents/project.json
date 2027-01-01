@@ -13,7 +13,7 @@
   "review_rounds": 2,
   "owner_review_paths": [],
   "ladders_per_ticket": 2,
-  "max_parallel_implementers": 3,
+  "max_parallel_implementers": 4,
   "notify_command": "",
   "resume_command": "AGENT_SIGNATURE=orchestrator PATH=\"$PWD/tools/agents/guard:$PATH\" claude --model claude-opus-5-5 --effort high \"/bt-resume\"",
   "watch_stale_minutes": 30,
@@ -61,14 +61,16 @@
       "agent_file": ".opencode/agents/implementer.md"
     },
     "reviewer": {
-      "harness": "OpenCode",
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "harness": "Mistral Vibe",
+      "model": "mistral-5-0-flash",
       "effort": "high",
       "model_args": [
         "--model",
-        "opencode-go/deepseek-v4.1-flash#high"
+        "mistral-5-0-flash",
+        "--thinking",
+        "high"
       ],
-      "agent_file": ".opencode/agents/reviewer.md"
+      "agent_file": ".vibe/agents/reviewer.toml"
     },
     "reviewer2": {
       "harness": "OpenCode",

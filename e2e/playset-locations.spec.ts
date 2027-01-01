@@ -138,7 +138,7 @@ test.describe("playset locations", () => {
       page.getByRole("heading", { name: "Locations", exact: true })
     ).toBeVisible();
     await expect(page.getByText(locationName)).toBeVisible();
-    await expect(page.getByText("Not shared with players")).toBeVisible();
+    await expect(page.getByText("Hidden from players")).toBeVisible();
     await expect(page.getByText(descriptorText)).toBeVisible();
     await expect(page.getByText(troubleText)).toBeVisible();
     await expect(page.getByText(featuresText)).toBeVisible();

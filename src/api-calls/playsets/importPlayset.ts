@@ -104,7 +104,7 @@ export async function importPlaysetZip(params: {
       }
     }
     logError("importPlaysetZip", e);
-    throw new Error("Failed to import this playset.");
+    throw new Error("Failed to import this adventure.");
   }
 }
 
@@ -282,12 +282,14 @@ interface ParsedImage {
   bytes: Uint8Array;
 }
 
-/** The most one playset export zip may weigh, in megabytes, checked before it is read. */
-const MAX_PLAYSET_ZIP_SIZE_MB = 200;
-/** {@link MAX_PLAYSET_ZIP_SIZE_MB} in bytes: the cap checked before the zip is read. */
-export const MAX_PLAYSET_ZIP_SIZE = MAX_PLAYSET_ZIP_SIZE_MB * 1024 * 1024;
-/** The cap as the refusal message names it, built from {@link MAX_PLAYSET_ZIP_SIZE_MB} so the two cannot drift. */
-export const MAX_PLAYSET_ZIP_SIZE_LABEL = `${MAX_PLAYSET_ZIP_SIZE_MB} MB`;
+/** The import picker's accept attribute, shared with the page's drop target. */
+export const PLAYSET_ZIP_ACCEPT = ".zip,application/zip";
+
+/** The most one playset export zip may weigh, checked before it is read. */
+export const MAX_PLAYSET_ZIP_SIZE = 200 * 1024 * 1024;
+
+/** The size limit above in the words a refusal shows the person. */
+export const MAX_PLAYSET_ZIP_SIZE_LABEL = `${MAX_PLAYSET_ZIP_SIZE / (1024 * 1024)} MB`;
 
 interface ParsedItemExtras {
   /** Whether either note side was present in the export. */
@@ -487,10 +489,6 @@ async function parseItemExtras(
     // Refuse an oversized image before its bytes are read: the zip
     // directory carries each entry's uncompressed size (negative when
     // unknown, e.g. zip64), and a zip bomb must not decompress here.
-    // JSZip's public API exposes no per-entry size without reading
-    // (decompressing) the entry, so this reads the directory metadata
-    // JSZip keeps on the entry itself (`_data.uncompressedSize`) --
-    // the only place the declared size is available before decompression.
     const uncompressedSize = (
       entry as unknown as { _data?: { uncompressedSize?: number } }
     )._data?.uncompressedSize;
@@ -541,7 +539,7 @@ async function parsePlaysetZip(
       : (zipInput as ArrayBuffer | Uint8Array).byteLength;
   if (inputSize > MAX_PLAYSET_ZIP_SIZE) {
     throw new Error(
-      `This playset zip is over the ${MAX_PLAYSET_ZIP_SIZE_LABEL} limit.`
+      `This adventure zip is over the ${MAX_PLAYSET_ZIP_SIZE_LABEL} limit.`
     );
   }
   let zip: JSZip;
@@ -549,7 +547,7 @@ async function parsePlaysetZip(
     zip = await JSZip.loadAsync(zipInput);
   } catch (e) {
     throw new Error(
-      `This playset zip could not be read: ${
+      `This adventure zip could not be read: ${
         e instanceof Error ? e.message : String(e)
       }`
     );
@@ -562,7 +560,7 @@ async function parsePlaysetZip(
   const playsetFile = zip.file("playset.json");
   if (!playsetFile || playsetFile.dir) {
     throw new Error(
-      "This zip has no playset.json; it is not a playset export."
+      "This zip has no playset.json; it is not an adventure export."
     );
   }
   let parsed: unknown;
@@ -576,25 +574,25 @@ async function parsePlaysetZip(
     );
   }
   if (!isRecord(parsed)) {
-    throw new Error("playset.json is not a playset export.");
+    throw new Error("playset.json is not an adventure export.");
   }
   if (parsed.schemaVersion !== PLAYSET_EXPORT_SCHEMA_VERSION) {
     throw new Error(
-      `Unsupported playset schema version: ${String(parsed.schemaVersion)}`
+      `Unsupported adventure schema version: ${String(parsed.schemaVersion)}`
     );
   }
   if (!isRecord(parsed.playset)) {
-    throw new Error("playset.json has no playset.");
+    throw new Error("playset.json has no adventure.");
   }
   const { name, description, introduction, content_filter } = parsed.playset;
   if (typeof name !== "string" || name.trim() === "") {
-    throw new Error("playset.json has no playset name.");
+    throw new Error("playset.json has no adventure name.");
   }
   if (
     (description !== undefined && typeof description !== "string") ||
     (introduction !== undefined && typeof introduction !== "string")
   ) {
-    throw new Error("playset.json has a playset field that is not text.");
+    throw new Error("playset.json has an adventure field that is not text.");
   }
 
   const locations: ParsedLocation[] = [];

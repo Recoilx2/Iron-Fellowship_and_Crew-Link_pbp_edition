@@ -7,7 +7,6 @@ import { SkipToContentButton } from "./SkipToContentButton";
 import { LinkedDialog } from "components/features/charactersAndCampaigns/LinkedDialog";
 import { LiveRegion } from "../LiveRegion";
 import { RollSnackbarSection } from "./RollSnackbarSection";
-import { BottomNav } from "./nav/BottomNav";
 import { NavRail } from "./nav/NavRail";
 import { TopNav } from "./nav/TopNav";
 import { LayoutPathListener } from "./LayoutPathListener";
@@ -86,7 +85,6 @@ export function Layout() {
           <Outlet />
         </Box>
       </Box>
-      <BottomNav />
       <UserNameDialog
         open={userNameDialogOpen}
         handleClose={closeUserNameDialog}

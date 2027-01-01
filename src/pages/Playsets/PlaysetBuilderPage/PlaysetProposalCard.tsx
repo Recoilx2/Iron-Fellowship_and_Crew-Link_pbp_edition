@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Alert, Button, Stack, Typography } from "@mui/material";
+import { Alert, Button, Stack, Typography, capitalize } from "@mui/material";
 import {
   ProposalCardActions,
   ProposalCardField,
@@ -138,6 +138,11 @@ function ProposalPreview(props: {
     <Stack spacing={0.75} sx={{ mt: 0.5 }}>
       {title && <Typography variant={"subtitle1"}>{title}</Typography>}
       {mapPreview}
+      {proposal.kind === "npc" && proposal.rank && (
+        <ProposalCardField label={"Rank"}>
+          {capitalize(proposal.rank)}
+        </ProposalCardField>
+      )}
       {proposal.kind === "npc" && proposal.voice?.trim() && (
         <ProposalCardField label={"Voice"}>{proposal.voice}</ProposalCardField>
       )}

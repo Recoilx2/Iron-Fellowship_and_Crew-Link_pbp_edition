@@ -97,7 +97,7 @@ test.describe("document and image upload to the builder for a playset", () => {
     page,
   }) => {
     await signInAs(page, config, creator, `/playsets/${playsetId}/builder`);
-    await expect(page).toHaveURL(new RegExp(`/playsets/${playsetId}/builder$`));
+    await expect(page).toHaveURL(new RegExp(`/(playsets|adventures)/${playsetId}/builder$`));
     await expect(
       page.getByRole("heading", { name: "Documents", exact: true })
     ).toBeVisible();
@@ -155,7 +155,7 @@ test.describe("document and image upload to the builder for a playset", () => {
 
     // The image can be ticked like a document.
     const tick = page.getByRole("checkbox", {
-      name: `Use ${IMAGE_NAME} in conversation`,
+      name: `Use in this conversation: ${IMAGE_NAME}`,
     });
     await tick.check();
     await expect(tick).toBeChecked();
