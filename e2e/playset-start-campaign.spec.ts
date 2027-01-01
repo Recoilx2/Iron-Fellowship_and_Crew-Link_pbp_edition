@@ -22,10 +22,11 @@ import { startCampaignFromPlaysetThroughSteps } from "./playsetStartSteps";
  * header — the steps name the adventure and start on its suggested
  * Starforged rules — fills them in and lands on the new campaign,
  * where the copied NPC shows. Editing the copied NPC's voice
- * leaves the playset's NPC unchanged. The playset's random tables
- * and plot steps copy too (#372): the GM rolls the copied table
- * from the campaign's oracles list and sees the copied steps, none
- * done, on the new world's Plot steps tab. A second test proves a
+ * leaves the playset's NPC unchanged. The playset's random tables copy
+ * too (#372), and so do its story's chapters and scenes (#819, #851):
+ * the GM rolls the copied table from the campaign's oracles list, then
+ * finds the copied chapter, in story order with each scene upcoming,
+ * on the new world's Story tab. A second test proves a
  * hand-added NPC left hidden from players copies into the new
  * campaign hidden: its GM finds it, a player does not (#746).
  *
@@ -41,9 +42,11 @@ const campaignName = `E2E Started Campaign ${stamp}`;
 const tableName = `E2E Copied Weather ${stamp}`;
 const calmResult = `Calm ${stamp}`;
 const stormResult = `Storm ${stamp}`;
-const firstStepTitle = `E2E copied step one ${stamp}`;
-const secondStepTitle = `E2E copied step two ${stamp}`;
-const gmOnlyDetail = `E2E only the GM knows ${stamp}`;
+const firstSceneTitle = `E2E copied scene one ${stamp}`;
+const secondSceneTitle = `E2E copied scene two ${stamp}`;
+const chapterTitle = `E2E copied chapter ${stamp}`;
+const sceneStakes = `E2E what the harbour costs ${stamp}`;
+const sceneOpening = `E2E the bell tolls at dawn ${stamp}`;
 const hiddenPlaysetName = `E2E Hand Hidden Playset ${stamp}`;
 const hiddenCampaignName = `E2E Hand Hidden Campaign ${stamp}`;
 const hiddenNpcName = `E2E Hand Hidden Keeper ${stamp}`;
@@ -118,31 +121,46 @@ test.describe("start a campaign from a playset", () => {
       .single();
     failOn("random table", table.error?.message);
 
-    // Plot steps inserted out of story order (every row carries every
-    // column, as PostgREST unions keys across a multi-row insert),
-    // the first story step already done in the playset: the copy
-    // keeps order and GM-only details but clears done (#372).
-    const steps = await creator.client
-      .from("playset_plot_steps")
-      .insert([
-        {
-          playset_id: playsetId,
-          title: secondStepTitle,
-          summary: "The harbour darkens.",
-          details: gmOnlyDetail,
-          sort_order: 20,
-          done: false,
-        },
-        {
-          playset_id: playsetId,
-          title: firstStepTitle,
-          summary: "The bell tolls first.",
-          details: "Miri rings it herself.",
-          sort_order: 10,
-          done: true,
-        },
-      ]);
-    failOn("plot steps", steps.error?.message);
+    // The adventure's story: one chapter holding two scenes, seeded out
+    // of order (every row carries every column, as PostgREST unions
+    // keys across a multi-row insert). Starting a campaign copies the
+    // chapter and its scenes into the new world, in story order, each
+    // scene upcoming with no outcome (#819).
+    const chapter = await creator.client
+      .from("playset_chapters")
+      .insert({
+        playset_id: playsetId,
+        title: chapterTitle,
+        summary: "",
+        sort_order: 0,
+      })
+      .select("id")
+      .single();
+    failOn("chapter", chapter.error?.message);
+    const chapterId = chapter.data!.id;
+    const scenes = await creator.client.from("playset_scenes").insert([
+      {
+        playset_id: playsetId,
+        chapter_id: chapterId,
+        sort_order: 20,
+        title: secondSceneTitle,
+        opening: "",
+        stakes: "",
+        intent: "The harbour darkens.",
+        notes: "",
+      },
+      {
+        playset_id: playsetId,
+        chapter_id: chapterId,
+        sort_order: 10,
+        title: firstSceneTitle,
+        opening: sceneOpening,
+        stakes: sceneStakes,
+        intent: "The bell tolls first.",
+        notes: "",
+      },
+    ]);
+    failOn("scenes", scenes.error?.message);
 
     // The hidden-item test's playset (#746): one shared NPC, the
     // positive control a player sees; the hidden NPC is added by
@@ -316,41 +334,37 @@ test.describe("start a campaign from a playset", () => {
       page.getByText(new RegExp(`${calmResult}|${stormResult}`)).first()
     ).toBeVisible();
 
-    // The copied plot steps show in story order on the new world's
-    // Plot steps tab, GM-only details included and none done, even
-    // though the playset's first step was done (#372).
+    // The adventure's chapter and its scenes copy into the new world,
+    // showing on its Story tab in story order, each scene upcoming --
+    // the copy never keeps a story state from the adventure (#819,
+    // #851).
     expect(worldId).toBeTruthy();
     await signInAs(page, config, secondGm, `/worlds/${worldId}`);
     await expect(page.getByRole("tab", { name: "World Details" })).toBeVisible();
-    const stepsTab = page.getByRole("tab", {
-      name: "Plot steps",
-      exact: true,
+    const storyTab = page.getByRole("tab", { name: "Story", exact: true });
+    await expect(storyTab).toBeVisible();
+    await storyTab.click();
+    const chapterPanel = page.getByRole("region", {
+      name: `Chapter 1: ${chapterTitle}`,
     });
-    await expect(stepsTab).toBeVisible();
-    await stepsTab.click();
-    await expect(page.getByText(firstStepTitle)).toBeVisible();
+    await expect(chapterPanel).toBeVisible({ timeout: 30000 });
+    await expect(
+      chapterPanel.getByRole("heading", { name: chapterTitle, exact: true })
+    ).toBeVisible();
     await expect
       .poll(
-        async () => {
-          const texts = await page
-            .getByRole("listitem")
-            .allTextContents()
-            .catch(() => []);
-          const ordered: string[] = [];
-          for (const text of texts) {
-            for (const title of [firstStepTitle, secondStepTitle]) {
-              if (text.includes(title)) ordered.push(title);
-            }
-          }
-          return ordered;
-        },
+        async () =>
+          chapterPanel.getByRole("heading", { level: 4 }).allTextContents(),
         { timeout: 30000 }
       )
-      .toEqual([firstStepTitle, secondStepTitle]);
-    await expect(page.getByText(gmOnlyDetail)).toBeVisible();
+      .toEqual([firstSceneTitle, secondSceneTitle]);
+    // Every copied scene is still to come, and the scene's own text came
+    // across with it.
     await expect(
-      page.getByRole("checkbox", { name: new RegExp(firstStepTitle) })
-    ).not.toBeChecked();
+      chapterPanel.getByText("Upcoming", { exact: true })
+    ).toHaveCount(2);
+    await expect(chapterPanel.getByText(sceneStakes)).toBeVisible();
+    await expect(chapterPanel.getByText(sceneOpening)).toBeVisible();
   });
 
   test("a hand-added NPC left hidden copies into the new campaign hidden: its GM finds it, a player does not", async ({

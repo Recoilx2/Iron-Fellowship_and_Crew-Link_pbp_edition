@@ -22,9 +22,9 @@ export interface WorldSheetSync {
   /**
    * Whether the GM check has settled: every input that could still turn
    * the answer (the session, the world document, the fetched
-   * linked-campaign check) is known. Until it settles, a ?tab=plot-steps
-   * address is left alone, so a GM whose check lands late stays on plot
-   * steps (#685).
+   * linked-campaign check) is known. Until it settles, a ?tab=story
+   * address is left alone, so a GM whose check lands late stays on the
+   * story (#685).
    */
   gmCheckSettled: boolean;
 }
@@ -62,8 +62,9 @@ export function useSyncStore(): WorldSheetSync {
   useListenToNPCs();
   useListenToLoreDocuments();
 
-  // The world-GM check the plot steps listener and the Plot steps tab
-  // both follow. The loaded campaign answers at once when there is one;
+  // The world-GM check the world's story, threats, pictures and book
+  // tabs and their listeners all follow. The loaded campaign answers at
+  // once when there is one;
   // the fetched linked-campaign check covers a direct visit or reload,
   // where no campaign is loaded at all. showGMFields is not this rule --
   // it stays on for every co-op member and off for a linked campaign's
@@ -126,7 +127,7 @@ export function useSyncStore(): WorldSheetSync {
   // Settled only when nothing can still turn the answer: the session is
   // known, the world document has loaded (so ownership is known), and
   // the fetched check has landed when it was needed. Until then a
-  // ?tab=plot-steps visit keeps its address (#685).
+  // ?tab=story visit keeps its address (#685).
   const gmCheckSettled =
     authStatus !== AUTH_STATE.LOADING &&
     !!currentWorldId &&

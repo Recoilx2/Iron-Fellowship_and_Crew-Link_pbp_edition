@@ -4,13 +4,14 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
 
-// Seam under test: the World page's GM tabs (#803) through the page
-// itself -- a world GM sees Threats, Pictures and Book after Plot
-// steps and opens each empty tab; a player sees none of them and a
-// player's tab=book address falls back to World Details. The other
-// tab bodies are marked stubs; what this misses is the data inside
-// the tabs the later tickets fill, and the real browser flow (the
-// new e2e spec).
+// Seam under test: the World page's GM tabs (#803, Story from #851)
+// through the page itself -- a world GM sees Story first of the GM
+// tabs, then Threats, Pictures and Book, opens each, and an old
+// ?tab=plot-steps address opens Story (#851); a player sees none of
+// them and a player's GM-tab address falls back to World Details. The
+// other tab bodies are marked stubs; what this misses is the data
+// inside the tabs the later tickets fill, and the real browser flow
+// (e2e/world-story.spec.ts).
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
@@ -85,8 +86,8 @@ vi.mock("components/features/worlds/NPCSection", () => ({
 vi.mock("components/features/worlds/Lore", () => ({
   LoreSection: () => <div>Lore content</div>,
 }));
-vi.mock("components/features/worlds/PlotSteps", () => ({
-  PlotStepsSection: () => <div>Plot steps content</div>,
+vi.mock("components/features/worlds/Story", () => ({
+  StorySection: () => <div>Story content</div>,
 }));
 vi.mock("components/features/export/ExportDialog", () => ({
   ExportDialog: () => null,
@@ -149,15 +150,18 @@ function unmountAll() {
 afterEach(unmountAll);
 
 describe("WorldSheetPage GM tabs (#803)", () => {
-  it("shows a GM the Threats, Pictures and Book tabs after Plot steps, each with its empty state", () => {
+  it("shows a GM Story first of the GM tabs, then Threats, Pictures and Book, each with its empty state", () => {
     fake.isWorldGM = true;
     const view = renderPage();
 
-    const plotSteps = view.textContent?.indexOf("Plot steps") ?? -1;
+    const story = view.textContent?.indexOf("Story") ?? -1;
+    expect(story, "Story tab").toBeGreaterThan(-1);
     for (const label of ["Threats", "Pictures", "Book"]) {
       const at = view.textContent?.indexOf(label) ?? -1;
-      expect(at, label).toBeGreaterThan(plotSteps);
+      expect(at, label).toBeGreaterThan(story);
     }
+    // The plot steps tab is gone with the section behind it (#851).
+    expect(view.textContent).not.toContain("Plot steps");
 
     // Clicking a GM tab opens it too (a tab that renders but does
     // not switch the page on click fails here).
@@ -188,20 +192,39 @@ describe("WorldSheetPage GM tabs (#803)", () => {
     );
   });
 
-  it("shows a player none of the GM tabs, and a player's tab=book falls back to World Details", () => {
-    fake.isWorldGM = false;
-    fake.search = "tab=book";
-    window.history.replaceState(null, "", "/worlds/world-1?tab=book");
+  it("opens Story from an old plot-steps address, and the address follows to story", () => {
+    fake.isWorldGM = true;
+    fake.search = "tab=plot-steps";
+    window.history.replaceState(null, "", "/worlds/world-1?tab=plot-steps");
 
     const view = renderPage();
 
-    for (const label of ["Threats", "Pictures", "Book"]) {
-      expect(view.textContent).not.toContain(label);
-    }
-    expect(view.textContent).toContain("World Details content");
-    expect(view.textContent).not.toContain("No source book");
+    expect(view.textContent).toContain("Story content");
+    expect(view.textContent).not.toContain("World Details content");
     expect(new URLSearchParams(window.location.search).get("tab")).toBe(
-      "details"
+      "story"
     );
+  });
+
+  it("shows a player none of the GM tabs, and a player's GM-tab address falls back to World Details", () => {
+    for (const address of ["book", "plot-steps"]) {
+      fake.isWorldGM = false;
+      fake.search = `tab=${address}`;
+      window.history.replaceState(null, "", `/worlds/world-1?tab=${address}`);
+
+      const view = renderPage();
+
+      for (const label of ["Story", "Threats", "Pictures", "Book"]) {
+        expect(view.textContent).not.toContain(label);
+      }
+      expect(view.textContent).toContain("World Details content");
+      expect(view.textContent).not.toContain("Story content");
+      expect(view.textContent).not.toContain("No source book");
+      expect(new URLSearchParams(window.location.search).get("tab")).toBe(
+        "details"
+      );
+
+      unmountAll();
+    }
   });
 });
