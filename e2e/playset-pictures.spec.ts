@@ -382,12 +382,13 @@ test.describe("the adventure's Pictures section", () => {
     page,
   }) => {
     await page.setViewportSize(PHONE);
-    await signInAs(
-      page,
-      config,
-      creator,
-      `/adventures/${adventureId}?section=pictures`
-    );
+    // The hub, then its Pictures tile, as a reader reaches the section on
+    // a phone (the shared link into a section scrolls the page to its
+    // panel, which the layout check reads as "scrolled on load").
+    await signInAs(page, config, creator, `/adventures/${adventureId}`);
+    const hub = page.getByRole("navigation", { name: "Adventure section hub" });
+    await expect(hub).toBeVisible();
+    await hub.getByRole("button", { name: /^Pictures/ }).click();
 
     const backButton = page.getByRole("button", { name: "Back to sections" });
     await expect(backButton).toBeVisible();
