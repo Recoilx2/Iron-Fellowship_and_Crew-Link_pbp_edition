@@ -23,11 +23,12 @@ import { createPlaysetThroughUi } from "./playsetSteps";
  * save rewrites the one row. Saving a handout with empty text and no
  * picture shows "A handout needs text, a picture or both." and writes
  * nothing. Delete asks first. At 390x844 the form opens full screen
- * with Save in view and the shared layout check passes.
+ * with Save in view and the shared layout check passes, and one card
+ * sits to a row.
  *
- * The desktop test walks the whole flow once, on one adventure, so the
- * job's budget covers it; the phone test makes its own adventure.
- * Nothing here may skip: setup throws without a running stack copy.
+ * The whole flow walks one adventure in one test, so the job's
+ * thirty-minute budget covers the suite; nothing here may skip: setup
+ * throws without a running stack copy.
  */
 
 const PHONE = { width: 390, height: 844 };
@@ -72,7 +73,7 @@ test.describe("playset handouts by hand", () => {
     return data ?? [];
   }
 
-  test("the creator adds a handout with text, reloads and finds it hidden, edits it, refuses an empty one, and deletes only after the confirmation", async ({
+  test("the creator adds a handout with text, reloads and finds it hidden, edits it, refuses an empty one, deletes only after the confirmation, and the phone form opens full screen under the layout check", async ({
     page,
   }) => {
     const playsetName = `E2E Handout Letter ${stamp}`;
@@ -256,24 +257,13 @@ test.describe("playset handouts by hand", () => {
     ).toHaveCount(0);
     await expect(handoutsPanel.getByText("No handouts yet.")).toBeVisible();
     expect(await handoutRows(playsetId)).toEqual([]);
-  });
 
-  test("at 390x844 the handout form opens full screen with Save in view and the layout check passing", async ({
-    page,
-  }) => {
+    // The phone: one card to a row, the form full screen with Save in
+    // view, every control at least 44 px, nothing wider than the screen.
     await page.setViewportSize(PHONE);
-    const playsetName = `E2E Handout Phone ${stamp}`;
-    createdPlaysetNames.push(playsetName);
-    await signInAs(page, config, creator, "/adventures");
-    const playsetId = await createPlaysetThroughUi(page, playsetName);
-    expect(playsetId.length).toBeGreaterThan(0);
+    await page.goto(`/adventures/${playsetId}?section=handouts`);
+    await expect(handoutsPanel.getByText("No handouts yet.")).toBeVisible();
 
-    await page
-      .getByRole("navigation", { name: "Adventure section hub" })
-      .getByRole("button", { name: /^Handouts/ })
-      .click();
-
-    // Add handout spans the panel width under the section title.
     const addHandout = page.getByRole("button", { name: "Add handout" });
     await expect(addHandout).toBeVisible();
     await expect
@@ -286,10 +276,10 @@ test.describe("playset handouts by hand", () => {
       .toBe(true);
 
     await addHandout.click();
-    const form = page.getByRole("dialog");
-    await expect(form).toBeVisible();
+    const phoneForm = page.getByRole("dialog");
+    await expect(phoneForm).toBeVisible();
     // Full screen: the dialog covers the whole phone viewport.
-    const box = await form.evaluate((el) => {
+    const box = await phoneForm.evaluate((el) => {
       const rect = el.getBoundingClientRect();
       return { width: rect.width, height: rect.height };
     });
@@ -297,27 +287,24 @@ test.describe("playset handouts by hand", () => {
     expect(box.height).toBe(844);
     await layoutCheck(
       page,
-      form.getByRole("button", { name: "Save", exact: true })
+      phoneForm.getByRole("button", { name: "Save", exact: true })
     );
 
-    // Every control measures at least 44 px with text typed in.
-    await form
+    // Every control still measures at least 44 px with text typed in.
+    await phoneForm
       .getByLabel("Title", { exact: true })
       .fill("A wet page from the Salt Ledger");
-    await form
+    await phoneForm
       .getByLabel("Text", { exact: true })
       .fill(
         "A page from the Salt Ledger. One line is legible: 'Owed to the sea'."
       );
     await layoutCheck(
       page,
-      form.getByRole("button", { name: "Save", exact: true })
+      phoneForm.getByRole("button", { name: "Save", exact: true })
     );
+    await phoneForm.getByRole("button", { name: "Save", exact: true }).click();
 
-    await form.getByRole("button", { name: "Save", exact: true }).click();
-
-    // One card to a row on a phone, no wider than the screen.
-    const handoutsPanel = page.locator("#playset-section-handouts");
     const card = handoutsPanel.getByRole("region", {
       name: "Handout A wet page from the Salt Ledger",
     });
