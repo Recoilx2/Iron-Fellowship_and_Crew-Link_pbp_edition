@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-  adminClient,
   createPerson,
   deletePerson,
   liveStackConfig,
@@ -11,6 +10,7 @@ import {
   type LiveStackConfig,
 } from "api-calls/testing/liveHarness";
 import {
+  deleteAdventuresAndFiles,
   insertPlaysetAs,
   readAsAdmin,
   sha256Hex,
@@ -46,28 +46,10 @@ describe.skipIf(!config)("applying a staged document's handouts and threats", ()
   let people: LivePerson[] = [];
   let playsetIds: string[] = [];
 
-  async function removeFolderAsAdmin(prefix: string): Promise<void> {
-    const admin = adminClient(cfg);
-    const { data } = await admin.storage
-      .from(BUCKET)
-      .list(prefix, { limit: 100 });
-    const paths = (data ?? [])
-      .filter((entry) => entry.id)
-      .map((entry) => `${prefix}/${entry.name}`);
-    if (paths.length > 0) {
-      await admin.storage.from(BUCKET).remove(paths);
-    }
-  }
-
   afterEach(async () => {
     await signSingletonOut().catch(() => {});
-    for (const playsetId of playsetIds) {
-      await removeFolderAsAdmin(`playsets/${playsetId}`).catch(() => {});
-    }
-    if (playsetIds.length > 0) {
-      await adminClient(cfg).from("playsets").delete().in("id", playsetIds);
-      playsetIds = [];
-    }
+    await deleteAdventuresAndFiles(cfg, playsetIds);
+    playsetIds = [];
     await Promise.all(
       people.map((person) => deletePerson(cfg, person.userId).catch(() => {}))
     );
@@ -313,7 +295,9 @@ describe.skipIf(!config)("applying a staged document's handouts and threats", ()
       goal: "Ring the bell at the spring tide",
       when_full:
         "The bell rings at the spring tide and the drowned walk into Saltmere.",
-      notes: "",
+      // The fixture's threat names no notes, and the step leaves the
+      // field null rather than inventing an empty string.
+      notes: null,
     });
 
     const witch = threats.find(
@@ -324,6 +308,20 @@ describe.skipIf(!config)("applying a staged document's handouts and threats", ()
       rank: "dangerous",
       menace_ticks: 0,
       shared_with_players: false,
+    });
+    // Every threat gets its GM details row, its three fields null
+    // where the document leaves them out.
+    const witchDetails = await readAsAdmin(
+      cfg,
+      "playset_threat_gm_details",
+      "threat_id",
+      witch.id
+    );
+    expect(witchDetails).toHaveLength(1);
+    expect(witchDetails[0]).toMatchObject({
+      goal: null,
+      when_full: null,
+      notes: null,
     });
   });
 

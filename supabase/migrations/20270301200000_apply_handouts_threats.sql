@@ -62,6 +62,7 @@ DECLARE
   v_hidden boolean;
   v_handout_id uuid;
   v_ord integer := 0;
+  v_uuid_pattern constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'only a signed-in user can apply an adventure document'
@@ -139,7 +140,7 @@ BEGIN
              AND p.playset_id = pid;
         END IF;
       ELSIF jsonb_typeof(v_ref) = 'object'
-            AND (v_ref ->> 'id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+            AND (v_ref ->> 'id') ~* v_uuid_pattern THEN
         SELECT p.id INTO v_picture_id
           FROM public.playset_pictures AS p
          WHERE p.id = (v_ref ->> 'id')::uuid AND p.playset_id = pid;
@@ -173,9 +174,11 @@ $$;
 -- Threats (#869): one new playset_threats row per document
 -- threat, hidden unless the document says otherwise, with its
 -- picture ids resolved like a handout's picture, and one
--- playset_threat_gm_details row holding goal, whenFull and
--- notes. Returns the ids map with this kind's keys added. A
--- refusal names threats, the threat's key and the field.
+-- playset_threat_gm_details row per threat holding goal, whenFull
+-- and notes (each null where the document leaves it out, as the
+-- hand save leaves them). Returns the ids map with this kind's
+-- keys added. A refusal names threats, the threat's key and the
+-- field.
 CREATE OR REPLACE FUNCTION private.apply_document_threats(pid text, document jsonb, ids jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -191,15 +194,14 @@ DECLARE
   v_name text;
   v_rank text;
   v_description text;
-  v_goal text;
-  v_when_full text;
-  v_notes text;
+  v_field text;
   v_menace integer;
   v_picture_ids uuid[];
   v_picture_id uuid;
   v_hidden boolean;
   v_threat_id uuid;
   v_ord integer := 0;
+  v_uuid_pattern constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'only a signed-in user can apply an adventure document'
@@ -259,32 +261,16 @@ BEGIN
       v_description := v_item ->> 'description';
     END IF;
 
-    IF v_item -> 'goal' IS NULL OR jsonb_typeof(v_item -> 'goal') = 'null' THEN
-      v_goal := '';
-    ELSIF jsonb_typeof(v_item -> 'goal') IS DISTINCT FROM 'string' THEN
-      RAISE EXCEPTION 'threats "%": goal must be text', v_key
-        USING ERRCODE = '23514';
-    ELSE
-      v_goal := v_item ->> 'goal';
-    END IF;
-
-    IF v_item -> 'whenFull' IS NULL OR jsonb_typeof(v_item -> 'whenFull') = 'null' THEN
-      v_when_full := '';
-    ELSIF jsonb_typeof(v_item -> 'whenFull') IS DISTINCT FROM 'string' THEN
-      RAISE EXCEPTION 'threats "%": whenFull must be text', v_key
-        USING ERRCODE = '23514';
-    ELSE
-      v_when_full := v_item ->> 'whenFull';
-    END IF;
-
-    IF v_item -> 'notes' IS NULL OR jsonb_typeof(v_item -> 'notes') = 'null' THEN
-      v_notes := '';
-    ELSIF jsonb_typeof(v_item -> 'notes') IS DISTINCT FROM 'string' THEN
-      RAISE EXCEPTION 'threats "%": notes must be text', v_key
-        USING ERRCODE = '23514';
-    ELSE
-      v_notes := v_item ->> 'notes';
-    END IF;
+    -- The GM details row's three fields (goal, what happens when the
+    -- track fills, notes) are text where the document carries them;
+    -- one it leaves out stays null, as the hand save leaves it.
+    FOR v_field IN SELECT unnest(ARRAY['goal', 'whenFull', 'notes']) LOOP
+      IF v_item -> v_field IS NOT NULL
+         AND jsonb_typeof(v_item -> v_field) NOT IN ('string', 'null') THEN
+        RAISE EXCEPTION 'threats "%": % must be text', v_key, v_field
+          USING ERRCODE = '23514';
+      END IF;
+    END LOOP;
 
     IF v_item -> 'menaceTicks' IS NULL OR jsonb_typeof(v_item -> 'menaceTicks') = 'null' THEN
       v_menace := 0;
@@ -326,7 +312,7 @@ BEGIN
                AND p.playset_id = pid;
           END IF;
         ELSIF jsonb_typeof(v_ref) = 'object'
-              AND (v_ref ->> 'id') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
+              AND (v_ref ->> 'id') ~* v_uuid_pattern THEN
           SELECT p.id INTO v_picture_id
             FROM public.playset_pictures AS p
            WHERE p.id = (v_ref ->> 'id')::uuid AND p.playset_id = pid;
@@ -352,7 +338,10 @@ BEGIN
     INSERT INTO public.playset_threat_gm_details
       (threat_id, goal, when_full, notes)
     VALUES
-      (v_threat_id, v_goal, v_when_full, v_notes);
+      (v_threat_id,
+       NULLIF(v_item ->> 'goal', ''),
+       NULLIF(v_item ->> 'whenFull', ''),
+       NULLIF(v_item ->> 'notes', ''));
 
     ids := jsonb_set(ids, ARRAY['threats', v_key], to_jsonb(v_threat_id::text));
   END LOOP;
