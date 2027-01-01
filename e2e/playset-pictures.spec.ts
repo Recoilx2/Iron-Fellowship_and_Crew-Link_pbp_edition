@@ -190,6 +190,18 @@ test.describe("the adventure's Pictures section", () => {
       picture_id: harbour.id,
     });
     failOn("the handout", handout.error?.message);
+
+    // One person besides the pictures: an adventure whose only content
+    // is its picture library still reads as empty (#748) and leads with
+    // the empty-state panel, which would push the phone section view's
+    // back bar below the fold this spec checks.
+    const keeper = await creator.client.from("playset_npcs").insert({
+      playset_id: adventureId,
+      name: `E2E Harbour keeper ${stamp}`,
+      shared_with_players: false,
+      image_filenames: [],
+    });
+    failOn("the adventure's person", keeper.error?.message);
   });
 
   test.afterAll(async () => {
