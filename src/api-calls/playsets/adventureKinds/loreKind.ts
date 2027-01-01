@@ -65,10 +65,15 @@ export function readPlaysetLoreRow(
     !(icon === null || isRecord(icon)) ||
     typeof shared_with_players !== "boolean" ||
     !isStringArray(tags) ||
-    !isStringArray(picture_ids) ||
     typeof created_at !== "string" ||
     typeof updated_at !== "string"
   ) {
+    return undefined;
+  }
+  // A read without the column (an older select or export) reads as no
+  // library pictures yet (#820); any other non-array value refuses the
+  // row.
+  if (picture_ids !== undefined && !isStringArray(picture_ids)) {
     return undefined;
   }
   return {
@@ -79,7 +84,7 @@ export function readPlaysetLoreRow(
     icon,
     shared_with_players,
     tags,
-    picture_ids,
+    picture_ids: (picture_ids as string[] | undefined) ?? [],
     created_at,
     updated_at,
   };

@@ -134,6 +134,14 @@ describe("item picture references migration (#820)", () => {
       }
       assert.match(
         section,
+        new RegExp(
+          `UPDATE public\\.${side}_locations SET map_background_picture_id = NULL\\s+WHERE map_background_picture_id = OLD\\.id`,
+          "i"
+        ),
+        `${unlink} leaves a place drawing the deleted picture as its map background`
+      );
+      assert.match(
+        section,
         /SECURITY DEFINER\s+SET search_path = ''/i,
         `${unlink} runs as its caller, so a creator cannot tidy every list it names`
       );

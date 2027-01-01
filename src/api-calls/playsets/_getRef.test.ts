@@ -217,6 +217,16 @@ describe("readPlaysetLocationRow", () => {
     });
   });
 
+  it("reads a row without the picture columns as no pictures, the way older selects and exports read", () => {
+    const withoutPictures: Record<string, unknown> = locationRow();
+    delete withoutPictures.picture_ids;
+    delete withoutPictures.map_background_picture_id;
+    expect(readPlaysetLocationRow(withoutPictures)).toMatchObject({
+      picture_ids: [],
+      map_background_picture_id: null,
+    });
+  });
+
   it("refuses a picture list that is not text and a map background that is not an id", () => {
     expect(
       readPlaysetLocationRow(locationRow({ picture_ids: "picture-harbour" }))
@@ -295,6 +305,9 @@ describe("readPlaysetNPCRow", () => {
       readPlaysetNPCRow(npcRow({ picture_ids: ["picture-miri", "picture-ash"] }))
     ).toMatchObject({ picture_ids: ["picture-miri", "picture-ash"] });
     expect(readPlaysetNPCRow(npcRow({ picture_ids: [5] }))).toBeUndefined();
+    const withoutPictures: Record<string, unknown> = npcRow();
+    delete withoutPictures.picture_ids;
+    expect(readPlaysetNPCRow(withoutPictures)).toMatchObject({ picture_ids: [] });
   });
 
   it("refuses character connections that are not true or false", () => {

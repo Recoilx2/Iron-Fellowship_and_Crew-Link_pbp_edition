@@ -408,10 +408,21 @@ export function readPlaysetLocationRow(
     !isStringOrNull(map_background_image_fit) ||
     !isStringOrNull(map_stroke_color) ||
     !isBooleanOrNull(show_map) ||
-    !isStringArray(picture_ids) ||
-    !isStringOrNull(map_background_picture_id) ||
     typeof created_at !== "string" ||
     typeof updated_at !== "string"
+  ) {
+    return undefined;
+  }
+  // A read without the columns (an older select or export) reads as no
+  // library pictures yet (#820); any other non-array or non-id value
+  // refuses the row.
+  if (picture_ids !== undefined && !isStringArray(picture_ids)) {
+    return undefined;
+  }
+  if (
+    map_background_picture_id !== undefined &&
+    map_background_picture_id !== null &&
+    typeof map_background_picture_id !== "string"
   ) {
     return undefined;
   }
@@ -434,8 +445,9 @@ export function readPlaysetLocationRow(
     map_background_image_fit,
     map_stroke_color,
     show_map,
-    picture_ids,
-    map_background_picture_id,
+    picture_ids: (picture_ids as string[] | undefined) ?? [],
+    map_background_picture_id:
+      (map_background_picture_id as string | null | undefined) ?? null,
     created_at,
     updated_at,
   };
@@ -605,10 +617,15 @@ export function readPlaysetNPCRow(
     !isStringOrNull(rank) ||
     !isStringOrNull(callsign) ||
     !isStringOrNull(voice) ||
-    !isStringArray(picture_ids) ||
     typeof created_at !== "string" ||
     typeof updated_at !== "string"
   ) {
+    return undefined;
+  }
+  // A read without the column (an older select or export) reads as no
+  // library pictures yet (#820); any other non-array value refuses the
+  // row.
+  if (picture_ids !== undefined && !isStringArray(picture_ids)) {
     return undefined;
   }
   return {
@@ -627,7 +644,7 @@ export function readPlaysetNPCRow(
     rank,
     callsign,
     voice,
-    picture_ids,
+    picture_ids: (picture_ids as string[] | undefined) ?? [],
     created_at,
     updated_at,
   };

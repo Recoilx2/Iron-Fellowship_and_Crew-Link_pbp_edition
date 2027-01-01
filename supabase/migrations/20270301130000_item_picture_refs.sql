@@ -11,8 +11,10 @@
 -- sides, in the same statement as the delete. The triggers below
 -- remove the id from every picture list (places, NPCs and lore
 -- entries, including scenes and threats, which already held theirs)
--- and a place's background clears through its own ON DELETE SET NULL,
--- as a handout's picture does. A picture that is a handout's only
+-- and clear a place's background, which its own ON DELETE SET NULL
+-- would clear too -- the trigger says it once, so a hand run without
+-- the constraint still leaves nowhere naming the picture, as a
+-- handout's picture does. A picture that is a handout's only
 -- content is refused rather than deleted, with the handout's title in
 -- the message: the handout would have nothing left to show, and its
 -- has-content check would fail. The refusal asks whether the adventure
@@ -94,6 +96,8 @@ BEGIN
 
   UPDATE public.playset_locations SET picture_ids = array_remove(picture_ids, OLD.id)
    WHERE OLD.id = ANY (picture_ids);
+  UPDATE public.playset_locations SET map_background_picture_id = NULL
+   WHERE map_background_picture_id = OLD.id;
   UPDATE public.playset_npcs SET picture_ids = array_remove(picture_ids, OLD.id)
    WHERE OLD.id = ANY (picture_ids);
   UPDATE public.playset_lore SET picture_ids = array_remove(picture_ids, OLD.id)
@@ -143,6 +147,8 @@ BEGIN
 
   UPDATE public.world_locations SET picture_ids = array_remove(picture_ids, OLD.id)
    WHERE OLD.id = ANY (picture_ids);
+  UPDATE public.world_locations SET map_background_picture_id = NULL
+   WHERE map_background_picture_id = OLD.id;
   UPDATE public.world_npcs SET picture_ids = array_remove(picture_ids, OLD.id)
    WHERE OLD.id = ANY (picture_ids);
   UPDATE public.world_lore SET picture_ids = array_remove(picture_ids, OLD.id)
