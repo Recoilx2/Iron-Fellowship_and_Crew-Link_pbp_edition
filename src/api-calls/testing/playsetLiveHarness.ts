@@ -152,3 +152,43 @@ export async function deleteAdventuresAndFiles(
 export function noteContent(markdown: string): string {
   return Buffer.from(markdown, "utf8").toString("base64");
 }
+
+/**
+ * The bytes of a picture file a live test uploads: the picture-library
+ * bucket checks the declared type by its signature, never the picture
+ * itself, so a handful of magic bytes stands in for one.
+ */
+export function pictureFileBytes(mimeType: string): Uint8Array {
+  return mimeType === "image/jpeg"
+    ? new Uint8Array([255, 216, 255, 224, 0, 16])
+    : new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+}
+
+/**
+ * Uploads one picture's file, and its preview when it has one, into
+ * the picture-library bucket as the given person: the apply's pictures
+ * step reads the stored file before it writes the record (#835), so a
+ * live test that stages picture records uploads their files first.
+ */
+export async function uploadPictureFilesAs(
+  person: LivePerson,
+  storageName: string,
+  previewName: string | null,
+  mimeType: string
+): Promise<void> {
+  const file = await person.client.storage
+    .from("picture-library")
+    .upload(
+      storageName,
+      new File([pictureFileBytes(mimeType)], "picture", { type: mimeType }),
+      { contentType: mimeType, upsert: false }
+    );
+  if (file.error) throw file.error;
+  if (previewName === null) return;
+  const preview = await person.client.storage
+    .from("picture-library")
+    .upload(previewName, new File([pictureFileBytes("image/jpeg")], "picture", {
+      type: "image/jpeg",
+    }), { contentType: "image/jpeg", upsert: false });
+  if (preview.error) throw preview.error;
+}
