@@ -23,6 +23,9 @@ import {
 
 export const PLAYSET_IMAGES_BUCKET = "playset-images";
 
+/** The adventure picture library's bucket (#832), one folder per adventure. */
+export const PICTURE_LIBRARY_BUCKET = "picture-library";
+
 export function playsetImageFilePath(
   playsetId: string,
   itemId: string,
@@ -176,13 +179,14 @@ interface StorageListEntry {
  * be only partly seen (and partly deleted).
  */
 async function listAllStorageEntries(
+  bucket: string,
   prefix: string
 ): Promise<StorageListEntry[]> {
   const entries: StorageListEntry[] = [];
   let offset = 0;
   for (;;) {
     const { data, error } = await getSupabaseClient()
-      .storage.from(PLAYSET_IMAGES_BUCKET)
+      .storage.from(bucket)
       .list(prefix, { limit: STORAGE_LIST_PAGE_SIZE, offset });
     if (error) {
       throw error;
@@ -201,7 +205,10 @@ export async function listPlaysetImageFiles(
   playsetId: string,
   itemId: string
 ): Promise<string[]> {
-  const files = await listAllStorageEntries(`${playsetId}/${itemId}`);
+  const files = await listAllStorageEntries(
+    PLAYSET_IMAGES_BUCKET,
+    `${playsetId}/${itemId}`
+  );
   return files.map((file) => file.name);
 }
 
@@ -238,6 +245,37 @@ export async function deletePlaysetItemImageFolder(
 }
 
 /**
+ * Removes every object under one folder in one bucket, folder by
+ * folder, throwing when a listing or the removal fails so callers
+ * deleting a row can stop first (#833).
+ */
+export async function deleteStorageFolder(
+  bucket: string,
+  prefix: string
+): Promise<void> {
+  const paths: string[] = [];
+  const collect = async (folder: string): Promise<void> => {
+    for (const entry of await listAllStorageEntries(bucket, folder)) {
+      if (entry.id) {
+        paths.push(`${folder}/${entry.name}`);
+      } else {
+        await collect(`${folder}/${entry.name}`);
+      }
+    }
+  };
+  await collect(prefix);
+  if (paths.length === 0) {
+    return;
+  }
+  const { error: removeError } = await getSupabaseClient()
+    .storage.from(bucket)
+    .remove(paths);
+  if (removeError) {
+    throw removeError;
+  }
+}
+
+/**
  * Removes every object under a playset's whole folder (every item folder
  * in it), throwing when a listing or the removal fails so callers
  * deleting the playset's row can stop first.
@@ -245,28 +283,5 @@ export async function deletePlaysetItemImageFolder(
 export async function deletePlaysetImageFolder(
   playsetId: string
 ): Promise<void> {
-  const client = getSupabaseClient();
-  const entries = await listAllStorageEntries(playsetId);
-  const paths: string[] = [];
-  for (const entry of entries) {
-    if (entry.id) {
-      paths.push(`${playsetId}/${entry.name}`);
-      continue;
-    }
-    const nested = await listAllStorageEntries(
-      `${playsetId}/${entry.name}`
-    );
-    for (const file of nested) {
-      paths.push(`${playsetId}/${entry.name}/${file.name}`);
-    }
-  }
-  if (paths.length === 0) {
-    return;
-  }
-  const { error: removeError } = await client.storage
-    .from(PLAYSET_IMAGES_BUCKET)
-    .remove(paths);
-  if (removeError) {
-    throw removeError;
-  }
+  await deleteStorageFolder(PLAYSET_IMAGES_BUCKET, playsetId);
 }
