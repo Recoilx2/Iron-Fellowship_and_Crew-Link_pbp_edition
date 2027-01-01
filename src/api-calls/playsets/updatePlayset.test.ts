@@ -21,6 +21,7 @@ const updatedRow = {
   suggested_ruleset_id: null,
   use_setting_truths: false,
   shared: true,
+  archived_at: null as string | null,
   created_at: "2026-12-20T00:00:00.000Z",
   updated_at: "2026-12-20T00:00:00.000Z",
 };
@@ -63,6 +64,28 @@ describe("updatePlayset", () => {
     ).resolves.toEqual(updatedRow);
 
     expect(state.payloads).toEqual([{ shared: true }]);
+  });
+
+  it("writes the archived time, and clears it with null, returning the row as it now stands (#830)", async () => {
+    const archivedAt = "2027-03-01T00:00:00.000Z";
+    state.response = {
+      data: { ...updatedRow, archived_at: archivedAt },
+      error: null,
+    };
+
+    await expect(
+      updatePlayset({ playsetId: "playset-1", archivedAt })
+    ).resolves.toMatchObject({ archived_at: archivedAt });
+    expect(state.payloads).toEqual([{ archived_at: archivedAt }]);
+
+    state.response = { data: updatedRow, error: null };
+    await expect(
+      updatePlayset({ playsetId: "playset-1", archivedAt: null })
+    ).resolves.toMatchObject({ archived_at: null });
+    expect(state.payloads).toEqual([
+      { archived_at: archivedAt },
+      { archived_at: null },
+    ]);
   });
 
   it("leaves the sharing switch alone when the caller does not name it", async () => {

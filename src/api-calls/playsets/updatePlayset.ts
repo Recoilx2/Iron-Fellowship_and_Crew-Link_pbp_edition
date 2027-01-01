@@ -12,11 +12,13 @@ import {
 /**
  * Updates a playset's name, description, introduction, content
  * filter (#375), suggested ruleset (#742), uses-setting-truths switch
- * (#812) and/or its sharing switch (#828) and returns the row as it now
+ * (#812), its sharing switch (#828) and/or its archived time (#830)
+ * and returns the row as it now
  * stands. Only the fields
  * given are sent; a name is trimmed
  * and must not be blank; the filter is stored normalized (an empty
- * one as {}); a suggested ruleset id of null clears the suggestion.
+ * one as {}); a suggested ruleset id of null clears the suggestion;
+ * an archived time of null unarchives the adventure.
  * Row-level security allows the update only on the caller's own
  * playsets, so anyone else's row comes back as a failed read. Any
  * failure throws and takes the usual generic message.
@@ -31,6 +33,7 @@ export const updatePlayset = createApiFunction<
     suggestedRulesetId?: string | null;
     useSettingTruths?: boolean;
     shared?: boolean;
+    archivedAt?: string | null;
   },
   PlaysetTableRow
 >(async (params) => {
@@ -42,6 +45,7 @@ export const updatePlayset = createApiFunction<
     suggested_ruleset_id?: string | null;
     use_setting_truths?: boolean;
     shared?: boolean;
+    archived_at?: string | null;
   } = {};
   if (params.name !== undefined) {
     const name = params.name.trim();
@@ -69,6 +73,9 @@ export const updatePlayset = createApiFunction<
   }
   if (params.shared !== undefined) {
     payload.shared = params.shared;
+  }
+  if (params.archivedAt !== undefined) {
+    payload.archived_at = params.archivedAt;
   }
   if (Object.keys(payload).length === 0) {
     throw new Error("Nothing to update on the playset.");
