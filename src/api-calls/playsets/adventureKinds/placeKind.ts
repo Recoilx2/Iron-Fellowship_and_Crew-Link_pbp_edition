@@ -324,7 +324,7 @@ export const placeKindDefinition: PlaceKindDefinition = {
   columns: PLAYSET_LOCATION_COLUMNS,
   worldTable: WORLD_LOCATIONS_TABLE,
   worldColumns:
-    "id,world_id,name,parent_location_id,image_filenames,icon,shared_with_players,character_bonds,type,fields,map,map_rows,map_cols,map_hex_size,map_background_image_filename,map_background_image_fit,map_stroke_color,show_map,created_at,updated_at",
+    "id,world_id,name,parent_location_id,image_filenames,icon,shared_with_players,character_bonds,type,fields,map,map_rows,map_cols,map_hex_size,map_background_image_filename,map_background_image_fit,map_stroke_color,show_map,picture_ids,map_background_picture_id,created_at,updated_at",
   readRow: readPlaysetLocationRow,
   inputToColumns: playsetLocationInputToColumns,
   createFailure: "Failed to create playset location.",
@@ -341,6 +341,16 @@ export const placeKindDefinition: PlaceKindDefinition = {
       documentField: "hexMap.cells[].places",
       rowField: "map",
       targetKind: "place",
+    },
+    {
+      documentField: "pictures",
+      rowField: "picture_ids",
+      targetKind: "picture",
+    },
+    {
+      documentField: "hexMap.background",
+      rowField: "map_background_picture_id",
+      targetKind: "picture",
     },
   ],
   pictureRowField: "image_filenames",

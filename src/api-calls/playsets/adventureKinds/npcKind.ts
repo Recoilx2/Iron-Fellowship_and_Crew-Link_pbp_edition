@@ -221,7 +221,7 @@ export const npcKindDefinition: NPCKindDefinition = {
   columns: PLAYSET_NPC_COLUMNS,
   worldTable: WORLD_NPCS_TABLE,
   worldColumns:
-    "id,world_id,name,image_filenames,icon,shared_with_players,pronouns,species,last_location_id,character_connections,character_bonds,character_bond_progress,rank,callsign,voice,created_at,updated_at",
+    "id,world_id,name,image_filenames,icon,shared_with_players,pronouns,species,last_location_id,character_connections,character_bonds,character_bond_progress,rank,callsign,voice,picture_ids,created_at,updated_at",
   readRow: readPlaysetNPCRow,
   inputToColumns: playsetNPCInputToColumns,
   createFailure: "Failed to create playset NPC.",
@@ -233,6 +233,11 @@ export const npcKindDefinition: NPCKindDefinition = {
       documentField: "lastSeenAt",
       rowField: "last_location_id",
       targetKind: "place",
+    },
+    {
+      documentField: "pictures",
+      rowField: "picture_ids",
+      targetKind: "picture",
     },
   ],
   pictureRowField: "image_filenames",

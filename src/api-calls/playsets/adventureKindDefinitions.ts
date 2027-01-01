@@ -1,8 +1,27 @@
+import { chapterKindDefinition } from "./adventureKinds/chapterKind";
+import { handoutKindDefinition } from "./adventureKinds/handoutKind";
 import { loreKindDefinition } from "./adventureKinds/loreKind";
 import { npcKindDefinition } from "./adventureKinds/npcKind";
+import { pictureKindDefinition } from "./adventureKinds/pictureKind";
 import { placeKindDefinition } from "./adventureKinds/placeKind";
 import { randomTableKindDefinition } from "./adventureKinds/randomTableKind";
+import { sceneKindDefinition } from "./adventureKinds/sceneKind";
+import { threatKindDefinition } from "./adventureKinds/threatKind";
 import type { AdventureKindDefinition } from "./adventureKinds/kindDefinition";
+import type {
+  ChapterDocumentItem,
+  ChapterFromDocumentContext,
+  ChapterToDocumentContext,
+  PlaysetChapterInput,
+  PlaysetChapterTableRow,
+} from "./adventureKinds/chapterKind";
+import type {
+  HandoutDocumentItem,
+  HandoutFromDocumentContext,
+  HandoutToDocumentContext,
+  PlaysetHandoutInput,
+  PlaysetHandoutTableRow,
+} from "./adventureKinds/handoutKind";
 import type {
   LoreDocumentItem,
   LoreFromDocumentContext,
@@ -10,6 +29,12 @@ import type {
   PlaysetLoreInput,
   PlaysetLoreTableRow,
 } from "./adventureKinds/loreKind";
+import type {
+  PictureDocumentItem,
+  PictureToDocumentContext,
+  PlaysetPictureInput,
+  PlaysetPictureTableRow,
+} from "./adventureKinds/pictureKind";
 import type {
   PlaysetRandomTableInput,
   PlaysetRandomTableTableRow,
@@ -27,6 +52,19 @@ import type {
   NPCToDocumentContext,
 } from "./adventureKinds/npcKind";
 import type {
+  PlaysetSceneInput,
+  PlaysetSceneTableRow,
+  SceneDocumentItem,
+  SceneFromDocumentContext,
+  SceneToDocumentContext,
+} from "./adventureKinds/sceneKind";
+import type {
+  PlaysetThreatInput,
+  PlaysetThreatTableRow,
+  ThreatDocumentItem,
+  ThreatToDocumentContext,
+} from "./adventureKinds/threatKind";
+import type {
   PlaysetLocationInput,
   PlaysetLocationTableRow,
   PlaysetNPCInput,
@@ -38,11 +76,14 @@ import type {
  * content kind's definition, looked up by kind id and listed in
  * dependency order — a kind appears after any kind its fields
  * reference, so export and import can walk the list front to back.
- * Lore entries and random tables reference nothing yet; places
- * reference places (a parent, and the places a hex map cell names);
- * NPCs reference a place (where they were last seen); later
- * tickets add each kind as its own definition file plus one
- * line here.
+ * That order is the start function's copy steps (#799): pictures
+ * (10), places (20), NPCs (30), lore (40), tables (50), handouts
+ * (60), threats (70), chapters (80), scenes (90). Pictures therefore
+ * come first, since places, NPCs, lore, handouts, threats and scenes
+ * all name them; scenes come last, since they name NPCs, places,
+ * handouts, threats and pictures. Chapters and scenes are always
+ * GM-only and scenes nest inside their chapter, so neither has a
+ * hidden flag.
  *
  * Free of React and of the store, so the prepare step and export
  * can use it.
@@ -73,21 +114,37 @@ export type {
   NPCFromDocumentContext,
   NPCToDocumentContext,
 } from "./adventureKinds/npcKind";
+export type {
+  HandoutDocumentItem,
+  HandoutFromDocumentContext,
+  HandoutToDocumentContext,
+} from "./adventureKinds/handoutKind";
+export type {
+  ThreatDocumentItem,
+  ThreatToDocumentContext,
+} from "./adventureKinds/threatKind";
+export type {
+  ChapterDocumentItem,
+  ChapterFromDocumentContext,
+  ChapterToDocumentContext,
+} from "./adventureKinds/chapterKind";
+export type {
+  SceneDocumentItem,
+  SceneFromDocumentContext,
+  SceneToDocumentContext,
+} from "./adventureKinds/sceneKind";
+export type {
+  PictureDocumentItem,
+  PictureToDocumentContext,
+} from "./adventureKinds/pictureKind";
 
 /** Any one kind's definition, as the registry holds them. */
 export type AnyAdventureKindDefinition =
   | AdventureKindDefinition<
-      PlaysetLoreTableRow,
-      PlaysetLoreInput,
-      LoreDocumentItem,
-      LoreToDocumentContext,
-      LoreFromDocumentContext
-    >
-  | AdventureKindDefinition<
-      PlaysetRandomTableTableRow,
-      PlaysetRandomTableInput,
-      RandomTableDocumentItem,
-      RandomTableToDocumentContext,
+      PlaysetPictureTableRow,
+      PlaysetPictureInput,
+      PictureDocumentItem,
+      PictureToDocumentContext,
       undefined
     >
   | AdventureKindDefinition<
@@ -103,15 +160,62 @@ export type AnyAdventureKindDefinition =
       NPCDocumentItem,
       NPCToDocumentContext,
       NPCFromDocumentContext
+    >
+  | AdventureKindDefinition<
+      PlaysetLoreTableRow,
+      PlaysetLoreInput,
+      LoreDocumentItem,
+      LoreToDocumentContext,
+      LoreFromDocumentContext
+    >
+  | AdventureKindDefinition<
+      PlaysetRandomTableTableRow,
+      PlaysetRandomTableInput,
+      RandomTableDocumentItem,
+      RandomTableToDocumentContext,
+      undefined
+    >
+  | AdventureKindDefinition<
+      PlaysetThreatTableRow,
+      PlaysetThreatInput,
+      ThreatDocumentItem,
+      ThreatToDocumentContext,
+      undefined
+    >
+  | AdventureKindDefinition<
+      PlaysetHandoutTableRow,
+      PlaysetHandoutInput,
+      HandoutDocumentItem,
+      HandoutToDocumentContext,
+      HandoutFromDocumentContext
+    >
+  | AdventureKindDefinition<
+      PlaysetChapterTableRow,
+      PlaysetChapterInput,
+      ChapterDocumentItem,
+      ChapterToDocumentContext,
+      ChapterFromDocumentContext
+    >
+  | AdventureKindDefinition<
+      PlaysetSceneTableRow,
+      PlaysetSceneInput,
+      SceneDocumentItem,
+      SceneToDocumentContext,
+      SceneFromDocumentContext
     >;
 
 /** Every adventure content kind's definition, in dependency order. */
 export const adventureKindDefinitions: readonly AnyAdventureKindDefinition[] =
   [
-    loreKindDefinition,
-    randomTableKindDefinition,
+    pictureKindDefinition,
     placeKindDefinition,
     npcKindDefinition,
+    loreKindDefinition,
+    randomTableKindDefinition,
+    handoutKindDefinition,
+    threatKindDefinition,
+    chapterKindDefinition,
+    sceneKindDefinition,
   ];
 
 /** The definition of the kind with this id, or undefined when the registry holds none. */

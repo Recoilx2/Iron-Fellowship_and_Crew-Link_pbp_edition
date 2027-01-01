@@ -7,10 +7,26 @@ import {
   adventureKindDefinitions,
   getAdventureKindDefinition,
 } from "./adventureKindDefinitions";
+import { chapterKindDefinition } from "./adventureKinds/chapterKind";
+import { handoutKindDefinition } from "./adventureKinds/handoutKind";
 import { loreKindDefinition } from "./adventureKinds/loreKind";
 import { npcKindDefinition } from "./adventureKinds/npcKind";
+import { pictureKindDefinition } from "./adventureKinds/pictureKind";
 import { placeKindDefinition } from "./adventureKinds/placeKind";
 import { randomTableKindDefinition } from "./adventureKinds/randomTableKind";
+import {
+  sceneKindDefinition,
+  type PlaysetSceneTableRow,
+  type SceneDocumentItem,
+} from "./adventureKinds/sceneKind";
+import {
+  threatKindDefinition,
+  type PlaysetThreatGMDetailsTableRow,
+  type PlaysetThreatTableRow,
+} from "./adventureKinds/threatKind";
+import type { PlaysetChapterTableRow } from "./adventureKinds/chapterKind";
+import type { PlaysetHandoutTableRow } from "./adventureKinds/handoutKind";
+import type { PlaysetPictureTableRow } from "./adventureKinds/pictureKind";
 import type {
   PlaysetLocationGMDetailsTableRow,
   PlaysetLocationTableRow,
@@ -124,6 +140,118 @@ const randomTableRow: PlaysetRandomTableTableRow = {
     { low: 1, high: 3, result: "Calm" },
     { low: 4, high: 6, result: "Storm" },
   ],
+  created_at: "2027-01-03T00:00:00.000Z",
+  updated_at: "2027-01-03T00:00:00.000Z",
+};
+
+const pictureRow: PlaysetPictureTableRow = {
+  id: "picture-1",
+  playset_id: "playset-1",
+  storage_name: "playsets/playset-1/9f2c4a1d9e7b6c5a4d3e2f1a0b9c8d7e.jpg",
+  preview_name: "playsets/playset-1/9f2c4a1d9e7b6c5a4d3e2f1a0b9c8d7e-preview.jpg",
+  digest: "9f2c4a1d9e7b6c5a4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c",
+  original_file_name: "saltmere-harbour.jpg",
+  package_path: "pictures/saltmere-harbour.jpg",
+  mime_type: "image/jpeg",
+  size_bytes: 184320,
+  width: 1600,
+  height: 900,
+  caption: "The harbour at dusk",
+  tags: ["harbour", "dusk"],
+  kind: "map",
+  shared_with_players: true,
+  created_at: "2027-01-03T00:00:00.000Z",
+  updated_at: "2027-01-03T00:00:00.000Z",
+};
+
+const handoutRow: PlaysetHandoutTableRow = {
+  id: "handout-1",
+  playset_id: "playset-1",
+  title: "Wanted: the bell thief",
+  text: "**Ten silver** for the bell thief's name.",
+  picture_id: "picture-1",
+  shared_with_players: true,
+  sort_order: 20,
+  created_at: "2027-01-03T00:00:00.000Z",
+  updated_at: "2027-01-03T00:00:00.000Z",
+};
+
+const threatRow: PlaysetThreatTableRow = {
+  id: "threat-1",
+  playset_id: "playset-1",
+  name: "The Drowned Choir",
+  rank: "formidable",
+  menace_ticks: 12,
+  description: "The choir sings louder each night.",
+  picture_ids: ["picture-1", "picture-2"],
+  shared_with_players: false,
+  sort_order: 30,
+  created_at: "2027-01-03T00:00:00.000Z",
+  updated_at: "2027-01-03T00:00:00.000Z",
+};
+
+const threatGMDetails: PlaysetThreatGMDetailsTableRow = {
+  threat_id: "threat-1",
+  goal: "To raise the bell from the harbour",
+  when_full: "The bell tolls and the drowned rise",
+  notes: "One mark each time the choir is heard.",
+  updated_at: "2027-01-03T00:00:00.000Z",
+};
+
+const chapterRow: PlaysetChapterTableRow = {
+  id: "chapter-1",
+  playset_id: "playset-1",
+  title: "The Drowned Bell",
+  summary: "**Night one.** The harbour goes quiet.",
+  sort_order: 10,
+  created_at: "2027-01-03T00:00:00.000Z",
+  updated_at: "2027-01-03T00:00:00.000Z",
+};
+
+const firstSceneRow: PlaysetSceneTableRow = {
+  id: "scene-1",
+  playset_id: "playset-1",
+  chapter_id: "chapter-1",
+  sort_order: 10,
+  title: "The ferry crossing",
+  opening: "The ferry is late.",
+  stakes: "The party is seen crossing.",
+  intent: "Meet the ferryman.",
+  win_outcome: "He gives them passage.",
+  lose_outcome: "They swim for it.",
+  skip_outcome: "They take the coast road.",
+  notes: "The ferryman wants a coin first.",
+  npc_ids: ["npc-1"],
+  place_ids: ["place-1"],
+  handout_ids: ["handout-1"],
+  threat_ids: ["threat-1"],
+  picture_ids: ["picture-1"],
+  passage_book: "saltmere",
+  passage_section: "the-ferry-crossing",
+  created_at: "2027-01-03T00:00:00.000Z",
+  updated_at: "2027-01-03T00:00:00.000Z",
+};
+
+const bareSceneRow: PlaysetSceneTableRow = {
+  id: "scene-2",
+  playset_id: "playset-1",
+  chapter_id: "chapter-1",
+  sort_order: 20,
+  title: "The empty quay",
+  opening: "",
+  stakes: "",
+  intent: "",
+  win_outcome: "",
+  lose_outcome: "",
+  skip_outcome: "",
+  notes: "",
+  npc_ids: [],
+  place_ids: [],
+  handout_ids: [],
+  threat_ids: [],
+  picture_ids: [],
+  passage_book: null,
+  passage_section: null,
   created_at: "2027-01-03T00:00:00.000Z",
   updated_at: "2027-01-03T00:00:00.000Z",
 };
@@ -470,19 +598,291 @@ describe("adventure kind definitions", () => {
     });
   });
 
-  it("looks kinds up by id and lists them in dependency order", () => {
-    expect(getAdventureKindDefinition("lore")?.id).toBe("lore");
-    expect(getAdventureKindDefinition("random-table")?.id).toBe(
-      "random-table"
-    );
-    expect(getAdventureKindDefinition("place")?.id).toBe("place");
-    expect(getAdventureKindDefinition("npc")?.id).toBe("npc");
-    expect(getAdventureKindDefinition("no-such-kind")).toBeUndefined();
-    expect(adventureKindDefinitions.map((kind) => kind.id)).toEqual([
-      "lore",
-      "random-table",
+  it("maps a picture record to its document item and back, field for field", () => {
+    const item = pictureKindDefinition.toDocumentItem({
+      row: pictureRow,
+      key: "saltmere-harbour",
+    });
+
+    expect(item).toEqual({
+      key: "saltmere-harbour",
+      file: "pictures/saltmere-harbour.jpg",
+      caption: "The harbour at dusk",
+      tags: ["harbour", "dusk"],
+      kind: "map",
+      hidden: false,
+    });
+
+    expect(
+      pictureKindDefinition.toDocumentItem({
+        row: { ...pictureRow, package_path: "" },
+        key: "saltmere-harbour",
+      }).file
+    ).toBe("saltmere-harbour.jpg");
+
+    expect(pictureKindDefinition.fromDocumentItem(item)).toEqual({
+      caption: "The harbour at dusk",
+      tags: ["harbour", "dusk"],
+      kind: "map",
+      shared_with_players: true,
+    });
+  });
+
+  it("maps a handout with its picture to its document item and back, field for field", () => {
+    const item = handoutKindDefinition.toDocumentItem({
+      row: handoutRow,
+      key: "wanted-bell-thief",
+      pictureKey: "saltmere-harbour",
+    });
+
+    expect(item).toEqual({
+      key: "wanted-bell-thief",
+      title: "Wanted: the bell thief",
+      text: "**Ten silver** for the bell thief's name.",
+      picture: "saltmere-harbour",
+      hidden: false,
+    });
+
+    expect(
+      handoutKindDefinition.fromDocumentItem(item, { pictureId: "picture-1" })
+    ).toEqual({
+      title: "Wanted: the bell thief",
+      text: "**Ten silver** for the bell thief's name.",
+      picture_id: "picture-1",
+      shared_with_players: true,
+    });
+  });
+
+  it("maps a threat with its GM details to its document item and back, field for field", () => {
+    const item = threatKindDefinition.toDocumentItem({
+      row: threatRow,
+      gmDetails: threatGMDetails,
+      key: "drowned-choir",
+      pictureKeys: ["saltmere-harbour", "choir-portrait"],
+    });
+
+    expect(item).toEqual({
+      key: "drowned-choir",
+      name: "The Drowned Choir",
+      rank: "formidable",
+      goal: "To raise the bell from the harbour",
+      description: "The choir sings louder each night.",
+      whenFull: "The bell tolls and the drowned rise",
+      notes: "One mark each time the choir is heard.",
+      menaceTicks: 12,
+      pictures: ["saltmere-harbour", "choir-portrait"],
+      hidden: true,
+    });
+
+    expect(threatKindDefinition.fromDocumentItem(item)).toEqual({
+      name: "The Drowned Choir",
+      rank: "formidable",
+      menace_ticks: 12,
+      description: "The choir sings louder each night.",
+      shared_with_players: false,
+    });
+
+    expect(threatKindDefinition.gmDetailsFromDocumentItem(item)).toEqual({
+      goal: "To raise the bell from the harbour",
+      when_full: "The bell tolls and the drowned rise",
+      notes: "One mark each time the choir is heard.",
+    });
+  });
+
+  it("maps a chapter holding two scenes, one with links and a passage, to its document item and back, field for field", () => {
+    const firstScene: SceneDocumentItem = sceneKindDefinition.toDocumentItem({
+      row: firstSceneRow,
+      key: "the-ferry-crossing",
+      npcKeyById: new Map([["npc-1", "brother-anselm"]]),
+      placeKeyById: new Map([["place-1", "saltmere-abbey"]]),
+      handoutKeyById: new Map([["handout-1", "wanted-bell-thief"]]),
+      threatKeyById: new Map([["threat-1", "drowned-choir"]]),
+      pictureKeyById: new Map([["picture-1", "saltmere-harbour"]]),
+    });
+
+    expect(firstScene).toEqual({
+      key: "the-ferry-crossing",
+      title: "The ferry crossing",
+      opening: "The ferry is late.",
+      stakes: "The party is seen crossing.",
+      intent: "Meet the ferryman.",
+      outcomes: {
+        win: "He gives them passage.",
+        lose: "They swim for it.",
+        skip: "They take the coast road.",
+      },
+      notes: "The ferryman wants a coin first.",
+      npcs: ["brother-anselm"],
+      places: ["saltmere-abbey"],
+      handouts: ["wanted-bell-thief"],
+      threats: ["drowned-choir"],
+      pictures: ["saltmere-harbour"],
+      passage: { book: "saltmere", section: "the-ferry-crossing" },
+    });
+
+    expect(
+      sceneKindDefinition.fromDocumentItem(firstScene, {
+        npcIdByKey: new Map([["brother-anselm", "npc-1"]]),
+        placeIdByKey: new Map([["saltmere-abbey", "place-1"]]),
+        handoutIdByKey: new Map([["wanted-bell-thief", "handout-1"]]),
+        threatIdByKey: new Map([["drowned-choir", "threat-1"]]),
+        pictureIdByKey: new Map([["saltmere-harbour", "picture-1"]]),
+      })
+    ).toEqual({
+      title: "The ferry crossing",
+      opening: "The ferry is late.",
+      stakes: "The party is seen crossing.",
+      intent: "Meet the ferryman.",
+      win_outcome: "He gives them passage.",
+      lose_outcome: "They swim for it.",
+      skip_outcome: "They take the coast road.",
+      notes: "The ferryman wants a coin first.",
+      npc_ids: ["npc-1"],
+      place_ids: ["place-1"],
+      handout_ids: ["handout-1"],
+      threat_ids: ["threat-1"],
+      picture_ids: ["picture-1"],
+      passage_book: "saltmere",
+      passage_section: "the-ferry-crossing",
+    });
+
+    const bareScene = sceneKindDefinition.toDocumentItem({
+      row: bareSceneRow,
+      key: "the-empty-quay",
+    });
+
+    expect(bareScene).toEqual({
+      key: "the-empty-quay",
+      title: "The empty quay",
+      opening: "",
+      stakes: "",
+      intent: "",
+      notes: "",
+      npcs: [],
+      places: [],
+      handouts: [],
+      threats: [],
+      pictures: [],
+    });
+
+    expect(sceneKindDefinition.fromDocumentItem(bareScene)).toEqual({
+      title: "The empty quay",
+      opening: "",
+      stakes: "",
+      intent: "",
+      win_outcome: "",
+      lose_outcome: "",
+      skip_outcome: "",
+      notes: "",
+      npc_ids: [],
+      place_ids: [],
+      handout_ids: [],
+      threat_ids: [],
+      picture_ids: [],
+      passage_book: null,
+      passage_section: null,
+    });
+
+    const chapter = chapterKindDefinition.toDocumentItem({
+      row: chapterRow,
+      key: "the-drowned-bell",
+      scenes: [firstScene, bareScene],
+    });
+
+    expect(chapter).toEqual({
+      key: "the-drowned-bell",
+      title: "The Drowned Bell",
+      summary: "**Night one.** The harbour goes quiet.",
+      scenes: [firstScene, bareScene],
+    });
+
+    expect(chapterKindDefinition.fromDocumentItem(chapter)).toEqual({
+      title: "The Drowned Bell",
+      summary: "**Night one.** The harbour goes quiet.",
+    });
+  });
+
+  it("maps a place's two pictures and its hex map background to picture references", () => {
+    const twoPictureRow: PlaysetLocationTableRow = {
+      ...placeRow,
+      map: null,
+      map_background_image_filename: "saltmere-map.png",
+      picture_ids: ["picture-1", "picture-2"],
+      map_background_picture_id: "picture-map",
+    };
+
+    const item = placeKindDefinition.toDocumentItem({
+      row: twoPictureRow,
+      key: "saltmere-abbey",
+      pictureKeys: ["saltmere-harbour", "abbey-portrait"],
+      backgroundPictureKey: "saltmere-map",
+    });
+
+    expect(item.pictures).toEqual(["saltmere-harbour", "abbey-portrait"]);
+    expect(item.hexMap).toEqual({
+      rows: 8,
+      cols: 10,
+      hexSize: 24,
+      background: "saltmere-map",
+      backgroundFit: "cover",
+      strokeColor: "dark",
+      shown: true,
+      cells: [],
+    });
+
+    expect(
+      placeKindDefinition.fromDocumentItem(item, {
+        pictureFilenames: ["saltmere-harbour.jpg", "abbey-portrait.jpg"],
+        backgroundPictureFilename: "saltmere-map.jpg",
+      })
+    ).toMatchObject({
+      image_filenames: ["saltmere-harbour.jpg", "abbey-portrait.jpg"],
+      map_background_image_filename: "saltmere-map.jpg",
+    });
+
+    for (const definition of [
+      placeKindDefinition,
+      npcKindDefinition,
+      loreKindDefinition,
+    ]) {
+      expect(definition.references).toContainEqual({
+        documentField: "pictures",
+        rowField: "picture_ids",
+        targetKind: "picture",
+      });
+    }
+    expect(placeKindDefinition.references).toContainEqual({
+      documentField: "hexMap.background",
+      rowField: "map_background_picture_id",
+      targetKind: "picture",
+    });
+  });
+
+  it("looks kinds up by id and lists them in the copy steps' dependency order", () => {
+    for (const id of [
+      "picture",
       "place",
       "npc",
+      "lore",
+      "random-table",
+      "handout",
+      "threat",
+      "chapter",
+      "scene",
+    ] as const) {
+      expect(getAdventureKindDefinition(id)?.id).toBe(id);
+    }
+    expect(getAdventureKindDefinition("no-such-kind")).toBeUndefined();
+    expect(adventureKindDefinitions.map((kind) => kind.id)).toEqual([
+      "picture",
+      "place",
+      "npc",
+      "lore",
+      "random-table",
+      "handout",
+      "threat",
+      "chapter",
+      "scene",
     ]);
   });
 });
