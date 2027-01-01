@@ -86,6 +86,7 @@ function playsetRow(overrides: Record<string, unknown> = {}) {
     suggested_ruleset_id: null,
     use_setting_truths: false,
     shared: false,
+    archived_at: null,
     created_at: T,
     updated_at: T,
     ...overrides,
@@ -156,6 +157,25 @@ describe("readPlaysetRow", () => {
   it("refuses a sharing switch that is not true or false", () => {
     expect(readPlaysetRow(playsetRow({ shared: "yes" }))).toBeUndefined();
     expect(readPlaysetRow(playsetRow({ shared: 1 }))).toBeUndefined();
+  });
+
+  it("reads the archived time, null when the adventure is not archived (#830)", () => {
+    expect(
+      readPlaysetRow(playsetRow({ archived_at: "2027-03-01T00:00:00.000Z" }))
+    ).toMatchObject({ archived_at: "2027-03-01T00:00:00.000Z" });
+    expect(readPlaysetRow(playsetRow())).toMatchObject({ archived_at: null });
+    // A read without the column (an older select) reads as not
+    // archived, like the sharing switch above.
+    const withoutColumn = playsetRow();
+    delete (withoutColumn as Record<string, unknown>).archived_at;
+    expect(readPlaysetRow(withoutColumn)).toMatchObject({ archived_at: null });
+  });
+
+  it("refuses an archived time that is not text or null", () => {
+    expect(readPlaysetRow(playsetRow({ archived_at: 5 }))).toBeUndefined();
+    expect(
+      readPlaysetRow(playsetRow({ archived_at: true }))
+    ).toBeUndefined();
   });
 
   it("refuses a suggested ruleset that is not text or null", () => {
