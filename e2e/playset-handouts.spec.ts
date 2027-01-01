@@ -25,6 +25,8 @@ import { createPlaysetThroughUi } from "./playsetSteps";
  * nothing. Delete asks first. At 390x844 the form opens full screen
  * with Save in view and the shared layout check passes.
  *
+ * The desktop test walks the whole flow once, on one adventure, so the
+ * job's budget covers it; the phone test makes its own adventure.
  * Nothing here may skip: setup throws without a running stack copy.
  */
 
@@ -32,6 +34,8 @@ const PHONE = { width: 390, height: 844 };
 
 const LETTER_TEXT =
   "Do not ring the bell.\n\nThe tide is not what it was, and the abbot knows it.";
+
+const EDITED_TEXT = "Ring the bell at the spring tide, and not before.";
 
 test.describe("playset handouts by hand", () => {
   let config: StackConfig;
@@ -68,7 +72,7 @@ test.describe("playset handouts by hand", () => {
     return data ?? [];
   }
 
-  test("the creator adds a handout with text, reloads and finds it hidden, then edits it", async ({
+  test("the creator adds a handout with text, reloads and finds it hidden, edits it, refuses an empty one, and deletes only after the confirmation", async ({
     page,
   }) => {
     const playsetName = `E2E Handout Letter ${stamp}`;
@@ -98,9 +102,9 @@ test.describe("playset handouts by hand", () => {
       form.getByText("Leave it off to reveal it during play.")
     ).toBeVisible();
 
-    await form.getByLabel("Title", { exact: true }).fill(
-      "A letter from the abbot"
-    );
+    await form
+      .getByLabel("Title", { exact: true })
+      .fill("A letter from the abbot");
     await form.getByLabel("Text", { exact: true }).fill(LETTER_TEXT);
     await form.getByRole("button", { name: "Save", exact: true }).click();
 
@@ -114,7 +118,9 @@ test.describe("playset handouts by hand", () => {
       await expect(
         handoutsPanel.getByText("Do not ring the bell.").first()
       ).toBeVisible();
-      await expect(handoutsPanel.getByText("Text", { exact: true })).toBeVisible();
+      await expect(
+        handoutsPanel.getByText("Text", { exact: true })
+      ).toBeVisible();
       await expect(
         handoutsPanel.getByText("Hidden until revealed", { exact: true })
       ).toBeVisible();
@@ -159,9 +165,7 @@ test.describe("playset handouts by hand", () => {
     await expect(editForm.getByLabel("Text", { exact: true })).toHaveValue(
       LETTER_TEXT
     );
-    await editForm
-      .getByLabel("Text", { exact: true })
-      .fill("Ring the bell at the spring tide, and not before.");
+    await editForm.getByLabel("Text", { exact: true }).fill(EDITED_TEXT);
     await editForm
       .getByRole("checkbox", { name: "Revealed when a campaign starts" })
       .check();
@@ -173,7 +177,9 @@ test.describe("playset handouts by hand", () => {
       })
     ).toBeVisible();
     await expect(
-      handoutsPanel.getByText("Revealed when a campaign starts", { exact: true })
+      handoutsPanel.getByText("Revealed when a campaign starts", {
+        exact: true,
+      })
     ).toBeVisible();
 
     rows = await handoutRows(playsetId);
@@ -181,92 +187,44 @@ test.describe("playset handouts by hand", () => {
     expect(rows[0]).toMatchObject({
       id: handoutId,
       title: "A letter from the abbot",
-      text: "Ring the bell at the spring tide, and not before.",
+      text: EDITED_TEXT,
       shared_with_players: true,
     });
 
     await page.reload();
     await expect(
-      handoutsPanel.getByText("Revealed when a campaign starts", { exact: true })
+      handoutsPanel.getByText("Revealed when a campaign starts", {
+        exact: true,
+      })
     ).toBeVisible();
     await expect(
       handoutsPanel.getByText("Ring the bell at the spring tide", {
         exact: false,
       })
     ).toBeVisible();
-  });
 
-  test("saving a handout with neither text nor a picture shows the message and writes nothing", async ({
-    page,
-  }) => {
-    const playsetName = `E2E Handout Empty ${stamp}`;
-    createdPlaysetNames.push(playsetName);
-    await signInAs(page, config, creator, "/adventures");
-    const playsetId = await createPlaysetThroughUi(page, playsetName);
-
-    await signInAs(
-      page,
-      config,
-      creator,
-      `/adventures/${playsetId}?section=handouts`
-    );
+    // A handout with a title but neither text nor a picture: the
+    // message shows, nothing is written.
     await page.getByRole("button", { name: "Add handout" }).click();
-
-    const form = page.getByRole("dialog");
-    await expect(form).toBeVisible();
-    await form.getByLabel("Title", { exact: true }).fill("An empty page");
-    await form.getByRole("button", { name: "Save", exact: true }).click();
-
+    const emptyForm = page.getByRole("dialog");
+    await expect(emptyForm).toBeVisible();
+    await emptyForm.getByLabel("Title", { exact: true }).fill("An empty page");
+    await emptyForm.getByRole("button", { name: "Save", exact: true }).click();
     await expect(
-      form.getByText("A handout needs text, a picture or both.", {
+      emptyForm.getByText("A handout needs text, a picture or both.", {
         exact: true,
       })
     ).toBeVisible();
-    await expect(form.getByLabel("Title", { exact: true })).toHaveValue(
+    await expect(emptyForm.getByLabel("Title", { exact: true })).toHaveValue(
       "An empty page"
     );
+    await emptyForm.getByRole("button", { name: "Cancel" }).click();
+    await expect(emptyForm).toBeHidden();
+    expect(await handoutRows(playsetId)).toHaveLength(1);
 
-    await form.getByRole("button", { name: "Cancel" }).click();
-    await expect(form).toBeHidden();
-
-    expect(await handoutRows(playsetId)).toEqual([]);
-  });
-
-  test("delete asks first, and only the confirmed delete removes the handout", async ({
-    page,
-  }) => {
-    const playsetName = `E2E Handout Delete ${stamp}`;
-    createdPlaysetNames.push(playsetName);
-    await signInAs(page, config, creator, "/adventures");
-    const playsetId = await createPlaysetThroughUi(page, playsetName);
-
-    const inserted = await creator.client
-      .from("playset_handouts")
-      .insert({
-        playset_id: playsetId,
-        title: "The tide-wives' terms",
-        text: "Three clauses, written in a hand that hurts to read.",
-      })
-      .select("id")
-      .single();
-    expect(inserted.error).toBeNull();
-
-    await signInAs(
-      page,
-      config,
-      creator,
-      `/adventures/${playsetId}?section=handouts`
-    );
-    const handoutsPanel = page.locator("#playset-section-handouts");
-    await expect(
-      handoutsPanel.getByRole("heading", {
-        name: "The tide-wives' terms",
-        exact: true,
-      })
-    ).toBeVisible();
-
+    // Delete asks first: Cancel keeps the handout, Delete removes it.
     const deleteButton = handoutsPanel.getByRole("button", {
-      name: "Delete handout The tide-wives' terms",
+      name: "Delete handout A letter from the abbot",
     });
     await deleteButton.click();
     const prompt = page.getByRole("dialog");
@@ -279,7 +237,7 @@ test.describe("playset handouts by hand", () => {
     await prompt.getByRole("button", { name: "Cancel" }).click();
     await expect(
       handoutsPanel.getByRole("heading", {
-        name: "The tide-wives' terms",
+        name: "A letter from the abbot",
         exact: true,
       })
     ).toBeVisible();
@@ -292,11 +250,11 @@ test.describe("playset handouts by hand", () => {
 
     await expect(
       handoutsPanel.getByRole("heading", {
-        name: "The tide-wives' terms",
+        name: "A letter from the abbot",
         exact: true,
       })
     ).toHaveCount(0);
-    await expect(page.getByText("No handouts yet.")).toBeVisible();
+    await expect(handoutsPanel.getByText("No handouts yet.")).toBeVisible();
     expect(await handoutRows(playsetId)).toEqual([]);
   });
 
@@ -348,7 +306,9 @@ test.describe("playset handouts by hand", () => {
       .fill("A wet page from the Salt Ledger");
     await form
       .getByLabel("Text", { exact: true })
-      .fill("A page from the Salt Ledger. One line is legible: 'Owed to the sea'.");
+      .fill(
+        "A page from the Salt Ledger. One line is legible: 'Owed to the sea'."
+      );
     await layoutCheck(
       page,
       form.getByRole("button", { name: "Save", exact: true })

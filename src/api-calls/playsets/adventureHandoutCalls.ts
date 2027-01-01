@@ -1,5 +1,6 @@
 import { createApiFunction } from "api-calls/createApiFunction";
 import { getSupabaseClient } from "config/supabase.config";
+import { isRecord } from "functions/isRecord";
 import {
   handoutKindDefinition,
   type PlaysetHandoutInput,
@@ -10,12 +11,19 @@ import { pictureKindDefinition } from "./adventureKinds/pictureKind";
 /**
  * The adventure page's handout calls (#841), built on the handout
  * kind definition (#822): its table, columns, row reader and input
- * mapper live there, so this module names no column of its own.
- * Handouts are the adventure creator's alone (row-level security),
- * so anyone else reads none and writes nothing; a failed read
- * rejects, so a caller never mistakes a failure for an adventure
+ * mapper live there, so this module names no handout column of its
+ * own. Handouts are the adventure creator's alone (row-level
+ * security), so anyone else reads none and writes nothing; a failed
+ * read rejects, so a caller never mistakes a failure for an adventure
  * with no handouts.
+ *
+ * A handout's picture is only ever read for its preview file, so this
+ * module asks for those three columns rather than the picture kind's
+ * whole column list: that list names `updated_at`, which
+ * `playset_pictures` does not have (found here, #841, filed as a
+ * ticket), and its row reader refuses the row for it.
  */
+const PICTURE_PREVIEW_COLUMNS = "id,storage_name,preview_name";
 
 /** One handout of an adventure, with the preview its picture shows. */
 export interface PlaysetHandoutView {
@@ -67,7 +75,7 @@ export async function listPlaysetHandouts(params: {
   if (pictureIds.length > 0) {
     const picturesRead = await client
       .from(pictureKindDefinition.table)
-      .select(pictureKindDefinition.columns)
+      .select(PICTURE_PREVIEW_COLUMNS)
       .in("id", pictureIds);
     if (picturesRead.error) {
       throw new Error(
@@ -75,13 +83,19 @@ export async function listPlaysetHandouts(params: {
       );
     }
     for (const value of picturesRead.data ?? []) {
-      const picture = pictureKindDefinition.readRow(value);
-      if (!picture) {
+      if (!isRecord(value)) {
         continue;
       }
-      const path = picture.preview_name ?? picture.storage_name;
+      const { id, preview_name, storage_name } = value;
+      if (typeof id !== "string" || typeof storage_name !== "string") {
+        continue;
+      }
+      const path =
+        typeof preview_name === "string" && preview_name !== ""
+          ? preview_name
+          : storage_name;
       if (path) {
-        previewPathByPictureId.set(picture.id, path);
+        previewPathByPictureId.set(id, path);
       }
     }
   }
