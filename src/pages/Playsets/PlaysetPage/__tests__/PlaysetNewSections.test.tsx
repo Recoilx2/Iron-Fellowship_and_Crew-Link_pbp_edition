@@ -19,6 +19,8 @@ const listPlaysetPlotSteps = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const listPlaysetThreats = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 // The Story section reads the adventure's chapters and scenes (#838).
 const listPlaysetChapters = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+// The Handouts section reads the adventure's handouts (#841).
+const listPlaysetHandouts = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 
 vi.mock("api-calls/playsets/listPlaysetLocations", () => ({
   listPlaysetLocations,
@@ -56,6 +58,11 @@ vi.mock("api-calls/playsets/deletePlaysetThreat", () => ({
 }));
 vi.mock("api-calls/playsets/listPlaysetChapters", () => ({
   listPlaysetChapters,
+}));
+vi.mock("api-calls/playsets/adventureHandoutCalls", () => ({
+  listPlaysetHandouts,
+  deletePlaysetHandout: vi.fn(),
+  savePlaysetHandout: vi.fn(),
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => vi.fn().mockResolvedValue(undefined),
@@ -139,6 +146,7 @@ describe("PlaysetContent's new sections (#802)", () => {
     listPlaysetPlotSteps.mockResolvedValue([]);
     listPlaysetThreats.mockResolvedValue([]);
     listPlaysetChapters.mockResolvedValue([]);
+    listPlaysetHandouts.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -196,7 +204,9 @@ describe("PlaysetContent's new sections (#802)", () => {
       "Locations 0",
       "Lore 0",
       "Random tables 0",
-      "Handouts",
+      // Handouts counts its own handouts since #841; the rest of the
+      // new four still report no count until their tickets land.
+      "Handouts 0",
       "Pictures",
       "Source books",
       "Rules and filters",
