@@ -251,6 +251,14 @@ test.describe("playset sharing switch", () => {
       })
       .toBe(true);
 
-    await layoutCheck(page, page.getByText(SWITCH_LABEL, { exact: true }));
+    // The switch itself sits below the fold on a phone (the header
+    // and banner come first), so the layout check's main action is
+    // the header's Start campaign button, in view on load; the
+    // check still measures every control in the section, the
+    // switch included.
+    await layoutCheck(
+      page,
+      page.getByRole("button", { name: "Start campaign" })
+    );
   });
 });
