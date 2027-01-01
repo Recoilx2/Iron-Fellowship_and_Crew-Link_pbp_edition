@@ -106,23 +106,30 @@ export function PlaysetPage() {
       introduction?: string;
       contentFilter?: PlaysetContentFilter;
       suggestedRulesetId?: string | null;
-    }) => {
+      shared?: boolean;
+    }): Promise<void> => {
       if (!playsetId) {
-        return;
+        return Promise.resolve();
       }
       const save = ++latestSave.current;
-      updatePlayset({ playsetId, ...fields })
+      return updatePlayset({ playsetId, ...fields })
         .then((row) => {
           if (save === latestSave.current) {
             setPageState({ status: "ready", playset: row });
           }
         })
-        .catch(() => {
+        .catch((e) => {
           // updatePlayset already showed the generic failure message;
           // reset the editors to the row as it stands. A save that has
-          // been overtaken by a newer one resets nothing.
-          if (save === latestSave.current) {
+          // been overtaken by a newer one resets nothing. The share
+          // switch (#829) instead turns itself back and shows the
+          // message, so its failure rethrows to it without a remount;
+          // every other field keeps the reset-and-swallow behaviour.
+          if (save === latestSave.current && fields.shared === undefined) {
             setSaveRevision((revision) => revision + 1);
+          }
+          if (fields.shared !== undefined) {
+            throw e;
           }
         });
     },
