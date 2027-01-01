@@ -203,7 +203,7 @@ BEGIN
         USING ERRCODE = '23514';
     ELSE
       v_package_path := v_item ->> 'packagePath';
-    end if;
+    END IF;
 
     IF v_item -> 'caption' IS NULL
        OR jsonb_typeof(v_item -> 'caption') = 'null' THEN
