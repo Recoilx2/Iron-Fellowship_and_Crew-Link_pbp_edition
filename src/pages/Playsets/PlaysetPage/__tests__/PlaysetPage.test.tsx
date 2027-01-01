@@ -1268,4 +1268,100 @@ describe("PlaysetPage", () => {
     expect(buttons).not.toContain("More actions");
     expect(view.textContent).not.toContain("Export");
   });
+
+  // The creator's share switch (#829): in the Rules and filters
+  // section under the suggested ruleset field, saving on change
+  // through the adventure update call.
+  const SHARE_LABEL = "Share with other GMs on this server";
+  const SHARED_LINE =
+    "Other GMs can see this adventure and start campaigns from it, and the campaigns they start can read its book and pictures.";
+  const NOT_SHARED_LINE = "Campaigns already started from it keep working.";
+
+  function shareSwitch(view: HTMLElement): HTMLInputElement | null {
+    return [...view.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(
+      (input) => input.getAttribute("aria-label") === SHARE_LABEL
+    ) ?? null;
+  }
+
+  async function toggleShareSwitch(view: HTMLElement) {
+    const input = shareSwitch(view);
+    expect(input).not.toBeNull();
+    await act(async () => {
+      input!.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it("shows the creator the share switch off with the already-started line, and turning it on saves shared and shows the other-GMs line (#829)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow({ shared: false }));
+    updatePlayset.mockImplementation(
+      async (params: Record<string, unknown>) =>
+        playsetRow({ ...params, updated_at: "2026-12-20T00:01:00.000Z" })
+    );
+
+    const view = await renderPage();
+
+    expect(shareSwitch(view)?.checked).toBe(false);
+    expect(view.textContent).toContain(SHARE_LABEL);
+    expect(view.textContent).toContain(NOT_SHARED_LINE);
+    expect(view.textContent).not.toContain(SHARED_LINE);
+
+    await toggleShareSwitch(view);
+
+    expect(updatePlayset).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+      shared: true,
+    });
+    expect(shareSwitch(view)?.checked).toBe(true);
+    expect(view.textContent).toContain(SHARED_LINE);
+    expect(view.textContent).not.toContain(NOT_SHARED_LINE);
+
+    await toggleShareSwitch(view);
+
+    expect(updatePlayset).toHaveBeenLastCalledWith({
+      playsetId: "playset-1",
+      shared: false,
+    });
+    expect(shareSwitch(view)?.checked).toBe(false);
+    expect(view.textContent).toContain(NOT_SHARED_LINE);
+    expect(view.textContent).not.toContain(SHARED_LINE);
+  });
+
+  it("shows no share switch or line to another signed-in user, even on a shared adventure with a suggested ruleset (#829)", async () => {
+    state.auth.uid = "someone-else";
+    getPlaysetRow.mockResolvedValue(
+      playsetRow({ shared: true, suggested_ruleset_id: "starforged" })
+    );
+
+    const view = await renderPage();
+
+    // The other user does see the Rules panel's suggested line, so
+    // the switch's absence is its creator-only gating, not the panel.
+    expect(view.textContent).toContain("Suggested ruleset: Starforged");
+    expect(shareSwitch(view)).toBeNull();
+    expect(view.textContent).not.toContain(SHARE_LABEL);
+    expect(view.textContent).not.toContain(SHARED_LINE);
+    expect(view.textContent).not.toContain(NOT_SHARED_LINE);
+  });
+
+  it("turns the share switch back with the generic message when the save fails (#829)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow({ shared: false }));
+    updatePlayset.mockRejectedValue(
+      new Error("playsets request failed: secret detail")
+    );
+
+    const view = await renderPage();
+    await toggleShareSwitch(view);
+
+    expect(updatePlayset).toHaveBeenCalledWith({
+      playsetId: "playset-1",
+      shared: true,
+    });
+    expect(shareSwitch(view)?.checked).toBe(false);
+    expect(view.textContent).toMatch(
+      /Failed to update adventure\. \(ref: [A-Z0-9]{6}\)/
+    );
+    expect(view.textContent).not.toContain("secret detail");
+    expect(view.textContent).toContain(NOT_SHARED_LINE);
+  });
 });
