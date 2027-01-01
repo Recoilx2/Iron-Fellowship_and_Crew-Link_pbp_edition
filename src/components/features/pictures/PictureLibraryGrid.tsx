@@ -145,7 +145,9 @@ export function PictureLibraryGrid(props: PictureLibraryGridProps) {
               color={selected ? "primary" : "default"}
               variant={selected ? "filled" : "outlined"}
               aria-pressed={selected}
-              sx={{ minHeight: 44 }}
+              // A touch target both ways: the shortest chip ("All") is
+              // narrower than 44 px at the theme's label size.
+              sx={{ minHeight: 44, minWidth: 44 }}
             />
           );
         })}
