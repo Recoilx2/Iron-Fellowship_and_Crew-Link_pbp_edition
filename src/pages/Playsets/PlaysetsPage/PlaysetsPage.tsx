@@ -3,13 +3,15 @@ import {
   Box,
   Button,
   Chip,
+  FormControlLabel,
   Link,
   Paper,
   Stack,
+  Switch,
   Typography,
 } from "@mui/material";
 import ExploreIcon from "@mui/icons-material/Explore";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import { Head } from "providers/HeadProvider/Head";
 import { PageContent } from "components/shared/Layout/PageContent";
@@ -51,12 +53,28 @@ export function PlaysetsPage() {
   const userMap = useStore((store) => store.users.userMap);
   const navigate = useNavigate();
 
+  // Archived adventures stay out of the list until Show archived is
+  // on (#833): the switch rides in the list call's query parameters,
+  // and flipping it reloads with the new choice.
+  const [showArchived, setShowArchived] = useState(false);
   const {
     items: playsets,
     loadFailed,
     reload: loadPlaysets,
-  } = useLoadList(listPlaysets, "PlaysetsPage");
+  } = useLoadList(
+    () => listPlaysets({ includeArchived: showArchived }),
+    "PlaysetsPage"
+  );
   useLoadCreatorDocuments(playsets);
+
+  const firstLoadRef = useRef(true);
+  useEffect(() => {
+    if (firstLoadRef.current) {
+      firstLoadRef.current = false;
+      return;
+    }
+    void loadPlaysets();
+  }, [showArchived, loadPlaysets]);
 
   const [newOpen, setNewOpen] = useState(false);
   const [dialogFailure, setDialogFailure] = useState<string | undefined>();
@@ -234,6 +252,26 @@ export function PlaysetsPage() {
             }
           }}
         />
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: { xs: "flex-start", sm: "flex-end" },
+            mb: 2,
+          }}
+        >
+          <FormControlLabel
+            control={
+              <Switch
+                checked={showArchived}
+                onChange={(event) =>
+                  setShowArchived(event.target.checked)
+                }
+              />
+            }
+            label={"Show archived"}
+            sx={{ minHeight: 44, m: 0 }}
+          />
+        </Box>
         {playsets.length === 0 && !loadFailed ? (
           <Box
             sx={{
@@ -309,14 +347,29 @@ export function PlaysetsPage() {
                         </Typography>
                       )}
                     </Stack>
-                    {label !== null && (
-                      <Chip
-                        size={"small"}
-                        variant={"outlined"}
-                        label={label}
-                        sx={{ flexShrink: 0 }}
-                      />
-                    )}
+                    <Box
+                      sx={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 1,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {Boolean(playset.archived_at) && (
+                        <Chip
+                          size={"small"}
+                          variant={"outlined"}
+                          label={"Archived"}
+                        />
+                      )}
+                      {label !== null && (
+                        <Chip
+                          size={"small"}
+                          variant={"outlined"}
+                          label={label}
+                        />
+                      )}
+                    </Box>
                   </Box>
                 );
               })}
