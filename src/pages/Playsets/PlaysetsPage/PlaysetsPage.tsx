@@ -21,11 +21,10 @@ import { standaloneLinkSx } from "components/shared/Layout/standaloneLinkSx";
 import { DropTarget } from "components/shared/DropTarget";
 import { createPlayset } from "api-calls/playsets/createPlayset";
 import {
-  MAX_PLAYSET_ZIP_SIZE,
-  MAX_PLAYSET_ZIP_SIZE_LABEL,
-  PLAYSET_ZIP_ACCEPT,
-  importPlaysetZip,
-} from "api-calls/playsets/importPlayset";
+  MAX_PACKAGE_ZIP_SIZE,
+  MAX_PACKAGE_ZIP_SIZE_LABEL,
+  PACKAGE_ZIP_ACCEPT,
+} from "api-calls/playsets/packageZip";
 import { listPlaysets } from "api-calls/playsets/listPlaysets";
 import type { PlaysetTableRow } from "api-calls/playsets/_getRef";
 import { constructPlaysetPath } from "pages/Playsets/routes";
@@ -33,6 +32,7 @@ import { useLoadCreatorDocuments, useLoadList } from "hooks/useLoadList";
 import { useStore } from "stores/store";
 import { shownReference } from "functions/errorReference";
 import { NewAdventureDialog } from "./NewAdventureDialog";
+import { PackageImportDialog } from "./PackageImportDialog";
 
 /**
  * Every adventure on the server (#389, #733): its name, its
@@ -42,11 +42,12 @@ import { NewAdventureDialog } from "./NewAdventureDialog";
  * flight. Any signed-in user creates an adventure from a name in
  * the New adventure dialog; the new adventure is its creator's and
  * its page opens. Each name opens that adventure's own page (#362).
- * Any signed-in user also imports an adventure export zip (#386) as
- * a new adventure of their own, picked or dropped on Import
- * adventure through the shared drop target with the picker's own
- * type and size checks; a refused file names its problem here and
- * creates nothing.
+ * Any signed-in user also imports an adventure package zip (#871),
+ * picked or dropped on Import adventure through the shared drop
+ * target: the import dialog reads the package (an old playset export
+ * upgrades on the way in), shows every problem at once or a summary
+ * of what it holds, and on Import lands it as a new adventure of the
+ * importer's own and opens it.
  */
 export function PlaysetsPage() {
   const uid = useStore((store) => store.auth.uid);
@@ -78,8 +79,10 @@ export function PlaysetsPage() {
 
   const [newOpen, setNewOpen] = useState(false);
   const [dialogFailure, setDialogFailure] = useState<string | undefined>();
-  const [importing, setImporting] = useState(false);
-  const [fileError, setFileError] = useState<string | null>(null);
+  // The zip being imported, and whether its dialog is open: the
+  // dialog reads it, shows its problems or its summary, and imports.
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const creatorLabel = (playset: PlaysetTableRow): string | null => {
@@ -95,7 +98,6 @@ export function PlaysetsPage() {
   };
 
   const openNewAdventure = () => {
-    setFileError(null);
     setDialogFailure(undefined);
     setNewOpen(true);
   };
@@ -122,33 +124,36 @@ export function PlaysetsPage() {
     }
   };
 
-  const handleImportFile = async (file: File) => {
-    setFileError(null);
-    if (!uid) {
-      setFileError("Sign in to import an adventure.");
+  /**
+   * Opens the import dialog on the picked or dropped zip (#871). The
+   * dialog does the reading, the checks and the import itself, so
+   * this page only holds which zip it has and where a finished
+   * import lands.
+   */
+  const handleImportFile = (file: File) => {
+    if (importOpen) {
       return;
     }
-    setImporting(true);
-    try {
-      await importPlaysetZip({ zip: file });
-      await loadPlaysets();
-    } catch (e) {
-      setFileError(
-        e instanceof Error
-          ? e.message
-          : "This adventure could not be imported."
-      );
-    } finally {
-      setImporting(false);
-    }
+    setImportFile(file);
+    setImportOpen(true);
   };
 
-  // A dropped file goes down the same path a picked one does.
-  const handleDroppedFile = (file: File) => {
-    if (importing) {
-      return;
-    }
-    void handleImportFile(file);
+  /** A dropped file goes down the same path a picked one does. */
+  const handleDroppedFile = handleImportFile;
+
+  const closeImport = () => {
+    setImportOpen(false);
+    setImportFile(null);
+  };
+
+  /**
+   * The import finished: close the dialog, reload the list so the new
+   * adventure shows, and open it.
+   */
+  const handleImported = async (playsetId: string) => {
+    closeImport();
+    await loadPlaysets();
+    navigate(constructPlaysetPath(playsetId));
   };
 
   if (playsets === null) {
@@ -203,14 +208,14 @@ export function PlaysetsPage() {
               New adventure
             </Button>
             <DropTarget
-              accept={PLAYSET_ZIP_ACCEPT}
-              maxSizeBytes={MAX_PLAYSET_ZIP_SIZE}
-              maxSizeLabel={MAX_PLAYSET_ZIP_SIZE_LABEL}
+              accept={PACKAGE_ZIP_ACCEPT}
+              maxSizeBytes={MAX_PACKAGE_ZIP_SIZE}
+              maxSizeLabel={MAX_PACKAGE_ZIP_SIZE_LABEL}
               acceptDescription={"an adventure zip"}
               subjectNoun={"adventure zip"}
               onFile={handleDroppedFile}
               onActivate={() => {
-                if (!importing) {
+                if (!importOpen) {
                   fileInputRef.current?.click();
                 }
               }}
@@ -219,7 +224,7 @@ export function PlaysetsPage() {
               <Button
                 variant={"outlined"}
                 aria-label={"Import adventure"}
-                disabled={!uid || importing}
+                disabled={!uid || importOpen}
               >
                 Import adventure
               </Button>
@@ -233,22 +238,17 @@ export function PlaysetsPage() {
             Error loading adventures.
           </Alert>
         )}
-        {fileError && (
-          <Alert severity={"error"} sx={{ mb: 2 }}>
-            {fileError}
-          </Alert>
-        )}
         <input
           ref={fileInputRef}
           type={"file"}
-          accept={PLAYSET_ZIP_ACCEPT}
+          accept={PACKAGE_ZIP_ACCEPT}
           hidden
           aria-label={"Import adventure file"}
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = "";
             if (file) {
-              void handleImportFile(file);
+              handleImportFile(file);
             }
           }}
         />
@@ -381,6 +381,12 @@ export function PlaysetsPage() {
           onCreate={handleCreate}
           onClose={() => setNewOpen(false)}
           failureText={dialogFailure}
+        />
+        <PackageImportDialog
+          open={importOpen}
+          file={importFile}
+          onClose={closeImport}
+          onImported={(playsetId) => void handleImported(playsetId)}
         />
       </PageContent>
     </>

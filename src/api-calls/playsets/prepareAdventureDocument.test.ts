@@ -146,7 +146,9 @@ describe("prepareDocument (#825)", () => {
     // the adventure's folder, document details kept.
     expect(upload).toHaveBeenCalledTimes(1);
     const uploadOptions = upload.mock.calls[0]?.[0];
-    expect(uploadOptions?.bucket).toBe("playset-images");
+    // The apply's pictures step reads the file in the picture-library
+    // bucket, so that is where the upload puts it (#1375).
+    expect(uploadOptions?.bucket).toBe("picture-library");
     expect(uploadOptions?.folder).toBe("playsets/playset-1");
     expect(uploadOptions?.files.map((entry) => entry.path)).toEqual([
       "pictures/saltmere-harbour.jpg",

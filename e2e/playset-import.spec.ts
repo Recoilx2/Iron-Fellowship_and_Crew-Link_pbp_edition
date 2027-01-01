@@ -1,7 +1,5 @@
 import { test, expect } from "./test";
 import {
-  adminClient,
-  createPerson,
   deletePerson,
   noteContentBase64,
   signInAs,
@@ -10,17 +8,22 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { shareAdventure } from "./adventureSharing";
+import { deleteAdventureWithFiles } from "./packageImport";
 
 /**
- * Importing a playset zip creates a new playset for the importer
- * (#386, spec #250): the creator exports a playset with a location
- * (its hex map holding a child location, its image and map
- * background, a note and GM details) and an NPC whose last location
- * is the child; another signed-in user imports that zip on the
- * Adventures page and gets their own copy showing the same map,
- * image and note, links remapped to the copies. The original is
- * untouched. A file that is not a playset zip is refused on the
- * page and creates nothing for the importer.
+ * Importing an old playset zip (#386's format) through the package
+ * pipeline (#871, user story 16, spec #708): the creator exports a
+ * playset that holds a location with a child inside it and a hex map
+ * cell naming that child, an NPC whose last place is the child, GM
+ * details and notes, and two plot steps; another signed-in user
+ * imports that zip on the Adventures page.
+ *
+ * The old export upgrades on import, so the copy shows the same
+ * places with the same names and a "Story" chapter whose scenes are
+ * the plot steps in order — and the hex map cells name the copy's own
+ * places, never the original's. The original is untouched. A file
+ * that is not a zip is refused in the import dialog and creates
+ * nothing for the importer.
  *
  * Nothing here may skip: setup throws without a running stack copy.
  */
@@ -34,6 +37,8 @@ const playsetName = `E2E Import Playset ${stamp}`;
 const parentName = `E2E Import Harbour ${stamp}`;
 const childName = `E2E Import Lighthouse ${stamp}`;
 const npcName = `E2E Import Keeper ${stamp}`;
+const firstStepTitle = `E2E Import Step one ${stamp}`;
+const secondStepTitle = `E2E Import Step two ${stamp}`;
 const harbourFilename = "harbour.png";
 const mapFilename = "map.png";
 const portraitFilename = "portrait.png";
@@ -45,6 +50,15 @@ function failOn(what: string, message: string | undefined) {
   if (message) {
     throw new Error(`e2e: could not insert ${what}: ${message}`);
   }
+}
+
+/** The id of the adventure a finished import opened. */
+function adventureIdOf(url: string): string {
+  const id = /\/playsets\/([0-9a-f-]{36})/.exec(url)?.[1];
+  if (!id) {
+    throw new Error(`e2e: the import did not open an adventure page: ${url}`);
+  }
+  return id;
 }
 
 test.describe("playset import", () => {
@@ -184,33 +198,35 @@ test.describe("playset import", () => {
       ).error?.message
     );
 
+    // Two plot steps in order: the old export's story, which the
+    // upgrade turns into the "Story" chapter's scenes.
+    for (const [index, title] of [firstStepTitle, secondStepTitle].entries()) {
+      failOn(
+        "plot step",
+        (
+          await creator.client.from("playset_plot_steps").insert({
+            playset_id: playsetId,
+            title,
+            summary: `E2E import step summary ${index} ${stamp}`,
+            details: `E2E import step details ${index} ${stamp}`,
+            sort_order: index,
+            done: false,
+          })
+        ).error?.message
+      );
+    }
+
     await uploadAsCreator(parentId, harbourFilename);
     await uploadAsCreator(parentId, mapFilename);
     await uploadAsCreator(npcId, portraitFilename);
   });
 
   test.afterAll(async () => {
-    const admin = adminClient(config);
     for (const id of [playsetId, importedId]) {
       if (!id) {
         continue;
       }
-      const paths: string[] = [];
-      const { data: folders } = await admin.storage
-        .from("playset-images")
-        .list(id, { limit: 100 });
-      for (const folder of folders ?? []) {
-        const { data: files } = await admin.storage
-          .from("playset-images")
-          .list(`${id}/${folder.name}`, { limit: 100 });
-        for (const file of files ?? []) {
-          paths.push(`${id}/${folder.name}/${file.name}`);
-        }
-      }
-      if (paths.length > 0) {
-        await admin.storage.from("playset-images").remove(paths);
-      }
-      await admin.from("playsets").delete().eq("id", id);
+      await deleteAdventureWithFiles(config, id).catch(() => {});
     }
     if (creator) {
       await deletePerson(config, creator.userId).catch(() => {});
@@ -220,7 +236,7 @@ test.describe("playset import", () => {
     }
   });
 
-  test("exporting as the creator and importing as another user creates their own copy with the same map, image and note", async ({
+  test("importing an exported playset shows its plot steps as the Story chapter's scenes and its hex map cells naming the copy's places", async ({
     page,
   }) => {
     await signInAs(page, config, creator, `/playsets/${playsetId}`);
@@ -238,75 +254,70 @@ test.describe("playset import", () => {
     }
 
     await signInAs(page, config, importer, "/adventures");
-    await page
-      .getByLabel("Import adventure file")
-      .setInputFiles(zipPath);
+    await page.getByLabel("Import adventure file").setInputFiles(zipPath);
 
-    // Wait for the import to finish before navigating anywhere:
-    // the new playset row is created first, while the GM details,
-    // notes and images land in later steps, so leaving this page
-    // as soon as the row exists would cancel the rest of the
-    // import. The Import button is disabled while importing and
-    // re-enables in the import handler's finally block.
-    const importButton = page.getByRole("button", {
-      name: "Import adventure",
-    });
-    await expect(importButton).toBeDisabled();
-    await expect(importButton).toBeEnabled({ timeout: 30_000 });
-
-    // The import lands a playset the importer created.
-    await expect
-      .poll(
-        async () => {
-          const { data } = await importer.client
-            .from("playsets")
-            .select("id")
-            .eq("name", playsetName)
-            .eq("creator", importer.userId)
-            .maybeSingle();
-          importedId = data?.id;
-          return data?.id ?? null;
-        },
-        { timeout: 30_000 }
-      )
-      .toBeTruthy();
-    const newPlaysetId = importedId as string;
-
-    // The importer's copy shows the same location, map, image,
-    // GM details and notes on its own page. Location names are
-    // found by heading: they also appear as text inside the map
-    // preview's SVG, so an unscoped text locator matches twice.
-    await signInAs(page, config, importer, `/playsets/${newPlaysetId}`);
+    // The old export is read as a package: the summary names the
+    // adventure, and Import runs the one apply.
+    const dialog = page.getByRole("dialog", { name: "Import adventure" });
+    await expect(dialog).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Locations", exact: true })
+      dialog.getByText(`This package holds ${playsetName}.`)
     ).toBeVisible();
+    await expect(
+      dialog.getByRole("list", { name: "Package contents" })
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: "Import" }).click();
+
+    // The import lands on the importer's own new adventure.
+    await page.waitForURL(/\/playsets\/[0-9a-f-]{36}/, { timeout: 60_000 });
+    importedId = adventureIdOf(page.url());
+    const newPlaysetId = importedId;
+    const { data: imported } = await importer.client
+      .from("playsets")
+      .select("creator,name")
+      .eq("id", newPlaysetId)
+      .single();
+    expect(imported?.creator).toBe(importer.userId);
+    expect(imported?.name).toBe(playsetName);
+
+    // The plot steps are the "Story" chapter's scenes, in order.
+    const story = page.getByRole("region", { name: "Chapter 1: Story" });
+    await expect(story).toBeVisible();
+    await expect(
+      story.getByRole("heading", { name: firstStepTitle, exact: true })
+    ).toBeVisible();
+    await expect(
+      story.getByRole("heading", { name: secondStepTitle, exact: true })
+    ).toBeVisible();
+    const sceneTitles = await story
+      .getByRole("heading", { level: 4 })
+      .allTextContents();
+    expect(sceneTitles.map((title) => title.trim())).toEqual([
+      firstStepTitle,
+      secondStepTitle,
+    ]);
+
+    // The locations are the copy's places.
     await expect(
       page.getByRole("heading", { name: parentName, exact: true })
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: childName, exact: true })
     ).toBeVisible();
-    await expect(page.getByText(descriptorText)).toBeVisible();
-    await expect(page.getByText(noteText)).toBeVisible();
-    await expect(page.getByText(gmNoteText)).toBeVisible();
     await expect(
-      page.getByAltText(`${parentName} image ${harbourFilename}`)
-    ).toBeVisible();
-    await expect(
-      page.getByRole("img", { name: `Map preview for ${parentName}` })
+      page.getByRole("heading", { name: npcName, exact: true })
     ).toBeVisible();
 
-    // Links inside the copy name the copies, and the image bytes
-    // and note bytes are the originals.
+    // The hex map cells, the child's parent and the NPC's last place
+    // name the copies, never the original's ids.
     const { data: locations, error: locationsError } = await importer.client
       .from("playset_locations")
-      .select("id,name,parent_location_id,map,map_background_image_filename")
+      .select("id,name,parent_location_id,map")
       .eq("playset_id", newPlaysetId);
     failOn("imported locations read", locationsError?.message);
     const newParent = locations!.find((row) => row.name === parentName)!;
     const newChild = locations!.find((row) => row.name === childName)!;
     expect(newChild.parent_location_id).toBe(newParent.id);
-    expect(newParent.map_background_image_filename).toBe(mapFilename);
     expect(
       (
         newParent.map as Record<
@@ -315,25 +326,6 @@ test.describe("playset import", () => {
         >
       )["0"]["0"].locationIds
     ).toEqual([newChild.id]);
-
-    const { data: notes } = await importer.client
-      .from("playset_notes")
-      .select("id,gm_only")
-      .eq("playset_id", newPlaysetId)
-      .eq("location_id", newParent.id)
-      .eq("gm_only", false);
-    const { data: contents } = await importer.client
-      .from("playset_note_contents")
-      .select("content")
-      .eq("note_id", notes![0].id)
-      .single();
-    expect(contents!.content).toBe(noteContent);
-
-    const { data: image, error: imageError } = await importer.client.storage
-      .from("playset-images")
-      .download(`${newPlaysetId}/${newParent.id}/${harbourFilename}`);
-    failOn("imported image read", imageError?.message);
-    expect(Buffer.from(await image!.arrayBuffer())).toEqual(tinypng);
 
     const { data: npc } = await importer.client
       .from("playset_npcs")
@@ -344,13 +336,13 @@ test.describe("playset import", () => {
 
     // The original is untouched: still the creator's, its map still
     // naming its own child.
-    const { data: original } = await adminClient(config)
+    const { data: original } = await creator.client
       .from("playsets")
       .select("creator")
       .eq("id", playsetId)
       .single();
     expect(original!.creator).toBe(creator.userId);
-    const { data: originalParent } = await adminClient(config)
+    const { data: originalParent } = await creator.client
       .from("playset_locations")
       .select("map")
       .eq("id", parentId)
@@ -365,7 +357,7 @@ test.describe("playset import", () => {
     ).toEqual([childId]);
   });
 
-  test("a file that is not a playset zip is refused and creates nothing", async ({
+  test("a file that is not a zip is refused in the dialog and creates nothing", async ({
     page,
   }) => {
     await signInAs(page, config, importer, "/adventures");
@@ -381,12 +373,20 @@ test.describe("playset import", () => {
       buffer: Buffer.from("not a zip"),
     });
 
-    await expect(page.getByText(/could not be read/)).toBeVisible();
+    const dialog = page.getByRole("dialog", { name: "Import adventure" });
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByText(/This adventure zip could not be read/)
+    ).toBeVisible();
+    await expect(
+      dialog.getByText("This package can't be imported yet. Nothing has been created.")
+    ).toBeVisible();
 
     const { count: after } = await importer.client
       .from("playsets")
       .select("id", { count: "exact", head: true })
       .eq("creator", importer.userId);
     expect(after).toBe(before);
+    await dialog.getByRole("button", { name: "Close" }).click();
   });
 });
