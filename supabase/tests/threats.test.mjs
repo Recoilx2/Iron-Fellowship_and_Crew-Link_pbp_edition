@@ -22,7 +22,13 @@ const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
 // world tables broadcast through the registry: revealed rows to
 // players and every row to GMs, GM details to GMs only.
 const threatsFile = () => {
-  const files = readdirSync(dir).filter((f) => f.endsWith("_threats.sql"));
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith("_threats.sql"))
+    // The apply's handouts and threats step (#869) is named
+    // `20270301200000_apply_handouts_threats.sql` and so ends with
+    // `_threats.sql` too. This test reads #817's own table migration,
+    // which its first assertion pins by its full name.
+    .filter((f) => f !== "20270301200000_apply_handouts_threats.sql");
   assert.equal(files.length, 1, "expected one *_threats.sql migration (#817)");
   return files[0];
 };
