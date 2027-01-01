@@ -222,7 +222,9 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
     // The fixture holds two places and two NPCs as well (#836): its
     // places step writes them, and its NPCs name the harbour-map and
     // portrait picture records the pictures step made. It holds two
-    // handouts and two threats too, which their own steps write (#869).
+    // handouts and two threats too, which their own steps write (#869),
+    // and two chapters, which theirs writes (#870); the scenes nest in
+    // those chapters, so the apply's top-level scenes count is 0.
     expect(result.counts).toEqual({
       pictures: 3,
       places: 2,
@@ -231,6 +233,8 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
       tables: 2,
       handouts: 2,
       threats: 2,
+      chapters: 2,
+      scenes: 0,
     });
     expect(Object.keys(result.ids.lore ?? {}).sort()).toEqual([
       "drowned-bell",
@@ -466,6 +470,8 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
       tables: 0,
       handouts: 0,
       threats: 0,
+      chapters: 0,
+      scenes: 0,
     });
     const [bell] = await readAsAdmin(
       cfg,
