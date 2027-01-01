@@ -185,6 +185,8 @@ describe.skipIf(!config)("applying an adventure's places and NPCs", () => {
       npcs: 2,
       lore: 0,
       tables: 0,
+      // The books step (#837) runs for every document; this one has none.
+      books: 0,
     });
     const places = result.ids.places ?? {};
     const npcs = result.ids.npcs ?? {};
