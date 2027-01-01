@@ -16,7 +16,16 @@
  */
 
 /** The id of an adventure content kind, as proposals name it. */
-export type AdventureKindId = "lore" | "random-table" | "place" | "npc";
+export type AdventureKindId =
+  | "picture"
+  | "place"
+  | "npc"
+  | "lore"
+  | "random-table"
+  | "handout"
+  | "threat"
+  | "chapter"
+  | "scene";
 
 /** A field that references another kind: by id in rows, by key in the document item. */
 export interface KindFieldReference {
@@ -31,7 +40,8 @@ export interface KindFieldReference {
 /**
  * The kind's hidden flag: the row's `shared_with_players`, the
  * inverse of the document's flag — `hidden` for most kinds,
- * `gmOnly` for random tables.
+ * `gmOnly` for random tables. Chapters and scenes have no sharing
+ * flag (they are always GM-only) and leave it out.
  */
 export interface KindHiddenField {
   rowField: "shared_with_players";
@@ -49,8 +59,12 @@ export interface AdventureKindDefinition<
   id: AdventureKindId;
   /** Singular and plural labels, for messages such as "Failed to create playset lore entry." */
   labels: { singular: string; plural: string };
-  /** The list this kind's items sit in within the package manifest. */
-  documentList: string;
+  /**
+   * The list this kind's items sit in within the package manifest.
+   * Kinds whose items nest inside another kind's list (scenes, inside
+   * their chapter) leave it out.
+   */
+  documentList?: string;
   /** The adventure (playset) table every read and write names. */
   table: string;
   /** The adventure table's columns every read selects. */
@@ -71,8 +85,8 @@ export interface AdventureKindDefinition<
   references: readonly KindFieldReference[];
   /** The row column holding the kind's picture filenames, where it has pictures. */
   pictureRowField?: string;
-  /** The sharing flag and its document inverse. */
-  hiddenField: KindHiddenField;
+  /** The sharing flag and its document inverse, where the kind has one. */
+  hiddenField?: KindHiddenField;
   /** The notes-table column naming this kind's items, where the kind has notes. */
   noteParentColumn?: string;
   /** How a row (with its notes and picture keys, where the kind has them) maps to its document item. */

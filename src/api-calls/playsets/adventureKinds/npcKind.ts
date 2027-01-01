@@ -88,6 +88,9 @@ export interface NPCToDocumentContext {
 
 /** What an NPC document item needs beside itself to become columns. */
 export interface NPCFromDocumentContext {
+  /** The library pictures its picture keys resolved to, in order. */
+  pictureIds?: string[];
+  /** The stored image filenames its picture keys resolved to, in order. */
   pictureFilenames?: string[];
   /** Place keys to ids, for `lastSeenAt`. */
   placeIdByKey?: ReadonlyMap<string, string>;
@@ -182,6 +185,7 @@ function npcDocumentItemToColumns(
   return {
     name: item.name,
     image_filenames: context?.pictureFilenames ?? [],
+    picture_ids: context?.pictureIds ?? [],
     icon: item.app?.icon ?? null,
     shared_with_players: !item.hidden,
     pronouns: item.pronouns ? item.pronouns : null,
@@ -221,7 +225,7 @@ export const npcKindDefinition: NPCKindDefinition = {
   columns: PLAYSET_NPC_COLUMNS,
   worldTable: WORLD_NPCS_TABLE,
   worldColumns:
-    "id,world_id,name,image_filenames,icon,shared_with_players,pronouns,species,last_location_id,character_connections,character_bonds,character_bond_progress,rank,callsign,voice,created_at,updated_at",
+    "id,world_id,name,image_filenames,icon,shared_with_players,pronouns,species,last_location_id,character_connections,character_bonds,character_bond_progress,rank,callsign,voice,picture_ids,created_at,updated_at",
   readRow: readPlaysetNPCRow,
   inputToColumns: playsetNPCInputToColumns,
   createFailure: "Failed to create playset NPC.",
@@ -233,6 +237,11 @@ export const npcKindDefinition: NPCKindDefinition = {
       documentField: "lastSeenAt",
       rowField: "last_location_id",
       targetKind: "place",
+    },
+    {
+      documentField: "pictures",
+      rowField: "picture_ids",
+      targetKind: "picture",
     },
   ],
   pictureRowField: "image_filenames",

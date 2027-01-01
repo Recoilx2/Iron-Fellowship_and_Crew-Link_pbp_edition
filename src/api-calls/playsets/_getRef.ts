@@ -192,7 +192,7 @@ export const PLAYSET_NOTES_TABLE = "playset_notes";
 export const PLAYSET_NOTE_CONTENTS_TABLE = "playset_note_contents";
 
 export const PLAYSET_LOCATION_COLUMNS =
-  "id,playset_id,name,parent_location_id,image_filenames,icon,shared_with_players,character_bonds,type,fields,map,map_rows,map_cols,map_hex_size,map_background_image_filename,map_background_image_fit,map_stroke_color,show_map,created_at,updated_at";
+  "id,playset_id,name,parent_location_id,image_filenames,icon,shared_with_players,character_bonds,type,fields,map,map_rows,map_cols,map_hex_size,map_background_image_filename,map_background_image_fit,map_stroke_color,show_map,picture_ids,map_background_picture_id,created_at,updated_at";
 export const PLAYSET_LOCATION_GM_DETAILS_COLUMNS =
   "location_id,fields,descriptor,trouble,location_features,updated_at";
 export const PLAYSET_NOTE_COLUMNS =
@@ -201,7 +201,7 @@ export const PLAYSET_NPCS_TABLE = "playset_npcs";
 export const PLAYSET_NPC_GM_DETAILS_TABLE = "playset_npc_gm_details";
 
 export const PLAYSET_NPC_COLUMNS =
-  "id,playset_id,name,image_filenames,icon,shared_with_players,pronouns,species,last_location_id,character_connections,character_bonds,character_bond_progress,rank,callsign,voice,created_at,updated_at";
+  "id,playset_id,name,image_filenames,icon,shared_with_players,pronouns,species,last_location_id,character_connections,character_bonds,character_bond_progress,rank,callsign,voice,picture_ids,created_at,updated_at";
 export const PLAYSET_NPC_GM_DETAILS_COLUMNS =
   "npc_id,goal,role,descriptor,disposition,activity,first_look,revealed_aspect,updated_at";
 export const PLAYSET_PLOT_STEPS_TABLE = "playset_plot_steps";
@@ -231,6 +231,10 @@ export interface PlaysetLocationTableRow {
   map_background_image_fit: string | null;
   map_stroke_color: string | null;
   show_map: boolean | null;
+  /** The library pictures this place carries, in order (#820). */
+  picture_ids: string[];
+  /** The library picture this place uses as its hex map background (#820), or null for none. */
+  map_background_picture_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -294,6 +298,8 @@ export interface PlaysetNPCTableRow {
   rank: string | null;
   callsign: string | null;
   voice: string | null;
+  /** The library pictures this NPC carries, in order (#820). */
+  picture_ids: string[];
   created_at: string;
   updated_at: string;
 }
@@ -378,6 +384,8 @@ export function readPlaysetLocationRow(
     map_background_image_fit,
     map_stroke_color,
     show_map,
+    picture_ids,
+    map_background_picture_id,
     created_at,
     updated_at,
   } = value;
@@ -405,6 +413,19 @@ export function readPlaysetLocationRow(
   ) {
     return undefined;
   }
+  // A read without the columns (an older select or export) reads as no
+  // library pictures yet (#820); any other non-array or non-id value
+  // refuses the row.
+  if (picture_ids !== undefined && !isStringArray(picture_ids)) {
+    return undefined;
+  }
+  if (
+    map_background_picture_id !== undefined &&
+    map_background_picture_id !== null &&
+    typeof map_background_picture_id !== "string"
+  ) {
+    return undefined;
+  }
   return {
     id,
     playset_id,
@@ -424,6 +445,9 @@ export function readPlaysetLocationRow(
     map_background_image_fit,
     map_stroke_color,
     show_map,
+    picture_ids: (picture_ids as string[] | undefined) ?? [],
+    map_background_picture_id:
+      (map_background_picture_id as string | null | undefined) ?? null,
     created_at,
     updated_at,
   };
@@ -573,6 +597,7 @@ export function readPlaysetNPCRow(
     rank,
     callsign,
     voice,
+    picture_ids,
     created_at,
     updated_at,
   } = value;
@@ -597,6 +622,12 @@ export function readPlaysetNPCRow(
   ) {
     return undefined;
   }
+  // A read without the column (an older select or export) reads as no
+  // library pictures yet (#820); any other non-array value refuses the
+  // row.
+  if (picture_ids !== undefined && !isStringArray(picture_ids)) {
+    return undefined;
+  }
   return {
     id,
     playset_id,
@@ -613,6 +644,7 @@ export function readPlaysetNPCRow(
     rank,
     callsign,
     voice,
+    picture_ids: (picture_ids as string[] | undefined) ?? [],
     created_at,
     updated_at,
   };

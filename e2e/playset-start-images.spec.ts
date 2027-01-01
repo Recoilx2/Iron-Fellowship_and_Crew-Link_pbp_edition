@@ -22,8 +22,9 @@ import {
  * (#373, spec #250): a second GM starts a campaign from someone
  * else's playset, the browser copies the location's map background
  * and stored image and the NPC's portrait from `playset-images`
- * into `world-images`, and the creator's delete of the playset is
- * then refused — the world it started names it now (#811, #830) —
+ * into `world-images`, and the creator's delete of the playset then
+ * offers Archive instead — the world it started names it now
+ * (#811, #830, #833) —
  * while archiving the adventure instead (#830) leaves the campaign
  * still showing both images. When one image copy is made
  * to fail by intercepting its upload request, the GM sees that
@@ -55,19 +56,6 @@ interface SeededPlayset {
   npcName: string;
   campaignName: string;
 }
-
-const REFUSED_DELETE_CONSOLE_ERRORS: AllowedConsoleError[] = [
-  {
-    pattern: /^Failed to load resource: the server responded with a status of 409 \(/,
-    reason:
-      "this test deletes a playset a campaign was started from and asserts the refusal (#811); the browser logs the refused request",
-  },
-  {
-    pattern: /worlds_playset_id_fkey/,
-    reason:
-      "the app logs the refused playset delete (23503, worlds_playset_id_fkey) that this test asserts (#811)",
-  },
-];
 
 const FORCED_UPLOAD_FAILURE_CONSOLE_ERRORS: AllowedConsoleError[] = [
   {
@@ -318,17 +306,13 @@ test.describe("starting from a playset copies its images", () => {
   });
 
   // A world started from a playset now names it (#811), so deleting
-  // that playset is refused at the database while the world exists
-  // (#830). The creator archives the adventure instead -- its
+  // that playset offers Archive instead while the world exists
+  // (#830, #833). The creator archives the adventure instead -- its
   // archived time set through the creator's update call, the call
   // the Archive screen makes (#833) -- and the copied images still
   // show in the campaign.
-  test.describe("the started-from playset refuses deletion and can be archived (#830)", () => {
-    test.use({
-      allowedConsoleErrors: { errors: REFUSED_DELETE_CONSOLE_ERRORS },
-    });
-
-    test("a second GM's start copies the images, and they still show after the creator's delete is refused and the adventure is archived", async ({
+  test.describe("the started-from playset offers Archive instead of deletion and can be archived (#830, #833)", () => {
+    test("a second GM's start copies the images, and they still show after the creator's delete offers Archive and the adventure is archived", async ({
       page,
     }) => {
       const campaignId = await startCampaign(page, deleteSeed);
@@ -348,24 +332,24 @@ test.describe("starting from a playset copies its images", () => {
         .toEqual([harbourFilename, mapFilename, portraitFilename].sort());
 
       // The creator tries to delete the playset from its header's
-      // More actions menu (#734): the database refuses it because
-      // the started world names the playset (#811), so the creator
-      // stays on the playset page.
+      // More actions menu (#734): a campaign uses it, so Delete
+      // explains and offers Archive instead (#833), and the creator
+      // cancels back onto the playset page with nothing deleted.
       await signInAs(page, config, creator, `/playsets/${deleteSeed.playsetId}`);
       await expect(
         page.getByRole("heading", { name: deleteSeed.playsetName, exact: true })
       ).toBeVisible();
       await page.getByRole("button", { name: "More actions" }).click();
       await page.getByRole("menuitem", { name: "Delete" }).click();
-      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      const offer = page.getByRole("dialog");
+      await expect(offer.getByText(/campaign uses this adventure/)).toBeVisible();
+      await offer.getByRole("button", { name: "Cancel", exact: true }).click();
       await expect(page).toHaveURL(
         new RegExp(`/(playsets|adventures)/${deleteSeed.playsetId}$`)
       );
       await expect(
         page.getByRole("heading", { name: deleteSeed.playsetName, exact: true })
       ).toBeVisible();
-      // (No assertion on the playset-images folder: the refused
-      // delete flow may already have removed its stored files.)
 
       // The creator archives the adventure instead (#830): its
       // archived time set through the creator's own update, under

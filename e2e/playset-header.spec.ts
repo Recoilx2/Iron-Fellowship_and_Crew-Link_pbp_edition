@@ -106,7 +106,7 @@ test.describe("the adventure page header", () => {
     }
   });
 
-  test("the creator sees one filled Start campaign, Open builder outlined, and Export then a divider then Delete in red in More actions", async ({
+  test("the creator sees one filled Start campaign, Open builder outlined, and Export then a divider then Archive then Delete in red in More actions", async ({
     page,
   }) => {
     await signInAs(page, config, creator, `/adventures/${headerAdventureId}`);
@@ -152,9 +152,17 @@ test.describe("the adventure page header", () => {
         node.tagName === "HR" ? "separator" : node.getAttribute("role")
       )
     );
-    expect(items).toEqual(["menuitem", "separator", "menuitem"]);
+    expect(items).toEqual([
+      "menuitem",
+      "separator",
+      "menuitem",
+      "menuitem",
+    ]);
     await expect(
       page.getByRole("menuitem", { name: "Export" })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Archive" })
     ).toBeVisible();
     const deleteItem = page.getByRole("menuitem", { name: "Delete" });
     await expect(deleteItem).toBeVisible();
