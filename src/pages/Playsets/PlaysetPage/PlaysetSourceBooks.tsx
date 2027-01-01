@@ -35,7 +35,9 @@ import { SourceBookDialog } from "./SourceBookDialog";
  * stages the sections and applies a document holding only that book;
  * replacing keeps the book's key, so a scene's passage link resolves
  * again by section key. The count is reported upward as every item
- * section's is, so the section list and the phone hub show it.
+ * section's is, so the section list and the phone hub show it. A row has
+ * no Open yet: the reader is the reader ticket's, and a button that
+ * opened nothing would be worse than none.
  */
 
 /** A book's size in plain words: "820 bytes", "34.2 KB", "1.5 MB". */
