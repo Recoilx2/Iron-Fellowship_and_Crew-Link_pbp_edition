@@ -34,6 +34,8 @@ function locationRow(overrides: Record<string, unknown> = {}) {
     map_background_image_fit: null,
     map_stroke_color: null,
     show_map: true,
+    picture_ids: ["picture-harbour"],
+    map_background_picture_id: null,
     created_at: T,
     updated_at: T,
     ...overrides,
@@ -57,6 +59,7 @@ function npcRow(overrides: Record<string, unknown> = {}) {
     rank: "Keeper",
     callsign: null,
     voice: "Low and unhurried",
+    picture_ids: [],
     created_at: T,
     updated_at: T,
     ...overrides,
@@ -189,13 +192,51 @@ describe("readPlaysetRow", () => {
 });
 
 describe("readPlaysetLocationRow", () => {
-  it("reads a well-formed location row with its bonds, fields and map", () => {
+  it("reads a well-formed location row with its bonds, fields, map and library pictures", () => {
     expect(readPlaysetLocationRow(locationRow())).toMatchObject({
       id: "loc-1",
       character_bonds: { "char-1": true, "char-2": false },
       fields: { danger: "low" },
       map: { "0": { "0": { type: "path", locationIds: ["loc-1"] } } },
+      picture_ids: ["picture-harbour"],
+      map_background_picture_id: null,
     });
+  });
+
+  it("reads the library pictures a place carries and the one it draws under its hex map", () => {
+    expect(
+      readPlaysetLocationRow(
+        locationRow({
+          picture_ids: ["picture-harbour", "picture-abbey"],
+          map_background_picture_id: "picture-abbey-map",
+        })
+      )
+    ).toMatchObject({
+      picture_ids: ["picture-harbour", "picture-abbey"],
+      map_background_picture_id: "picture-abbey-map",
+    });
+  });
+
+  it("reads a row without the picture columns as no pictures, the way older selects and exports read", () => {
+    const withoutPictures: Record<string, unknown> = locationRow();
+    delete withoutPictures.picture_ids;
+    delete withoutPictures.map_background_picture_id;
+    expect(readPlaysetLocationRow(withoutPictures)).toMatchObject({
+      picture_ids: [],
+      map_background_picture_id: null,
+    });
+  });
+
+  it("refuses a picture list that is not text and a map background that is not an id", () => {
+    expect(
+      readPlaysetLocationRow(locationRow({ picture_ids: "picture-harbour" }))
+    ).toBeUndefined();
+    expect(
+      readPlaysetLocationRow(locationRow({ picture_ids: [5] }))
+    ).toBeUndefined();
+    expect(
+      readPlaysetLocationRow(locationRow({ map_background_picture_id: 5 }))
+    ).toBeUndefined();
   });
 
   it("reads null fields and a null map", () => {
@@ -250,12 +291,23 @@ describe("readPlaysetLocationGMDetailsRow", () => {
 });
 
 describe("readPlaysetNPCRow", () => {
-  it("reads a well-formed NPC row with its connections and bonds", () => {
+  it("reads a well-formed NPC row with its connections, bonds and library pictures", () => {
     expect(readPlaysetNPCRow(npcRow())).toMatchObject({
       id: "npc-1",
       character_connections: { "char-1": true },
       character_bonds: { "char-2": false },
+      picture_ids: [],
     });
+  });
+
+  it("reads the library pictures an NPC carries in order, and refuses a list that is not text", () => {
+    expect(
+      readPlaysetNPCRow(npcRow({ picture_ids: ["picture-miri", "picture-ash"] }))
+    ).toMatchObject({ picture_ids: ["picture-miri", "picture-ash"] });
+    expect(readPlaysetNPCRow(npcRow({ picture_ids: [5] }))).toBeUndefined();
+    const withoutPictures: Record<string, unknown> = npcRow();
+    delete withoutPictures.picture_ids;
+    expect(readPlaysetNPCRow(withoutPictures)).toMatchObject({ picture_ids: [] });
   });
 
   it("refuses character connections that are not true or false", () => {

@@ -26,6 +26,8 @@ export interface LoreRow {
   icon: Record<string, unknown> | null;
   shared_with_players: boolean;
   tags: string[];
+  /** The library pictures this lore entry carries, in order (#820). */
+  picture_ids: string[];
   created_at: string;
   updated_at: string;
 }

@@ -76,6 +76,7 @@ function playsetRow(overrides: Record<string, unknown>) {
     creator: "me",
     description: "",
     introduction: "",
+    archived_at: null,
     created_at: "2026-12-20T00:00:00.000Z",
     updated_at: "2026-12-20T00:00:00.000Z",
     ...overrides,
@@ -353,6 +354,50 @@ describe("PlaysetsPage", () => {
     expect(view.querySelector("[data-testid='location']")?.textContent).toBe(
       "/"
     );
+  });
+
+  it("hides archived adventures until Show archived is on, then lists them with the Archived chip (#833)", async () => {
+    const all = [
+      playsetRow({ id: "live-1", name: "Live Adventure" }),
+      // The archived adventure's name carries no "Archived", so the chip
+      // below is the chip and not the title (#833).
+      playsetRow({
+        id: "archived-1",
+        name: "Old Ledger",
+        archived_at: "2027-01-01T00:00:00.000Z",
+      }),
+    ];
+    // The fake boundary honours the list call's query choice (#833).
+    listPlaysets.mockImplementation(
+      async (options?: { includeArchived?: boolean }) =>
+        options?.includeArchived
+          ? all
+          : all.filter((row) => !row.archived_at)
+    );
+
+    const view = await renderPage();
+
+    expect(listPlaysets).toHaveBeenCalledWith({ includeArchived: false });
+    expect(view.textContent).toContain("Live Adventure");
+    expect(view.textContent).not.toContain("Old Ledger");
+
+    const toggle = view.querySelector<HTMLInputElement>(
+      "input[type='checkbox']"
+    );
+    expect(toggle).not.toBeNull();
+    await act(async () => {
+      toggle!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(listPlaysets).toHaveBeenCalledWith({ includeArchived: true });
+    expect(view.textContent).toContain("Old Ledger");
+    const chips = [...view.querySelectorAll(".MuiChip-label")].map((chip) =>
+      chip.textContent?.trim()
+    );
+    expect(chips).toContain("Archived");
   });
 
   it("opens a playset's page within the app from its name", async () => {
