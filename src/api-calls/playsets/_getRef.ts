@@ -52,7 +52,7 @@ export const PLAYSETS_TABLE = "playsets";
 
 /** The playsets-row columns every read selects. */
 export const PLAYSET_ROW_COLUMNS =
-  "id,name,creator,description,introduction,content_filter,suggested_ruleset_id,use_setting_truths,shared,created_at,updated_at";
+  "id,name,creator,description,introduction,content_filter,suggested_ruleset_id,use_setting_truths,shared,archived_at,created_at,updated_at";
 
 /**
  * A playset's content filter (#375): the selection shape campaigns
@@ -91,6 +91,13 @@ export interface PlaysetTableRow {
    * arrived, and written by the share switch.
    */
   shared: boolean;
+  /**
+   * When the adventure's creator archived it (#830), or null while
+   * it is not archived: an archived adventure can't start a
+   * campaign, and clearing the time lets it start again. Campaigns
+   * already started from it keep working either way.
+   */
+  archived_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -110,6 +117,7 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
     suggested_ruleset_id,
     use_setting_truths,
     shared,
+    archived_at,
     created_at,
     updated_at,
   } = value;
@@ -147,6 +155,16 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
   if (shared !== undefined && typeof shared !== "boolean") {
     return undefined;
   }
+  // A read without the column (an older select) reads as not
+  // archived, the state a new adventure starts in (#830); any other
+  // non-text, non-null value refuses the row.
+  if (
+    archived_at !== undefined &&
+    archived_at !== null &&
+    typeof archived_at !== "string"
+  ) {
+    return undefined;
+  }
   if (typeof created_at !== "string" || typeof updated_at !== "string") {
     return undefined;
   }
@@ -161,6 +179,7 @@ export function readPlaysetRow(value: unknown): PlaysetTableRow | undefined {
     use_setting_truths:
       (use_setting_truths as boolean | undefined) ?? false,
     shared: (shared as boolean | undefined) ?? false,
+    archived_at: (archived_at as string | null | undefined) ?? null,
     created_at,
     updated_at,
   };
