@@ -384,8 +384,7 @@ test.describe("editing playset builder table and introduction proposals", () => 
 
     // The playset page now shows the edited random table with its
     // die and rows and the edited introduction in place of the old
-    // one. (The scene's page showing is the Story section
-    // ticket's.)
+    // one. (The scene's card is the builder scene screen ticket's.)
     await signInAs(page, config, creator, `/playsets/${playsetId}`);
     await expect(
       page.getByRole("heading", { name: "Random tables", exact: true })
@@ -398,5 +397,17 @@ test.describe("editing playset builder table and introduction proposals", () => 
     await expect(page.getByText(editedIntroduction)).toBeVisible();
     await expect(page.getByText(proposedIntroduction)).toHaveCount(0);
     await expect(page.getByText("The old introduction.")).toHaveCount(0);
+
+    // The applied scene shows under Story (#838): in the chapter
+    // already there, after the scene that was already there.
+    const story = page.locator("#playset-section-story");
+    const chapter = story.getByRole("region", {
+      name: "Chapter 1: The opening",
+    });
+    await expect(chapter).toBeVisible();
+    await expect(chapter.getByRole("heading", { level: 4 })).toHaveText([
+      "Reach the tide gate",
+      proposedSceneTitle,
+    ]);
   });
 });

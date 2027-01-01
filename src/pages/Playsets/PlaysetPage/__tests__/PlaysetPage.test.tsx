@@ -1,5 +1,7 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { ThemeProvider, createTheme } from "@mui/material";
@@ -29,12 +31,8 @@ const listPlaysetRandomTables = vi.hoisted(() =>
   vi.fn().mockResolvedValue([])
 );
 const deletePlaysetRandomTable = vi.hoisted(() => vi.fn());
-const listPlaysetPlotSteps = vi.hoisted(() =>
+const listPlaysetChapters = vi.hoisted(() =>
   vi.fn().mockResolvedValue([])
-);
-const deletePlaysetPlotStep = vi.hoisted(() => vi.fn());
-const reorderPlaysetPlotSteps = vi.hoisted(() =>
-  vi.fn().mockResolvedValue(undefined)
 );
 const navigate = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
@@ -82,10 +80,8 @@ vi.mock("api-calls/playsets/playsetRandomTables", () => ({
   listPlaysetRandomTables,
   deletePlaysetRandomTable,
 }));
-vi.mock("api-calls/playsets/playsetPlotSteps", () => ({
-  listPlaysetPlotSteps,
-  deletePlaysetPlotStep,
-  reorderPlaysetPlotSteps,
+vi.mock("api-calls/playsets/listPlaysetChapters", () => ({
+  listPlaysetChapters,
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => confirm,
@@ -208,8 +204,7 @@ describe("PlaysetPage", () => {
     listPlaysetNPCs.mockResolvedValue([]);
     listPlaysetLore.mockResolvedValue([]);
     listPlaysetRandomTables.mockResolvedValue([]);
-    listPlaysetPlotSteps.mockResolvedValue([]);
-    reorderPlaysetPlotSteps.mockResolvedValue(undefined);
+    listPlaysetChapters.mockResolvedValue([]);
     state.auth.uid = "me";
     confirm.mockResolvedValue(undefined);
     countPlaysetCampaignWorlds.mockResolvedValue(0);
@@ -611,7 +606,7 @@ describe("PlaysetPage", () => {
     expect(view.textContent).not.toContain("Random tables");
     expect(listPlaysetRandomTables).not.toHaveBeenCalled();
     expect(view.textContent).not.toContain("Plot steps");
-    expect(listPlaysetPlotSteps).not.toHaveBeenCalled();
+    expect(listPlaysetChapters).not.toHaveBeenCalled();
   });
 
   it("shows the creator the Locations section with GM details and notes as Markdown, and deletes a location from it", async () => {
@@ -1007,83 +1002,131 @@ describe("PlaysetPage", () => {
     expect(view.textContent).not.toContain("6-6");
   });
 
-  it("shows the creator the Plot steps section in order, moves the third step to first, and deletes a step from it", async () => {
+  it("shows the creator the Story section as chapters with their scenes in order, and no plot step section (#838)", async () => {
     getPlaysetRow.mockResolvedValue(playsetRow());
-    const step = (
+    const chapter = (
       id: string,
       title: string,
       sortOrder: number,
-      extra: Record<string, unknown> = {}
+      summary = ""
     ) => ({
       id,
       playset_id: "playset-1",
       title,
-      summary: `${title} summary`,
-      details: "",
+      summary,
       sort_order: sortOrder,
-      done: false,
-      created_at: "2026-12-20T00:00:00.000Z",
-      updated_at: "2026-12-20T00:00:00.000Z",
-      ...extra,
+      created_at: "2027-01-01T00:00:00.000Z",
+      updated_at: "2027-01-01T00:00:00.000Z",
     });
-    listPlaysetPlotSteps.mockResolvedValue([
-      step("step-1", "The tide floods", 0, {
-        details: "Miri knows a way up to the lighthouse.",
-      }),
-      step("step-2", "The lights go out", 1),
-      step("step-3", "Miri's confession", 2),
+    const scene = (
+      id: string,
+      chapterId: string,
+      title: string,
+      sortOrder: number
+    ) => ({
+      id,
+      playset_id: "playset-1",
+      chapter_id: chapterId,
+      sort_order: sortOrder,
+      title,
+      opening: "",
+      stakes: "",
+      intent: "",
+      win_outcome: "",
+      lose_outcome: "",
+      skip_outcome: "",
+      notes: "",
+      npc_ids: [],
+      place_ids: [],
+      handout_ids: [],
+      threat_ids: [],
+      picture_ids: [],
+      passage_book: null,
+      passage_section: null,
+      created_at: "2027-01-01T00:00:00.000Z",
+      updated_at: "2027-01-01T00:00:00.000Z",
+    });
+    listPlaysetChapters.mockResolvedValue([
+      {
+        chapter: chapter("chapter-1", "Low Tide", 0, "**The sea** takes the lower streets."),
+        scenes: [
+          scene("scene-1", "chapter-1", "The Harbour-master's Offer", 0),
+          scene("scene-2", "chapter-1", "The Fish-wife's Warning", 1),
+        ],
+      },
+      {
+        chapter: chapter("chapter-2", "What the Water Keeps", 1),
+        scenes: [scene("scene-3", "chapter-2", "Down to the Ledger-house", 0)],
+      },
     ]);
-    deletePlaysetPlotStep.mockResolvedValue(undefined);
 
     const view = await renderPage();
 
-    expect(listPlaysetPlotSteps).toHaveBeenCalledWith({
+    expect(listPlaysetChapters).toHaveBeenCalledWith({
       playsetId: "playset-1",
     });
-    expect(view.textContent).toContain("Plot steps");
-    expect(view.textContent).toContain("The tide floods summary");
-    // The GM-only details show to the creator under their heading.
-    expect(view.textContent).toContain("GM details");
-    expect(view.textContent).toContain(
-      "Miri knows a way up to the lighthouse."
+    expect(view.textContent).toContain("Story");
+    // The chapter's summary renders as Markdown, through the renderer.
+    expect(view.textContent).toContain("**The sea** takes the lower streets.");
+    // The plot step section is gone from the page (#838).
+    expect(view.textContent).not.toContain("Plot steps");
+    expect(view.textContent).not.toContain("No plot steps yet.");
+
+    // Chapters stand in story order, each with its scenes in order
+    // under it: the headings run down the page in that order.
+    const headings = [...view.querySelectorAll("h3, h4")].map(
+      (heading) => heading.textContent
     );
+    expect(headings).toEqual([
+      "Low Tide",
+      "The Harbour-master's Offer",
+      "The Fish-wife's Warning",
+      "What the Water Keeps",
+      "Down to the Ledger-house",
+    ]);
+  });
 
-    const clickByLabel = async (label: string) => {
-      const button = [...view.querySelectorAll("button")].find(
-        (b) => b.getAttribute("aria-label") === label
-      );
-      expect(button).not.toBeUndefined();
-      await act(async () => {
-        button!.dispatchEvent(
-          new MouseEvent("click", { bubbles: true, cancelable: true })
-        );
-        await new Promise((resolve) => setTimeout(resolve, 0));
-      });
-    };
+  it("says the story could not be loaded when its read fails, and that there are no chapters when there are none (#838)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow());
+    listPlaysetChapters.mockRejectedValue(new Error("boom"));
 
-    // Move the third step up twice: after the first move it stands
-    // second, after the second it stands first.
-    await clickByLabel("Move Miri's confession up");
-    expect(reorderPlaysetPlotSteps).toHaveBeenLastCalledWith({
-      playsetId: "playset-1",
-      orderedPlotStepIds: ["step-1", "step-3", "step-2"],
-    });
-    await clickByLabel("Move Miri's confession up");
-    expect(reorderPlaysetPlotSteps).toHaveBeenLastCalledWith({
-      playsetId: "playset-1",
-      orderedPlotStepIds: ["step-3", "step-1", "step-2"],
-    });
-    const titles = [...view.querySelectorAll("h3")].map((h) => h.textContent);
-    expect(titles.indexOf("Miri's confession")).toBeLessThan(
-      titles.indexOf("The tide floods")
+    const failed = await renderPage();
+    expect(failed.textContent).toContain("The story could not be loaded.");
+
+    act(() => root?.unmount());
+    container?.remove();
+
+    listPlaysetChapters.mockResolvedValue([]);
+    const empty = await renderPage();
+    expect(empty.textContent).toContain("No chapters yet.");
+    expect(empty.textContent).not.toContain("The story could not be loaded.");
+  });
+
+  it("reports the Story section's loaded chapters and scenes so an adventure holding either is not empty (#838, #748)", async () => {
+    getPlaysetRow.mockResolvedValue(playsetRow({ introduction: "" }));
+    listPlaysetChapters.mockResolvedValue([
+      {
+        chapter: {
+          id: "chapter-1",
+          playset_id: "playset-1",
+          title: "Low Tide",
+          summary: "",
+          sort_order: 0,
+          created_at: "2027-01-01T00:00:00.000Z",
+          updated_at: "2027-01-01T00:00:00.000Z",
+        },
+        scenes: [],
+      },
+    ]);
+
+    const view = await renderPage();
+
+    // A chapter with no scenes still fills the adventure: the
+    // empty-state panel and its line stay away.
+    expect(view.textContent).not.toContain(
+      "This adventure is empty. Add a person, a place, a lore entry or a table, or write the introduction."
     );
-
-    await clickByLabel("Delete plot step The tide floods");
-    expect(deletePlaysetPlotStep).toHaveBeenCalledWith({
-      plotStepId: "step-1",
-    });
-    expect(view.textContent).not.toContain("The tide floods");
-    expect(view.textContent).toContain("Miri's confession");
+    expect(view.textContent).toContain("Low Tide");
   });
 
   it("holds Export, then a divider, then Archive, then Delete in red in the More actions menu (#734, #833)", async () => {
@@ -1460,5 +1503,51 @@ describe("PlaysetPage", () => {
     );
     expect(view.textContent).not.toContain("secret detail");
     expect(view.textContent).toContain(NOT_SHARED_LINE);
+  });
+});
+
+// The plot step section left the adventure page (#838): its Story
+// section shows chapters of scenes instead. The plot step data and
+// calls stay until the read-only ticket, but the component that
+// rendered them is gone and nothing may name it again -- a
+// re-introduction would import it or render it as a JSX element,
+// which these checks catch.
+describe("the adventure page's plot step section stays gone (#838)", () => {
+  // vitest shims __dirname in both its node and jsdom environments.
+  const pageDir = join(__dirname, "..");
+  const srcRoot = join(pageDir, "..", "..", "..");
+  const e2eRoot = join(srcRoot, "..", "e2e");
+  const thisFile = join(__dirname, "PlaysetPage.test.tsx");
+
+  const plotStepsFile = join(pageDir, "PlaysetPlotSteps.tsx");
+  const plottedStepsSpec = join(e2eRoot, "playset-plot-steps.spec.ts");
+  // Matches the component's own name, not the plot step API's
+  // (listPlaysetPlotSteps, reorderPlaysetPlotSteps), whose names carry
+  // the same letters after their leading verb.
+  const forbiddenPattern = /(?:^|[^a-zA-Z])PlaysetPlotSteps/;
+
+  function sourceFiles(dir: string): string[] {
+    return readdirSync(dir).flatMap((entry) => {
+      const path = join(dir, entry);
+      if (statSync(path).isDirectory()) {
+        return sourceFiles(path);
+      }
+      return /\.(ts|tsx)$/.test(entry) ? [path] : [];
+    });
+  }
+
+  it("has no PlaysetPlotSteps component file", () => {
+    expect(existsSync(plotStepsFile)).toBe(false);
+  });
+
+  it("has no plot step browser spec", () => {
+    expect(existsSync(plottedStepsSpec)).toBe(false);
+  });
+
+  it("is neither imported nor rendered anywhere else in src or e2e", () => {
+    const offenders = [...sourceFiles(srcRoot), ...sourceFiles(e2eRoot)]
+      .filter((file) => file !== thisFile)
+      .filter((file) => forbiddenPattern.test(readFileSync(file, "utf8")));
+    expect(offenders).toEqual([]);
   });
 });

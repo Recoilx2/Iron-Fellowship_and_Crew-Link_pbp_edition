@@ -17,6 +17,8 @@ const listPlaysetRandomTables = vi.hoisted(() =>
 );
 const listPlaysetPlotSteps = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const listPlaysetThreats = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+// The Story section reads the adventure's chapters and scenes (#838).
+const listPlaysetChapters = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 
 vi.mock("api-calls/playsets/listPlaysetLocations", () => ({
   listPlaysetLocations,
@@ -51,6 +53,9 @@ vi.mock("api-calls/playsets/listPlaysetThreats", () => ({
 }));
 vi.mock("api-calls/playsets/deletePlaysetThreat", () => ({
   deletePlaysetThreat: vi.fn(),
+}));
+vi.mock("api-calls/playsets/listPlaysetChapters", () => ({
+  listPlaysetChapters,
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => vi.fn().mockResolvedValue(undefined),
@@ -121,6 +126,38 @@ function playsetRow() {
   };
 }
 
+/** One scene row of a chapter, as the Story section reads it (#838). */
+function sceneRow(
+  id: string,
+  chapterId: string,
+  title: string,
+  sortOrder: number
+) {
+  return {
+    id,
+    playset_id: "playset-1",
+    chapter_id: chapterId,
+    sort_order: sortOrder,
+    title,
+    opening: "",
+    stakes: "",
+    intent: "",
+    win_outcome: "",
+    lose_outcome: "",
+    skip_outcome: "",
+    notes: "",
+    npc_ids: [],
+    place_ids: [],
+    handout_ids: [],
+    threat_ids: [],
+    picture_ids: [],
+    passage_book: null,
+    passage_section: null,
+    created_at: "2027-01-01T00:00:00.000Z",
+    updated_at: "2027-01-01T00:00:00.000Z",
+  };
+}
+
 describe("PlaysetContent sections (#760)", () => {
   let root: Root | undefined;
   let container: HTMLDivElement | undefined;
@@ -133,6 +170,7 @@ describe("PlaysetContent sections (#760)", () => {
     listPlaysetRandomTables.mockResolvedValue([]);
     listPlaysetPlotSteps.mockResolvedValue([]);
     listPlaysetThreats.mockResolvedValue([]);
+    listPlaysetChapters.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -249,10 +287,22 @@ describe("PlaysetContent sections (#760)", () => {
     listPlaysetLocations.mockResolvedValue([
       { location: { id: "loc-1", name: "Harbour", shared_with_players: false } },
     ]);
-    listPlaysetPlotSteps.mockResolvedValue([
-      { id: "step-1", title: "One", summary: "", details: "", done: false },
-      { id: "step-2", title: "Two", summary: "", details: "", done: false },
-      { id: "step-3", title: "Three", summary: "", details: "", done: false },
+    listPlaysetChapters.mockResolvedValue([
+      {
+        chapter: {
+          id: "chapter-1",
+          playset_id: "playset-1",
+          title: "Low Tide",
+          summary: "",
+          sort_order: 0,
+          created_at: "2027-01-01T00:00:00.000Z",
+          updated_at: "2027-01-01T00:00:00.000Z",
+        },
+        scenes: [
+          sceneRow("scene-1", "chapter-1", "One", 0),
+          sceneRow("scene-2", "chapter-1", "Two", 1),
+        ],
+      },
     ]);
     listPlaysetRandomTables.mockResolvedValue([
       {

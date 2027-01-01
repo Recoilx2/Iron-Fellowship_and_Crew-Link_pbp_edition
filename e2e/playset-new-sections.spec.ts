@@ -15,8 +15,9 @@ import { shareAdventure } from "./adventureSharing";
  * An adventure's new sections (#802, spec #708): Threats, Handouts,
  * Pictures and Source books join Story, NPCs, Locations, Lore,
  * Random tables and Rules and filters, in that order, for the
- * adventure's creator only. Each new section is empty for now and
- * reports no count, so its entry carries no number. On desktop
+ * adventure's creator only. Threats reports its count (#840); the three
+ * sections still to be filled are empty and report none, so their
+ * entries carry no number. On desktop
  * choosing Pictures scrolls to its panel and puts
  * `section=pictures` in the address, and a reload keeps it. At
  * 390x844 the hub shows ten tiles; the Source books tile opens its
@@ -32,12 +33,12 @@ const stamp = Date.now();
 const adventureName = `E2E New Sections Coast ${stamp}`;
 
 // The ten entries once every loaded section has reported its count:
-// the seeded adventure's Story (one plot step) and NPCs (one NPC)
-// report 1, and Threats, Locations, Lore and Random tables report 0,
-// so each carries its number; the three sections still to be filled
-// report none and carry no number.
+// the seeded adventure's Story (one chapter with one scene) and NPCs
+// (one NPC) report 2 and 1, Threats, Locations, Lore and Random tables
+// report 0, so each carries its number; the three sections still to be
+// filled report none and carry no number.
 const ENTRY_TITLES = [
-  "Story 1",
+  "Story 2",
   "Threats 0",
   "NPCs 1",
   "Locations 0",
@@ -93,13 +94,25 @@ test.describe("the adventure page's new sections", () => {
     });
     failOn("NPC", npc.error?.message);
 
-    const step = await creator.client.from("playset_plot_steps").insert({
+    // The Story section reads chapters of scenes (#838): one chapter
+    // holding one scene, which reports as two story items.
+    const chapter = await creator.client
+      .from("playset_chapters")
+      .insert({
+        playset_id: adventureId,
+        title: `E2E New Sections chapter ${stamp}`,
+        sort_order: 0,
+      })
+      .select("id")
+      .single();
+    failOn("chapter", chapter.error?.message);
+    const scene = await creator.client.from("playset_scenes").insert({
       playset_id: adventureId,
-      title: `E2E New Sections step ${stamp}`,
-      summary: `E2E new sections summary ${stamp}`,
+      chapter_id: chapter.data!.id,
+      title: `E2E New Sections scene ${stamp}`,
       sort_order: 0,
     });
-    failOn("plot step", step.error?.message);
+    failOn("scene", scene.error?.message);
   });
 
   test.afterAll(async () => {

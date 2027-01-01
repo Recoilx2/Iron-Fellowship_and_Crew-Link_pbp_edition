@@ -33,6 +33,10 @@ const deletePlaysetPlotStep = vi.hoisted(() => vi.fn());
 const reorderPlaysetPlotSteps = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined)
 );
+// The Story section reads the adventure's chapters and scenes (#838).
+const listPlaysetChapters = vi.hoisted(() =>
+  vi.fn().mockResolvedValue([])
+);
 const navigate = vi.hoisted(() => vi.fn());
 const confirm = vi.hoisted(() => vi.fn());
 
@@ -80,6 +84,9 @@ vi.mock("api-calls/playsets/playsetPlotSteps", () => ({
   listPlaysetPlotSteps,
   deletePlaysetPlotStep,
   reorderPlaysetPlotSteps,
+}));
+vi.mock("api-calls/playsets/listPlaysetChapters", () => ({
+  listPlaysetChapters,
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => confirm,
@@ -200,6 +207,7 @@ describe("PlaysetPage empty adventure (#748)", () => {
     listPlaysetRandomTables.mockResolvedValue([]);
     listPlaysetPlotSteps.mockResolvedValue([]);
     reorderPlaysetPlotSteps.mockResolvedValue(undefined);
+    listPlaysetChapters.mockResolvedValue([]);
     state.auth.uid = "me";
     confirm.mockResolvedValue(undefined);
   });
