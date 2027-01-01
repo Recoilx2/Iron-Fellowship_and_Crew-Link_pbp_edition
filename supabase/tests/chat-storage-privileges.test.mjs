@@ -139,8 +139,9 @@ describe("chat storage privileges migration (#125 burn, #118 uploads)", () => {
     // signed-in users (and the schema usage and step-list read that
     // requires). The exception names each step exactly — the first
     // kinds' lore, tables and pictures steps (#824, #835), the places
-    // and NPCs steps (#836), the handouts and threats steps (#869) and
-    // the chapters and scenes steps (#870) added beside them — so only
+    // and NPCs steps (#836), the handouts and threats steps (#869), the
+    // chapters and scenes steps (#870) and the books step (#837) added
+    // beside them — so only
     // those approved grant statements are stripped before the scan
     // below:
     // any other private-schema grant anywhere — including added to
@@ -154,7 +155,7 @@ describe("chat storage privileges migration (#125 burn, #118 uploads)", () => {
         ""
       )
       .replace(
-        /GRANT EXECUTE ON FUNCTION private\.apply_document_(?:lore|tables|pictures|places|npcs|handouts|threats|chapters|scenes)\(text, jsonb, jsonb\) TO authenticated;?/gi,
+        /GRANT EXECUTE ON FUNCTION private\.apply_document_(?:lore|tables|pictures|places|npcs|handouts|threats|chapters|scenes|books)\(text, jsonb, jsonb\) TO authenticated;?/gi,
         ""
       );
     assert.ok(
