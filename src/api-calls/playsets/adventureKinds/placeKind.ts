@@ -106,6 +106,11 @@ export interface PlaceToDocumentContext {
 
 /** What a place document item needs beside itself to become columns. */
 export interface PlaceFromDocumentContext {
+  /** The library pictures its picture keys resolved to, in order. */
+  pictureIds?: string[];
+  /** The library picture its hex map background key resolved to. */
+  backgroundPictureId?: string | null;
+  /** The stored image filenames its picture keys resolved to, in order. */
   pictureFilenames?: string[];
   backgroundPictureFilename?: string | null;
   /** Place keys to ids, for the parent and the hex map cells. */
@@ -287,6 +292,8 @@ function placeDocumentItemToColumns(
       ? (context?.placeIdByKey?.get(item.parent) ?? null)
       : null,
     image_filenames: context?.pictureFilenames ?? [],
+    picture_ids: context?.pictureIds ?? [],
+    map_background_picture_id: context?.backgroundPictureId ?? null,
     icon: item.app?.icon ?? null,
     shared_with_players: !item.hidden,
     character_bonds: item.app?.characterBonds ?? {},
@@ -324,7 +331,7 @@ export const placeKindDefinition: PlaceKindDefinition = {
   columns: PLAYSET_LOCATION_COLUMNS,
   worldTable: WORLD_LOCATIONS_TABLE,
   worldColumns:
-    "id,world_id,name,parent_location_id,image_filenames,icon,shared_with_players,character_bonds,type,fields,map,map_rows,map_cols,map_hex_size,map_background_image_filename,map_background_image_fit,map_stroke_color,show_map,created_at,updated_at",
+    "id,world_id,name,parent_location_id,image_filenames,icon,shared_with_players,character_bonds,type,fields,map,map_rows,map_cols,map_hex_size,map_background_image_filename,map_background_image_fit,map_stroke_color,show_map,picture_ids,map_background_picture_id,created_at,updated_at",
   readRow: readPlaysetLocationRow,
   inputToColumns: playsetLocationInputToColumns,
   createFailure: "Failed to create playset location.",
@@ -341,6 +348,16 @@ export const placeKindDefinition: PlaceKindDefinition = {
       documentField: "hexMap.cells[].places",
       rowField: "map",
       targetKind: "place",
+    },
+    {
+      documentField: "pictures",
+      rowField: "picture_ids",
+      targetKind: "picture",
+    },
+    {
+      documentField: "hexMap.background",
+      rowField: "map_background_picture_id",
+      targetKind: "picture",
     },
   ],
   pictureRowField: "image_filenames",

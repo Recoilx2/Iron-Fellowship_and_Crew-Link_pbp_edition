@@ -147,6 +147,9 @@ export interface LoreToDocumentContext {
 
 /** What a lore document item needs beside itself to become columns. */
 export interface LoreFromDocumentContext {
+  /** The library pictures its picture keys resolved to, in order. */
+  pictureIds?: string[];
+  /** The stored image filenames its picture keys resolved to, in order. */
   pictureFilenames?: string[];
 }
 
@@ -181,6 +184,7 @@ function loreDocumentItemToColumns(
   return {
     name: item.name,
     image_filenames: context?.pictureFilenames ?? [],
+    picture_ids: context?.pictureIds ?? [],
     icon: item.app?.icon ?? null,
     shared_with_players: !item.hidden,
     tags: [...item.tags],
@@ -202,14 +206,20 @@ export const loreKindDefinition: AdventureKindDefinition<
   columns: PLAYSET_LORE_COLUMNS,
   worldTable: "world_lore",
   worldColumns:
-    "id,world_id,name,image_filenames,icon,shared_with_players,tags,created_at,updated_at",
+    "id,world_id,name,image_filenames,icon,shared_with_players,tags,picture_ids,created_at,updated_at",
   readRow: readPlaysetLoreRow,
   inputToColumns: playsetLoreInputToColumns,
   createFailure: "Failed to create playset lore entry.",
   updateFailure: "Failed to update playset lore entry.",
   deleteFailure: "Failed to delete playset lore entry.",
   notFoundMessage: "Playset lore entry not found",
-  references: [],
+  references: [
+    {
+      documentField: "pictures",
+      rowField: "picture_ids",
+      targetKind: "picture",
+    },
+  ],
   pictureRowField: "image_filenames",
   hiddenField: { rowField: "shared_with_players", documentField: "hidden" },
   noteParentColumn: "lore_id",
