@@ -219,7 +219,16 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
 
     const result = await applyStagedDocument({ playsetId, stagingId });
 
-    expect(result.counts).toEqual({ pictures: 3, lore: 2, tables: 2 });
+    // The fixture holds two places and two NPCs as well (#836): its
+    // places step writes them, and its NPCs name the harbour-map and
+    // portrait picture records the pictures step made.
+    expect(result.counts).toEqual({
+      pictures: 3,
+      places: 2,
+      npcs: 2,
+      lore: 2,
+      tables: 2,
+    });
     expect(Object.keys(result.ids.lore ?? {}).sort()).toEqual([
       "drowned-bell",
       "tide-ledger",
@@ -446,7 +455,13 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
     const [seeded] = await readAsAdmin(cfg, "playsets", "id", playsetId);
     expect(seeded?.suggested_ruleset_id).toBe("classic");
     expect(seeded?.content_filter).toEqual({ presetId: "keep" });
-    expect(applied.counts).toEqual({ pictures: 0, lore: 1, tables: 0 });
+    expect(applied.counts).toEqual({
+      pictures: 0,
+      places: 0,
+      npcs: 0,
+      lore: 1,
+      tables: 0,
+    });
     const [bell] = await readAsAdmin(
       cfg,
       "playset_lore",
