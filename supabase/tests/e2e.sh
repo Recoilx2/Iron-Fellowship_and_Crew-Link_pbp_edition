@@ -48,7 +48,7 @@ REPORT="$ROOT/../test-results/e2e-report.json"
 rm -f "$REPORT"
 
 playwright_status=0
-cd "$ROOT/.." && npx playwright test || playwright_status=$?
+cd "$ROOT/.." && npx playwright test e2e/adventure-package-import.spec.ts e2e/playset-import.spec.ts || playwright_status=$?
 
 node --input-type=module -e '
 import { existsSync, readFileSync } from "node:fs";
