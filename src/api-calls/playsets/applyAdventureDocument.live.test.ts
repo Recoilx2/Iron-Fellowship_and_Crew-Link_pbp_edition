@@ -221,13 +221,16 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
 
     // The fixture holds two places and two NPCs as well (#836): its
     // places step writes them, and its NPCs name the harbour-map and
-    // portrait picture records the pictures step made.
+    // portrait picture records the pictures step made. It holds two
+    // handouts and two threats too, which their own steps write (#869).
     expect(result.counts).toEqual({
       pictures: 3,
       places: 2,
       npcs: 2,
       lore: 2,
       tables: 2,
+      handouts: 2,
+      threats: 2,
     });
     expect(Object.keys(result.ids.lore ?? {}).sort()).toEqual([
       "drowned-bell",
@@ -461,6 +464,8 @@ describe.skipIf(!config)("applying a staged adventure document", () => {
       npcs: 0,
       lore: 1,
       tables: 0,
+      handouts: 0,
+      threats: 0,
     });
     const [bell] = await readAsAdmin(
       cfg,
