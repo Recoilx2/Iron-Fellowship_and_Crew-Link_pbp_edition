@@ -130,13 +130,13 @@ describe("supabase-smoke stack jobs skip when no app code changed", () => {
   it("skips the stack jobs for a docs- or tooling-only change", () => {
     for (const files of [
       ["README.md"],
-      ["docs/agents/contract.md"],
-      ["tools/agents/ticket.py"],
-      [".agents/skills/bt-work/SKILL.md"],
+      ["docs/notes/contract.md"],
+      ["tools/scripts/check.py"],
+      ["CONTRIBUTING.md"],
       [".github/workflows/verify.yml"],
-      [".github/workflows/agents-contract.yml"],
-      ["skills-lock.json"],
-      ["docs/research/smallest-supabase-stack.md", "tools/agents/ticket.py"],
+      [".github/workflows/lint.yml"],
+      ["TODO.md"],
+      ["docs/research/smallest-supabase-stack.md", "tools/scripts/check.py"],
       [],
     ]) {
       assert.equal(decidedApp(files), false, `should skip for ${files.join(", ") || "(no files)"}`);
@@ -147,7 +147,7 @@ describe("supabase-smoke stack jobs skip when no app code changed", () => {
     for (const files of [
       ["src/App.tsx"],
       ["supabase/tests/supabase-smoke-paths.test.mjs"],
-      ["docs/agents/contract.md", "supabase/migrations/20260101000000_example.sql"],
+      ["docs/notes/contract.md", "supabase/migrations/20260101000000_example.sql"],
     ]) {
       assert.equal(decidedApp(files), true, `should run for ${files.join(", ")}`);
     }
@@ -169,45 +169,6 @@ describe("supabase-smoke stack jobs skip when no app code changed", () => {
       ".github/workflows/supabase-smoke.yml",
     ]) {
       assert.equal(decidedApp([file]), true, `should run for ${file}`);
-    }
-  });
-});
-
-describe("ticket.py merge treats a skipped check as passing", () => {
-  it("failing_checks ignores the skipping bucket but still blocks fail and pending", () => {
-    const dir = mkdtempSync(join(tmpdir(), "supabase-smoke-merge-"));
-    try {
-      const scriptPath = join(dir, "check_merge.py");
-      writeFileSync(
-        scriptPath,
-        [
-          "import json, sys",
-          "sys.path.insert(0, sys.argv[1])",
-          "from ticketlib.merge import failing_checks",
-          "class R:",
-          "    def __init__(self, checks): self.checks = checks",
-          "    def run_result(self, cmd): return (0, json.dumps(self.checks), '')",
-          "class Ctx: pass",
-          "def run(checks):",
-          "    ctx = Ctx(); ctx.r = R(checks); return failing_checks(ctx, 123)",
-          "print(json.dumps({",
-          "    'skipped': run([{'name': 'smoke', 'bucket': 'skipping'}, {'name': 'live', 'bucket': 'pass'}]),",
-          "    'failed': run([{'name': 'smoke', 'bucket': 'fail'}]),",
-          "    'pending': run([{'name': 'live', 'bucket': 'pending'}]),",
-          "}))",
-          "",
-        ].join("\n"),
-      );
-      const out = execFileSync("python3", [scriptPath, join(repo, "tools", "agents")], {
-        cwd: repo,
-        encoding: "utf8",
-      });
-      const result = JSON.parse(out.trim().split("\n").pop());
-      assert.deepEqual(result.skipped, [], "a skipped stack check blocked the merge");
-      assert.deepEqual(result.failed, ["smoke (fail)"], "a failed check no longer blocks the merge");
-      assert.deepEqual(result.pending, ["live (pending)"], "a pending check no longer blocks the merge");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

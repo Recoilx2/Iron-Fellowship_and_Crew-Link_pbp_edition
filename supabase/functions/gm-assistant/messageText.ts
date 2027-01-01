@@ -1,7 +1,7 @@
 /**
  * Shared message/filter helpers for the GM assistant's test seams
  * (ticket #415): `testHarness.ts` (vitest) and the real-model probe
- * (plain Node under `ticket.py paid-run`) both need the text of a
+ * (plain Node under an owner-approved paid run) both need the text of a
  * message's content and the meaning of a PostgREST filter, and neither
  * can import the other's module — the harness imports vitest, the probe
  * must load under plain Node. This module imports nothing, so both can.

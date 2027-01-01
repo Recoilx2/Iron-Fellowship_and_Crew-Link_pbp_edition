@@ -14,7 +14,7 @@
  *
  * By default the model is the stand-in below and nothing leaves the
  * process. The real model is called only when `PAID_RUN` is set to
- * `1` — which only `ticket.py paid-run` does, for an owner-approved
+ * `1` — which only an owner-approved paid run (`PAID_RUN=1`) does, for an owner-approved
  * paid run — and then only the model calls are real (the models list
  * and the chat completions, against the server's configured endpoint
  * from `GM_ASSISTANT_ENDPOINT` and its siblings, the same config the
@@ -98,7 +98,7 @@ const PLAYSET_PROBE_MESSAGE =
 
 /**
  * The paid switch, read here only: the real endpoint is reached only
- * on this branch, which only `ticket.py paid-run` arms (it sets
+ * on this branch, which only an owner-approved paid run (`PAID_RUN=1`) arms (it sets
  * `PAID_RUN=1` for the one approved run).
  */
 function isPaidRun(): boolean {

@@ -19,7 +19,7 @@
  *   (`probe-fixtures/campaignWorld.ts`) and a stand-in model, so nothing
  *   leaves the machine and `npm test` runs it. It is what `probe.test.ts`
  *   drives.
- * - **Real** (`PAID_RUN=1`, which only `ticket.py paid-run` sets for an
+ * - **Real** (`PAID_RUN=1`, which only an owner-approved paid run sets for an
  *   owner-approved run): the probe seeds the same invented campaign into
  *   the local stack through the stack's own API, then asks the assistant
  *   over the gateway with the GM's own token, so the real Deno wiring,
@@ -80,7 +80,7 @@ import {
 /** The model the stand-in answers as. */
 const STAND_IN_MODEL = "stand-in-model";
 
-/** The one thing that turns the real model on (only `ticket.py paid-run`). */
+/** The one thing that turns the real model on (only an owner-approved paid run). */
 const PAID_SWITCH = "PAID_RUN";
 
 /** Where the probe reads the stack's own config when no env file is given. */
@@ -228,7 +228,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * The paid switch, read here only: the real model is reached only on
- * this branch, which only `ticket.py paid-run` arms for the one approved
+ * this branch, which only an owner-approved paid run (`PAID_RUN=1`) arms for the one approved
  * run.
  */
 function isPaidRun(): boolean {
@@ -245,8 +245,8 @@ function refuseUnpaidNamedModel(named: string): void {
   if (!isPaidRun() && named) {
     throw new Error(
       `probe refused: "${named}" was named but the paid switch is off. Only ` +
-        `a paid run calls the real model: \`ticket.py paid-run\` starts one ` +
-        `(it sets ${PAID_SWITCH}=1) once the owner approves; nothing was ` +
+        `a paid run calls the real model: set ${PAID_SWITCH}=1 for one ` +
+        `once the owner approves; nothing was ` +
         `called`,
     );
   }
