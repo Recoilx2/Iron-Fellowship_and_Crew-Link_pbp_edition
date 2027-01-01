@@ -249,6 +249,7 @@ function makeFake(options: {
   replies: ScriptedReply[];
   webContainerUrl?: string;
   builtinRulesetJson?: unknown;
+  mountedManifestJson?: unknown;
 }) {
   const harness = makeHarnessFake({
     tables: options.tables ?? defaultTables(),
@@ -256,6 +257,8 @@ function makeFake(options: {
   });
   const webBase = (options.webContainerUrl ?? "http://site:80").replace(/\/+$/, "");
   const builtinJson = options.builtinRulesetJson ?? BUILTIN_RULESET_JSON;
+  const mountedManifestJson =
+    options.mountedManifestJson ?? MOUNTED_MANIFEST_JSON;
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === "string"
@@ -278,7 +281,7 @@ function makeFake(options: {
         return Response.json(builtinJson);
       }
       if (url === `${webBase}/config/rulesets/manifest.json`) {
-        return Response.json(MOUNTED_MANIFEST_JSON);
+        return Response.json(mountedManifestJson);
       }
       if (url === `${webBase}/config/rulesets/frontier.json`) {
         return Response.json(MOUNTED_RULESET_JSON);
@@ -617,5 +620,52 @@ describe("gm assistant ruleset tools (#405)", () => {
     expect(results[0].toLowerCase()).toContain("error");
     expect(results[1].toLowerCase()).toContain("error");
     expect(results[2].toLowerCase()).toContain("not found");
+  });
+
+  it("refuses a mounted manifest path that traverses out of the mount without fetching it (#1237)", async () => {
+    const tables = defaultTables();
+    tables.campaigns = [
+      { id: CAMPAIGN_A, world_id: WORLD_A, ruleset_id: MOUNTED_RULESET_ID },
+    ];
+    const fake = makeFake({
+      tables,
+      mountedManifestJson: {
+        version: 1,
+        ruleset: {
+          id: MOUNTED_RULESET_ID,
+          path: "/config/rulesets/../x",
+          name: "Frontier",
+          type: "ruleset",
+        },
+        expansions: [],
+      },
+      replies: [
+        {
+          toolCalls: [
+            {
+              id: "c1",
+              name: "search_ruleset",
+              arguments: JSON.stringify({ query: "survey" }),
+            },
+          ],
+        },
+        { chunks: ["Sorry, I could not look that up."] },
+      ],
+    });
+    const { text } = await runChatWithWeb(fake, "Tell me about Survey");
+
+    expect(text).toBe("Sorry, I could not look that up.");
+    const result = toolResultsOf(fake.modelCalls()[1]).join("\n");
+    expect(result.toLowerCase()).toContain("error");
+    expect(result).toContain("ruleset");
+
+    // The traversing path was refused at the check: only the manifest
+    // itself was ever fetched, nothing outside the mount.
+    const webFetches = fake.calls
+      .filter((call) => call.url.includes("/config/rulesets/"))
+      .map((call) => call.url);
+    expect(webFetches).toEqual([
+      "http://site:80/config/rulesets/manifest.json",
+    ]);
   });
 });

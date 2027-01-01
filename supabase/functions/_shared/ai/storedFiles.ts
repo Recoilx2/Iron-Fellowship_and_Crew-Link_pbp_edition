@@ -13,6 +13,7 @@
  * `builder/documents.ts` and `gm-assistant/messageImages.ts`, which once
  * carried two copies of this read that could drift apart (#994).
  */
+import { parseChatImageMaxMb } from "../../shared/chatImageMaxMb.ts";
 import { bytesToBase64 } from "./base64.ts";
 import type { UpstreamFetch } from "./upstream.ts";
 
@@ -97,13 +98,33 @@ export function sniffImageMimeType(bytes: Uint8Array): string | null {
 }
 
 /**
- * The size bounds one turn's images must stay inside: no single image
- * past the 10 MB the buckets allow an upload, and no more than 25 MB of
- * image bytes in a turn — the server never trusts the bucket cap alone,
- * and an unbounded set would build a base64 payload far past what one
- * model request can carry.
+ * The deployment's per-image cap in bytes: the CHAT_IMAGE_MAX_MB setting
+ * the image buckets' caps are set from, parsed by the one shared parse
+ * the browser uses too (`shared/chatImageMaxMb.ts`, 10 MB when missing
+ * or broken), read from the runtime's environment (Deno's env in the
+ * Edge Runtime, Node's process env under the tests). Reading the same
+ * setting means a larger deployment cap cannot pass the upload and
+ * then fail the vision turn here (#1237).
  */
-export const MAX_STORED_IMAGE_BYTES = 10 * 1024 * 1024;
+function configuredMaxImageBytes(): number {
+  const host = globalThis as unknown as {
+    Deno?: { env?: { get?: (name: string) => string | undefined } };
+    process?: { env?: Record<string, string | undefined> };
+  };
+  const raw =
+    host.Deno?.env?.get?.("CHAT_IMAGE_MAX_MB") ??
+    host.process?.env?.CHAT_IMAGE_MAX_MB;
+  return parseChatImageMaxMb(raw) * 1024 * 1024;
+}
+
+/**
+ * The size bounds one turn's images must stay inside: no single image
+ * past the per-image cap above, and no more than 25 MB of image bytes
+ * in a turn — the server never trusts the bucket cap alone, and an
+ * unbounded set would build a base64 payload far past what one model
+ * request can carry.
+ */
+export const MAX_STORED_IMAGE_BYTES = configuredMaxImageBytes();
 export const MAX_STORED_IMAGES_TOTAL_BYTES = 25 * 1024 * 1024;
 
 /**

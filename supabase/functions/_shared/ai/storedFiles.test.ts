@@ -9,7 +9,7 @@
  * refused, and a GIF — which the assistant's bucket takes — sniffs as
  * itself rather than being turned away.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   loadStoredImageDataUrls,
@@ -122,4 +122,68 @@ describe("loadStoredImageDataUrls (#994)", () => {
     expect(result).toEqual({ ok: false, reason: "not-image" });
     expect(fetched).toBe(false);
   });
+});
+
+describe("per-image limit follows CHAT_IMAGE_MAX_MB (#1237)", () => {
+  const MB = 1024 * 1024;
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.unstubAllEnvs();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function loadWithEnv(env: Record<string, string>) {
+    for (const [key, value] of Object.entries(env)) {
+      vi.stubEnv(key, value);
+    }
+    return import("./storedFiles");
+  }
+
+  /** PNG-magic bytes of `size` bytes, for the loader's size check. */
+  function pngOfSize(size: number): Uint8Array {
+    const bytes = new Uint8Array(size);
+    bytes.set(PNG_MAGIC);
+    return bytes;
+  }
+
+  it("defaults to 10 MB, the bucket cap's default, and refuses over it", async () => {
+    const { MAX_STORED_IMAGE_BYTES, loadStoredImageDataUrls: load } =
+      await loadWithEnv({});
+    expect(MAX_STORED_IMAGE_BYTES).toBe(10 * MB);
+    const result = await load(
+      imageContext({ "gm/conv/big.png": pngOfSize(10 * MB + 1) }),
+      ["gm/conv/big.png"],
+    );
+    expect(result).toEqual({ ok: false, reason: "too-large", limit: "single" });
+  });
+
+  it("follows a larger deployment setting, so an image between the old cap and the bucket cap reaches the model", async () => {
+    const { MAX_STORED_IMAGE_BYTES, loadStoredImageDataUrls: load } =
+      await loadWithEnv({ CHAT_IMAGE_MAX_MB: "20" });
+    expect(MAX_STORED_IMAGE_BYTES).toBe(20 * MB);
+    const result = await load(
+      imageContext({ "gm/conv/big.png": pngOfSize(11 * MB) }),
+      ["gm/conv/big.png"],
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it("follows a smaller deployment setting instead of serving what the bucket would refuse", async () => {
+    const { MAX_STORED_IMAGE_BYTES, loadStoredImageDataUrls: load } =
+      await loadWithEnv({ CHAT_IMAGE_MAX_MB: "5" });
+    expect(MAX_STORED_IMAGE_BYTES).toBe(5 * MB);
+    const result = await load(
+      imageContext({ "gm/conv/big.png": pngOfSize(7 * MB) }),
+      ["gm/conv/big.png"],
+    );
+    expect(result).toEqual({ ok: false, reason: "too-large", limit: "single" });
+  });
+
+  // A missing or broken value falls back to the 10 MB default in the
+  // one shared parse (shared/chatImageMaxMb.test.ts owns that list);
+  // the default-with-no-setting case above covers it from here.
 });

@@ -6,21 +6,11 @@
  * and the server refuse the same files on any deployment. Homebrew images
  * live in their own bucket, capped at 5 MB.
  */
-const DEFAULT_MAX_FILE_SIZE_MB = 10;
+import { parseChatImageMaxMb } from "../../../supabase/functions/shared/chatImageMaxMb";
 
-/** The deployment's per-image cap in megabytes: a positive integer, or the default when the setting is missing or broken. */
-function configuredMaxMb(): number {
-  const raw = import.meta.env.VITE_CHAT_IMAGE_MAX_MB as string | undefined;
-  // The deployment start checks reject anything but a positive integer
-  // (supabase/site/check-image-cap.sh), so a numeric prefix like "5abc"
-  // or "5.9" is broken here too, not a 5 MB cap.
-  if (!raw || !/^[1-9]\d*$/.test(raw)) {
-    return DEFAULT_MAX_FILE_SIZE_MB;
-  }
-  return Number.parseInt(raw, 10);
-}
-
-export const MAX_FILE_SIZE_MB = configuredMaxMb();
+export const MAX_FILE_SIZE_MB = parseChatImageMaxMb(
+  import.meta.env.VITE_CHAT_IMAGE_MAX_MB as string | undefined
+);
 export const MAX_FILE_SIZE = MAX_FILE_SIZE_MB * 1024 * 1024;
 export const MAX_FILE_SIZE_LABEL = `${MAX_FILE_SIZE_MB} MB`;
 

@@ -66,17 +66,9 @@ describe("image upload limits", () => {
     expect(imageSizeError(25 * MB + 1)).toMatch(/25 MB/);
   });
 
-  it("falls back to the 10 MB default on a missing or broken deployment value", async () => {
-    for (const value of ["", "huge", "0", "-4", "5abc", "5.9"]) {
-      const { MAX_FILE_SIZE, MAX_FILE_SIZE_LABEL } = await loadWithEnv({
-        VITE_CHAT_IMAGE_MAX_MB: value,
-      });
-      expect(MAX_FILE_SIZE).toBe(10 * MB);
-      expect(MAX_FILE_SIZE_LABEL).toBe("10 MB");
-      vi.resetModules();
-      vi.unstubAllEnvs();
-    }
-  });
+  // A missing or broken value falls back to the 10 MB default in the
+  // one shared parse (chatImageMaxMb.test.ts owns that list); the
+  // default-with-no-setting case above covers it from here.
 
   it("recognises the shared refusal an upload throws, and nothing else", async () => {
     const { imageSizeError, imageSizeRefusalMessage } = await loadWithEnv({});

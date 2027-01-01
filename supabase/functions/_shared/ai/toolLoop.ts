@@ -25,6 +25,7 @@ import {
   upstreamChatDeltaToolCalls,
   type UpstreamToolCallDelta,
 } from "./streaming.ts";
+import { errorName } from "./http.ts";
 import type { UpstreamChatMessage } from "./upstream.ts";
 
 /** One gathered tool call: its pieces joined, in first-piece order. */
@@ -185,7 +186,7 @@ export async function runToolLoop(
       stepReader.cancel().catch(() => undefined);
       onReader?.(undefined);
       if (isClientGone() || signal.aborted) break;
-      failureDetail = `upstream stream failed (${error instanceof Error ? error.name : String(error)})`;
+      failureDetail = `upstream stream failed (${errorName(error)})`;
       break;
     }
     onReader?.(undefined);
@@ -240,7 +241,7 @@ export async function runToolLoop(
           ? await tool.run(call.arguments)
           : JSON.stringify({ error: "Unknown tool." });
       } catch (error) {
-        failureDetail = `tool ${call.name} failed (${error instanceof Error ? error.name : String(error)})`;
+        failureDetail = `tool ${call.name} failed (${errorName(error)})`;
         break;
       }
       messages.push({
@@ -256,7 +257,7 @@ export async function runToolLoop(
     try {
       nextUpstream = await fetchNext(messages);
     } catch (error) {
-      failureDetail = `upstream chat failed (${error instanceof Error ? error.name : String(error)})`;
+      failureDetail = `upstream chat failed (${errorName(error)})`;
       break;
     }
     if (!nextUpstream.ok || !nextUpstream.body) {

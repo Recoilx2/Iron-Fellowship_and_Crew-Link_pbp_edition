@@ -144,7 +144,8 @@ const WORLD_KINDS: readonly string[] = [
  * shape check first, then the linked-world check for the kinds that
  * need a world (an NPC is created in the campaign's world, an edit
  * finds its NPC there). What the call carried rides along either way —
- * the parsed arguments, or the raw text when they were empty or not
+ * for an object call, the parsed arguments with any server-owned
+ * fields stripped first, or the raw text when they were empty or not
  * JSON — so an invalid proposal keeps what was refused beside the
  * problem its check named.
  *
