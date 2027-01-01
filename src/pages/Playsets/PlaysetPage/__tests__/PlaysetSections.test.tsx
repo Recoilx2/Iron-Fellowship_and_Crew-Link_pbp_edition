@@ -17,6 +17,8 @@ const listPlaysetRandomTables = vi.hoisted(() =>
 );
 const listPlaysetPlotSteps = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const listPlaysetThreats = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const listPlaysetPictures = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const countPlaysetPictures = vi.hoisted(() => vi.fn().mockResolvedValue(0));
 // The Story section reads the adventure's chapters and scenes (#838).
 const listPlaysetChapters = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 
@@ -59,6 +61,24 @@ vi.mock("api-calls/playsets/listPlaysetChapters", () => ({
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("api-calls/playsets/playsetPictures", () => ({
+  listPlaysetPictures,
+  countPlaysetPictures,
+  PICTURE_KIND_CHIPS: [
+    { value: "all", label: "All" },
+    { value: "map", label: "Map" },
+    { value: "portrait", label: "Portrait" },
+    { value: "handout", label: "Handout" },
+    { value: "lore", label: "Lore" },
+    { value: "scene", label: "Scene" },
+    { value: "other", label: "Other" },
+  ],
+  adventurePictureAdapter: () => ({ save: vi.fn() }),
+  loadPicturePreview: vi.fn(),
+  loadPictureFile: vi.fn(),
+  updatePlaysetPicture: vi.fn(),
+  deletePlaysetPicture: vi.fn(),
 }));
 // The suggested-ruleset picker (#742) reads the ruleset catalogue
 // through this hook; these suites prove the sections, so the hook
@@ -327,7 +347,7 @@ describe("PlaysetContent sections (#760)", () => {
       "Lore 0",
       "Random tables 1",
       "Handouts",
-      "Pictures",
+      "Pictures 0",
       "Source books",
       "Rules and filters",
     ]);

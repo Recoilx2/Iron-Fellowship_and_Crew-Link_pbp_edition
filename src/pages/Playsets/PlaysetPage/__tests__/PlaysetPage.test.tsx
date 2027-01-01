@@ -83,6 +83,26 @@ vi.mock("api-calls/playsets/playsetRandomTables", () => ({
 vi.mock("api-calls/playsets/listPlaysetChapters", () => ({
   listPlaysetChapters,
 }));
+// The Pictures section's library (#843): an empty one here, so the
+// page's headings and counts stay as this suite pins them.
+vi.mock("api-calls/playsets/playsetPictures", () => ({
+  listPlaysetPictures: vi.fn().mockResolvedValue([]),
+  countPlaysetPictures: vi.fn().mockResolvedValue(0),
+  PICTURE_KIND_CHIPS: [
+    { value: "all", label: "All" },
+    { value: "map", label: "Map" },
+    { value: "portrait", label: "Portrait" },
+    { value: "handout", label: "Handout" },
+    { value: "lore", label: "Lore" },
+    { value: "scene", label: "Scene" },
+    { value: "other", label: "Other" },
+  ],
+  adventurePictureAdapter: () => ({ save: vi.fn() }),
+  loadPicturePreview: vi.fn(),
+  loadPictureFile: vi.fn(),
+  updatePlaysetPicture: vi.fn(),
+  deletePlaysetPicture: vi.fn(),
+}));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => confirm,
 }));
@@ -1073,7 +1093,8 @@ describe("PlaysetPage", () => {
     expect(view.textContent).not.toContain("No plot steps yet.");
 
     // Chapters stand in story order, each with its scenes in order
-    // under it: the headings run down the page in that order.
+    // under it: the headings run down the page in that order, and the
+    // Pictures section's library heading (#843) closes the page.
     const headings = [...view.querySelectorAll("h3, h4")].map(
       (heading) => heading.textContent
     );
@@ -1083,6 +1104,7 @@ describe("PlaysetPage", () => {
       "The Fish-wife's Warning",
       "What the Water Keeps",
       "Down to the Ledger-house",
+      "Library (0)",
     ]);
   });
 

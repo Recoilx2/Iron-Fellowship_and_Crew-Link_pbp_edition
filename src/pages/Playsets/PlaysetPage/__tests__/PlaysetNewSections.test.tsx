@@ -17,6 +17,8 @@ const listPlaysetRandomTables = vi.hoisted(() =>
 );
 const listPlaysetPlotSteps = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 const listPlaysetThreats = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const listPlaysetPictures = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const countPlaysetPictures = vi.hoisted(() => vi.fn().mockResolvedValue(0));
 // The Story section reads the adventure's chapters and scenes (#838).
 const listPlaysetChapters = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 
@@ -56,6 +58,24 @@ vi.mock("api-calls/playsets/deletePlaysetThreat", () => ({
 }));
 vi.mock("api-calls/playsets/listPlaysetChapters", () => ({
   listPlaysetChapters,
+}));
+vi.mock("api-calls/playsets/playsetPictures", () => ({
+  listPlaysetPictures,
+  countPlaysetPictures,
+  PICTURE_KIND_CHIPS: [
+    { value: "all", label: "All" },
+    { value: "map", label: "Map" },
+    { value: "portrait", label: "Portrait" },
+    { value: "handout", label: "Handout" },
+    { value: "lore", label: "Lore" },
+    { value: "scene", label: "Scene" },
+    { value: "other", label: "Other" },
+  ],
+  adventurePictureAdapter: () => ({ save: vi.fn() }),
+  loadPicturePreview: vi.fn(),
+  loadPictureFile: vi.fn(),
+  updatePlaysetPicture: vi.fn(),
+  deletePlaysetPicture: vi.fn(),
 }));
 vi.mock("material-ui-confirm", () => ({
   useConfirm: () => vi.fn().mockResolvedValue(undefined),
@@ -183,7 +203,7 @@ describe("PlaysetContent's new sections (#802)", () => {
     return [...nav!.querySelectorAll("button")];
   }
 
-  it("lists the ten sections in order for the creator, the new four empty and reporting no items", async () => {
+  it("lists the ten sections in order for the creator, each empty one saying so, with Threats and Pictures numbering their items", async () => {
     const view = await renderContent(true);
 
     const entries = sidebarButtons(view).map((b) =>
@@ -197,7 +217,7 @@ describe("PlaysetContent's new sections (#802)", () => {
       "Lore 0",
       "Random tables 0",
       "Handouts",
-      "Pictures",
+      "Pictures 0",
       "Source books",
       "Rules and filters",
     ]);
