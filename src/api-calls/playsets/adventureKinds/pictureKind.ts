@@ -23,8 +23,10 @@ import type { AdventureKindDefinition } from "./kindDefinition";
 
 export const PLAYSET_PICTURES_TABLE = "playset_pictures";
 
+// The picture tables keep a record's creation time only (#813): they
+// have no updated_at column, so neither list names one (#1371).
 export const PLAYSET_PICTURE_COLUMNS =
-  "id,playset_id,storage_name,preview_name,digest,original_file_name,package_path,mime_type,size_bytes,width,height,caption,tags,kind,shared_with_players,created_at,updated_at";
+  "id,playset_id,storage_name,preview_name,digest,original_file_name,package_path,mime_type,size_bytes,width,height,caption,tags,kind,shared_with_players,created_at";
 
 /** What a picture is, for filtering and suggestions (the database's own values). */
 export type { PictureKind };
@@ -51,7 +53,6 @@ export interface PlaysetPictureTableRow {
   kind: PictureKind;
   shared_with_players: boolean;
   created_at: string;
-  updated_at: string;
 }
 
 function isKnownPictureKind(value: unknown): value is PictureKind {
@@ -89,7 +90,6 @@ export function readPlaysetPictureRow(
     kind,
     shared_with_players,
     created_at,
-    updated_at,
   } = value;
   if (
     typeof id !== "string" ||
@@ -107,8 +107,7 @@ export function readPlaysetPictureRow(
     !isStringArray(tags) ||
     !isKnownPictureKind(kind) ||
     typeof shared_with_players !== "boolean" ||
-    typeof created_at !== "string" ||
-    typeof updated_at !== "string"
+    typeof created_at !== "string"
   ) {
     return undefined;
   }
@@ -129,7 +128,6 @@ export function readPlaysetPictureRow(
     kind,
     shared_with_players,
     created_at,
-    updated_at,
   };
 }
 
@@ -220,7 +218,7 @@ export const pictureKindDefinition: AdventureKindDefinition<
   columns: PLAYSET_PICTURE_COLUMNS,
   worldTable: "world_pictures",
   worldColumns:
-    "id,world_id,storage_name,preview_name,digest,original_file_name,package_path,mime_type,size_bytes,width,height,caption,tags,kind,shared_with_players,created_at,updated_at",
+    "id,world_id,storage_name,preview_name,digest,original_file_name,package_path,mime_type,size_bytes,width,height,caption,tags,kind,shared_with_players,created_at",
   readRow: readPlaysetPictureRow,
   inputToColumns: playsetPictureInputToColumns,
   createFailure: "Failed to create picture.",

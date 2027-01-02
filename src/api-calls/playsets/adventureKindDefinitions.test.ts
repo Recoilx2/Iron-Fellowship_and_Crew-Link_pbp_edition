@@ -161,7 +161,6 @@ const pictureRow: PlaysetPictureTableRow = {
   kind: "map",
   shared_with_players: true,
   created_at: "2027-01-03T00:00:00.000Z",
-  updated_at: "2027-01-03T00:00:00.000Z",
 };
 
 const handoutRow: PlaysetHandoutTableRow = {
