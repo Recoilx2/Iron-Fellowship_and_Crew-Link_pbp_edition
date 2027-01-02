@@ -293,7 +293,7 @@ export const threatKindDefinition: ThreatKindDefinition = {
   columns: PLAYSET_THREAT_COLUMNS,
   worldTable: "world_threats",
   worldColumns:
-    "id,world_id,name,rank,menace_ticks,description,picture_ids,shared_with_players,sort_order,created_at,updated_at",
+    "id,world_id,name,rank,menace_ticks,description,picture_ids,shared_with_players,sort_order,status,created_at,updated_at",
   readRow: readPlaysetThreatRow,
   inputToColumns: playsetThreatInputToColumns,
   createFailure: "Failed to create playset threat.",
