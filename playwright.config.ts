@@ -31,7 +31,8 @@ const siteUrl = process.env.E2E_SITE_URL ?? "http://localhost:8080";
  *
  * `stand-in` is listed first on purpose: a project's tests are handed to
  * workers in project order, so its one worker starts at once and the other
- * two take `chromium`, instead of its tests all waiting until the end.
+ * two take `start-first` and `chromium`, instead of its tests all waiting
+ * until the end.
  *
  * Files are found by what they import (`e2e/specGroups.ts`), so a new spec
  * that scripts the stand-in joins the right project without touching this
@@ -43,6 +44,12 @@ const e2eDir = fileURLToPath(new URL("./e2e", import.meta.url));
 const standInSpecs = readSpecSources(e2eDir)
   .filter(({ source }) => usesStandIn(source))
   .map(({ file }) => `**/${file}`);
+// The longest spec file (its tests drive two or three signed-in browsers
+// through live updates, about three minutes in all) goes to a worker
+// first: a file runs on one worker from start to end, so left to the end
+// of the queue it would run alone after every other file has finished.
+// This only changes when it starts, never how it runs.
+const startFirstSpecs = ["**/tokens.spec.ts"];
 if (standInSpecs.length === 0) {
   throw new Error(
     "playwright.config.ts: no spec uses the shared stand-in, so the stand-in project would be empty"
@@ -82,8 +89,13 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
     {
+      name: "start-first",
+      testMatch: startFirstSpecs,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
       name: "chromium",
-      testIgnore: standInSpecs,
+      testIgnore: [...standInSpecs, ...startFirstSpecs],
       use: { ...devices["Desktop Chrome"] },
     },
   ],
