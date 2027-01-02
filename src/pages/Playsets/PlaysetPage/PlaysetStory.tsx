@@ -1,4 +1,5 @@
 import {
+  Alert,
   Box,
   Button,
   Divider,
@@ -11,42 +12,55 @@ import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditIcon from "@mui/icons-material/Edit";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConfirm } from "material-ui-confirm";
 import { MarkdownRenderer } from "components/shared/MarkdownRenderer";
 import {
   listPlaysetChapters,
   type PlaysetChapterView,
 } from "api-calls/playsets/listPlaysetChapters";
+import type { PlaysetSceneTableRow } from "api-calls/playsets/adventureKinds/sceneKind";
 import {
   deleteAdventureChapter,
   reorderAdventureChapters,
 } from "api-calls/playsets/adventureChapters";
+import { reorderAdventureScenes } from "api-calls/playsets/adventureScenes";
 import {
   ChapterForm,
   type ChapterValues,
 } from "components/features/chapters/ChapterForm";
+import {
+  SceneForm,
+  type SceneChapterChoice,
+  type SceneValues,
+} from "components/features/scenes/SceneForm";
+import { ChangedElsewhereError } from "functions/concurrentEdits";
 import { logError } from "functions/errorReference";
 import { adventureChapterAdapter } from "./adventureChapterAdapter";
+import { adventureSceneAdapter } from "./adventureSceneAdapter";
 
 type StoryState =
   | { status: "loading" }
   | { status: "failed" }
   | { status: "ready"; chapters: PlaysetChapterView[] };
 
-/** The chapter the form is editing, with the story position it saves at. */
+/** The chapter the form is editing. */
 interface ChapterEditing {
   chapter: ChapterValues;
-  sortOrder: number;
-  /** True while the chapter is new: the form's title reads "Add chapter". */
-  adding: boolean;
 }
 
-/** The next story position after every chapter an adventure holds. */
-function nextSortOrder(chapters: PlaysetChapterView[]): number {
-  return chapters.reduce(
-    (next, view) => Math.max(next, view.chapter.sort_order + 1),
-    0
+/** The scene the form is editing, as the form holds it. */
+interface SceneEditing {
+  scene: SceneValues;
+}
+
+/** The first line of a scene's stakes: what a scene row shows of them. */
+function firstStakesLine(stakes: string): string {
+  return (
+    stakes
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line !== "") ?? ""
   );
 }
 
@@ -65,31 +79,40 @@ function deletePrompt(view: PlaysetChapterView): string {
 }
 
 /**
- * The adventure page's Story section (#838, hand-editing #884): the
- * adventure as chapters of scenes, under the introduction. Each
- * chapter is a panel with its number, its title, its Markdown summary
- * and its scenes' titles in story order, so an adventure whose plot
+ * The adventure page's Story section (#838, hand-editing #884 and
+ * #839): the adventure as chapters of scenes, under the introduction.
+ * Each chapter is a panel with its number, its title, its Markdown
+ * summary and its scenes in story order, so an adventure whose plot
  * steps were converted reads as its "Story" chapter with one scene
- * per step.
+ * per step. A scene row shows its title and the first line of its
+ * stakes, worked out here rather than by a rule of its own.
  *
  * The creator builds the story here: Add chapter, under the last
- * chapter, and Edit, the up and down arrows and Delete at the right
- * of each chapter's title row. Add and Edit open the one chapter
- * form, through the adventure save adapter this section supplies
- * (`adventureChapterAdapter`, which writes through the adventure
- * chapter calls under the id the form fixed when it opened). An
- * arrow swaps the chapter with its neighbour and writes the whole new
- * order before showing it; every arrow is disabled while a move is in
- * flight, so none reads stale order. Delete asks first, naming the
- * chapter and how many of its scenes go with it, and the database
- * takes those scenes with the chapter. Row level security is the
- * creator's, so anyone else reads no chapters and sees none of these
- * controls.
+ * chapter, Add scene in every chapter, and Edit, the up and down
+ * arrows and Delete at the right of each chapter's title row and each
+ * scene's row. Add and Edit open the one form for that kind, through
+ * the adventure's own adapter. A scene's arrows move it among its own
+ * chapter's scenes only; a scene moved to another chapter in its form
+ * goes to the end of that chapter. An arrow swaps the row with its
+ * neighbour and writes the whole new order before showing it; every
+ * arrow of that kind is disabled while a move is in flight, so none
+ * reads stale order.
  *
- * The chapters come through the chapter and scene kind definitions
- * (#822). It reports the loaded count upward as the other sections do
- * (#748), chapters and scenes together, so an adventure holding
- * either is not empty.
+ * More than one creator can have the adventure open, so the section
+ * writes no position it read when the page loaded: a new row is
+ * appended and a reorder is renumbered by the database, which refuses
+ * a list that is no longer the story's own rows. A refused reorder
+ * reloads the section and says plainly that someone else changed the
+ * story, so the creator moves from what is there rather than undoing
+ * their co-creator's work. Delete asks first -- for a chapter naming
+ * the scenes that go with it -- and only what was confirmed is written.
+ * Row level security is the creator's, so anyone else reads no
+ * chapters and sees none of these controls.
+ *
+ * The chapters and their scenes come through the chapter and scene
+ * kind definitions (#822). The section reports the loaded count upward
+ * as the other sections do (#748), chapters and scenes together, so an
+ * adventure holding either is not empty.
  */
 export function PlaysetStory(props: {
   playsetId: string;
@@ -100,9 +123,25 @@ export function PlaysetStory(props: {
   // Bumped when a save or a delete lands, so the section reloads.
   const [refreshKey, setRefreshKey] = useState(0);
   const [editing, setEditing] = useState<ChapterEditing | null>(null);
+  const [editingScene, setEditingScene] = useState<SceneEditing | null>(null);
   const [deletingId, setDeletingId] = useState<string | undefined>(undefined);
+  const [deletingSceneId, setDeletingSceneId] = useState<string | undefined>(
+    undefined
+  );
   const [moving, setMoving] = useState(false);
+  const [movingScenes, setMovingScenes] = useState(false);
+  // Said when a move was refused because someone else changed the
+  // story: the section reloads and says so plainly.
+  const [notice, setNotice] = useState<string | null>(null);
   const confirm = useConfirm();
+  const sceneAdapter = useMemo(
+    () => adventureSceneAdapter(playsetId),
+    [playsetId]
+  );
+  const chapterAdapter = useMemo(
+    () => adventureChapterAdapter(playsetId),
+    [playsetId]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -143,10 +182,8 @@ export function PlaysetStory(props: {
       // No id: the form picks one when it opens, so a retried save
       // updates that chapter rather than adding a second.
       chapter: { title: "", summary: "" },
-      sortOrder: nextSortOrder(state.status === "ready" ? state.chapters : []),
-      adding: true,
     });
-  }, [state]);
+  }, []);
 
   const openEdit = useCallback((view: PlaysetChapterView) => {
     setEditing({
@@ -155,8 +192,42 @@ export function PlaysetStory(props: {
         title: view.chapter.title,
         summary: view.chapter.summary,
       },
-      sortOrder: view.chapter.sort_order,
-      adding: false,
+    });
+  }, []);
+
+  const openAddScene = useCallback((view: PlaysetChapterView) => {
+    setEditingScene({
+      // No id: the form picks one when it opens, so a retried save
+      // updates that scene rather than adding a second. The database
+      // places it after the chapter's last scene.
+      scene: {
+        chapterId: view.chapter.id,
+        title: "",
+        opening: "",
+        stakes: "",
+        intent: "",
+        winOutcome: "",
+        loseOutcome: "",
+        skipOutcome: "",
+        notes: "",
+      },
+    });
+  }, []);
+
+  const openEditScene = useCallback((scene: PlaysetSceneTableRow) => {
+    setEditingScene({
+      scene: {
+        id: scene.id,
+        chapterId: scene.chapter_id,
+        title: scene.title,
+        opening: scene.opening,
+        stakes: scene.stakes,
+        intent: scene.intent,
+        winOutcome: scene.win_outcome,
+        loseOutcome: scene.lose_outcome,
+        skipOutcome: scene.skip_outcome,
+        notes: scene.notes,
+      },
     });
   }, []);
 
@@ -176,14 +247,14 @@ export function PlaysetStory(props: {
       const reordered = [...chapters];
       const [moved] = reordered.splice(index, 1);
       reordered.splice(swapWith, 0, moved);
-      // The views after the write carry their new positions, so a
-      // later edit of one saves at the place it now holds instead of
-      // the place it held before the move.
+      // The views after the write carry the positions the database
+      // writes, which are the places in this order.
       const renumbered = reordered.map((candidate, position) => ({
         ...candidate,
         chapter: { ...candidate.chapter, sort_order: position },
       }));
       setMoving(true);
+      setNotice(null);
       reorderAdventureChapters({
         playsetId,
         chapterIds: reordered.map((candidate) => candidate.chapter.id),
@@ -192,13 +263,82 @@ export function PlaysetStory(props: {
           setState({ status: "ready", chapters: renumbered });
         })
         .catch((error) => {
+          if (error instanceof ChangedElsewhereError) {
+            // Someone else added, deleted or moved a chapter: the order
+            // this page holds is stale, so writing it would undo theirs.
+            // Reload and say so plainly.
+            setNotice(error.message);
+            reload();
+            return;
+          }
           logError("PlaysetStory", error);
         })
         .finally(() => {
           setMoving(false);
         });
     },
-    [moving, playsetId, state]
+    [moving, playsetId, reload, state]
+  );
+
+  const handleMoveScene = useCallback(
+    (
+      view: PlaysetChapterView,
+      scene: PlaysetSceneTableRow,
+      direction: "up" | "down"
+    ) => {
+      if (state.status !== "ready" || movingScenes) {
+        return;
+      }
+      const scenes = view.scenes;
+      const index = scenes.findIndex(
+        (candidate) => candidate.id === scene.id
+      );
+      const swapWith = direction === "up" ? index - 1 : index + 1;
+      if (index < 0 || swapWith < 0 || swapWith >= scenes.length) {
+        return;
+      }
+      const reordered = [...scenes];
+      const [moved] = reordered.splice(index, 1);
+      reordered.splice(swapWith, 0, moved);
+      // The rows after the write carry the positions the database
+      // writes, which are the places in this order.
+      const renumbered = reordered.map((candidate, position) => ({
+        ...candidate,
+        sort_order: position,
+      }));
+      setMovingScenes(true);
+      setNotice(null);
+      reorderAdventureScenes({
+        playsetId,
+        chapterId: view.chapter.id,
+        sceneIds: reordered.map((candidate) => candidate.id),
+      })
+        .then(() => {
+          setState({
+            status: "ready",
+            chapters: state.chapters.map((candidate) =>
+              candidate.chapter.id === view.chapter.id
+                ? { ...candidate, scenes: renumbered }
+                : candidate
+            ),
+          });
+        })
+        .catch((error) => {
+          if (error instanceof ChangedElsewhereError) {
+            // Someone else added, deleted or moved a scene of this
+            // chapter: this page's order is stale, so writing it would
+            // undo theirs. Reload and say so plainly.
+            setNotice(error.message);
+            reload();
+            return;
+          }
+          logError("PlaysetStory", error);
+        })
+        .finally(() => {
+          setMovingScenes(false);
+        });
+    },
+    [movingScenes, playsetId, reload, state]
   );
 
   const handleDelete = useCallback(
@@ -230,10 +370,51 @@ export function PlaysetStory(props: {
     [confirm, playsetId, reload]
   );
 
+  const handleDeleteScene = useCallback(
+    (scene: PlaysetSceneTableRow) => {
+      confirm({
+        title: `Delete the scene "${scene.title}"?`,
+        description: "This cannot be undone.",
+        confirmationText: "Delete",
+        confirmationButtonProps: {
+          variant: "contained",
+          color: "error",
+        },
+      })
+        .then(async () => {
+          setDeletingSceneId(scene.id);
+          await sceneAdapter.delete(scene.id);
+          reload();
+        })
+        .catch(() => {
+          // Cancelled, or the delete call already showed the failure.
+        })
+        .finally(() => {
+          setDeletingSceneId(undefined);
+        });
+    },
+    [confirm, reload, sceneAdapter]
+  );
+
   const chapters = state.status === "ready" ? state.chapters : [];
+  // The chapters a scene can be put in, in story order. Where a scene
+  // lands is the database's to decide, so no choice carries a position.
+  const sceneChapterChoices: SceneChapterChoice[] = chapters.map((view) => ({
+    id: view.chapter.id,
+    title: view.chapter.title,
+  }));
 
   return (
     <Box sx={{ px: 2, py: 2, minWidth: 0 }}>
+      {notice !== null && (
+        <Alert
+          severity={"info"}
+          onClose={() => setNotice(null)}
+          sx={{ mb: 2 }}
+        >
+          {notice}
+        </Alert>
+      )}
       {state.status === "loading" && (
         <Typography variant="body2" color="text.secondary">
           Loading the story…
@@ -332,17 +513,86 @@ export function PlaysetStory(props: {
                   {view.scenes.map((scene, sceneIndex) => (
                     <Box key={scene.id}>
                       {sceneIndex > 0 && <Divider sx={{ mb: 1 }} />}
-                      <Typography
-                        variant="subtitle1"
-                        component={"h4"}
-                        sx={{ overflowWrap: "anywhere" }}
+                      <Stack
+                        direction={"row"}
+                        spacing={1}
+                        alignItems={"flex-start"}
+                        flexWrap={"wrap"}
                       >
-                        {scene.title}
-                      </Typography>
+                        <Box sx={{ flex: "1 1 180px", minWidth: 0 }}>
+                          <Typography
+                            variant="subtitle1"
+                            component={"h4"}
+                            sx={{ overflowWrap: "anywhere" }}
+                          >
+                            {scene.title}
+                          </Typography>
+                          {firstStakesLine(scene.stakes) !== "" && (
+                            <Box sx={{ overflowWrap: "anywhere" }}>
+                              <MarkdownRenderer
+                                markdown={firstStakesLine(scene.stakes)}
+                                inlineParagraph
+                                typographyVariant="body2"
+                              />
+                            </Box>
+                          )}
+                        </Box>
+                        <Box sx={{ display: "flex", alignItems: "center" }}>
+                          <IconButton
+                            aria-label={`Move ${scene.title} up`}
+                            disabled={sceneIndex === 0 || movingScenes}
+                            onClick={() =>
+                              handleMoveScene(view, scene, "up")
+                            }
+                            sx={{ minHeight: 44, minWidth: 44 }}
+                          >
+                            <ArrowUpwardIcon />
+                          </IconButton>
+                          <IconButton
+                            aria-label={`Move ${scene.title} down`}
+                            disabled={
+                              sceneIndex === view.scenes.length - 1 ||
+                              movingScenes
+                            }
+                            onClick={() =>
+                              handleMoveScene(view, scene, "down")
+                            }
+                            sx={{ minHeight: 44, minWidth: 44 }}
+                          >
+                            <ArrowDownwardIcon />
+                          </IconButton>
+                          <IconButton
+                            aria-label={`Edit ${scene.title}`}
+                            onClick={() => openEditScene(scene)}
+                            sx={{ minHeight: 44, minWidth: 44 }}
+                          >
+                            <EditIcon />
+                          </IconButton>
+                          <IconButton
+                            aria-label={`Delete scene ${scene.title}`}
+                            disabled={deletingSceneId === scene.id}
+                            onClick={() => handleDeleteScene(scene)}
+                            sx={{ minHeight: 44, minWidth: 44 }}
+                          >
+                            <DeleteOutlineIcon />
+                          </IconButton>
+                        </Box>
+                      </Stack>
                     </Box>
                   ))}
                 </Stack>
               )}
+              <Box sx={{ mt: 2 }}>
+                <Button
+                  variant={"outlined"}
+                  startIcon={<AddIcon />}
+                  aria-label={`Add scene to ${view.chapter.title}`}
+                  onClick={() => openAddScene(view)}
+                  sx={{ minHeight: 44 }}
+                >
+                  Add scene
+                </Button>
+              </Box>
             </Box>
           ))}
           <Box>
@@ -361,20 +611,30 @@ export function PlaysetStory(props: {
         <ChapterForm
           key={editing.chapter.id ?? "new"}
           title={
-            editing.adding ? "Add chapter" : `Edit ${editing.chapter.title}`
+            editing.chapter.id
+              ? `Edit ${editing.chapter.title}`
+              : "Add chapter"
           }
           chapter={editing.chapter}
-          save={
-            adventureChapterAdapter({
-              playsetId,
-              sortOrder: editing.sortOrder,
-            }).save
-          }
+          adapter={chapterAdapter}
           onSaved={() => {
             setEditing(null);
             reload();
           }}
           onCancel={() => setEditing(null)}
+        />
+      )}
+      {editingScene && (
+        <SceneForm
+          key={editingScene.scene.id ?? `new-${editingScene.scene.chapterId}`}
+          scene={editingScene.scene}
+          chapters={sceneChapterChoices}
+          adapter={sceneAdapter}
+          onSaved={() => {
+            setEditingScene(null);
+            reload();
+          }}
+          onCancel={() => setEditingScene(null)}
         />
       )}
     </Box>

@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  addAdventureChapter,
   deleteAdventureChapter,
   reorderAdventureChapters,
   saveAdventureChapter,
 } from "api-calls/playsets/adventureChapters";
+import { chapterKindDefinition } from "api-calls/playsets/adventureKinds/chapterKind";
 import {
   adminClient,
   createPerson,
@@ -18,6 +20,7 @@ import {
   signSingletonInAs,
   signSingletonOut,
 } from "api-calls/testing/playsetLiveHarness";
+import { ChangedElsewhereError, EditedElsewhereError } from "functions/concurrentEdits";
 
 const config = liveStackConfig();
 
@@ -28,14 +31,20 @@ interface ChapterRow {
   sort_order: number;
 }
 
-// Seam under test: the chapter writes (#884) against the stack,
-// through the signed-in client the Story section saves with -- a save
-// inserts the chapter under the id the form chose, a second save
-// under that id updates it instead of adding a copy, the reorder
-// writes the whole new story order, deleting a chapter takes its
-// scenes with it, and another signed-in user's save is refused and
-// writes nothing. They skip without a stack, like every other live
-// test.
+// Seam under test: the chapter writes (#884, concurrent writes fixed
+// with #839) against the stack, through the signed-in client the Story
+// section saves with -- adding a chapter puts it after the adventure's
+// last one under the id the form chose, a retry under that id updates
+// it instead of adding a copy, an edit writes the title and summary
+// alone, the reorder writes the whole new story order, deleting a
+// chapter takes its scenes with it -- and the concurrent cases the
+// review named, where the "other tab" is the same creator's own second
+// client: two chapters added at once take different positions, an edit
+// after someone else's reorder keeps their order, a stale reorder after
+// a delete refuses without putting the chapter back, an edit of a
+// deleted chapter fails without re-creating it, and another signed-in
+// user's save, reorder and delete are refused. They skip without a
+// stack, like every other live test.
 describe.skipIf(!config)("adventure chapter writes", () => {
   const cfg = config as LiveStackConfig;
   let people: LivePerson[] = [];
@@ -69,7 +78,7 @@ describe.skipIf(!config)("adventure chapter writes", () => {
     return (data ?? []) as ChapterRow[];
   }
 
-  it("saves a chapter under the id the form chose, updates it on a repeat save, reorders the story and deletes it with its scenes", { timeout: 60000 }, async () => {
+  it("adds a chapter under the id the form chose, updates it on a repeat add, reorders the story and deletes it with its scenes", { timeout: 60000 }, async () => {
     const creator = track(await createPerson(cfg, "creator"));
     const playsetId = await insertPlaysetAs(
       creator,
@@ -79,53 +88,71 @@ describe.skipIf(!config)("adventure chapter writes", () => {
 
     await signSingletonInAs(creator);
 
-    // The first save inserts the chapter under the chosen id.
+    // The first add puts the chapter after the adventure's last one --
+    // there is none, so place 0 -- under the chosen id.
     const arrivalId = crypto.randomUUID();
-    await saveAdventureChapter({
+    await addAdventureChapter({
       playsetId,
       chapterId: arrivalId,
       title: "Arrival",
       summary: "**Wading** ashore.",
-      sortOrder: 1,
     });
     expect(await storedChapters(playsetId)).toEqual([
       {
         id: arrivalId,
         title: "Arrival",
         summary: "**Wading** ashore.",
-        sort_order: 1,
+        sort_order: 0,
       },
     ]);
 
-    // A repeat save under the same id updates that one chapter.
-    await saveAdventureChapter({
+    // A repeat add under the same id -- a retry after a lost reply --
+    // updates that chapter instead of adding a copy.
+    await addAdventureChapter({
       playsetId,
       chapterId: arrivalId,
       title: "Arrival",
       summary: "Wading ashore at dawn.",
-      sortOrder: 1,
     });
     expect(await storedChapters(playsetId)).toEqual([
       {
         id: arrivalId,
         title: "Arrival",
         summary: "Wading ashore at dawn.",
-        sort_order: 1,
+        sort_order: 0,
       },
     ]);
 
-    // A second chapter, then the whole new order in one write.
+    // A second chapter lands after it, then the whole new order in one
+    // write.
     const keepsId = crypto.randomUUID();
-    await saveAdventureChapter({
+    await addAdventureChapter({
       playsetId,
       chapterId: keepsId,
       title: "What the Water Keeps",
       summary: "",
-      sortOrder: 2,
     });
+    expect(
+      (await storedChapters(playsetId)).map((row) => row.sort_order)
+    ).toEqual([0, 1]);
     await reorderAdventureChapters({
       playsetId,
       chapterIds: [keepsId, arrivalId],
+    });
+    expect(
+      (await storedChapters(playsetId)).map((row) => [row.title, row.sort_order])
+    ).toEqual([
+      ["What the Water Keeps", 0],
+      ["Arrival", 1],
+    ]);
+
+    // An edit writes the title and summary alone: the place the
+    // reorder gave the chapter stays.
+    await saveAdventureChapter({
+      playsetId,
+      chapterId: arrivalId,
+      title: "Arrival",
+      summary: "Wading ashore, slowly.",
     });
     expect(
       (await storedChapters(playsetId)).map((row) => [row.title, row.sort_order])
@@ -155,7 +182,175 @@ describe.skipIf(!config)("adventure chapter writes", () => {
     expect(scenesLeft.data).toEqual([]);
   });
 
-  it("refuses another signed-in user's save, writing nothing", { timeout: 60000 }, async () => {
+  it("gives two chapters added to one adventure at once different positions", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const playsetId = await insertPlaysetAs(
+      creator,
+      "Chapter Append Race Playset",
+      playsetIds
+    );
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+
+    await signSingletonInAs(creator);
+    await Promise.all([
+      addAdventureChapter({
+        playsetId,
+        chapterId: first,
+        title: "Arrival",
+        summary: "",
+      }),
+      addAdventureChapter({
+        playsetId,
+        chapterId: second,
+        title: "What the Water Keeps",
+        summary: "",
+      }),
+    ]);
+
+    const chapters = await storedChapters(playsetId);
+    expect(chapters.map((row) => row.id).sort()).toEqual(
+      [first, second].sort()
+    );
+    expect(chapters.map((row) => row.sort_order).sort()).toEqual([0, 1]);
+  });
+
+  it("keeps the order someone else wrote when an edit lands after their reorder", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const playsetId = await insertPlaysetAs(
+      creator,
+      "Chapter Edit After Reorder Playset",
+      playsetIds
+    );
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+
+    await signSingletonInAs(creator);
+    await addAdventureChapter({
+      playsetId,
+      chapterId: first,
+      title: "Arrival",
+      summary: "",
+    });
+    await addAdventureChapter({
+      playsetId,
+      chapterId: second,
+      title: "What the Water Keeps",
+      summary: "",
+    });
+
+    // The creator's own second tab reorders the story.
+    const reordered = await creator.client.rpc("reorder_playset_chapters", {
+      p_playset_id: playsetId,
+      p_ordered_ids: [second, first],
+    });
+    expect(reordered.error).toBeNull();
+
+    // This tab edits the chapter it loaded second. An edit writes no
+    // story position, so the other tab's order stands.
+    await saveAdventureChapter({
+      playsetId,
+      chapterId: first,
+      title: "Arrival",
+      summary: "Wading ashore.",
+    });
+
+    expect(
+      (await storedChapters(playsetId)).map((row) => [
+        row.id,
+        row.sort_order,
+      ])
+    ).toEqual([
+      [second, 0],
+      [first, 1],
+    ]);
+  });
+
+  it("refuses a stale reorder after someone else deleted a chapter, without putting it back", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const playsetId = await insertPlaysetAs(
+      creator,
+      "Chapter Delete Then Reorder Playset",
+      playsetIds
+    );
+    const first = crypto.randomUUID();
+    const second = crypto.randomUUID();
+
+    await signSingletonInAs(creator);
+    await addAdventureChapter({
+      playsetId,
+      chapterId: first,
+      title: "Arrival",
+      summary: "",
+    });
+    await addAdventureChapter({
+      playsetId,
+      chapterId: second,
+      title: "What the Water Keeps",
+      summary: "",
+    });
+
+    // The creator's own second tab deletes the first chapter.
+    const deleted = await creator.client
+      .from("playset_chapters")
+      .delete()
+      .eq("id", first);
+    expect(deleted.error).toBeNull();
+
+    await expect(
+      reorderAdventureChapters({
+        playsetId,
+        chapterIds: [second, first],
+      })
+    ).rejects.toBeInstanceOf(ChangedElsewhereError);
+
+    // Only the surviving chapter is there, with its own title.
+    expect(await storedChapters(playsetId)).toEqual([
+      {
+        id: second,
+        title: "What the Water Keeps",
+        summary: "",
+        sort_order: 1,
+      },
+    ]);
+  });
+
+  it("fails an edit of a chapter someone else deleted, without re-creating it", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    const playsetId = await insertPlaysetAs(
+      creator,
+      "Chapter Edit Deleted Playset",
+      playsetIds
+    );
+    const chapterId = crypto.randomUUID();
+
+    await signSingletonInAs(creator);
+    await addAdventureChapter({
+      playsetId,
+      chapterId,
+      title: "Arrival",
+      summary: "Wading ashore.",
+    });
+
+    const deleted = await creator.client
+      .from("playset_chapters")
+      .delete()
+      .eq("id", chapterId);
+    expect(deleted.error).toBeNull();
+
+    await expect(
+      saveAdventureChapter({
+        playsetId,
+        chapterId,
+        title: "Arrival",
+        summary: "Wading ashore at dawn.",
+      })
+    ).rejects.toBeInstanceOf(EditedElsewhereError);
+
+    expect(await storedChapters(playsetId)).toEqual([]);
+  });
+
+  it("refuses another signed-in user's save, reorder and delete, writing nothing", { timeout: 60000 }, async () => {
     const creator = track(await createPerson(cfg, "creator"));
     const outsider = track(await createPerson(cfg, "outsider"));
     const playsetId = await insertPlaysetAs(
@@ -163,18 +358,57 @@ describe.skipIf(!config)("adventure chapter writes", () => {
       "Chapter Refusal Playset",
       playsetIds
     );
+    const chapterId = crypto.randomUUID();
+
+    // The creator adds one chapter, so the outsider has a real row to
+    // aim at.
+    await signSingletonInAs(creator);
+    await addAdventureChapter({
+      playsetId,
+      chapterId,
+      title: "Arrival",
+      summary: "Wading ashore.",
+    });
+    await signSingletonOut();
 
     await signSingletonInAs(outsider);
+    // Row-level security hides the adventure and its chapters from the
+    // outsider, so each write is refused in the way its own call
+    // reports: the append names an adventure the outsider cannot see and
+    // fails with 23503, the save finds no row to update and says the
+    // chapter is gone, the reorder's 23503 is reported as a list someone
+    // else changed, and the delete removes no row and reports the
+    // chapter not found.
     await expect(
-      saveAdventureChapter({
+      addAdventureChapter({
         playsetId,
         chapterId: crypto.randomUUID(),
         title: "Smuggled chapter",
         summary: "",
-        sortOrder: 0,
       })
-    ).rejects.toBeTruthy();
+    ).rejects.toMatchObject({ code: "23503" });
+    await expect(
+      saveAdventureChapter({
+        playsetId,
+        chapterId,
+        title: "Renamed by a stranger",
+        summary: "",
+      })
+    ).rejects.toBeInstanceOf(EditedElsewhereError);
+    await expect(
+      reorderAdventureChapters({ playsetId, chapterIds: [chapterId] })
+    ).rejects.toBeInstanceOf(ChangedElsewhereError);
+    await expect(
+      deleteAdventureChapter({ playsetId, chapterId })
+    ).rejects.toThrow(chapterKindDefinition.notFoundMessage);
 
-    expect(await storedChapters(playsetId)).toEqual([]);
+    expect(await storedChapters(playsetId)).toEqual([
+      {
+        id: chapterId,
+        title: "Arrival",
+        summary: "Wading ashore.",
+        sort_order: 0,
+      },
+    ]);
   });
 });
