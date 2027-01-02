@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { Datasworn } from "@datasworn-community/core";
 import { starforged } from "@datasworn-community/starforged";
@@ -7,6 +8,7 @@ import {
   RulesetCatalogueEntry,
 } from "../rulesetCatalogue";
 import type { RulesetTableRow } from "api-calls/rulesets/_getRef";
+import { parseRulesetFile, writeRulesetFile } from "../rulesetFile";
 
 const defaultLoader = vi.hoisted(() => ({
   loadBuiltIn: vi.fn(),
@@ -164,6 +166,36 @@ describe("ruleset catalogue", () => {
     expect(loader.loadBuiltIn).not.toHaveBeenCalled();
     expect(loader.loadMounted).not.toHaveBeenCalled();
     expect(loader.loadRulesetRowByDataswornId).not.toHaveBeenCalled();
+  });
+
+  it("loads a user row's advancement paths as stored, so an export writes them back unchanged (#1389)", async () => {
+    const file = JSON.parse(
+      readFileSync(
+        new URL("./fixtures/rulesetCheck/clean.ruleset.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    const imported = parseRulesetFile(JSON.stringify(file));
+    const catalogue = createRulesetCatalogue(
+      fakeLoader([
+        tableRow({
+          id: "user-ruleset-2",
+          name: imported.name,
+          source: "user",
+          creator: "someone",
+          content: imported.package,
+          settings: imported.settings,
+        }),
+      ]),
+    );
+
+    const loaded = await catalogue.load("user-ruleset-2");
+    const exported = writeRulesetFile(loaded);
+
+    expect(JSON.parse(exported).settings.advancement).toEqual(
+      file.settings.advancement,
+    );
+    expect(parseRulesetFile(exported)).toEqual(imported);
   });
 
   it("loads a user ruleset by its Datasworn id, as a homebrew collection files it (#304)", async () => {

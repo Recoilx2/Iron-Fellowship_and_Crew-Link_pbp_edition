@@ -1,6 +1,7 @@
 import { test, expect } from "./test";
 import {
   adminClient,
+  clearRulesetCopies,
   createPerson,
   deletePerson,
   signInAs,
@@ -8,6 +9,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { startStandIn } from "./standIn";
 import { copyRulesetKeepingName } from "./rulesetCopyHelper";
 
 /**
@@ -23,34 +25,34 @@ import { copyRulesetKeepingName } from "./rulesetCopyHelper";
 
 test.describe("ruleset copy and builder", () => {
   let config: StackConfig;
+  let standIn: Awaited<ReturnType<typeof startStandIn>> | null = null;
   let gm: E2EPerson;
   let otherPerson: E2EPerson;
   let copyId = "";
 
   test.beforeAll(async () => {
+    // The builder and the assistant panel ask the model server for its
+    // models on load; holding the shared stand-in keeps that answer
+    // from another spec's script (#1380).
+    standIn = await startStandIn("ruleset-builder.spec.ts");
     config = stackConfig();
     // The copy's name is fixed by the spec, so a stale copy from an
     // interrupted earlier run would duplicate its heading on this
-    // stack: clear every row under that name first (this stack is
-    // dedicated to these tests, and no other spec uses the name).
-    await adminClient(config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged");
+    // stack: clear the rows nobody is using under that name first (specs run in
+    // parallel, so a live copy of another spec is left alone).
+    await clearRulesetCopies(config, "Copy of Starforged");
     gm = await createPerson(config, "e2e-ruleset-builder");
     otherPerson = await createPerson(config, "e2e-ruleset-builder-other");
   });
 
   test.afterAll(async () => {
+    await standIn?.close().catch(() => undefined);
     if (copyId) {
       await adminClient(config).from("rulesets").delete().eq("id", copyId);
     }
     // Any copy this run made under the copy's name goes too, so a
     // failed run leaves the catalogue as it found it.
-    await adminClient(config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged");
+    await clearRulesetCopies(config, "Copy of Starforged", gm ? [gm.userId] : []);
     if (gm) {
       await deletePerson(config, gm.userId).catch(() => {});
     }

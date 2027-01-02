@@ -211,48 +211,59 @@ export function dataswornPackageProblem(
   data: unknown,
   expected: { id?: string; type?: string } = {},
 ): string {
-  return packageProblem(data, expected, false);
+  return packageProblems(data, expected, false)[0] ?? "";
 }
 
-function packageProblem(
+/**
+ * Every problem with a Datasworn package, one line each: each schema
+ * error on its own, or the one later check that failed. Empty when the
+ * package is fine. The ruleset check tool prints these (#1389).
+ */
+export function dataswornPackageProblems(
+  data: unknown,
+  expected: { id?: string; type?: string } = {},
+): string[] {
+  return packageProblems(data, expected, true);
+}
+
+function packageProblems(
   data: unknown,
   expected: { id?: string; type?: string },
   allSchemaProblems: boolean,
-): string {
+): string[] {
   if (!isRecord(data)) {
-    return "package is not an object";
+    return ["package is not an object"];
   }
   if (!isValidDataswornPackage(data)) {
     const errors = isValidDataswornPackage.errors ?? [];
-    if (allSchemaProblems) {
-      return errors.length > 0
-        ? ajv.errorsText(errors, { separator: "; " })
-        : "package fails the Datasworn schema";
+    if (errors.length === 0) {
+      return ["package fails the Datasworn schema"];
     }
-    const [first] = errors;
-    return first
-      ? ajv.errorsText([first], { separator: "; " })
-      : "package fails the Datasworn schema";
+    return (allSchemaProblems ? errors : errors.slice(0, 1)).map((error) =>
+      ajv.errorsText([error], { separator: "; " }),
+    );
   }
   if (data.datasworn_version !== DATASWORN_SCHEMA_VERSION) {
-    return `datasworn_version is ${String(
-      data.datasworn_version,
-    )}, expected ${DATASWORN_SCHEMA_VERSION}`;
+    return [
+      `datasworn_version is ${String(
+        data.datasworn_version,
+      )}, expected ${DATASWORN_SCHEMA_VERSION}`,
+    ];
   }
   if (expected.id !== undefined && data._id !== expected.id) {
-    return `package _id is ${String(data._id)}`;
+    return [`package _id is ${String(data._id)}`];
   }
   if (expected.type !== undefined && data.type !== expected.type) {
-    return `package type is ${String(data.type)}, expected ${expected.type}`;
+    return [`package type is ${String(data.type)}, expected ${expected.type}`];
   }
-  return "";
+  return [];
 }
 
 function packageValidationError(
   data: unknown,
   ref: MountedPackageRef,
 ): string {
-  const problem = packageProblem(
+  const problems = packageProblems(
     data,
     {
       id: ref.id,
@@ -260,7 +271,9 @@ function packageValidationError(
     },
     true,
   );
-  return problem ? `${ref.id}: ${problem}` : "";
+  return problems.length > 0
+    ? `${ref.id}: ${problems.join("; ")}`
+    : "";
 }
 
 /**

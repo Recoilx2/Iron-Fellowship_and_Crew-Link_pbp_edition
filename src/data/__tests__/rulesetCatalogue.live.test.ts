@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { importRuleset } from "api-calls/rulesets/importRuleset";
+import { parseRulesetFile, writeRulesetFile } from "data/rulesetFile";
 import { getSupabaseClient } from "config/supabase.config";
 import { load as loadCatalogueRuleset } from "data/rulesetCatalogue";
 import {
@@ -349,5 +352,31 @@ describe.skipIf(!config)("rulesets table", () => {
     expect(loaded.name).toBe("My Ruleset");
     expect(loaded.package._id).toBe("mine");
     expect(loaded.settings).toEqual({ actionTotalCap: 12 });
+  });
+
+  it("keeps an imported ruleset's advancement paths, in order, through the table and back out as a file (#1389)", { timeout: 60000 }, async () => {
+    const creator = track(await createPerson(cfg, "creator"));
+    await signSingletonInAs(creator);
+    const imported = parseRulesetFile(
+      readFileSync(
+        new URL("./fixtures/rulesetCheck/clean.ruleset.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    expect(imported.settings.advancement).toHaveLength(3);
+
+    const id = await importRuleset({
+      creator: creator.userId,
+      name: imported.name,
+      package: imported.package,
+      settings: imported.settings,
+    });
+    rowIds.push(id);
+    const loaded = await loadCatalogueRuleset(id);
+
+    expect(loaded.settings.advancement).toEqual(imported.settings.advancement);
+    const exported = parseRulesetFile(writeRulesetFile(loaded));
+    expect(exported.settings).toEqual(imported.settings);
+    expect(exported.package).toEqual(imported.package);
   });
 });
