@@ -11,6 +11,8 @@ const store = vi.hoisted(() => ({
   subscribePlotSteps: vi.fn(() => () => undefined),
   subscribeChapters: vi.fn(() => () => undefined),
   subscribeScenes: vi.fn(() => () => undefined),
+  subscribeThreats: vi.fn(() => () => undefined),
+  subscribeThreatGMDetails: vi.fn(() => () => undefined),
   getIsWorldGM: vi.fn(() => Promise.resolve(false)),
   state: {
     auth: { uid: "" as string, status: 0 as number },
@@ -27,6 +29,10 @@ const store = vi.hoisted(() => ({
         currentWorldPlotSteps: { subscribe: () => () => undefined },
         currentWorldChapters: { subscribe: () => () => undefined },
         currentWorldScenes: { subscribe: () => () => undefined },
+        currentWorldThreats: {
+          subscribe: () => () => undefined,
+          subscribeToGMDetails: () => () => undefined,
+        },
         setCurrentWorldId: () => {},
       },
     },
@@ -64,6 +70,10 @@ store.state.worlds.currentWorld.currentWorldChapters.subscribe =
   store.subscribeChapters;
 store.state.worlds.currentWorld.currentWorldScenes.subscribe =
   store.subscribeScenes;
+store.state.worlds.currentWorld.currentWorldThreats.subscribe =
+  store.subscribeThreats;
+store.state.worlds.currentWorld.currentWorldThreats.subscribeToGMDetails =
+  store.subscribeThreatGMDetails;
 
 (
   globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }
@@ -110,6 +120,8 @@ beforeEach(() => {
   store.subscribePlotSteps.mockClear();
   store.subscribeChapters.mockClear();
   store.subscribeScenes.mockClear();
+  store.subscribeThreats.mockClear();
+  store.subscribeThreatGMDetails.mockClear();
   store.getIsWorldGM.mockClear();
   store.getIsWorldGM.mockImplementation(() => Promise.resolve(false));
   store.state.auth.uid = "";
@@ -231,6 +243,43 @@ describe("WorldSheetPage useSyncStore", () => {
 
     expect(store.subscribeChapters).toHaveBeenCalledWith("world-1", true);
     expect(store.subscribeScenes).toHaveBeenCalledWith("world-1", true);
+
+    unmountProbe(root, container);
+  });
+
+  it("starts the threat details listener for a world GM (#880)", async () => {
+    signInViewer("owner-1", ["owner-1"]);
+
+    const { root, container } = await renderProbe();
+
+    // A GM follows every threat, and the GM details that only they see.
+    expect(store.subscribeThreats).toHaveBeenCalledWith("world-1", true);
+    expect(store.subscribeThreatGMDetails).toHaveBeenCalledWith("world-1");
+
+    unmountProbe(root, container);
+  });
+
+  it("starts the threat details listener for a linked-campaign GM once the fetched check lands (#880)", async () => {
+    signInViewer("gm-1", ["owner-1"]);
+    store.getIsWorldGM.mockImplementation(() => Promise.resolve(true));
+
+    const { root, container } = await renderProbe();
+
+    expect(store.subscribeThreats).toHaveBeenCalledWith("world-1", true);
+    expect(store.subscribeThreatGMDetails).toHaveBeenCalledWith("world-1");
+
+    unmountProbe(root, container);
+  });
+
+  it("follows a player's revealed threats without ever starting the threat details listener (#880)", async () => {
+    signInViewer("player-1", ["owner-1"]);
+
+    const { root, container } = await renderProbe();
+
+    // A player follows the threats they may see, and never the GM
+    // details: no denied GM-topic join and no reads of that table.
+    expect(store.subscribeThreats).toHaveBeenCalledWith("world-1", false);
+    expect(store.subscribeThreatGMDetails).not.toHaveBeenCalled();
 
     unmountProbe(root, container);
   });

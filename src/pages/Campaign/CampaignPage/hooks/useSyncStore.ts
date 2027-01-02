@@ -13,6 +13,7 @@ import { useListenToLoreDocuments } from "stores/world/currentWorld/lore/useList
 import { useListenToWorldRandomTables } from "stores/world/currentWorld/randomTables/useListenToWorldRandomTables";
 import { useListenToWorldChapters } from "stores/world/currentWorld/chapters/useListenToWorldChapters";
 import { useListenToWorldScenes } from "stores/world/currentWorld/scenes/useListenToWorldScenes";
+import { useListenToWorldThreats } from "stores/world/currentWorld/threats/useListenToWorldThreats";
 import { useCurrentUserIsGm } from "hooks/useCurrentUserIsGm";
 import { useListenToSharedAssets } from "stores/campaign/currentCampaign/sharedAssets/useListenToSharedAssets";
 import { useListenToLogs } from "stores/gameLog/useListenToLogs";
@@ -75,6 +76,11 @@ export function useSyncStore() {
   // reads the GM-only tables.
   useListenToWorldChapters(isWorldGM);
   useListenToWorldScenes(isWorldGM);
+
+  // Threats follow the world-GM rule in halves (#880): everyone follows
+  // the threats they may see -- a player only the revealed ones -- and a
+  // world GM alone follows the threats' GM details.
+  useListenToWorldThreats(isWorldGM);
 
   useListenToNotes();
 
