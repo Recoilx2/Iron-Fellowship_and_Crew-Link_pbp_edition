@@ -111,8 +111,12 @@ test.describe("the adventure page header", () => {
   }) => {
     await signInAs(page, config, creator, `/adventures/${headerAdventureId}`);
 
+    // The page's own back link, not the rail's Adventures item: both
+    // are links named Adventures once the rail has rendered.
     await expect(
-      page.getByRole("link", { name: "Adventures", exact: true })
+      page
+        .locator("#main-content")
+        .getByRole("link", { name: "Adventures", exact: true })
     ).toHaveAttribute("href", "/adventures");
     await expect(page.getByText("Adventure", { exact: true })).toBeVisible();
     await expect(

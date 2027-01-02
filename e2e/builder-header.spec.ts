@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./test";
 import {
   adminClient,
+  clearRulesetCopies,
   createPerson,
   deletePerson,
   signInAs,
@@ -9,6 +10,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { startStandIn } from "./standIn";
 import { copyRulesetKeepingNameAndGetId } from "./rulesetCopyHelper";
 import { layoutCheck } from "./layoutCheck";
 
@@ -30,19 +32,22 @@ const adventureName = `E2E Builder Header Adventure ${stamp}`;
 
 test.describe("the builder header", () => {
   let config: StackConfig;
+  let standIn: Awaited<ReturnType<typeof startStandIn>> | null = null;
   let gm: E2EPerson;
   let rulesetId = "";
   let adventureId = "";
 
   test.beforeAll(async () => {
+    // The builder and the assistant panel ask the model server for its
+    // models on load; holding the shared stand-in keeps that answer
+    // from another spec's script (#1380).
+    standIn = await startStandIn("builder-header.spec.ts");
     config = stackConfig();
     // The copy's name is fixed, so a stale copy from an interrupted
     // earlier run would duplicate its heading on this stack: clear
-    // every row under that name first (as the other builder specs do).
-    await adminClient(config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged");
+    // the rows nobody is using under that name first (specs run in parallel,
+    // so another spec's live copy is left alone).
+    await clearRulesetCopies(config, "Copy of Starforged");
     gm = await createPerson(config, "e2e-builder-header");
 
     const adventure = await gm.client
@@ -59,6 +64,7 @@ test.describe("the builder header", () => {
   });
 
   test.afterAll(async () => {
+    await standIn?.close().catch(() => undefined);
     if (adventureId) {
       await adminClient(config)
         .from("playsets")
@@ -66,10 +72,7 @@ test.describe("the builder header", () => {
         .eq("id", adventureId)
         .then(() => undefined, () => undefined);
     }
-    await adminClient(config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged");
+    await clearRulesetCopies(config, "Copy of Starforged", gm ? [gm.userId] : []);
     if (rulesetId) {
       await adminClient(config).from("rulesets").delete().eq("id", rulesetId);
     }

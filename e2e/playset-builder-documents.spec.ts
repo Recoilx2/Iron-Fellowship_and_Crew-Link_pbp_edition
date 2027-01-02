@@ -8,6 +8,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { startStandIn } from "./standIn";
 
 /**
  * The GM uploads documents and images to the builder for a playset
@@ -35,11 +36,16 @@ const TINY_PNG = Buffer.from(
 
 test.describe("document and image upload to the builder for a playset", () => {
   let config: StackConfig;
+  let standIn: Awaited<ReturnType<typeof startStandIn>> | null = null;
   let creator: E2EPerson;
   let playsetId = "";
   const playsetName = `E2E Playset Builder Documents ${Date.now()}`;
 
   test.beforeAll(async () => {
+    // The builder and the assistant panel ask the model server for its
+    // models on load; holding the shared stand-in keeps that answer
+    // from another spec's script (#1380).
+    standIn = await startStandIn("playset-builder-documents.spec.ts");
     config = stackConfig();
     creator = await createPerson(config, "e2e-playset-builder-documents");
 
@@ -59,6 +65,7 @@ test.describe("document and image upload to the builder for a playset", () => {
   });
 
   test.afterAll(async () => {
+    await standIn?.close().catch(() => undefined);
     if (playsetId) {
       await adminClient(config)
         .storage.from("builder-documents")

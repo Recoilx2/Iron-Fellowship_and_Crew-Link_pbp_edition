@@ -5,6 +5,8 @@ import { useListenToLocations } from "stores/world/currentWorld/locations/useLis
 import { useListenToLoreDocuments } from "stores/world/currentWorld/lore/useListenToLoreDocuments";
 import { useListenToNPCs } from "stores/world/currentWorld/npcs/useListenToNPCs";
 import { useListenToPlotSteps } from "stores/world/currentWorld/plotSteps/useListenToPlotSteps";
+import { useListenToWorldChapters } from "stores/world/currentWorld/chapters/useListenToWorldChapters";
+import { useListenToWorldScenes } from "stores/world/currentWorld/scenes/useListenToWorldScenes";
 import { profileForSettingKey } from "config/rulesetProfile";
 import { logError } from "functions/errorReference";
 import { getIsWorldGM } from "api-calls/world/getIsWorldGM";
@@ -136,6 +138,13 @@ export function useSyncStore(): WorldSheetSync {
   // GM-only table, every 10 seconds included. A GM whose check lands
   // late starts it when the check settles.
   useListenToPlotSteps(isWorldGM);
+
+  // Chapters and scenes are GM-only end to end too (#826): a player's
+  // page starts neither listener, so it never joins a GM topic or reads
+  // the GM-only tables, and a GM whose check lands late starts them when
+  // it settles.
+  useListenToWorldChapters(isWorldGM);
+  useListenToWorldScenes(isWorldGM);
 
   return { isWorldGM, gmCheckSettled };
 }
