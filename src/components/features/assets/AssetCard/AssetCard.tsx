@@ -48,6 +48,9 @@ const AssetCardComponent = (
     sx,
   } = props;
 
+  // An asset the character advanced out of (#1389) stays, dimmed and marked.
+  const dimmed = disabled || storedAsset?.completed === true;
+
   const updatedId = idMap[assetId] ?? assetId;
   const assetMap = useStore((store) => store.rules.assetMaps.assetMap);
 
@@ -103,7 +106,7 @@ const AssetCardComponent = (
         ...sx,
       }}
     >
-      <Box sx={{ filter: disabled ? "grayscale(30%) opacity(70%)" : undefined }}>
+      <Box sx={{ filter: dimmed ? "grayscale(30%) opacity(70%)" : undefined }}>
         <AssetHeader
           asset={asset}
           onAssetRemove={onAssetRemove}
@@ -126,12 +129,13 @@ const AssetCardComponent = (
           display={"flex"}
           flexDirection={"column"}
           sx={{
-            filter: disabled ? "grayscale(30%) opacity(70%)" : undefined
+            filter: dimmed ? "grayscale(30%) opacity(70%)" : undefined
           }}
         >
           <AssetNameAndDescription
             asset={asset}
             showSharedIcon={showSharedIcon}
+            completed={storedAsset?.completed === true}
           />
           <AssetOptions
             options={assetOptions}

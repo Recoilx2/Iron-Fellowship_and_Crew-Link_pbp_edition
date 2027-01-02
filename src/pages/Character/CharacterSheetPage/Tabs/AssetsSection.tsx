@@ -7,6 +7,7 @@ import { useConfirm } from "material-ui-confirm";
 import { useStore } from "stores/store";
 import { SectionHeading } from "components/shared/SectionHeading";
 import { useRulesetProfile } from "hooks/useRulesetProfile";
+import { AdvancementSection } from "./AdvancementSection";
 
 export function AssetsSection() {
   const profile = useRulesetProfile();
@@ -123,6 +124,7 @@ export function AssetsSection() {
 
   return (
     <>
+      <AdvancementSection />
       {isInCampaign && isStarforged && (
         <>
           <SectionHeading

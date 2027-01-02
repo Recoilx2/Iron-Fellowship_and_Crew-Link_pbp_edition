@@ -22,6 +22,8 @@ export interface CharacterAssetRow {
   option_values: Record<string, string>;
   control_values: Record<string, boolean | string | number>;
   sort_order: number;
+  /** Advanced out of (#1389); rows from before the column read false. */
+  completed?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -49,6 +51,9 @@ export function characterAssetRowToDocument(
   }
   if (row.control_values && Object.keys(row.control_values).length > 0) {
     document.controlValues = row.control_values;
+  }
+  if (row.completed) {
+    document.completed = true;
   }
   return document;
 }

@@ -17,6 +17,7 @@ import { AssetCardDialogCard } from "./AssetCardDialogCard";
 import { Datasworn } from "@datasworn-community/core";
 import { rulesetSourceFromRules, settingFor } from "config/rulesetSettings";
 import { useStore } from "stores/store";
+import { defaultEnabledAbilities } from "functions/advancementEligibility";
 import {
   contentFilterPresetSource,
   selectFilteredAssetCollectionMap,
@@ -110,13 +111,9 @@ export function AssetCardDialog(props: AssetCardDialogProps) {
   const clearSearch = useCallback(() => setSearchedAssetId(undefined), []);
 
   const onAssetSelect = (asset: Datasworn.Asset) => {
-    const enabledAbilities: Record<number, boolean> = {};
-    asset.abilities.map((ability, index) => {
-      enabledAbilities[index] = ability.enabled;
-    });
     const storedAsset: Omit<AssetDocument, "order"> = {
       id: asset._id,
-      enabledAbilities,
+      enabledAbilities: defaultEnabledAbilities(asset.abilities),
     };
     handleAssetSelection(storedAsset);
   };
