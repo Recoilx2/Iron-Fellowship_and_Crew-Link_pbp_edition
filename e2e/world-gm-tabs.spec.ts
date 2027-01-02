@@ -14,10 +14,11 @@ import {
 
 /**
  * The World page's GM-only tabs (ticket #803): the world's GM opens
- * Threats, Pictures and Book after Plot steps, sees each empty
- * state, and a reload keeps the tab. A player in the linked campaign
- * sees none of the three tabs, and a player's tab=book address shows
- * World Details. The tabs' contents are later tickets' work.
+ * Threats, Pictures and Book after Story (#851, which the Plot steps
+ * tab became), sees each empty state, and a reload keeps the tab. A
+ * player in the linked campaign sees none of the three tabs, and a
+ * player's tab=book address shows World Details. The tabs' contents
+ * are later tickets' work.
  *
  * Nothing here may skip: setup throws without a running stack copy, so a
  * misconfigured run fails instead of passing silently.
@@ -109,11 +110,8 @@ test.describe("world GM tabs", () => {
       await expect(
         page.getByRole("tab", { name: "World Details" })
       ).toBeVisible();
-      const plotSteps = page.getByRole("tab", {
-        name: "Plot steps",
-        exact: true,
-      });
-      await expect(plotSteps).toBeVisible();
+      const story = page.getByRole("tab", { name: "Story", exact: true });
+      await expect(story).toBeVisible();
       for (const { label, tab, empty } of NEW_TABS) {
         await openTab(page, label, empty);
         await expect

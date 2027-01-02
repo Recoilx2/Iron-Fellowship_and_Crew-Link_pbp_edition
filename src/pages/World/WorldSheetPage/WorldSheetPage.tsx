@@ -22,7 +22,7 @@ import { LinkComponent } from "components/shared/LinkComponent";
 import { useUpdateQueryStringValueWithoutNavigation } from "hooks/useUpdateQueryStringValueWithoutNavigation";
 import { useWorldPermissions } from "components/features/worlds/useWorldPermissions";
 import { LocationsSection } from "components/features/worlds/Locations";
-import { PlotStepsSection } from "components/features/worlds/PlotSteps";
+import { StorySection } from "components/features/worlds/Story";
 import { ThreatsSection } from "components/features/worlds/Threats";
 import { PicturesSection } from "components/features/worlds/Pictures";
 import { BookSection } from "components/features/worlds/Book";
@@ -32,16 +32,29 @@ enum TABS {
   LOCATIONS = "locations",
   NPCS = "npcs",
   LORE = "lore",
-  PLOT_STEPS = "plot-steps",
+  STORY = "story",
   THREATS = "threats",
   PICTURES = "pictures",
   BOOK = "book",
 }
 
+/**
+ * Addresses that now belong to another tab (#851): the Plot steps tab
+ * became Story when plot steps turned into scenes, so an old
+ * `?tab=plot-steps` link opens Story rather than falling back to the
+ * world's details.
+ */
+function tabFromAddress(requested: string | null): TABS {
+  if (requested === "plot-steps") {
+    return TABS.STORY;
+  }
+  return (requested as TABS | null) ?? TABS.DETAILS;
+}
+
 // The GM-only tabs (#803): tabs only a world GM sees, and whose
 // addresses fall back to World Details for anyone else.
 const GM_ONLY_TABS: TABS[] = [
-  TABS.PLOT_STEPS,
+  TABS.STORY,
   TABS.THREATS,
   TABS.PICTURES,
   TABS.BOOK,
@@ -54,14 +67,14 @@ export function WorldSheetPage() {
 
   const [searchParams] = useSearchParams();
   const [selectedTab, setSelectedTab] = useState<TABS>(
-    (searchParams.get("tab") as TABS) ?? TABS.DETAILS
+    tabFromAddress(searchParams.get("tab"))
   );
   useUpdateQueryStringValueWithoutNavigation("tab", selectedTab);
-  // A GM-only tab visit (a ?tab=plot-steps one, #685, or one of the
-  // #803 tabs) by a viewer the page knows is not a world GM falls
-  // back to World Details in the address too, not only in what is
-  // displayed. Until the GM check settles the address is left alone,
-  // so a GM whose fetched check lands late stays on their tab.
+  // A GM-only tab visit (a ?tab=story one, or one of the #803 tabs) by
+  // a viewer the page knows is not a world GM falls back to World
+  // Details in the address too, not only in what is displayed. Until
+  // the GM check settles the address is left alone, so a GM whose
+  // fetched check lands late stays on their tab.
   useEffect(() => {
     if (
       gmCheckSettled &&
@@ -210,7 +223,7 @@ export function WorldSheetPage() {
             <StyledTab value={TABS.NPCS} label={"NPCs"} />
             <StyledTab value={TABS.LORE} label={"Lore"} />
             {isWorldGM && (
-              <StyledTab value={TABS.PLOT_STEPS} label={"Plot steps"} />
+              <StyledTab value={TABS.STORY} label={"Story"} />
             )}
             {isWorldGM && (
               <StyledTab value={TABS.THREATS} label={"Threats"} />
@@ -255,14 +268,14 @@ export function WorldSheetPage() {
             <LoreSection showHiddenTag />
           </BreakContainer>
         )}
-        {effectiveTab === TABS.PLOT_STEPS && isWorldGM && (
+        {effectiveTab === TABS.STORY && isWorldGM && (
           <BreakContainer
             sx={(theme) => ({
               backgroundColor: theme.palette.background.paperInlay,
               flexGrow: 1,
             })}
           >
-            <PlotStepsSection />
+            <StorySection />
           </BreakContainer>
         )}
         {effectiveTab === TABS.THREATS && isWorldGM && (
