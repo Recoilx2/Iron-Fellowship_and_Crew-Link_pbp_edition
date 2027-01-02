@@ -146,7 +146,7 @@ test.describe("the adventure page's sections", () => {
         "Random tables 0",
         "Handouts 0",
         "Pictures",
-        "Source books",
+        "Source books 0",
         "Rules and filters",
       ]);
 
@@ -305,7 +305,7 @@ test.describe("the adventure page's sections", () => {
         "Random tables 0",
         "Handouts 0",
         "Pictures",
-        "Source books",
+        "Source books 0",
         "Rules and filters",
       ]);
 
@@ -325,6 +325,11 @@ test.describe("the adventure page's sections", () => {
         tile: /^Random tables/,
         title: "Random tables",
         content: "No random tables yet.",
+      },
+      {
+        tile: /^Source books/,
+        title: "Source books",
+        content: "No source books yet.",
       },
       {
         tile: /^Rules and filters/,

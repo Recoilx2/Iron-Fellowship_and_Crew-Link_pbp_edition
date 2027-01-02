@@ -93,11 +93,17 @@ export type PreparedLoreDocument = Omit<
   gmNoteContent: PreparedNoteContent;
 };
 
-/** The adventure document after the prepare step, ready to stage. */
+/**
+ * The adventure document after the prepare step, ready to stage. Its
+ * header holds only the fields the document overwrites: package import
+ * and the builder's draft fill it whole, while a document that adds one
+ * thing to an existing adventure (a source book, #848) leaves it empty,
+ * so the apply writes no header field at all.
+ */
 export interface PreparedDocument {
   formatVersion: 1;
   generator?: string;
-  adventure: AdventureHeaderDocument;
+  adventure: Partial<AdventureHeaderDocument>;
   books: PreparedBookDocument[];
   pictures: PreparedPictureDocument[];
   places: PreparedPlaceDocument[];
@@ -112,12 +118,12 @@ export interface PreparedDocument {
 /** What one staged part holds, as its row's `kind` column records. */
 export type StagedPartKind = "header" | "book-section" | "items";
 
-/** The header part: the adventure itself and each book's key and title. */
+/** The header part: the header fields the document carries, and each book's key and title. */
 export interface StagedHeaderContent {
   kind: "header";
   formatVersion: 1;
   generator?: string;
-  adventure: AdventureHeaderDocument;
+  adventure: Partial<AdventureHeaderDocument>;
   books: Array<{ key: string; title: string }>;
 }
 

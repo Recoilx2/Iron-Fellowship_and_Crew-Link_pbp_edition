@@ -15,9 +15,9 @@ import { shareAdventure } from "./adventureSharing";
  * An adventure's new sections (#802, spec #708): Threats, Handouts,
  * Pictures and Source books join Story, NPCs, Locations, Lore,
  * Random tables and Rules and filters, in that order, for the
- * adventure's creator only. Threats (#840) and Handouts (#841) report
- * their counts; the two sections still to be filled are empty and
- * report none, so their entries carry no number. On desktop
+ * adventure's creator only. Threats (#840), Handouts (#841) and Source
+ * books (#848) report their counts; Pictures is still to be filled, so
+ * its entry carries no number. On desktop
  * choosing Pictures scrolls to its panel and puts
  * `section=pictures` in the address, and a reload keeps it. At
  * 390x844 the hub shows ten tiles; the Source books tile opens its
@@ -34,9 +34,10 @@ const adventureName = `E2E New Sections Coast ${stamp}`;
 
 // The ten entries once every loaded section has reported its count:
 // the seeded adventure's Story (one chapter with one scene) and NPCs
-// (one NPC) report 2 and 1, Threats, Handouts, Locations, Lore and
-// Random tables report 0, so each carries its number; the two sections
-// still to be filled report none and carry no number.
+// (one NPC) report 2 and 1, Threats, Handouts, Locations, Lore, Random
+// tables and Source books (the adventure has no book) report 0, so each
+// carries its number; Pictures is still to be filled and reports none,
+// so it carries no number.
 const ENTRY_TITLES = [
   "Story 2",
   "Threats 0",
@@ -46,7 +47,7 @@ const ENTRY_TITLES = [
   "Random tables 0",
   "Handouts 0",
   "Pictures",
-  "Source books",
+  "Source books 0",
   "Rules and filters",
 ];
 
