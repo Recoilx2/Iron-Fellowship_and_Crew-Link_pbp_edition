@@ -8,6 +8,12 @@ import {
   RULESET_SETTINGS as RULESET_SETTING_DEFINITIONS,
   type RulesetSettingType as SharedRulesetSettingType,
 } from "../../supabase/functions/shared/rulesetChanges";
+import {
+  normalizeAdvancement,
+  type AdvancementPath,
+} from "../../supabase/functions/shared/advancement";
+
+export type { AdvancementPath };
 
 /** Momentum-burn settings. The defaults are Ironsworn's rules. */
 export interface MomentumBurnSettings {
@@ -45,6 +51,11 @@ export interface RulesetSettingsValues {
    * it filters choices only, never what someone already has.
    */
   retiredAssets: string[];
+  /**
+   * Advancement paths (#1389): assets a character can advance into from
+   * other, fully upgraded assets, at an experience cost.
+   */
+  advancement: AdvancementPath[];
 }
 
 export type RulesetSettingName = keyof RulesetSettingsValues;
@@ -192,6 +203,8 @@ const normalizeByName: {
     stored.every((id) => typeof id === "string" && id.trim().length > 0)
       ? [...(stored as string[])]
       : fallback,
+  advancement: (stored, fallback) =>
+    Array.isArray(stored) ? normalizeAdvancement(stored) : fallback,
 };
 
 /**
@@ -236,6 +249,7 @@ export const RULESET_SETTINGS: readonly AnyRulesetSettingDefinition[] = [
   definitionFor("oracleThresholds"),
   definitionFor("journeyPrompt"),
   definitionFor("retiredAssets"),
+  definitionFor("advancement"),
 ];
 
 if (RULESET_SETTINGS.length !== RULESET_SETTING_DEFINITIONS.length) {

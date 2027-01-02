@@ -126,6 +126,42 @@ describe("describeRulesetSetting", () => {
     });
   });
 
+  it("shows advancement paths in words (#1389): None for none, each path with its sources and cost", () => {
+    expect(describeRulesetSetting("advancement", [])).toEqual({
+      label: "Advancement paths",
+      text: "None",
+    });
+    expect(
+      describeRulesetSetting("advancement", [
+        {
+          asset: "asset:invented/path/ranger",
+          from: ["asset:invented/path/scout"],
+          xp: 3,
+        },
+        {
+          asset: "asset:invented/path/pathfinder",
+          from: ["asset:invented/path/scout", "asset:invented/path/ranger"],
+          count: 2,
+          xp: 5,
+        },
+        {
+          asset: "asset:invented/path/warden",
+          from: ["asset:invented/path/ranger", "asset:invented/path/pathfinder"],
+          xp: 8,
+        },
+      ]).text,
+    ).toBe(
+      "Ranger from Scout for 3 experience; Pathfinder from any 2 of Scout and Ranger for 5 experience; Warden from any 1 of Ranger and Pathfinder for 8 experience",
+    );
+    expect(describeRulesetSetting("advancement", null).text).toBe("None");
+    expect(describeRulesetSetting("advancement", "ranger").text).toBe(
+      "custom value",
+    );
+    expect(describeRulesetSetting("advancement", [{ asset: 3 }]).text).toBe(
+      "custom value",
+    );
+  });
+
   it("shows retired assets by name: one, several joined in words, and None for none (#762)", () => {
     const one = describeRulesetSetting("retiredAssets", [
       "asset:classic/companion/hawk",

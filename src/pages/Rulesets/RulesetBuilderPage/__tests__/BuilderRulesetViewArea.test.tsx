@@ -318,7 +318,7 @@ describe("BuilderRulesetViewArea (#322)", () => {
     const view = await renderView();
 
     act(() => {
-      buttonByLabel(view, "Settings (6)").click();
+      buttonByLabel(view, "Settings (7)").click();
     });
     const settings = sectionByLabel(view, "Ruleset view").textContent ?? "";
     expect(settings).toContain(
@@ -334,7 +334,7 @@ describe("BuilderRulesetViewArea (#322)", () => {
     const view = await renderView({ settings: {} });
 
     act(() => {
-      buttonByLabel(view, "Settings (6)").click();
+      buttonByLabel(view, "Settings (7)").click();
     });
     // A copy stores only the settings that differ; the rest stand at
     // their registered defaults, shown in words as they stand.
