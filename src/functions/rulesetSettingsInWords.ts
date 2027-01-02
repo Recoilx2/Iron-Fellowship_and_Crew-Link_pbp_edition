@@ -159,6 +159,9 @@ const DESCRIBERS: Record<RulesetSettingName, Describer> = {
       : undefined,
 
   advancement: (value) => {
+    if (value === null) {
+      return "None";
+    }
     if (!Array.isArray(value)) {
       return undefined;
     }

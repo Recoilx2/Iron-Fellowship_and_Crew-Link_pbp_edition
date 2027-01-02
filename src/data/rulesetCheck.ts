@@ -4,6 +4,11 @@ import {
 } from "../../supabase/functions/shared/advancement";
 import { checkRulesetFile } from "./rulesetFile";
 
+export {
+  RULESET_FILE_MAX_BYTES,
+  RULESET_FILE_TOO_LARGE_MESSAGE,
+} from "./rulesetFile";
+
 /**
  * What `npm run ruleset:check <file>` prints (#1389): the same check as
  * import, as lines for a terminal. `ok` is true only when the file is

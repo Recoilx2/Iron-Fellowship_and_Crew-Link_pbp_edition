@@ -153,6 +153,7 @@ describe("describeRulesetSetting", () => {
     ).toBe(
       "Ranger from Scout for 3 experience; Pathfinder from any 2 of Scout and Ranger for 5 experience; Warden from any 1 of Ranger and Pathfinder for 8 experience",
     );
+    expect(describeRulesetSetting("advancement", null).text).toBe("None");
     expect(describeRulesetSetting("advancement", "ranger").text).toBe(
       "custom value",
     );

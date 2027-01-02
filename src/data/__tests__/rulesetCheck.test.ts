@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,7 +46,8 @@ const problemFixtures: [string, string[]][] = [
   [
     "cycle.ruleset.json",
     [
-      'settings.advancement[0]: cycle, these assets advance from one another: "asset:trail_craft/path/ranger", "asset:trail_craft/path/scout"',
+      'settings.advancement[0]: "asset:trail_craft/path/ranger" can never be unlocked: it needs 1 of its from assets, but only 0 can ever be unlocked (these never can: "asset:trail_craft/path/scout")',
+      'settings.advancement[1]: "asset:trail_craft/path/scout" can never be unlocked: it needs 1 of its from assets, but only 0 can ever be unlocked (these never can: "asset:trail_craft/path/ranger")',
     ],
   ],
   [
@@ -151,6 +158,45 @@ describe("npm run ruleset:check", () => {
       stderr: "",
     });
     expect(run(fixturePath("bare-clean.json")).status).toBe(0);
+    expect(run(fixturePath("or-loop.ruleset.json")).status).toBe(0);
+  });
+
+  it("refuses a file over 25 MB before reading it, and reads a huge from list quickly", () => {
+    const big = join(scratch, "big.ruleset.json");
+    writeFileSync(big, "");
+    truncateSync(big, 25 * 1024 * 1024 + 1);
+    const started = Date.now();
+    expect(run(big)).toEqual({
+      status: 1,
+      stdout: "",
+      stderr: "Ruleset file is over 25 MB; choose a smaller file.\n",
+    });
+
+    const file = JSON.parse(
+      readFileSync(fixturePath("clean.ruleset.json"), "utf8"),
+    );
+    file.settings.advancement = [
+      {
+        asset: "asset:trail_craft/path/ranger",
+        from: Array.from({ length: 100000 }, (_, n) => `asset:x/${n}`),
+        xp: 1,
+      },
+    ];
+    const many = join(scratch, "many.ruleset.json");
+    writeFileSync(many, JSON.stringify(file));
+    const result = run(many);
+    expect(result.status).toBe(1);
+    // The long list is reported once, then only its first 50 ids are read
+    // (each of them unknown here).
+    const lines = result.stderr.trimEnd().split("\n");
+    expect(lines[0]).toBe(
+      "settings.advancement[0].from: must list 1 to 50 assets, found 100000",
+    );
+    expect(lines[1]).toBe(
+      'settings.advancement[0].from[0]: unknown asset "asset:x/0"',
+    );
+    expect(lines).toHaveLength(51);
+    expect(Date.now() - started).toBeLessThan(20000);
   });
 
   it.each(problemFixtures)(

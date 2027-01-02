@@ -66,9 +66,6 @@ describe("advancementProblems", () => {
     expect(problems({ asset: ranger }, "x-mechanics")).toEqual([
       "x-mechanics.advancement: must be a list of advancement paths",
     ]);
-    expect(problems(null)).toEqual([
-      "settings.advancement: must be a list of advancement paths",
-    ]);
   });
 
   it("names the file's own settings path: settings, or x-mechanics in a bare file", () => {
@@ -200,7 +197,7 @@ describe("advancementProblems", () => {
     ]);
   });
 
-  it("refuses a cycle of two assets, naming the first entry in it", () => {
+  it("refuses an asset that can never be unlocked: two assets that each need the other", () => {
     expect(
       problems([
         { asset: warden, from: [scout], xp: 3 },
@@ -208,30 +205,57 @@ describe("advancementProblems", () => {
         { asset: pathfinder, from: [ranger], xp: 3 },
       ]),
     ).toEqual([
-      'settings.advancement[1]: cycle, these assets advance from one another: "asset:trail_craft/path/ranger", "asset:trail_craft/path/pathfinder"',
+      'settings.advancement[1]: "asset:trail_craft/path/ranger" can never be unlocked: it needs 1 of its from assets, but only 0 can ever be unlocked (these never can: "asset:trail_craft/path/pathfinder")',
+      'settings.advancement[2]: "asset:trail_craft/path/pathfinder" can never be unlocked: it needs 1 of its from assets, but only 0 can ever be unlocked (these never can: "asset:trail_craft/path/ranger")',
     ]);
   });
 
-  it("refuses a longer cycle, and reports each separate cycle once", () => {
+  it("refuses a longer loop, and a loop that needs all of its sources, each entry once, naming what is stuck", () => {
     const more = new Set([...known, "asset:x/a", "asset:x/b"]);
     expect(
       advancementProblems(
         [
-          { asset: ranger, from: [scout, warden], xp: 1 },
+          { asset: ranger, from: [scout, warden], count: 2, xp: 1 },
           { asset: warden, from: [pathfinder], xp: 1 },
           { asset: pathfinder, from: [ranger], xp: 1 },
           { asset: "asset:x/a", from: ["asset:x/b"], xp: 1 },
-          { asset: "asset:x/b", from: ["asset:x/a"], xp: 1 },
+          { asset: "asset:x/b", from: ["asset:x/a", scout], count: 2, xp: 1 },
         ],
         more,
       ),
     ).toEqual([
-      'settings.advancement[0]: cycle, these assets advance from one another: "asset:trail_craft/path/ranger", "asset:trail_craft/path/warden", "asset:trail_craft/path/pathfinder"',
-      'settings.advancement[3]: cycle, these assets advance from one another: "asset:x/a", "asset:x/b"',
+      'settings.advancement[0]: "asset:trail_craft/path/ranger" can never be unlocked: it needs 2 of its from assets, but only 1 can ever be unlocked (these never can: "asset:trail_craft/path/warden")',
+      'settings.advancement[1]: "asset:trail_craft/path/warden" can never be unlocked: it needs 1 of its from assets, but only 0 can ever be unlocked (these never can: "asset:trail_craft/path/pathfinder")',
+      'settings.advancement[2]: "asset:trail_craft/path/pathfinder" can never be unlocked: it needs 1 of its from assets, but only 0 can ever be unlocked (these never can: "asset:trail_craft/path/ranger")',
+      'settings.advancement[3]: "asset:x/a" can never be unlocked: it needs 1 of its from assets, but only 0 can ever be unlocked (these never can: "asset:x/b")',
+      'settings.advancement[4]: "asset:x/b" can never be unlocked: it needs 2 of its from assets, but only 1 can ever be unlocked (these never can: "asset:x/a")',
     ]);
   });
 
-  it("does not call a chain or a shared source a cycle", () => {
+  it("passes a loop that has another way in: ranger from scout or pathfinder, pathfinder from ranger", () => {
+    expect(
+      problems([
+        { asset: ranger, from: [scout, pathfinder], xp: 3 },
+        { asset: pathfinder, from: [ranger], xp: 3 },
+      ]),
+    ).toEqual([]);
+    // Needing two of the three still passes when two are reachable from outside the loop.
+    expect(
+      problems([
+        { asset: ranger, from: [scout, warden, pathfinder], count: 2, xp: 3 },
+        { asset: pathfinder, from: [ranger], xp: 3 },
+      ]),
+    ).toEqual([]);
+    // Count 2 of a loop's two sources, one of which needs the asset itself, does not.
+    expect(
+      problems([
+        { asset: ranger, from: [scout, pathfinder], count: 2, xp: 3 },
+        { asset: pathfinder, from: [ranger], xp: 3 },
+      ]),
+    ).toHaveLength(2);
+  });
+
+  it("does not call a chain or a shared source a problem", () => {
     expect(
       problems([
         { asset: ranger, from: [scout], xp: 1 },
@@ -241,29 +265,100 @@ describe("advancementProblems", () => {
     ).toEqual([]);
   });
 
-  it("finds a cycle in a long chain without overflowing the stack", () => {
+  it("does not report an unreachable asset a second time for a problem the entry already has", () => {
+    expect(
+      problems([{ asset: ranger, from: [ranger, ranger], xp: 3 }]),
+    ).toEqual([
+      "settings.advancement[0].from[0]: an asset cannot advance from itself",
+      "settings.advancement[0].from[1]: an asset cannot advance from itself",
+      "settings.advancement[0].from[1]: duplicate of from[0]",
+    ]);
+  });
+
+  it("accepts null as no paths, as the read path does, but no other value that is not a list", () => {
+    expect(problems(null)).toEqual([]);
+    for (const value of [undefined, 0, false, "ranger", {}]) {
+      expect(problems(value), String(value)).toEqual([
+        "settings.advancement: must be a list of advancement paths",
+      ]);
+    }
+  });
+
+  it("finds a long loop in linear time, reporting the first 200 problems and then how many more", () => {
     const ids = Array.from({ length: 20000 }, (_, n) => `asset:x/${n}`);
     const entries = ids.map((id, n) => ({
       asset: id,
       from: [ids[(n + 1) % ids.length]],
       xp: 1,
     }));
+    const started = Date.now();
     const found = advancementProblems(entries, new Set(ids));
-    expect(found).toHaveLength(1);
-    expect(found[0]).toContain("settings.advancement[0]: cycle");
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(found).toHaveLength(201);
+    expect(found[0]).toContain("settings.advancement[0]:");
+    expect(found[0]).toContain("can never be unlocked");
+    expect(found[200]).toBe("settings.advancement: and 19800 more problems");
   });
 
-  it("lists every problem in entry order, with cycles last", () => {
+  it("reads a from of 100,000 ids quickly: it is reported once and only the first 50 are read", () => {
+    const ids = Array.from({ length: 100000 }, (_, n) => `asset:x/${n}`);
+    const started = Date.now();
+    const found = advancementProblems(
+      [{ asset: ranger, from: ids, count: 60, xp: 1 }],
+      new Set([ranger, ...ids]),
+    );
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(found).toEqual([
+      "settings.advancement[0].from: must list 1 to 50 assets, found 100000",
+      "settings.advancement[0].count: must be a whole number from 1 to 50",
+    ]);
+
+    // Duplicates past the 50th are not looked for; those within the first 50 are.
+    const padded = [...ids.slice(0, 49), ids[0], ...ids.slice(49)];
+    expect(
+      advancementProblems(
+        [{ asset: ranger, from: padded, xp: 1 }],
+        new Set([ranger, ...ids]),
+      ),
+    ).toEqual([
+      "settings.advancement[0].from: must list 1 to 50 assets, found 100001",
+      "settings.advancement[0].from[49]: duplicate of from[0]",
+    ]);
+  });
+
+  it("reads many entries, each with a full from, in linear time", () => {
+    const sources = Array.from({ length: 50 }, (_, n) => `asset:s/${n}`);
+    const entries = Array.from({ length: 5000 }, (_, n) => ({
+      asset: `asset:x/${n}`,
+      from: sources,
+      count: 25,
+      xp: 1,
+    }));
+    const started = Date.now();
+    expect(
+      advancementProblems(
+        entries,
+        new Set([...sources, ...entries.map((entry) => entry.asset)]),
+      ),
+    ).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("lists every problem in entry order, unreachable assets last", () => {
     expect(
       problems([
         { asset: ranger, from: [pathfinder], xp: 1 },
         { asset: pathfinder, from: [ranger, ranger], count: 9, xp: 500 },
+        { asset: warden, from: [warden, scout], xp: 1 },
+        { asset: scout, from: [ranger], xp: 1 },
+        { asset: "asset:trail_craft/path/ghost", from: [scout], xp: 1 },
       ]),
     ).toEqual([
       "settings.advancement[1].from[1]: duplicate of from[0]",
       "settings.advancement[1].count: must be a whole number from 1 to 2",
       "settings.advancement[1].xp: must be a whole number from 0 to 100",
-      'settings.advancement[0]: cycle, these assets advance from one another: "asset:trail_craft/path/ranger", "asset:trail_craft/path/pathfinder"',
+      "settings.advancement[2].from[0]: an asset cannot advance from itself",
+      'settings.advancement[4].asset: unknown asset "asset:trail_craft/path/ghost"',
     ]);
   });
 });

@@ -4,7 +4,7 @@
 // file; 2 for wrong usage. It runs the app's own check (src/data/rulesetCheck.ts),
 // bundled on the fly with esbuild so the TypeScript and the tsconfig's
 // import paths resolve under plain Node, with no browser and no Supabase.
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -14,14 +14,6 @@ const args = process.argv.slice(2);
 if (args.length !== 1 || args[0].startsWith("-")) {
   console.error("Usage: npm run ruleset:check <file>");
   process.exit(2);
-}
-
-let text;
-try {
-  text = readFileSync(resolve(args[0]), "utf8");
-} catch (error) {
-  console.error(`Cannot read ${args[0]}: ${error.code ?? error.message}`);
-  process.exit(1);
 }
 
 const bundled = await build({
@@ -34,9 +26,27 @@ const bundled = await build({
   logLevel: "silent",
 });
 const source = bundled.outputFiles[0].text;
-const { rulesetCheckReport } = await import(
+const {
+  rulesetCheckReport,
+  RULESET_FILE_MAX_BYTES,
+  RULESET_FILE_TOO_LARGE_MESSAGE,
+} = await import(
   `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`
 );
+
+// Import's own size limit applies: a file over it is refused before it is read.
+let text;
+try {
+  const path = resolve(args[0]);
+  if (statSync(path).size > RULESET_FILE_MAX_BYTES) {
+    console.error(RULESET_FILE_TOO_LARGE_MESSAGE);
+    process.exit(1);
+  }
+  text = readFileSync(path, "utf8");
+} catch (error) {
+  console.error(`Cannot read ${args[0]}: ${error.code ?? error.message}`);
+  process.exit(1);
+}
 
 const report = rulesetCheckReport(text);
 if (report.ok) {

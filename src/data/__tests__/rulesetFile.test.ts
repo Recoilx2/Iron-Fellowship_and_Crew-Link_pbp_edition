@@ -248,10 +248,6 @@ describe("ruleset file advancement (#1389)", () => {
       'settings.advancement[1].asset: "asset:trail_craft/path/ranger" is already advanced into by settings.advancement[0]',
     ],
     [
-      "cycle.ruleset.json",
-      'settings.advancement[0]: cycle, these assets advance from one another: "asset:trail_craft/path/ranger", "asset:trail_craft/path/scout"',
-    ],
-    [
       "count-too-high.ruleset.json",
       "settings.advancement[0].count: must be a whole number from 1 to 1",
     ],
@@ -270,6 +266,30 @@ describe("ruleset file advancement (#1389)", () => {
     expect(checkRulesetFile(fixtureText(file))).toEqual({ problems: [problem] });
   });
 
+  it("refuses a loop no one can enter, at import naming its first entry, and lists both entries", () => {
+    const text = fixtureText("cycle.ruleset.json");
+    const stuck = (asset: string, index: number, other: string) =>
+      `settings.advancement[${index}]: "asset:trail_craft/path/${asset}" can never be unlocked: it needs 1 of its from assets, but only 0 can ever be unlocked (these never can: "asset:trail_craft/path/${other}")`;
+
+    expect(checkRulesetFile(text).problems).toEqual([
+      stuck("ranger", 0, "scout"),
+      stuck("scout", 1, "ranger"),
+    ]);
+    expect(() => parseRulesetFile(text)).toThrow(
+      new Error(stuck("ranger", 0, "scout")),
+    );
+  });
+
+  it("imports a loop that has another way in, and keeps it on export", () => {
+    const text = fixtureText("or-loop.ruleset.json");
+
+    expect(checkRulesetFile(text).problems).toEqual([]);
+    const imported = parseRulesetFile(text);
+    expect(parseRulesetFile(writeRulesetFile(imported)).settings).toEqual(
+      imported.settings,
+    );
+  });
+
   it("names x-mechanics in a bare package's advancement problems", () => {
     const bare = fixtureJson("bare-clean.json");
     (bare["x-mechanics"] as { advancement: unknown[] }).advancement.push({
@@ -283,8 +303,14 @@ describe("ruleset file advancement (#1389)", () => {
     ]);
   });
 
-  it("refuses a stored advancement that is not a list, even when it is null", () => {
-    for (const advancement of [null, "ranger", { asset: "a" }]) {
+  it("reads a stored advancement of null as none, and refuses any other value that is not a list", () => {
+    const withNull = fixtureJson("clean.ruleset.json");
+    withNull.settings = { advancement: null };
+    expect(parseRulesetFile(JSON.stringify(withNull)).settings).toEqual({
+      advancement: null,
+    });
+
+    for (const advancement of ["ranger", 0, false, { asset: "a" }]) {
       const file = fixtureJson("clean.ruleset.json");
       file.settings = { advancement };
       expect(checkRulesetFile(JSON.stringify(file)).problems).toEqual([

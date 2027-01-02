@@ -143,8 +143,10 @@ function entryProblems(
         `${at}.from: must list 1 to ${ADVANCEMENT_MAX_FROM} assets, found ${from.length}`,
       );
     }
+    // Only the first 50 ids are checked: a longer list is reported once
+    // above, and checking every id of a huge one would be wasted work.
     const firstAt = new Map<string, number>();
-    from.forEach((id: unknown, index) => {
+    from.slice(0, ADVANCEMENT_MAX_FROM).forEach((id: unknown, index) => {
       const here = `${at}.from[${index}]`;
       if (!isAssetId(id)) {
         problems.push(`${here}: must be an asset id`);
@@ -166,7 +168,10 @@ function entryProblems(
   }
 
   if (count !== undefined) {
-    const upper = fromLength !== undefined && fromLength >= 1 ? fromLength : undefined;
+    const upper =
+      fromLength !== undefined && fromLength >= 1
+        ? Math.min(fromLength, ADVANCEMENT_MAX_FROM)
+        : undefined;
     if (
       !isWholeNumber(count) ||
       count < 1 ||
@@ -190,71 +195,90 @@ function entryProblems(
   return problems;
 }
 
-/**
- * The groups of assets that advance from one another, directly or
- * through others (Tarjan's strongly connected components, iterative so a
- * long chain cannot overflow the stack). A group of one asset is not a
- * cycle here: an asset listing itself is reported on its own.
- */
-function cycles(edges: Map<string, string[]>): string[][] {
-  const index = new Map<string, number>();
-  const low = new Map<string, number>();
-  const onStack = new Set<string>();
-  const stack: string[] = [];
-  const groups: string[][] = [];
-  let counter = 0;
+/** The ids of an entry's `from` that the checks read: distinct, first 50, not its own asset. */
+function sourceIds(entry: Record<string, unknown>): string[] {
+  if (!Array.isArray(entry.from) || !isAssetId(entry.asset)) return [];
+  const ids = new Set<string>();
+  for (const id of entry.from.slice(0, ADVANCEMENT_MAX_FROM)) {
+    if (isAssetId(id) && id !== entry.asset) ids.add(id);
+  }
+  return [...ids];
+}
 
-  for (const root of edges.keys()) {
-    if (index.has(root)) continue;
-    const work: { node: string; next: number }[] = [{ node: root, next: 0 }];
-    index.set(root, counter);
-    low.set(root, counter);
-    counter += 1;
-    stack.push(root);
-    onStack.add(root);
-    while (work.length > 0) {
-      const frame = work[work.length - 1];
-      const targets = edges.get(frame.node) ?? [];
-      if (frame.next < targets.length) {
-        const target = targets[frame.next];
-        frame.next += 1;
-        if (!index.has(target)) {
-          index.set(target, counter);
-          low.set(target, counter);
-          counter += 1;
-          stack.push(target);
-          onStack.add(target);
-          work.push({ node: target, next: 0 });
-        } else if (onStack.has(target)) {
-          low.set(
-            frame.node,
-            Math.min(low.get(frame.node) ?? 0, index.get(target) ?? 0),
-          );
-        }
-        continue;
-      }
-      work.pop();
-      const parent = work[work.length - 1];
-      if (parent) {
-        low.set(
-          parent.node,
-          Math.min(low.get(parent.node) ?? 0, low.get(frame.node) ?? 0),
-        );
-      }
-      if (low.get(frame.node) === index.get(frame.node)) {
-        const group: string[] = [];
-        let member: string | undefined;
-        do {
-          member = stack.pop();
-          if (member === undefined) break;
-          onStack.delete(member);
-          group.push(member);
-        } while (member !== frame.node);
-        if (group.length > 1) groups.push(group);
+/** How many problem lines `advancementProblems` reports before "and N more". */
+export const ADVANCEMENT_MAX_PROBLEMS = 200;
+
+const MAX_NAMED_ASSETS = 5;
+
+function namedAssets(ids: string[]): string {
+  const shown = ids.slice(0, MAX_NAMED_ASSETS).map((id) => JSON.stringify(id));
+  const more = ids.length - shown.length;
+  return more > 0 ? `${shown.join(", ")} and ${more} more` : shown.join(", ");
+}
+
+/**
+ * Entries whose asset can never be reached. An asset is unlockable when
+ * it has no advancement entry of its own, or when at least `count` of the
+ * assets in its `from` are unlockable. The fixed point is found by
+ * counting, queue-first, in time linear in the number of ids listed: an
+ * asset that is only reached through a loop of entries that each need
+ * the others (every one needing all of its sources, or the sources that
+ * remain needing it) is never unlockable. A loop with another way in
+ * (enough of its sources unlockable without going round) passes. Only
+ * entries without problems of their own are read, so a problem is not
+ * reported twice.
+ */
+function unreachableProblems(
+  entries: { index: number; entry: Record<string, unknown> }[],
+  base: string,
+): string[] {
+  const needs = new Map<string, { index: number; count: number; from: string[] }>();
+  for (const { index, entry } of entries) {
+    const asset = entry.asset as string;
+    if (needs.has(asset)) continue;
+    const from = sourceIds(entry);
+    if (from.length === 0) continue;
+    const count = isWholeNumber(entry.count) && entry.count >= 1 ? entry.count : 1;
+    needs.set(asset, { index, count: Math.min(count, from.length), from });
+  }
+
+  const unlockable = new Set<string>();
+  const waiting = new Map<string, string[]>();
+  for (const [asset, { from }] of needs) {
+    for (const id of from) {
+      if (!needs.has(id)) unlockable.add(id);
+      const list = waiting.get(id);
+      if (list) list.push(asset);
+      else waiting.set(id, [asset]);
+    }
+  }
+  const have = new Map<string, number>();
+  const queue = [...unlockable];
+  for (let next = 0; next < queue.length; next += 1) {
+    for (const asset of waiting.get(queue[next]) ?? []) {
+      if (unlockable.has(asset)) continue;
+      const got = (have.get(asset) ?? 0) + 1;
+      have.set(asset, got);
+      if (got >= (needs.get(asset)?.count ?? 1)) {
+        unlockable.add(asset);
+        queue.push(asset);
       }
     }
   }
-  return groups;
+
+  const problems: { index: number; line: string }[] = [];
+  for (const [asset, { index, count, from }] of needs) {
+    if (unlockable.has(asset)) continue;
+    const stuck = from.filter((id) => !unlockable.has(id));
+    problems.push({
+      index,
+      line:
+        `${base}[${index}]: ${JSON.stringify(asset)} can never be unlocked: ` +
+        `it needs ${count} of its from assets, but only ${from.length - stuck.length} can ever be unlocked ` +
+        `(these never can: ${namedAssets(stuck)})`,
+    });
+  }
+  return problems.sort((a, b) => a.index - b.index).map(({ line }) => line);
 }
 
 /**
@@ -263,10 +287,15 @@ function cycles(edges: Map<string, string[]>): string[][] {
  * value must be a list of entries; the asset ids must exist in
  * `assetIds`; no entry lists its own asset in `from` or repeats an asset
  * in it; no two entries share an `asset`; `count` and `xp` are in range;
- * no cycle of assets advancing from one another; no unknown keys.
+ * every entry's asset can be unlocked (see `unreachableProblems`: this
+ * replaces a plain "no cycles" rule, which refused a loop that has
+ * another way in); no unknown keys. `null` reads as none. A `from` over
+ * 50 ids is reported once and only its first 50 are read. After
+ * 200 problem lines the rest are summed up as "and N more problems".
  * `settingsPath` is where the settings sit in the file, so the lines name
  * the file's own path (`settings` in the wrapper, `x-mechanics` in a
- * bare Datasworn file). Problems come in entry order, cycles last.
+ * bare Datasworn file). Problems come in entry order, unreachable
+ * assets last.
  */
 export function advancementProblems(
   value: unknown,
@@ -274,52 +303,36 @@ export function advancementProblems(
   settingsPath: string = WRAPPER_SETTINGS_PATH,
 ): string[] {
   const base = `${settingsPath}.${ADVANCEMENT_SETTING}`;
+  // null reads as none, as the read path does.
+  if (value === null) return [];
   if (!Array.isArray(value)) {
     return [`${base}: must be a list of advancement paths`];
   }
   const problems: string[] = [];
-  const entryOf = new Map<string, number>();
-  const edges = new Map<string, string[]>();
+  const firstIndexOf = new Map<string, number>();
+  const readable: { index: number; entry: Record<string, unknown> }[] = [];
 
   value.forEach((entry: unknown, index) => {
     const at = `${base}[${index}]`;
-    problems.push(...entryProblems(entry, at, { unknownKeys: true, assetIds }));
+    const own = entryProblems(entry, at, { unknownKeys: true, assetIds });
+    problems.push(...own);
     if (!isRecord(entry) || !isAssetId(entry.asset)) return;
-    const earlier = entryOf.get(entry.asset);
+    const earlier = firstIndexOf.get(entry.asset);
     if (earlier === undefined) {
-      entryOf.set(entry.asset, index);
+      firstIndexOf.set(entry.asset, index);
+      if (own.length === 0) readable.push({ index, entry });
     } else {
       problems.push(
         `${at}.asset: ${JSON.stringify(entry.asset)} is already advanced into by ${base}[${earlier}]`,
       );
     }
-    const targets = edges.get(entry.asset) ?? [];
-    if (Array.isArray(entry.from)) {
-      for (const id of entry.from) {
-        if (isAssetId(id) && id !== entry.asset && !targets.includes(id)) {
-          targets.push(id);
-        }
-      }
-    }
-    edges.set(entry.asset, targets);
   });
+  problems.push(...unreachableProblems(readable, base));
 
-  const found = cycles(edges).map((group) => {
-    const members = group
-      .filter((id) => entryOf.has(id))
-      .sort(
-        (a, b) =>
-          (entryOf.get(a) ?? 0) - (entryOf.get(b) ?? 0),
-      );
-    return { first: entryOf.get(members[0]) ?? 0, members };
-  });
-  found.sort((a, b) => a.first - b.first);
-  for (const { first, members } of found) {
-    problems.push(
-      `${base}[${first}]: cycle, these assets advance from one another: ${members
-        .map((id) => JSON.stringify(id))
-        .join(", ")}`,
-    );
+  if (problems.length > ADVANCEMENT_MAX_PROBLEMS) {
+    const more = problems.length - ADVANCEMENT_MAX_PROBLEMS;
+    problems.length = ADVANCEMENT_MAX_PROBLEMS;
+    problems.push(`${base}: and ${more} more problems`);
   }
   return problems;
 }
