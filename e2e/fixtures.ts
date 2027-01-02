@@ -158,11 +158,12 @@ export async function clearRulesetCopies(
  * lists rulesets reads each creator's profile a moment after the list,
  * and specs run in parallel (#1380), so a creator deleted in between
  * leaves that page's profile read unanswered (a 406 the console guard
- * of ticket #532 rightly refuses). `deletePerson` removes the person's
- * rulesets first and then waits this long: a list read before they went
- * reads its profiles within a second or so, so a few seconds between
- * the two cannot overlap. (Leaving the rulesets to go with the person
- * would make the row and the profile disappear together.)
+ * of ticket #532 rightly refuses). `deletePerson` clears the person's
+ * rulesets' creator link first (what deleting the person does to them
+ * anyway) and then waits this long: a list read before that reads its
+ * profiles within a second or so, so a few seconds between the two
+ * cannot overlap. (Leaving the link to clear with the person would make
+ * the row's creator and the profile disappear together.)
  */
 const RULESET_CREATOR_SETTLE_MS = 3000;
 
@@ -179,10 +180,15 @@ export async function deletePerson(
   userId: string
 ): Promise<void> {
   if (await currentSpecCreatesRulesets()) {
-    // Best effort: a ruleset a campaign still plays by stays, and goes
-    // with the person as before.
+    // Orphan the person's rulesets first, as deleting the person would
+    // (the row stays, its creator link clears, #305), so a page that
+    // lists them stops asking for a creator's profile before the
+    // profile goes. Best effort: failing here leaves today's behaviour.
     await Promise.resolve(
-      adminClient(config).from("rulesets").delete().eq("creator", userId)
+      adminClient(config)
+        .from("rulesets")
+        .update({ creator: null })
+        .eq("creator", userId)
     ).then(
       () => undefined,
       () => undefined
