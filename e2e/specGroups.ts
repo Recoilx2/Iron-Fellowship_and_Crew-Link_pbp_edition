@@ -24,7 +24,8 @@ export const RULESET_MARKERS: RegExp[] = [
  * Specs that read a list every spec's rows can land in and expect it
  * empty: the Adventures list also shows the adventures other GMs have
  * shared (#828), so its "first adventure" empty state holds only while
- * no other spec has one up. They run alone, after the rest.
+ * no other spec has one up (and some specs leave a shared adventure
+ * orphaned when their person goes). They run alone, before the rest.
  */
 export const NEEDS_QUIET_STACK_MARKER =
   /Your first adventure will hold the people/;
