@@ -17,18 +17,14 @@ import { asRecord as asRec } from "../src/pages/Rulesets/RulesetBuilderPage/asRe
  * the touch-size part) and at phone size with the message box as
  * the main action.
  *
- * The stand-in model server stands in as in the other builder
- * specs: the spec points the stack's functions container at it over
- * `host.docker.internal` through the shared `GM_ASSISTANT_*`
- * settings the builder routes read, then restores the pristine
- * config, so the run never touches a real provider. Nothing here
- * may skip: setup throws without a running stack copy. The copy's
- * name is fixed by the copy flow, so stale copies are cleared
- * first, as in the other builder specs.
+ * The stand-in model server stands in as in the other builder specs: the
+ * spec leases the run's shared stand-in model (e2e/standIn.ts; the global
+ * setup points the stack's functions container at it once), so the run
+ * never touches a real provider. Nothing here may skip: setup throws
+ * without a running stack copy. The copy's name is fixed by the copy flow,
+ * so stale copies are cleared first, as in the other builder specs.
  */
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4029);
-const TEST_API_KEY = "sk-e2e-builder-contents-panels-key-001";
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
 const stamp = Date.now();
@@ -37,8 +33,6 @@ const adventureName = `E2E Contents Adventure ${stamp}`;
 test.describe("the builder side panels", () => {
   const setupState = fakeAssistantSpec({
     personTag: "e2e-builder-contents-panels",
-    port: FAKE_PORT,
-    apiKey: TEST_API_KEY,
     adventureName,
   });
 

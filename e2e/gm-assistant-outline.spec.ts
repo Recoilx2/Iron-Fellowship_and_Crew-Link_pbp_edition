@@ -19,9 +19,7 @@ import {
  * find it anywhere -- no Assistant button, nothing under My notes, and
  * nothing through the data layer.
  *
- * The Outline tab needs no model server: the panel's model fetch fails
- * against the pristine stack (the Chat tab says the assistant isn't set
- * up), and the outline still opens, saves and syncs. Nothing here may
+ * The Outline tab needs no model server: the panel's model calls are not its business, and the outline still opens, saves and syncs. Nothing here may
  * skip: setup throws without a running stack copy, so a misconfigured
  * run fails instead of passing silently.
  */

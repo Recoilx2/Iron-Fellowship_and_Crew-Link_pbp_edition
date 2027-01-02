@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 
 /**
@@ -16,6 +19,44 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const siteUrl = process.env.E2E_SITE_URL ?? "http://localhost:8080";
 
+/**
+ * Parallelism (ticket #1380). CI runs three workers. Most spec files
+ * touch only rows they create themselves and run on any worker, but
+ * two kinds share one thing across the whole stack copy and so run
+ * one at a time, in the `shared-state` project (its `workers: 1`),
+ * while the other workers carry on with the rest:
+ *
+ * - specs that script the shared stand-in model (`e2e/standIn.ts`,
+ *   `e2e/fakeAssistantSpec.ts`, `e2e/setupSuite.ts`): the run has one
+ *   stand-in, leased by one spec at a time (the lease itself keeps
+ *   scripts apart even if this split were ever wrong);
+ * - specs that copy a ruleset: a copy's name ("Copy of Starforged")
+ *   is fixed by the copy flow, every signed-in person reads every
+ *   ruleset, and these specs clear the name at start and end.
+ *
+ * The files are found by what they use, so a new spec that scripts the
+ * stand-in or copies a ruleset joins the right project without
+ * touching this file.
+ */
+const SHARED_STATE_MARKERS: RegExp[] = [
+  /from "\.\/(standIn|fakeAssistantSpec|setupSuite)"/,
+  /from "\.\/ruleset(Copy|Assets)Helper"/,
+  /Copy of /,
+];
+const e2eDir = fileURLToPath(new URL("./e2e", import.meta.url));
+const sharedStateSpecs = readdirSync(e2eDir)
+  .filter((file) => file.endsWith(".spec.ts"))
+  .filter((file) => {
+    const source = readFileSync(join(e2eDir, file), "utf8");
+    return SHARED_STATE_MARKERS.some((marker) => marker.test(source));
+  })
+  .map((file) => `**/${file}`);
+if (sharedStateSpecs.length === 0) {
+  throw new Error(
+    "playwright.config.ts: no spec uses the shared stand-in, so the shared-state project would be empty"
+  );
+}
+
 export default defineConfig({
   testDir: "./e2e",
   outputDir: "./test-results",
@@ -26,7 +67,8 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  workers: 1,
+  workers: process.env.CI ? 3 : 1,
+  globalSetup: "./e2e/globalSetup.ts",
   reporter: [
     ["list"],
     ["html", { open: "never", outputFolder: "./playwright-report" }],
@@ -41,6 +83,13 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: sharedStateSpecs,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "shared-state",
+      testMatch: sharedStateSpecs,
+      workers: 1,
       use: { ...devices["Desktop Chrome"] },
     },
   ],

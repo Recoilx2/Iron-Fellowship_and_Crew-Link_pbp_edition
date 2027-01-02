@@ -5,7 +5,6 @@ import {
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
-  resolveEnvFile,
   signInAs,
   type E2EPerson,
   type StackConfig,
@@ -13,17 +12,8 @@ import {
 import { layoutCheck } from "./layoutCheck";
 import { createPlaysetThroughUi } from "./playsetSteps";
 import { copyRulesetKeepingNameAndGetId } from "./rulesetCopyHelper";
-import {
-  startFakeAssistantUpstream,
-  type FakeAssistantUpstream,
-} from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { type FakeAssistantUpstream } from "../src/api-calls/testing/fakeAssistantUpstream";
+import { startStandIn } from "./standIn";
 
 /**
  * The shared drive steps for the phone and desktop setup passes
@@ -973,60 +963,20 @@ export async function driveJoinPage(
   ).toBeVisible();
 }
 
-export interface StandInModel {
-  target: ComposeTarget;
-  fake: FakeAssistantUpstream;
-  functionsBase: string;
-  configured: boolean;
+export type StandInModel = FakeAssistantUpstream;
+
+/**
+ * Leases the run's shared stand-in model for one setup pass (#1380);
+ * `owner` names the calling spec file. Nothing is recreated: the
+ * functions container already points at the shared router.
+ */
+export async function startStandInModel(owner: string): Promise<StandInModel> {
+  return startStandIn(owner);
 }
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4043);
-const TEST_API_KEY = "sk-e2e-setup-pass-key-001";
-
-/** Points the functions container at the stand-in model, as in the builder specs. */
-export async function startStandInModel(
-  config: StackConfig,
-): Promise<StandInModel> {
-  const functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-  const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
-  const vars = readEnvFile(envFile);
-  if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-    throw new Error(
-      "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the builder starts from the pristine stack",
-    );
-  }
-  const target = detectComposeProject(envFile);
-  const fake = await startFakeAssistantUpstream(FAKE_PORT);
-  try {
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-    });
-    await waitForFunctionsReady(functionsBase);
-  } catch (error) {
-    // Restore the container and free the port, or the leak fails
-    // the very next spec file in this workers: 1 run.
-    recreateFunctionsContainer(target, {});
-    await waitForFunctionsReady(functionsBase).catch(() => undefined);
-    await fake.close().catch(() => undefined);
-    throw error;
-  }
-  return { target, fake, functionsBase, configured: true };
-}
-
-/** Restores the functions container and closes the stand-in model. */
+/** Closes the pass's stand-in fake, which releases the shared lease. */
 export async function stopStandInModel(model: StandInModel): Promise<void> {
-  try {
-    if (model.configured) {
-      recreateFunctionsContainer(model.target, {});
-      await waitForFunctionsReady(model.functionsBase).catch(
-        () => undefined,
-      );
-    }
-  } finally {
-    await model.fake.close().catch(() => undefined);
-  }
+  await model.close().catch(() => undefined);
 }
 
 /** Deletes everything the pass created: campaign (and its world), adventure, rulesets, people. */

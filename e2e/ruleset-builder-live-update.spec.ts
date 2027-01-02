@@ -5,7 +5,6 @@ import {
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
-  resolveEnvFile,
   signInAs,
   stackConfig,
   type E2EPerson,
@@ -13,16 +12,9 @@ import {
 } from "./fixtures";
 import { copyRulesetKeepingName } from "./rulesetCopyHelper";
 import {
-  startFakeAssistantUpstream,
   type FakeAssistantUpstream,
 } from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { startStandIn } from "./standIn";
 import { asRecord as asRec } from "../src/pages/Rulesets/RulesetBuilderPage/asRecord";
 
 /**
@@ -36,27 +28,21 @@ import { asRecord as asRec } from "../src/pages/Rulesets/RulesetBuilderPage/asRe
  * by a window marker that a reload would erase.
  *
  * The fake OpenAI-compatible server stands in for the model (the same
- * pattern as the builder conversation spec): the spec points the
- * stack's functions container at it over `host.docker.internal` through
- * the shared `GM_ASSISTANT_*` settings the builder routes read, then
- * restores the pristine config, so the run never touches a real
- * provider. Nothing here may skip: setup throws without a running
- * stack copy, so a misconfigured run fails instead of passing
- * silently. The copy's name is fixed by the copy flow, so stale copies
- * under it are cleared first and after, as in the copy spec.
+ * pattern as the builder conversation spec): the spec leases the run's
+ * shared stand-in model (e2e/standIn.ts; the global setup points the
+ * stack's functions container at it once), so the run never touches a real
+ * provider. Nothing here may skip: setup throws without a running stack
+ * copy, so a misconfigured run fails instead of passing silently. The
+ * copy's name is fixed by the copy flow, so stale copies under it are
+ * cleared first and after, as in the copy spec.
  */
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4018);
-const TEST_API_KEY = "sk-e2e-builder-live-update-key-001";
 const stamp = Date.now();
 const campaignName = `E2E Builder Live Campaign ${stamp}`;
 const proposedMoveName = `Builder Live Move ${stamp}`;
 
 test.describe("an applied builder change reaches an open campaign live", () => {
   let config: StackConfig;
-  let functionsBase: string;
-  let target: ComposeTarget | null = null;
-  let configured = false;
   let fake: FakeAssistantUpstream | null = null;
   let gm: E2EPerson;
   let copyId = "";
@@ -64,14 +50,6 @@ test.describe("an applied builder change reaches an open campaign live", () => {
 
   test.beforeAll(async () => {
     config = stackConfig();
-    functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
-    const vars = readEnvFile(envFile);
-    if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-      throw new Error(
-        "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the panel starts from the pristine stack"
-      );
-    }
     // A stale copy from an interrupted earlier run would duplicate its
     // heading on this stack: clear every row under the copy's name.
     await adminClient(config)
@@ -84,46 +62,31 @@ test.describe("an applied builder change reaches an open campaign live", () => {
     // builder routes share the GM assistant's endpoint variables, the
     // fake runs on the host, the container reaches it over
     // host.docker.internal, and the API key is a throwaway test value.
-    target = detectComposeProject(envFile);
-    fake = await startFakeAssistantUpstream(FAKE_PORT);
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-    });
-    await waitForFunctionsReady(functionsBase);
-    configured = true;
+    fake = await startStandIn("ruleset-builder-live-update.spec.ts");
   });
 
   test.afterAll(async () => {
-    try {
-      if (target && configured) {
-        recreateFunctionsContainer(target, {});
-        await waitForFunctionsReady(functionsBase).catch(() => undefined);
-      }
-    } finally {
-      await fake?.close().catch(() => undefined);
-      fake = null;
-      // The campaign references the copy, so it goes first: deleting a
-      // ruleset still in use is refused by its foreign key.
-      if (campaignId) {
-        await deleteCampaignAsAdmin(config, campaignId).catch(() => {});
-      }
-      if (copyId) {
-        await adminClient(config)
-          .from("rulesets")
-          .delete()
-          .eq("id", copyId)
-          .then(() => undefined, () => undefined);
-      }
+    await fake?.close().catch(() => undefined);
+    fake = null;
+    // The campaign references the copy, so it goes first: deleting a
+    // ruleset still in use is refused by its foreign key.
+    if (campaignId) {
+      await deleteCampaignAsAdmin(config, campaignId).catch(() => {});
+    }
+    if (copyId) {
       await adminClient(config)
         .from("rulesets")
         .delete()
-        .eq("name", "Copy of Starforged")
+        .eq("id", copyId)
         .then(() => undefined, () => undefined);
-      if (gm) {
-        await deletePerson(config, gm.userId).catch(() => undefined);
-      }
+    }
+    await adminClient(config)
+      .from("rulesets")
+      .delete()
+      .eq("name", "Copy of Starforged")
+      .then(() => undefined, () => undefined);
+    if (gm) {
+      await deletePerson(config, gm.userId).catch(() => undefined);
     }
   });
 

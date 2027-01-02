@@ -63,6 +63,8 @@ export interface ReceivedChatRequest {
 }
 
 export interface FakeAssistantUpstream {
+  /** The port the server listens on (the real one when started with port 0). */
+  port: number;
   /** Base URL the functions container reaches, e.g. http://host.docker.internal:4010. */
   containerUrl: string;
   receivedChats: ReceivedChatRequest[];
@@ -259,8 +261,10 @@ export function startFakeAssistantUpstream(port: number): Promise<FakeAssistantU
   return new Promise((resolve, reject) => {
     server.on("error", reject);
     server.listen(port, "0.0.0.0", () => {
+      const boundPort = (server.address() as { port: number }).port;
       resolve({
-        containerUrl: `http://host.docker.internal:${port}`,
+        port: boundPort,
+        containerUrl: `http://host.docker.internal:${boundPort}`,
         receivedChats,
         get receivedModelsRequests() {
           return receivedModelsRequests;
