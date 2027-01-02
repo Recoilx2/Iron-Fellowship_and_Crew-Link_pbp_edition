@@ -1,5 +1,4 @@
 import { test, expect, type AllowedConsoleError } from "./test";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   adminClient,
   createPerson,
@@ -9,17 +8,8 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
-import {
-  startFakeAssistantUpstream,
-  type FakeAssistantUpstream,
-} from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { type FakeAssistantUpstream } from "../src/api-calls/testing/fakeAssistantUpstream";
+import { STAND_IN_IMAGE_MODEL, startStandIn } from "./standIn";
 
 /**
  * Images reach the builder's model when it can see them (spec #250,
@@ -32,16 +22,14 @@ import {
  * images message, and nothing reaches the stand-in.
  *
  * The fake model server stands in as in the builder-for-a-playset spec: the
- * spec points the stack's functions container at it over
- * `host.docker.internal` through the shared `GM_ASSISTANT_*` settings
- * (with `live-other-model` marked image-capable, as the operator
- * config marks it), then restores the pristine config, so the run
- * never touches a real provider. Nothing here may skip: setup throws
+ * spec leases the run's shared stand-in (e2e/standIn.ts), which the
+ * functions container reaches over `host.docker.internal` through the
+ * shared `GM_ASSISTANT_*` settings (with `live-third-model` marked
+ * image-capable, as the operator config marks it), so the run never
+ * touches a real provider. Nothing here may skip: setup throws
  * without a running stack copy.
  */
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4022);
-const TEST_API_KEY = "sk-e2e-playset-builder-images-key-001";
 const stamp = Date.now();
 const playsetName = `E2E Playset Builder Images ${stamp}`;
 const IMAGE_NAME = "harbour-map.png";
@@ -51,17 +39,6 @@ const TINY_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=",
   "base64"
 );
-
-/**
- * Where the stack copy's env file is, anchored at `supabase/` beside
- * `e2e/` for a relative value, as in the other builder specs.
- */
-function resolveEnvFile(value: string): string {
-  if (isAbsolute(value)) {
-    return value;
-  }
-  return resolve(dirname(__dirname), "supabase", basename(value));
-}
 
 /**
  * The refusal this spec asserts is a 400 from the builder function
@@ -80,23 +57,12 @@ const EXPECTED_CONSOLE_ERRORS: AllowedConsoleError[] = [
 test.describe("images reach the builder's model when it can see them", () => {
   test.use({ allowedConsoleErrors: { errors: EXPECTED_CONSOLE_ERRORS } });
   let config: StackConfig;
-  let functionsBase: string;
-  let target: ComposeTarget | null = null;
-  let configured = false;
   let fake: FakeAssistantUpstream | null = null;
   let creator: E2EPerson;
   let playsetId = "";
 
   test.beforeAll(async () => {
     config = stackConfig();
-    functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
-    const vars = readEnvFile(envFile);
-    if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-      throw new Error(
-        "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the builder starts from the pristine stack"
-      );
-    }
     creator = await createPerson(config, "e2e-playset-builder-images");
 
     const playset = await creator.client
@@ -111,45 +77,27 @@ test.describe("images reach the builder's model when it can see them", () => {
     }
     playsetId = playset.data.id;
 
-    target = detectComposeProject(envFile);
-    fake = await startFakeAssistantUpstream(FAKE_PORT);
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-      // The operator config marks the stand-in's second model as the
-      // one that takes images (#382).
-      GM_ASSISTANT_IMAGE_MODELS: "live-other-model",
-    });
-    await waitForFunctionsReady(functionsBase);
-    configured = true;
+    fake = await startStandIn("playset-builder-images.spec.ts");
   });
 
   test.afterAll(async () => {
-    try {
-      if (target && configured) {
-        recreateFunctionsContainer(target, {});
-        await waitForFunctionsReady(functionsBase).catch(() => undefined);
-      }
-    } finally {
-      await fake?.close().catch(() => undefined);
-      fake = null;
-      if (playsetId) {
-        await adminClient(config)
-          .storage.from("builder-documents")
-          .remove([
-            `${creator.userId}/playset-${playsetId}/${IMAGE_NAME}`,
-          ])
-          .catch(() => {});
-        await adminClient(config)
-          .from("playsets")
-          .delete()
-          .eq("id", playsetId)
-          .then(() => undefined, () => undefined);
-      }
-      if (creator) {
-        await deletePerson(config, creator.userId).catch(() => undefined);
-      }
+    await fake?.close().catch(() => undefined);
+    fake = null;
+    if (playsetId) {
+      await adminClient(config)
+        .storage.from("builder-documents")
+        .remove([
+          `${creator.userId}/playset-${playsetId}/${IMAGE_NAME}`,
+        ])
+        .catch(() => {});
+      await adminClient(config)
+        .from("playsets")
+        .delete()
+        .eq("id", playsetId)
+        .then(() => undefined, () => undefined);
+    }
+    if (creator) {
+      await deletePerson(config, creator.userId).catch(() => undefined);
     }
   });
 
@@ -195,19 +143,19 @@ test.describe("images reach the builder's model when it can see them", () => {
     await expect(page.getByRole("combobox", { name: "Model" })).toHaveValue(
       "live-chat-model"
     );
-    await expect(page.locator('option[value="live-other-model"]')).toHaveText(
-      "live-other-model (images)"
+    await expect(page.locator(`option[value="${STAND_IN_IMAGE_MODEL}"]`)).toHaveText(
+      `${STAND_IN_IMAGE_MODEL} (images)`
     );
 
     // Picking the image-capable model saves it, waited for in the
     // table so the send cannot outrun the save.
     await page
       .getByRole("combobox", { name: "Model" })
-      .selectOption("live-other-model");
+      .selectOption(STAND_IN_IMAGE_MODEL);
     await expect(page.getByRole("combobox", { name: "Model" })).toHaveValue(
-      "live-other-model"
+      STAND_IN_IMAGE_MODEL
     );
-    await expect.poll(savedModel).toBe("live-other-model");
+    await expect.poll(savedModel).toBe(STAND_IN_IMAGE_MODEL);
 
     // The next message carries the ticked image to the stand-in: its
     // reply says it can see the image, and the request it recorded is
@@ -216,7 +164,7 @@ test.describe("images reach the builder's model when it can see them", () => {
     await page.getByRole("button", { name: "Send to builder" }).click();
     await expect(page.getByText("I can see the image you sent.")).toBeVisible();
     const imageChat = fake?.receivedChats.find(
-      (chat) => chat.body.model === "live-other-model"
+      (chat) => chat.body.model === STAND_IN_IMAGE_MODEL
     );
     expect(imageChat).toBeTruthy();
     expect(JSON.stringify(imageChat?.body)).toContain(

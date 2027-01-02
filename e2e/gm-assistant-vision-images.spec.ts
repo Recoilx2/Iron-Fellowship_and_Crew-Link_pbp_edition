@@ -5,7 +5,6 @@ import {
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
-  resolveEnvFile,
   signInAs,
   stackConfig,
   type E2EPerson,
@@ -14,16 +13,9 @@ import {
 import {
   FAKE_CHAT_MODEL,
   FAKE_THIRD_MODEL,
-  startFakeAssistantUpstream,
   type FakeAssistantUpstream,
 } from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { STAND_IN_API_KEY, startStandIn } from "./standIn";
 
 /**
  * Images in the conversation reach the GM's vision model (spec #251,
@@ -39,9 +31,6 @@ import {
  * copy, so a misconfigured run fails instead of passing silently.
  */
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4015);
-const TEST_API_KEY = "sk-e2e-assistant-vision-001";
-
 // A 1x1 PNG: small enough to inline, real enough to upload.
 const tinyPng = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -50,9 +39,6 @@ const tinyPng = Buffer.from(
 
 test.describe("gm assistant images reach the vision model", () => {
   let config: StackConfig;
-  let functionsBase: string;
-  let target: ComposeTarget | null = null;
-  let configured = false;
   let fake: FakeAssistantUpstream | null = null;
   let campaignId: string;
   const campaignName = `E2E Assistant Vision ${Date.now()}`;
@@ -61,51 +47,27 @@ test.describe("gm assistant images reach the vision model", () => {
 
   test.beforeAll(async () => {
     config = stackConfig();
-    functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
-    const vars = readEnvFile(envFile);
-    if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-      throw new Error(
-        "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the panel starts from the pristine stack"
-      );
-    }
     gm = await createPerson(config, "e2e-assistant-vision-gm");
     people = [gm];
     campaignId = await createCampaignAs(gm, campaignName, "co-op");
 
     // One allowed model marked as taking images (#382), so the options
     // screen's vision list has exactly one model to offer.
-    target = detectComposeProject(envFile);
-    fake = await startFakeAssistantUpstream(FAKE_PORT);
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-      GM_ASSISTANT_IMAGE_MODELS: FAKE_THIRD_MODEL,
-    });
-    await waitForFunctionsReady(functionsBase);
-    configured = true;
+    fake = await startStandIn("gm-assistant-vision-images.spec.ts");
   });
 
   test.afterAll(async () => {
-    try {
-      if (target && configured) {
-        recreateFunctionsContainer(target, {});
-        await waitForFunctionsReady(functionsBase).catch(() => undefined);
-      }
-    } finally {
-      await fake?.close().catch(() => undefined);
-      fake = null;
-      if (campaignId) {
-        await deleteCampaignAsAdmin(config, campaignId).catch(() => undefined);
-      }
-      await Promise.all(
-        people.map((person) =>
-          deletePerson(config, person.userId).catch(() => undefined)
-        )
-      );
-      people = [];
+    await fake?.close().catch(() => undefined);
+    fake = null;
+    if (campaignId) {
+      await deleteCampaignAsAdmin(config, campaignId).catch(() => undefined);
     }
+    await Promise.all(
+      people.map((person) =>
+        deletePerson(config, person.userId).catch(() => undefined)
+      )
+    );
+    people = [];
   });
 
   test("a dropped image reaches the model the GM picked for images", async ({
@@ -174,7 +136,7 @@ test.describe("gm assistant images reach the vision model", () => {
         gmPage.getByText("I can see the image you sent.")
       ).toBeVisible();
       const received = fake?.receivedChats.at(-1);
-      expect(received?.authorization).toBe(`Bearer ${TEST_API_KEY}`);
+      expect(received?.authorization).toBe(`Bearer ${STAND_IN_API_KEY}`);
       expect((received?.body as { model?: string }).model).toBe(
         FAKE_THIRD_MODEL
       );
