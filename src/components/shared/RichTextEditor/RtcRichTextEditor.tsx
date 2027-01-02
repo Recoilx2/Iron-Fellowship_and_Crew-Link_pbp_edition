@@ -63,7 +63,9 @@ export function RtcRichTextEditor(props: RtcRichTextEditorProps) {
   // How many local changes the note server has not acknowledged yet. The
   // provider counts its own handshake as one of them and reports the
   // count falling back to zero when the server acknowledges the lot
-  // (ticket #801).
+  // (ticket #801). This count alone clears the badge: the handshake's
+  // "synced" reply arrives with changes possibly still pending, and
+  // arrives again after a reconnect.
   const [unacknowledgedChanges, setUnacknowledgedChanges] = useState<number>(
     0
   );
@@ -118,15 +120,13 @@ export function RtcRichTextEditor(props: RtcRichTextEditorProps) {
       document: newYDoc,
       token: getHocuspocusToken,
       // Two signals, not one (ticket #801). The provider emits "synced"
-      // only on the false-to-true change of its own flag, so an
-      // acknowledgement arriving after the first sync never reports the
-      // note synced again: an empty note always takes that path, because
-      // the provider counts its handshake as one unacknowledged change.
-      // Its change count reports every acknowledgement, so zero clears
-      // the badge.
+      // when it receives the handshake's Step2 reply, which can arrive
+      // while local changes are still unacknowledged, and again after a
+      // reconnect. It says only that the note server answered, never that
+      // the text is saved: the count of unacknowledged changes is the
+      // only thing that reports that, so it alone clears the badge.
       onSynced: () => {
         setNoteServerAnswered(true);
-        setUnacknowledgedChanges(0);
       },
       onUnsyncedChanges: ({ number }) => {
         setUnacknowledgedChanges(number);

@@ -23,6 +23,12 @@ import { RtcRichTextEditor } from "./RtcRichTextEditor";
 // handshake itself as one unacknowledged change, and the acknowledgement
 // that brings the count back to zero is the last event the editor hears
 // before someone types.
+//
+// "synced" therefore says only that the handshake's Step2 reply arrived
+// (MessageReceiver.applySyncMessage sets the provider's flag on any
+// Step2, empty note or not); it says nothing about the count, which can
+// still be above zero when local changes are unacknowledged. The badge
+// follows the count alone.
 const providerCallbacks = vi.hoisted(() => ({
   configs: [] as Array<{
     onSynced?: (payload: { state: boolean }) => void;
@@ -130,6 +136,51 @@ describe("RtcRichTextEditor sync state", () => {
     connect();
 
     serverUnacknowledgedCount(1);
+    expect(showSaving()).toBe(true);
+
+    serverUnacknowledgedCount(0);
+    expect(showSaving()).toBe(false);
+  });
+
+  it("keeps the badge on when the handshake is acknowledged while a change is still pending", () => {
+    renderEditor();
+
+    // The handshake counts as one change; typing before the server has
+    // answered makes two.
+    serverUnacknowledgedCount(1);
+    serverUnacknowledgedCount(2);
+
+    // The handshake's Step2 reply arrives and the provider reports
+    // "synced", but the note server has applied neither change yet, so
+    // the text is not saved.
+    serverSynced();
+    expect(showSaving()).toBe(true);
+
+    serverUnacknowledgedCount(1);
+    expect(showSaving()).toBe(true);
+
+    serverUnacknowledgedCount(0);
+    expect(showSaving()).toBe(false);
+  });
+
+  it("keeps the badge on after a reconnect until the edits made offline are acknowledged", () => {
+    renderEditor();
+    connect();
+    expect(showSaving()).toBe(false);
+
+    // The socket drops. The provider clears its own synced flag and says
+    // nothing about the count, so nothing changes on screen yet.
+    //
+    // Text typed now is queued for the server and counts as one pending
+    // change.
+    serverUnacknowledgedCount(1);
+    expect(showSaving()).toBe(true);
+
+    // Reconnecting counts the handshake as one pending change, and its
+    // Step2 reply reports "synced" again because the provider's flag was
+    // false. The queued edit is still unacknowledged.
+    serverUnacknowledgedCount(1);
+    serverSynced();
     expect(showSaving()).toBe(true);
 
     serverUnacknowledgedCount(0);

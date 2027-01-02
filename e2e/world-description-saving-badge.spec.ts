@@ -16,8 +16,8 @@ import {
  * typed into used to keep it forever: the note's handshake counted as one
  * unacknowledged change, and the provider's acknowledgement of it never
  * reported the note synced again. Here the badge must go once the editor
- * has connected, come back while a change is in flight, and go again
- * after the text is cleared.
+ * has connected and stay gone: on a description nobody has typed into,
+ * after typing, and after the text is cleared.
  *
  * Nothing here may skip: setup throws without a running stack copy, so a
  * misconfigured run fails instead of passing silently. The setup follows
@@ -88,10 +88,16 @@ test.describe("world description saving badge", () => {
     await expect(savingBadge(page)).toHaveCount(1);
     await expect(savingBadge(page)).toBeHidden();
 
+    // Typing is acknowledged within the same round trip, well inside the
+    // badge's fade, so there is no window to see it on screen: this step
+    // proves only what can fail, that the badge does not stay on after
+    // the text arrives. The count check keeps that from passing just
+    // because the badge left the page.
     const descriptionText = `E2E empty description ${Date.now()} the harbor bell rings`;
     await editor.click();
     await page.keyboard.type(descriptionText);
     await expect(editor).toContainText(descriptionText);
+    await expect(savingBadge(page)).toHaveCount(1);
     await expect(savingBadge(page)).toBeHidden();
 
     // Clearing the text again is one more change to acknowledge, and
@@ -99,6 +105,7 @@ test.describe("world description saving badge", () => {
     await editor.press("Control+a");
     await editor.press("Backspace");
     await expect(editor).toBeEmpty();
+    await expect(savingBadge(page)).toHaveCount(1);
     await expect(savingBadge(page)).toBeHidden();
   });
 });
