@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  needsQuietStack,
   opensModelPage,
   readSpecSources,
   usesStandIn,
@@ -39,5 +40,10 @@ describe("browser specs that open a page which asks the model server", () => {
     expect(opensModelPage(`page.getByRole("button", { name: "Assistant", exact: true })`)).toBe(true);
     expect(opensModelPage(`await page.getByRole("link", { name: "Open builder", exact: true }).click();`)).toBe(true);
     expect(opensModelPage(`page.getByRole("link", { name: "Open builder" })).toHaveAttribute(`)).toBe(false);
+  });
+
+  it("keeps the spec that expects an empty Adventures list out of the parallel groups", () => {
+    const quiet = specs.filter(({ source }) => needsQuietStack(source));
+    expect(quiet.map(({ file }) => file)).toEqual(["playset-archive.spec.ts"]);
   });
 });

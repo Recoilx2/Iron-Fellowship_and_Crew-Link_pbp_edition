@@ -20,6 +20,19 @@ export const RULESET_MARKERS: RegExp[] = [
   /Copy of |New ruleset|Import ruleset|rpc\("[a-z_]*ruleset[a-z_]*"/,
 ];
 
+/**
+ * Specs that read a list every spec's rows can land in and expect it
+ * empty: the Adventures list also shows the adventures other GMs have
+ * shared (#828), so its "first adventure" empty state holds only while
+ * no other spec has one up. They run alone, after the rest.
+ */
+export const NEEDS_QUIET_STACK_MARKER =
+  /Your first adventure will hold the people/;
+
+export function needsQuietStack(source: string): boolean {
+  return NEEDS_QUIET_STACK_MARKER.test(source);
+}
+
 export function usesStandIn(source: string): boolean {
   return STAND_IN_MARKER.test(source);
 }
