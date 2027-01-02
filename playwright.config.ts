@@ -19,7 +19,7 @@ import { readSpecSources, usesStandIn } from "./e2e/specGroups";
 const siteUrl = process.env.E2E_SITE_URL ?? "http://localhost:8080";
 
 /**
- * Parallelism (ticket #1380). CI runs three workers, and most spec files
+ * Parallelism (ticket #1380). CI runs four workers, and most spec files
  * run on any of them: each creates its own people and rows and reads only
  * those. The one thing every spec shares by design is the stand-in model:
  * the run has one, and a spec that scripts it (`e2e/standIn.ts`,
@@ -61,7 +61,7 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  workers: process.env.CI ? 3 : 1,
+  workers: process.env.CI ? 4 : 1,
   globalSetup: "./e2e/globalSetup.ts",
   reporter: [
     ["list"],

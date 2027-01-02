@@ -205,7 +205,7 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
   }
 
   /** Opens a campaign note's editor from the campaign page's My notes tab. */
-  async function openNoteEditor(page: Page, title: string) {
+  async function openNoteEditor(page: Page, title: string | RegExp) {
     const sections = page.getByRole("tablist", { name: "Campaign sections" });
     await expect(
       sections.getByRole("tab", { name: "My notes", exact: true })
@@ -408,7 +408,14 @@ test.describe("gm assistant auto-apply over locations, lore, notes and edits", (
       // and the saved rows stay applied automatically: nothing is applied
       // a second time, and neither edit waits for a click.
       await secondPage.reload();
-      const reopened = await openNoteEditor(secondPage, editedNoteTitle);
+      // The list names a note by its title until the open editor's own
+      // title sync follows the new first line (a debounced save that lands
+      // before or after this reload, depending on how busy the machine is),
+      // so either name opens it.
+      const reopened = await openNoteEditor(
+        secondPage,
+        new RegExp(`${editedNoteTitle}|${editedNoteBody}`)
+      );
       await expect(reopened).toContainText(editedNoteBody);
       for (const text of [npcName, editedNoteTitle]) {
         await expect
