@@ -6,6 +6,7 @@ import {
   reorderAdventureScenes,
   saveAdventureScene,
 } from "api-calls/playsets/adventureScenes";
+import { sceneKindDefinition } from "api-calls/playsets/adventureKinds/sceneKind";
 import {
   adminClient,
   createPerson,
@@ -561,6 +562,13 @@ describe.skipIf(!config)("adventure scene writes", () => {
     await signSingletonOut();
 
     await signSingletonInAs(outsider);
+    // Row-level security hides the adventure's chapters and scenes from
+    // the outsider, so each write is refused in the way its own call
+    // reports: the append names a chapter the outsider cannot see and
+    // fails with 23503, the save finds no row to update and says the
+    // scene is gone, the reorder's 23503 is reported as a list someone
+    // else changed, and the delete removes no row and reports the scene
+    // not found.
     await expect(
       addAdventureScene({
         playsetId,
@@ -568,7 +576,7 @@ describe.skipIf(!config)("adventure scene writes", () => {
         chapterId: arrivalId,
         values: sceneFields("Smuggled scene", ""),
       })
-    ).rejects.toBeTruthy();
+    ).rejects.toMatchObject({ code: "23503" });
     await expect(
       saveAdventureScene({
         playsetId,
@@ -576,17 +584,17 @@ describe.skipIf(!config)("adventure scene writes", () => {
         chapterId: arrivalId,
         values: sceneFields("Renamed by a stranger", ""),
       })
-    ).rejects.toBeTruthy();
+    ).rejects.toBeInstanceOf(EditedElsewhereError);
     await expect(
       reorderAdventureScenes({
         playsetId,
         chapterId: arrivalId,
         sceneIds: [sceneId],
       })
-    ).rejects.toBeTruthy();
+    ).rejects.toBeInstanceOf(ChangedElsewhereError);
     await expect(
       deleteAdventureScene({ playsetId, sceneId })
-    ).rejects.toBeTruthy();
+    ).rejects.toThrow(sceneKindDefinition.notFoundMessage);
 
     // Not one of those writes landed: the creator's scene is as it was.
     expect(await storedScenes(playsetId, arrivalId)).toEqual([

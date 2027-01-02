@@ -6,6 +6,7 @@ import {
   reorderAdventureChapters,
   saveAdventureChapter,
 } from "api-calls/playsets/adventureChapters";
+import { chapterKindDefinition } from "api-calls/playsets/adventureKinds/chapterKind";
 import {
   adminClient,
   createPerson,
@@ -371,6 +372,13 @@ describe.skipIf(!config)("adventure chapter writes", () => {
     await signSingletonOut();
 
     await signSingletonInAs(outsider);
+    // Row-level security hides the adventure and its chapters from the
+    // outsider, so each write is refused in the way its own call
+    // reports: the append names an adventure the outsider cannot see and
+    // fails with 23503, the save finds no row to update and says the
+    // chapter is gone, the reorder's 23503 is reported as a list someone
+    // else changed, and the delete removes no row and reports the
+    // chapter not found.
     await expect(
       addAdventureChapter({
         playsetId,
@@ -378,7 +386,7 @@ describe.skipIf(!config)("adventure chapter writes", () => {
         title: "Smuggled chapter",
         summary: "",
       })
-    ).rejects.toBeTruthy();
+    ).rejects.toMatchObject({ code: "23503" });
     await expect(
       saveAdventureChapter({
         playsetId,
@@ -386,13 +394,13 @@ describe.skipIf(!config)("adventure chapter writes", () => {
         title: "Renamed by a stranger",
         summary: "",
       })
-    ).rejects.toBeTruthy();
+    ).rejects.toBeInstanceOf(EditedElsewhereError);
     await expect(
       reorderAdventureChapters({ playsetId, chapterIds: [chapterId] })
-    ).rejects.toBeTruthy();
+    ).rejects.toBeInstanceOf(ChangedElsewhereError);
     await expect(
       deleteAdventureChapter({ playsetId, chapterId })
-    ).rejects.toBeTruthy();
+    ).rejects.toThrow(chapterKindDefinition.notFoundMessage);
 
     expect(await storedChapters(playsetId)).toEqual([
       {
