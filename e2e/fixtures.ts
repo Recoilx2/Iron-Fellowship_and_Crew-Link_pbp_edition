@@ -1,5 +1,5 @@
 import { basename, dirname, isAbsolute, resolve } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { TiptapTransformer } from "@hocuspocus/transformer";
 import * as Y from "yjs";
 import {
@@ -8,6 +8,7 @@ import {
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import { decodeNoteText } from "../src/api-calls/notes/noteText";
+import { specFileCreatesRulesets } from "./specGroups";
 
 /**
  * Browser-test setup for the campaign screen (spec #9).
@@ -152,10 +153,33 @@ export async function clearRulesetCopies(
     );
 }
 
+/**
+ * How long a person who made rulesets outlives them (ms). A page that
+ * lists rulesets reads each creator's profile a moment after the list,
+ * and specs run in parallel (#1380), so a creator deleted in between
+ * leaves that page's profile read unanswered (a 406 the console guard
+ * of ticket #532 rightly refuses). The specs delete their rulesets
+ * before their people; the list is read before those go and the profile
+ * read follows it within a second or so, so a few seconds between the
+ * two cannot overlap.
+ */
+const RULESET_CREATOR_SETTLE_MS = 3000;
+
+async function currentSpecCreatesRulesets(): Promise<boolean> {
+  try {
+    return specFileCreatesRulesets(test.info().file);
+  } catch {
+    return false;
+  }
+}
+
 export async function deletePerson(
   config: StackConfig,
   userId: string
 ): Promise<void> {
+  if (await currentSpecCreatesRulesets()) {
+    await new Promise((done) => setTimeout(done, RULESET_CREATOR_SETTLE_MS));
+  }
   const { error } = await adminClient(config).auth.admin.deleteUser(userId);
   if (error) {
     throw new Error(`e2e: could not delete test person: ${error.message}`);

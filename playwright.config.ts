@@ -1,7 +1,6 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import { readSpecSources, usesStandIn } from "./e2e/specGroups";
 
 /**
  * Browser tests for the campaign screen (spec #9), run against one real
@@ -20,32 +19,30 @@ import { defineConfig, devices } from "@playwright/test";
 const siteUrl = process.env.E2E_SITE_URL ?? "http://localhost:8080";
 
 /**
- * Parallelism (ticket #1380). CI runs three workers, and most spec
- * files run on any of them: each creates its own people and rows and
- * reads only those (the few places that list every person's rows, such
- * as the ruleset pickers, match a row by its own name). The exception
- * is the stand-in model: the run has one, and a spec that scripts it
- * (`e2e/standIn.ts`, `e2e/fakeAssistantSpec.ts`, `e2e/setupSuite.ts`)
- * holds it for the spec's length, so those specs run one at a time in
- * the `stand-in` project (its `workers: 1`) while the other workers
- * carry on with the rest. The stand-in's lease keeps scripts apart
- * even if this split were ever wrong; the split only keeps a worker
- * from waiting on it.
+ * Parallelism (ticket #1380). CI runs three workers, and most spec files
+ * run on any of them: each creates its own people and rows and reads only
+ * those. The one thing every spec shares by design is the stand-in model:
+ * the run has one, and a spec that scripts it (`e2e/standIn.ts`,
+ * `e2e/fakeAssistantSpec.ts`, `e2e/setupSuite.ts`) holds it for the spec's
+ * length. Those specs run one at a time in the `stand-in` project
+ * (`workers: 1`) while the other workers carry on with the rest. The
+ * stand-in's lease keeps scripts apart even if this split were ever wrong;
+ * the split only keeps a worker from waiting on it.
  *
- * `stand-in` is listed first on purpose: a project's tests are handed
- * to workers in project order, so listing it first puts its one worker
- * to work at once and the other two take the rest, instead of the
- * one-at-a-time tests all waiting until the end of the run.
+ * `stand-in` is listed first on purpose: a project's tests are handed to
+ * workers in project order, so its one worker starts at once and the other
+ * two take `chromium`, instead of its tests all waiting until the end.
  *
- * The files are found by what they use, so a new spec that scripts the
- * stand-in joins the right project without touching this file.
+ * Files are found by what they import (`e2e/specGroups.ts`), so a new spec
+ * that scripts the stand-in joins the right project without touching this
+ * file. Specs that create rulesets share one more thing, every person's
+ * rulesets and their creators' profiles; `deletePerson` in
+ * `e2e/fixtures.ts` handles that one.
  */
-const STAND_IN_MARKER = /from "\.\/(standIn|fakeAssistantSpec|setupSuite)"/;
 const e2eDir = fileURLToPath(new URL("./e2e", import.meta.url));
-const standInSpecs = readdirSync(e2eDir)
-  .filter((file) => file.endsWith(".spec.ts"))
-  .filter((file) => STAND_IN_MARKER.test(readFileSync(join(e2eDir, file), "utf8")))
-  .map((file) => `**/${file}`);
+const standInSpecs = readSpecSources(e2eDir)
+  .filter(({ source }) => usesStandIn(source))
+  .map(({ file }) => `**/${file}`);
 if (standInSpecs.length === 0) {
   throw new Error(
     "playwright.config.ts: no spec uses the shared stand-in, so the stand-in project would be empty"
@@ -57,7 +54,9 @@ export default defineConfig({
   outputDir: "./test-results",
   timeout: 90_000,
   expect: {
-    timeout: 15_000,
+    // Three workers share one runner with the stack in CI, so a screen
+    // that syncs through the stack can take twice as long there.
+    timeout: process.env.CI ? 30_000 : 15_000,
   },
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
