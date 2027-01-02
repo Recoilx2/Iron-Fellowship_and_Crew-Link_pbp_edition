@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./test";
 import {
@@ -52,10 +51,9 @@ interface TrailCraftFile {
 function fixtureRuleset(name: string) {
   const file = JSON.parse(
     readFileSync(
-      resolve(
-        __dirname,
-        "..",
-        "src/data/__tests__/fixtures/rulesetCheck/clean.ruleset.json",
+      new URL(
+        "../src/data/__tests__/fixtures/rulesetCheck/clean.ruleset.json",
+        import.meta.url,
       ),
       "utf8",
     ),
@@ -85,24 +83,19 @@ test.describe("advancing a character along a ruleset's path", () => {
   const stamp = Date.now();
 
   test.beforeAll(async () => {
-    try {
-      config = stackConfig();
-      gm = await createPerson(config, "e2e-advance-gm");
-      player = await createPerson(config, "e2e-advance-player");
-      const ruleset = fixtureRuleset(`E2E Trail Craft ${stamp}`);
-      const { data, error } = await gm.client
-        .from("rulesets")
-        .insert({ ...ruleset, creator: gm.userId, source: "user" })
-        .select("id")
-        .single();
-      if (error || !data) {
-        throw new Error(`e2e: could not create the ruleset: ${error?.message}`);
-      }
-      rulesetId = (data as { id: string }).id;
-    } catch (error) {
-      console.log(`ADVANCE-DEBUG beforeAll: ${String(error)} ${(error as Error)?.stack ?? ""}`);
-      throw error;
+    config = stackConfig();
+    gm = await createPerson(config, "e2e-advance-gm");
+    player = await createPerson(config, "e2e-advance-player");
+    const ruleset = fixtureRuleset(`E2E Trail Craft ${stamp}`);
+    const { data, error } = await gm.client
+      .from("rulesets")
+      .insert({ ...ruleset, creator: gm.userId, source: "user" })
+      .select("id")
+      .single();
+    if (error || !data) {
+      throw new Error(`e2e: could not create the ruleset: ${error?.message}`);
     }
+    rulesetId = (data as { id: string }).id;
   });
 
   test.afterAll(async () => {
