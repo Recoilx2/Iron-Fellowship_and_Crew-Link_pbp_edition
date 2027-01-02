@@ -12,6 +12,8 @@
  * functions container reaching `host.docker.internal`), which the
  * browser run proves.
  */
+import { networkInterfaces } from "node:os";
+
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -19,6 +21,7 @@ import {
   type FakeAssistantUpstream,
 } from "./fakeAssistantUpstream";
 import {
+  isLoopback,
   STAND_IN_LEASE_PATH,
   STAND_IN_RELEASE_PATH,
   startStandInRouter,
@@ -191,5 +194,47 @@ describe("the shared stand-in router (#1380)", () => {
   it("refuses a lease without an owner or a port", async () => {
     expect((await control(STAND_IN_LEASE_PATH, { port: 1 })).status).toBe(400);
     expect((await control(STAND_IN_LEASE_PATH, { owner: "x" })).status).toBe(400);
+  });
+});
+
+describe("control calls are loopback only", () => {
+  it("names the loopback addresses and nothing else", () => {
+    for (const address of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
+      expect(isLoopback(address)).toBe(true);
+    }
+    for (const address of ["172.17.0.2", "192.168.1.5", "10.0.0.1", "", undefined]) {
+      expect(isLoopback(address)).toBe(false);
+    }
+  });
+
+  it("refuses a lease and a release that arrive from another address with 403", async () => {
+    const outside = Object.values(networkInterfaces())
+      .flat()
+      .find((entry) => entry && entry.family === "IPv4" && !entry.internal);
+    // A machine with no network interface other than loopback has no
+    // way to present another address; the address test above still ran.
+    if (!outside) return;
+    const fake = await newFake();
+    const viaOutside = (path: string, body: Record<string, unknown>) =>
+      fetch(`http://${outside.address}:${router.port}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    const leased = await viaOutside(STAND_IN_LEASE_PATH, {
+      owner: "outsider",
+      port: fake.port,
+      waitMs: 1000,
+    });
+    expect(leased.status).toBe(403);
+    const released = await viaOutside(STAND_IN_RELEASE_PATH, {
+      owner: "outsider",
+    });
+    expect(released.status).toBe(403);
+
+    // The refused lease took nothing: a loopback holder gets it at once.
+    const holder = await lease("insider", fake, 1000);
+    expect(holder.status).toBe(200);
   });
 });

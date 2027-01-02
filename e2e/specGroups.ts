@@ -48,3 +48,19 @@ export function readSpecSources(
     .filter((file) => file.endsWith(".spec.ts"))
     .map((file) => ({ file, source: readFileSync(join(dir, file), "utf8") }));
 }
+
+/**
+ * What loads the model list from the model server: the builder pages (by
+ * address, or through the "Open builder" link) and the GM assistant
+ * panel (its Assistant button). A spec that does one of these must hold
+ * the shared stand-in, or its call may land on another spec's script.
+ */
+export const OPENS_MODEL_PAGE_MARKERS: RegExp[] = [
+  /(signInAs|goto)\([^;]*\/builder/,
+  /name: "Assistant", exact: true/,
+  /name: [^}]*Open builder[^}]*\}\)[\s\S]{0,60}\.click\(/,
+];
+
+export function opensModelPage(source: string): boolean {
+  return OPENS_MODEL_PAGE_MARKERS.some((marker) => marker.test(source));
+}

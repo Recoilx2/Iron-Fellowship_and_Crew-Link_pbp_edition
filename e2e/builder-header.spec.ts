@@ -10,6 +10,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { startStandIn } from "./standIn";
 import { copyRulesetKeepingNameAndGetId } from "./rulesetCopyHelper";
 import { layoutCheck } from "./layoutCheck";
 
@@ -31,11 +32,16 @@ const adventureName = `E2E Builder Header Adventure ${stamp}`;
 
 test.describe("the builder header", () => {
   let config: StackConfig;
+  let standIn: Awaited<ReturnType<typeof startStandIn>> | null = null;
   let gm: E2EPerson;
   let rulesetId = "";
   let adventureId = "";
 
   test.beforeAll(async () => {
+    // The builder and the assistant panel ask the model server for its
+    // models on load; holding the shared stand-in keeps that answer
+    // from another spec's script (#1380).
+    standIn = await startStandIn("builder-header.spec.ts");
     config = stackConfig();
     // The copy's name is fixed, so a stale copy from an interrupted
     // earlier run would duplicate its heading on this stack: clear
@@ -58,6 +64,7 @@ test.describe("the builder header", () => {
   });
 
   test.afterAll(async () => {
+    await standIn?.close().catch(() => undefined);
     if (adventureId) {
       await adminClient(config)
         .from("playsets")

@@ -69,17 +69,43 @@ const INTRODUCTION_TEXT =
  * Called right after each screen's heading assertion, so the text
  * read is that screen's, not a loading blank.
  */
-async function expectNoGuideOrPlayset(page: Page): Promise<void> {
-  // Other specs run on other workers against the same stack copy, and a
-  // list this journey opens (the adventure step's chooser) shows the
-  // shared adventures they have up at that moment. Every row a spec
-  // creates is named "E2E ..." and this journey's own are not, so the
-  // guard skips those lines: it reads the app's wording and this
-  // journey's data, never another spec's.
-  const text = (await page.locator("body").innerText())
-    .split("\n")
-    .filter((line) => !line.trimStart().startsWith("E2E "))
-    .join("\n");
+async function expectNoGuideOrPlayset(
+  page: Page,
+  ownAdventureName: string,
+): Promise<void> {
+  // Other specs run on other workers against the same stack copy, and
+  // the new-campaign wizard's adventure step lists every adventure
+  // the person can see, so the shared adventures other specs have up
+  // at that moment (their names, descriptions and "Suggests" lines are
+  // data, not the app's wording). The check reads the whole screen
+  // except that one region's cards: there it keeps the "No adventure"
+  // card and this journey's own adventure, and drops the rest.
+  const text = await page.evaluate((own) => {
+    // Hidden for the one synchronous read, then put back, so the
+    // page (and React's view of it) is left as it was.
+    const hidden: Array<[HTMLElement, string]> = [];
+    const group = document.querySelector(
+      '[role="radiogroup"][aria-label="Adventure"]',
+    );
+    group?.querySelectorAll("label").forEach((card) => {
+      const words = card.textContent ?? "";
+      if (words.includes("No adventure (open play)") || words.includes(own)) {
+        return;
+      }
+      const note = card.nextElementSibling;
+      const parts = [card as HTMLElement];
+      if (note?.classList.contains("MuiAlert-root")) {
+        parts.push(note as HTMLElement);
+      }
+      for (const part of parts) {
+        hidden.push([part, part.style.display]);
+        part.style.display = "none";
+      }
+    });
+    const read = document.body.innerText;
+    for (const [part, display] of hidden) part.style.display = display;
+    return read;
+  }, ownAdventureName);
   // The project's wording gate bans guide/guides/guided and
   // playset/playsets, case-insensitively (#753); mirror it here.
   expect(text).not.toMatch(/\b(guides?|guided|playsets?)\b/i);
@@ -213,24 +239,24 @@ test.describe("gm journey", () => {
     const opts = { touchSize: false, viewport: DESKTOP };
     // Guard every screen a reused driver settles on (list page,
     // dialog, panel), not only the screens between drivers.
-    const onScreen = () => expectNoGuideOrPlayset(page);
+    const onScreen = () => expectNoGuideOrPlayset(page, world.adventureName);
 
     // 1. The fresh GM signs in and lands on the campaigns home.
     await signInAs(page, config, world.gm, "/");
     await expect(
       page.getByRole("heading", { name: /Welcome back/ }),
     ).toBeVisible();
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
 
     // 2. A ruleset made with New ruleset, and a move added by hand
     // on its page (the setup pass's proven drive).
     await driveRulesetsPageAndNewRuleset(page, world, opts, onScreen);
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
     await driveRulesetMove(page, world, opts, onScreen);
     await expect(
       page.getByRole("button", { name: MOVE_NAME, exact: true }),
     ).toBeVisible();
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
 
     // 3. An adventure made by hand. The pass driver creates it and
     // saves its first NPC (Harbour master Ilse, with rank and
@@ -241,7 +267,7 @@ test.describe("gm journey", () => {
     await expect(
       npcsPanel.getByRole("heading", { name: NPC_NAME }),
     ).toBeVisible();
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
 
     const suggestedPicker = page.getByLabel("Suggested ruleset", {
       exact: true,
@@ -265,7 +291,7 @@ test.describe("gm journey", () => {
         { timeout: 15_000 },
       )
       .toBe(world.rulesetId);
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
 
     // The place, the lore entry and the random table, each saved
     // by hand through its form.
@@ -275,21 +301,21 @@ test.describe("gm journey", () => {
         .locator("#playset-section-locations")
         .getByRole("heading", { name: PLACE_NAME }),
     ).toBeVisible();
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
     await driveAdventureLore(page, world, opts, onScreen);
     await expect(
       page
         .locator("#playset-section-lore")
         .getByRole("heading", { name: LORE_NAME }),
     ).toBeVisible();
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
     await driveAdventureRandomTable(page, world, opts, onScreen);
     await expect(
       page
         .locator("#playset-section-tables")
         .getByRole("heading", { name: RANDOM_TABLE_NAME, exact: true }),
     ).toBeVisible();
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
 
     // The introduction, written in its editor on the adventure
     // page; the save is proven by the stored row, as in the
@@ -324,7 +350,7 @@ test.describe("gm journey", () => {
     await expect(
       page.getByRole("textbox", { name: "Introduction" }),
     ).toContainText(INTRODUCTION_TEXT);
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
 
     // 4. A campaign from the adventure, in the four steps (the
     // setup pass's proven driver): the title names the adventure
@@ -340,7 +366,7 @@ test.describe("gm journey", () => {
         page.getByRole("radio", { name: new RegExp(world.rulesetName) }),
       ).toBeChecked();
     });
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
     const joinField = page.getByLabel("Join link");
     const joinLink = await joinField.inputValue();
     const { data: campaignRow, error: campaignRowError } = await world.gm.client
@@ -361,7 +387,7 @@ test.describe("gm journey", () => {
         timeout: 10_000,
       })
       .toBe(joinLink);
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
 
     // 5. The campaign opens with the GM's tools, the new move in
     // its sidebar, the adventure's NPC in play, and the copied
@@ -370,7 +396,7 @@ test.describe("gm journey", () => {
     await expect(
       page.getByRole("heading", { name: world.campaignName }),
     ).toBeVisible();
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
 
     // The creator is the campaign's GM (#699): the Assistant
     // button renders only for a campaign GM, and the settings
@@ -387,7 +413,7 @@ test.describe("gm journey", () => {
     await expect(
       menu.getByRole("menuitem", { name: "Step down as GM" }),
     ).toBeVisible();
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
     await expect(
@@ -403,7 +429,7 @@ test.describe("gm journey", () => {
       page.getByRole("button", { name: MOVE_NAME, exact: true }),
     ).toBeVisible();
     await moveFilter.fill("");
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
 
     // The adventure's NPC is in the campaign.
     const sections = page.getByRole("tablist", {
@@ -411,7 +437,7 @@ test.describe("gm journey", () => {
     });
     await sections.getByRole("tab", { name: "NPCs", exact: true }).click();
     await expect(page.getByText(NPC_NAME).first()).toBeVisible();
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
 
     // The GM's one campaign character, seeded the way the chat
     // specs seed a player's: the in-character composer posts as
@@ -446,7 +472,7 @@ test.describe("gm journey", () => {
     await expect(oracles).toBeVisible();
     await oracles.getByPlaceholder("Search oracles").fill(RANDOM_TABLE_NAME);
     await expect(oracles.getByText(RANDOM_TABLE_NAME)).toBeVisible();
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
     await oracles.getByText(RANDOM_TABLE_NAME).click();
     await expect(page.getByText("Rolled. Add text, then send.")).toBeVisible();
 
@@ -461,7 +487,7 @@ test.describe("gm journey", () => {
         /A ferryman wants a favour|A gull follows|harbormaster asks|oilskin maps|bell tolls from under|tide gate closes/,
       ).first(),
     ).toBeVisible();
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
     await expectNoErrorToast(page);
 
     // 6. The player opens the copied join link. The join request
@@ -482,7 +508,7 @@ test.describe("gm journey", () => {
     await expect(
       page.getByRole("heading", { name: `Join ${world.campaignName}` }),
     ).toBeVisible();
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
     await page
       .getByRole("button", { name: `Join ${world.campaignName}`, exact: true })
       .click();
@@ -499,7 +525,7 @@ test.describe("gm journey", () => {
       page.getByRole("heading", { name: world.campaignName, exact: true }),
     ).toBeVisible();
     await expect(joining).toHaveCount(0);
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
 
     // The player finds the campaign first on their own campaigns
     // home, with Continue opening it.
@@ -515,7 +541,7 @@ test.describe("gm journey", () => {
       "href",
       `/campaigns/${world.campaignId}`,
     );
-    await expectNoGuideOrPlayset(page);
+    await expectNoGuideOrPlayset(page, world.adventureName);
     await expectNoErrorToast(page);
   });
 });

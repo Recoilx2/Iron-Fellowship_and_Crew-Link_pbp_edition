@@ -105,7 +105,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-function isLoopback(address: string | undefined): boolean {
+export function isLoopback(address: string | undefined): boolean {
   return (
     address === "127.0.0.1" ||
     address === "::1" ||
@@ -280,6 +280,12 @@ export async function startStandInRouter(port: number): Promise<StandInRouter> {
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
+    // All interfaces, on purpose: the functions container reaches the
+    // router as host.docker.internal, which is the Docker bridge's
+    // address on the host, not 127.0.0.1, so a loopback-only bind would
+    // cut it off. The model endpoints stay open to that network (the
+    // stack's own containers); the lease and release paths are refused
+    // to anything that is not loopback (see handleControl).
     server.listen(port, "0.0.0.0", () => resolve());
   });
   const bound = (server.address() as { port: number }).port;
