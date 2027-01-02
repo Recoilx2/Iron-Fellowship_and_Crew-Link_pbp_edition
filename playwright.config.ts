@@ -26,7 +26,10 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  workers: 1,
+  // CI runs the suite on three workers (one spec file each at a time) so
+  // it fits the e2e job's time limit; every test makes its own people and
+  // campaigns, so files don't share data. Local runs stay on one worker.
+  workers: process.env.CI ? 3 : 1,
   reporter: [
     ["list"],
     ["html", { open: "never", outputFolder: "./playwright-report" }],
