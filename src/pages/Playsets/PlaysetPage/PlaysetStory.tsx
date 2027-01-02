@@ -1,4 +1,5 @@
 import {
+  Alert,
   Box,
   Button,
   Divider,
@@ -33,6 +34,7 @@ import {
   type SceneChapterChoice,
   type SceneValues,
 } from "components/features/scenes/SceneForm";
+import { ChangedElsewhereError } from "functions/concurrentEdits";
 import { logError } from "functions/errorReference";
 import { adventureChapterAdapter } from "./adventureChapterAdapter";
 import { adventureSceneAdapter } from "./adventureSceneAdapter";
@@ -42,33 +44,14 @@ type StoryState =
   | { status: "failed" }
   | { status: "ready"; chapters: PlaysetChapterView[] };
 
-/** The chapter the form is editing, with the story position it saves at. */
+/** The chapter the form is editing. */
 interface ChapterEditing {
   chapter: ChapterValues;
-  sortOrder: number;
-  /** True while the chapter is new: the form's title reads "Add chapter". */
-  adding: boolean;
 }
 
 /** The scene the form is editing, as the form holds it. */
 interface SceneEditing {
   scene: SceneValues;
-}
-
-/** The next story position after every chapter an adventure holds. */
-function nextSortOrder(chapters: PlaysetChapterView[]): number {
-  return chapters.reduce(
-    (next, view) => Math.max(next, view.chapter.sort_order + 1),
-    0
-  );
-}
-
-/** The next position in one chapter, after every scene it holds. */
-function nextSceneSortOrder(scenes: PlaysetSceneTableRow[]): number {
-  return scenes.reduce(
-    (next, scene) => Math.max(next, scene.sort_order + 1),
-    0
-  );
 }
 
 /** The first line of a scene's stakes: what a scene row shows of them. */
@@ -108,15 +91,21 @@ function deletePrompt(view: PlaysetChapterView): string {
  * chapter, Add scene in every chapter, and Edit, the up and down
  * arrows and Delete at the right of each chapter's title row and each
  * scene's row. Add and Edit open the one form for that kind, through
- * the adventure's own adapter -- for a chapter the story position it
- * holds (the next one for a new chapter), for a scene its chapter and
- * the position within it. A scene's arrows move it among its own
+ * the adventure's own adapter. A scene's arrows move it among its own
  * chapter's scenes only; a scene moved to another chapter in its form
- * saves at the end of that chapter. An arrow swaps the row with its
+ * goes to the end of that chapter. An arrow swaps the row with its
  * neighbour and writes the whole new order before showing it; every
  * arrow of that kind is disabled while a move is in flight, so none
- * reads stale order. Delete asks first -- for a chapter naming the
- * scenes that go with it -- and only what was confirmed is written.
+ * reads stale order.
+ *
+ * More than one creator can have the adventure open, so the section
+ * writes no position it read when the page loaded: a new row is
+ * appended and a reorder is renumbered by the database, which refuses
+ * a list that is no longer the story's own rows. A refused reorder
+ * reloads the section and says plainly that someone else changed the
+ * story, so the creator moves from what is there rather than undoing
+ * their co-creator's work. Delete asks first -- for a chapter naming
+ * the scenes that go with it -- and only what was confirmed is written.
  * Row level security is the creator's, so anyone else reads no
  * chapters and sees none of these controls.
  *
@@ -141,9 +130,16 @@ export function PlaysetStory(props: {
   );
   const [moving, setMoving] = useState(false);
   const [movingScenes, setMovingScenes] = useState(false);
+  // Said when a move was refused because someone else changed the
+  // story: the section reloads and says so plainly.
+  const [notice, setNotice] = useState<string | null>(null);
   const confirm = useConfirm();
   const sceneAdapter = useMemo(
     () => adventureSceneAdapter(playsetId),
+    [playsetId]
+  );
+  const chapterAdapter = useMemo(
+    () => adventureChapterAdapter(playsetId),
     [playsetId]
   );
 
@@ -186,10 +182,8 @@ export function PlaysetStory(props: {
       // No id: the form picks one when it opens, so a retried save
       // updates that chapter rather than adding a second.
       chapter: { title: "", summary: "" },
-      sortOrder: nextSortOrder(state.status === "ready" ? state.chapters : []),
-      adding: true,
     });
-  }, [state]);
+  }, []);
 
   const openEdit = useCallback((view: PlaysetChapterView) => {
     setEditing({
@@ -198,18 +192,16 @@ export function PlaysetStory(props: {
         title: view.chapter.title,
         summary: view.chapter.summary,
       },
-      sortOrder: view.chapter.sort_order,
-      adding: false,
     });
   }, []);
 
   const openAddScene = useCallback((view: PlaysetChapterView) => {
     setEditingScene({
       // No id: the form picks one when it opens, so a retried save
-      // updates that scene rather than adding a second.
+      // updates that scene rather than adding a second. The database
+      // places it after the chapter's last scene.
       scene: {
         chapterId: view.chapter.id,
-        sortOrder: nextSceneSortOrder(view.scenes),
         title: "",
         opening: "",
         stakes: "",
@@ -227,7 +219,6 @@ export function PlaysetStory(props: {
       scene: {
         id: scene.id,
         chapterId: scene.chapter_id,
-        sortOrder: scene.sort_order,
         title: scene.title,
         opening: scene.opening,
         stakes: scene.stakes,
@@ -256,14 +247,14 @@ export function PlaysetStory(props: {
       const reordered = [...chapters];
       const [moved] = reordered.splice(index, 1);
       reordered.splice(swapWith, 0, moved);
-      // The views after the write carry their new positions, so a
-      // later edit of one saves at the place it now holds instead of
-      // the place it held before the move.
+      // The views after the write carry the positions the database
+      // writes, which are the places in this order.
       const renumbered = reordered.map((candidate, position) => ({
         ...candidate,
         chapter: { ...candidate.chapter, sort_order: position },
       }));
       setMoving(true);
+      setNotice(null);
       reorderAdventureChapters({
         playsetId,
         chapterIds: reordered.map((candidate) => candidate.chapter.id),
@@ -272,13 +263,21 @@ export function PlaysetStory(props: {
           setState({ status: "ready", chapters: renumbered });
         })
         .catch((error) => {
+          if (error instanceof ChangedElsewhereError) {
+            // Someone else added, deleted or moved a chapter: the order
+            // this page holds is stale, so writing it would undo theirs.
+            // Reload and say so plainly.
+            setNotice(error.message);
+            reload();
+            return;
+          }
           logError("PlaysetStory", error);
         })
         .finally(() => {
           setMoving(false);
         });
     },
-    [moving, playsetId, state]
+    [moving, playsetId, reload, state]
   );
 
   const handleMoveScene = useCallback(
@@ -301,13 +300,14 @@ export function PlaysetStory(props: {
       const reordered = [...scenes];
       const [moved] = reordered.splice(index, 1);
       reordered.splice(swapWith, 0, moved);
-      // The rows after the write carry their new positions, so a
-      // later edit of one saves at the place it now holds.
+      // The rows after the write carry the positions the database
+      // writes, which are the places in this order.
       const renumbered = reordered.map((candidate, position) => ({
         ...candidate,
         sort_order: position,
       }));
       setMovingScenes(true);
+      setNotice(null);
       reorderAdventureScenes({
         playsetId,
         chapterId: view.chapter.id,
@@ -324,13 +324,21 @@ export function PlaysetStory(props: {
           });
         })
         .catch((error) => {
+          if (error instanceof ChangedElsewhereError) {
+            // Someone else added, deleted or moved a scene of this
+            // chapter: this page's order is stale, so writing it would
+            // undo theirs. Reload and say so plainly.
+            setNotice(error.message);
+            reload();
+            return;
+          }
           logError("PlaysetStory", error);
         })
         .finally(() => {
           setMovingScenes(false);
         });
     },
-    [movingScenes, playsetId, state]
+    [movingScenes, playsetId, reload, state]
   );
 
   const handleDelete = useCallback(
@@ -389,16 +397,24 @@ export function PlaysetStory(props: {
   );
 
   const chapters = state.status === "ready" ? state.chapters : [];
-  // The chapters a scene can be put in, each with the position a scene
-  // entering it takes: after the chapter's last scene.
+  // The chapters a scene can be put in, in story order. Where a scene
+  // lands is the database's to decide, so no choice carries a position.
   const sceneChapterChoices: SceneChapterChoice[] = chapters.map((view) => ({
     id: view.chapter.id,
     title: view.chapter.title,
-    nextSortOrder: nextSceneSortOrder(view.scenes),
   }));
 
   return (
     <Box sx={{ px: 2, py: 2, minWidth: 0 }}>
+      {notice !== null && (
+        <Alert
+          severity={"info"}
+          onClose={() => setNotice(null)}
+          sx={{ mb: 2 }}
+        >
+          {notice}
+        </Alert>
+      )}
       {state.status === "loading" && (
         <Typography variant="body2" color="text.secondary">
           Loading the story…
@@ -595,15 +611,12 @@ export function PlaysetStory(props: {
         <ChapterForm
           key={editing.chapter.id ?? "new"}
           title={
-            editing.adding ? "Add chapter" : `Edit ${editing.chapter.title}`
+            editing.chapter.id
+              ? `Edit ${editing.chapter.title}`
+              : "Add chapter"
           }
           chapter={editing.chapter}
-          save={
-            adventureChapterAdapter({
-              playsetId,
-              sortOrder: editing.sortOrder,
-            }).save
-          }
+          adapter={chapterAdapter}
           onSaved={() => {
             setEditing(null);
             reload();

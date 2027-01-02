@@ -6,21 +6,25 @@ import { ThemeProvider, createTheme } from "@mui/material";
 import {
   SceneForm,
   type SceneChapterChoice,
+  type SceneFormAdapter,
   type SceneValues,
 } from "components/features/scenes/SceneForm";
+import { EditedElsewhereError } from "functions/concurrentEdits";
 
 /**
  * Seam under test: the scene form at its public boundary (#839, spec
- * #708, user story 1). With its save adapter faked to fail once and
- * then succeed, the form keeps itself open with the generic message
- * and the reference it logged, and the save that follows carries the
- * same scene id -- so a retry after a lost reply updates that scene
- * instead of adding a second one. The form also saves under the
- * chapter the creator picks: staying in the scene's own chapter keeps
- * its place in the story, while another chapter takes it at that
- * chapter's end. What this misses: the adventure scene calls, the
- * database behind them, and the reloads (the Story section's own test
- * and the browser spec for adventure scenes).
+ * #708, user story 1). With its adapters faked to fail once and then
+ * succeed, the form keeps itself open with the generic message and the
+ * reference it logged, and the write that follows carries the same
+ * scene id -- so a retry after a lost reply updates that scene instead
+ * of adding a second one. A scene being made is added and one opened
+ * from the story is saved as an edit; neither carries a story position,
+ * so a reorder by someone else is never overwritten, and an edit sends
+ * its chapter only when the creator chose another one, so a move by
+ * someone else is never undone. A save that finds the scene gone says
+ * so plainly and keeps every field as typed. What this misses: the
+ * adventure scene calls, the database behind them, and the reloads (the
+ * Story section's own test and the browser spec for adventure scenes).
  */
 
 (
@@ -30,15 +34,14 @@ import {
 const theme = createTheme();
 
 const chapters: SceneChapterChoice[] = [
-  { id: "chapter-arrival", title: "Arrival", nextSortOrder: 1 },
-  { id: "chapter-story", title: "Story", nextSortOrder: 2 },
+  { id: "chapter-arrival", title: "Arrival" },
+  { id: "chapter-story", title: "Story" },
 ];
 
 /** The scene the form edits: every field filled, as a scene is. */
 function sceneValues(overrides: Partial<SceneValues> = {}): SceneValues {
   return {
     chapterId: "chapter-arrival",
-    sortOrder: 0,
     title: "The harbour at dusk",
     opening: "Fog rolls over the quay. Orrin counts silver.",
     stakes: "Whether the ledger leaves the harbour.",
@@ -49,6 +52,19 @@ function sceneValues(overrides: Partial<SceneValues> = {}): SceneValues {
     notes: "",
     ...overrides,
   };
+}
+
+/** An adapter whose three writes are separate fakes. */
+function adapterOf(): {
+  adapter: SceneFormAdapter;
+  add: ReturnType<typeof vi.fn>;
+  save: ReturnType<typeof vi.fn>;
+  remove: ReturnType<typeof vi.fn>;
+} {
+  const add = vi.fn().mockResolvedValue(undefined);
+  const save = vi.fn().mockResolvedValue(undefined);
+  const remove = vi.fn().mockResolvedValue(undefined);
+  return { adapter: { add, save, delete: remove }, add, save, remove };
 }
 
 describe("the scene form (#839)", () => {
@@ -134,19 +150,17 @@ describe("the scene form (#839)", () => {
     return (alert?.textContent ?? "").trim();
   }
 
-  it("keeps the scene form open with the generic message and its reference, then saves again under the same id", async () => {
-    const save = vi.fn();
-    save.mockRejectedValueOnce(new Error("the reply was lost"));
-    const remove = vi.fn();
+  it("keeps a new scene's form open with the generic message and its reference, then adds again under the same id", async () => {
+    const { adapter, add, save } = adapterOf();
+    add.mockRejectedValueOnce(new Error("the reply was lost"));
     const onSaved = vi.fn();
     const onCancel = vi.fn();
-    const scene = sceneValues();
 
     await render(
       <SceneForm
-        scene={scene}
+        scene={sceneValues()}
         chapters={chapters}
-        adapter={{ save, delete: remove }}
+        adapter={adapter}
         onSaved={onSaved}
         onCancel={onCancel}
       />
@@ -154,13 +168,15 @@ describe("the scene form (#839)", () => {
 
     await clickButton(document.body, "Save");
 
-    // The first save carried the scene as typed, under an id the form
-    // picked when it opened and in the chapter it opened in.
-    expect(save).toHaveBeenCalledTimes(1);
-    const firstSave = save.mock.calls[0][0];
-    expect(typeof firstSave.id).toBe("string");
-    expect({ ...firstSave, id: undefined }).toEqual({
-      ...scene,
+    // A scene being made is added, under an id the form picked when it
+    // opened and in the chapter it opened in. It carries no position:
+    // the database appends it.
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+    const firstWrite = add.mock.calls[0][0];
+    expect(typeof firstWrite.id).toBe("string");
+    expect({ ...firstWrite, id: undefined }).toEqual({
+      ...sceneValues(),
       id: undefined,
     });
     // A failure keeps the form open, its fields as typed, showing the
@@ -176,30 +192,107 @@ describe("the scene form (#839)", () => {
 
     // Saving again after the lost reply sends the same scene id, so
     // the scene is updated rather than added a second time.
-    save.mockResolvedValueOnce(undefined);
+    add.mockResolvedValueOnce(undefined);
     setFieldValue("What's at stake", "Whether the ledger leaves at all.");
     await clickButton(document.body, "Save");
 
-    expect(save).toHaveBeenCalledTimes(2);
-    expect(save.mock.calls[1][0]).toEqual({
-      ...scene,
-      id: firstSave.id,
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(add.mock.calls[1][0]).toEqual({
+      ...sceneValues(),
+      id: firstWrite.id,
       stakes: "Whether the ledger leaves at all.",
     });
     expect(onSaved).toHaveBeenCalledTimes(1);
-    // Nothing was deleted on the way.
-    expect(remove).not.toHaveBeenCalled();
   });
 
-  it("refuses a scene with no title without calling the save adapter", async () => {
-    const save = vi.fn();
+  it("saves an edit of the scene it opened, writing its content and its chapter and no position", async () => {
+    const { adapter, add, save } = adapterOf();
+
+    await render(
+      <SceneForm
+        scene={sceneValues({ id: "scene-harbour" })}
+        chapters={chapters}
+        adapter={adapter}
+        onSaved={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    );
+
+    // Its own chapter: the write carries the fields and no chapter, so
+    // a co-creator's move of this scene is not undone.
+    await clickButton(document.body, "Save");
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(add).not.toHaveBeenCalled();
+    expect(save.mock.calls[0][0]).toEqual({
+      id: "scene-harbour",
+      title: "The harbour at dusk",
+      opening: "Fog rolls over the quay. Orrin counts silver.",
+      stakes: "Whether the ledger leaves the harbour.",
+      intent: "Orrin offers coin and mentions a deadline.",
+      winOutcome: "You take the job on good terms.",
+      loseOutcome: "Orrin knows you are suspicious.",
+      skipOutcome: "Cut to the boat.",
+      notes: "",
+    });
+    // Neither a story position nor an untouched chapter travels with
+    // the write.
+    expect(save.mock.calls[0][0]).not.toHaveProperty("sortOrder");
+    expect(save.mock.calls[0][0]).not.toHaveProperty("chapterId");
+
+    // Another chapter: the write names that chapter, and still no
+    // position -- the database puts the scene at that chapter's end.
+    setFieldValue("Chapter", "chapter-story");
+    await clickButton(document.body, "Save");
+    expect(save.mock.calls[1][0]).toMatchObject({
+      id: "scene-harbour",
+      chapterId: "chapter-story",
+    });
+    expect(save.mock.calls[1][0]).not.toHaveProperty("sortOrder");  });
+
+  it("says plainly that the scene was deleted by someone else, keeping every field as typed", async () => {
+    const { adapter, save, remove } = adapterOf();
+    save.mockRejectedValueOnce(
+      new EditedElsewhereError("This scene was deleted by someone else.")
+    );
     const onSaved = vi.fn();
 
     await render(
       <SceneForm
-        scene={sceneValues()}
+        scene={sceneValues({ id: "scene-harbour" })}
         chapters={chapters}
-        adapter={{ save, delete: vi.fn() }}
+        adapter={adapter}
+        onSaved={onSaved}
+        onCancel={vi.fn()}
+      />
+    );
+
+    setFieldValue("What's at stake", "Whether the ledger leaves at all.");
+    setFieldValue("Notes", "Orrin lies about the tide.");
+    await clickButton(document.body, "Save");
+
+    // The plain sentence, not the generic failure line with a
+    // reference: the creator needs to know why it did not save.
+    expect(alertText()).toBe("This scene was deleted by someone else.");
+    expect(onSaved).not.toHaveBeenCalled();
+    // Nothing typed is lost, and nothing was re-created.
+    expect(
+      (fieldByLabel("What's at stake") as HTMLTextAreaElement).value
+    ).toBe("Whether the ledger leaves at all.");
+    expect((fieldByLabel("Notes") as HTMLTextAreaElement).value).toBe(
+      "Orrin lies about the tide."
+    );
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("refuses a scene with no title without calling the save adapter", async () => {
+    const { adapter, add, save } = adapterOf();
+    const onSaved = vi.fn();
+
+    await render(
+      <SceneForm
+        scene={sceneValues({ id: "scene-harbour" })}
+        chapters={chapters}
+        adapter={adapter}
         onSaved={onSaved}
         onCancel={vi.fn()}
       />
@@ -208,55 +301,23 @@ describe("the scene form (#839)", () => {
     setFieldValue("Title", "   ");
     await clickButton(document.body, "Save");
 
+    expect(add).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
     expect(alertText()).toBe("A scene needs a title.");
   });
 
-  it("keeps the scene's place when its chapter stays, and takes another chapter's end when it changes", async () => {
-    const save = vi.fn().mockResolvedValue(undefined);
-    const scene = sceneValues({ sortOrder: 1 });
-
-    await render(
-      <SceneForm
-        scene={scene}
-        chapters={chapters}
-        adapter={{ save, delete: vi.fn() }}
-        onSaved={vi.fn()}
-        onCancel={vi.fn()}
-      />
-    );
-
-    // The chapter it already sits in: unchanged, it keeps its place.
-    await clickButton(document.body, "Save");
-    expect(save.mock.calls[0][0]).toMatchObject({
-      chapterId: "chapter-arrival",
-      sortOrder: 1,
-    });
-
-    // Another chapter: it goes to the end of that one.
-    setFieldValue("Chapter", "chapter-story");
-    await clickButton(document.body, "Save");
-    expect(save.mock.calls[1][0]).toMatchObject({
-      chapterId: "chapter-story",
-      sortOrder: 2,
-    });
-
-    // Back to its own chapter: its own place again.
-    setFieldValue("Chapter", "chapter-arrival");
-    await clickButton(document.body, "Save");
-    expect(save.mock.calls[2][0]).toMatchObject({
-      chapterId: "chapter-arrival",
-      sortOrder: 1,
-    });
-  });
-
   it("opens on the scene's own chapter and shows every field it holds", async () => {
+    const { adapter } = adapterOf();
+
     await render(
       <SceneForm
-        scene={sceneValues({ notes: "Orrin lies about the tide." })}
+        scene={sceneValues({
+          id: "scene-harbour",
+          notes: "Orrin lies about the tide.",
+        })}
         chapters={chapters}
-        adapter={{ save: vi.fn(), delete: vi.fn() }}
+        adapter={adapter}
         onSaved={vi.fn()}
         onCancel={vi.fn()}
       />
@@ -283,9 +344,9 @@ describe("the scene form (#839)", () => {
     expect(
       (fieldByLabel("If it goes badly") as HTMLTextAreaElement).value
     ).toBe("Orrin knows you are suspicious.");
-    expect(
-      (fieldByLabel("If you skip it") as HTMLTextAreaElement).value
-    ).toBe("Cut to the boat.");
+    expect((fieldByLabel("If you skip it") as HTMLTextAreaElement).value).toBe(
+      "Cut to the boat."
+    );
     expect((fieldByLabel("Notes") as HTMLTextAreaElement).value).toBe(
       "Orrin lies about the tide."
     );

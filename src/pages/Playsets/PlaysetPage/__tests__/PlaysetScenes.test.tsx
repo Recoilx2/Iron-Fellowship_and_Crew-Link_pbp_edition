@@ -24,6 +24,7 @@ import { ThemeProvider, createTheme } from "@mui/material";
 const theme = createTheme();
 
 const listPlaysetChapters = vi.hoisted(() => vi.fn());
+const addAdventureScene = vi.hoisted(() => vi.fn());
 const saveAdventureScene = vi.hoisted(() => vi.fn());
 const reorderAdventureScenes = vi.hoisted(() => vi.fn());
 const deleteAdventureScene = vi.hoisted(() => vi.fn());
@@ -33,6 +34,7 @@ vi.mock("api-calls/playsets/listPlaysetChapters", () => ({
   listPlaysetChapters,
 }));
 vi.mock("api-calls/playsets/adventureScenes", () => ({
+  addAdventureScene,
   saveAdventureScene,
   reorderAdventureScenes,
   deleteAdventureScene,
@@ -46,6 +48,7 @@ vi.mock("components/shared/MarkdownRenderer", () => ({
   ),
 }));
 
+import { ChangedElsewhereError } from "functions/concurrentEdits";
 import { PlaysetStory } from "../PlaysetStory";
 
 /** One chapter row of an adventure, as the Story section reads it. */
@@ -107,6 +110,7 @@ describe("the Story section's scenes (#839)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     confirm.mockResolvedValue(undefined);
+    addAdventureScene.mockResolvedValue(undefined);
     saveAdventureScene.mockResolvedValue(undefined);
     reorderAdventureScenes.mockResolvedValue(undefined);
     deleteAdventureScene.mockResolvedValue(undefined);
@@ -299,12 +303,15 @@ describe("the Story section's scenes (#839)", () => {
     setFieldValue("Notes", "Orrin knows about the bell.");
     await clickButton("Save");
 
-    expect(saveAdventureScene).toHaveBeenCalledTimes(1);
-    const saved = saveAdventureScene.mock.calls[0][0];
+    // A new scene is added, never written as an edit, and carries no
+    // story position: the database appends it after the chapter's last
+    // scene.
+    expect(addAdventureScene).toHaveBeenCalledTimes(1);
+    expect(saveAdventureScene).not.toHaveBeenCalled();
+    const saved = addAdventureScene.mock.calls[0][0];
     expect(saved.playsetId).toBe("playset-1");
     expect(saved.chapterId).toBe("chapter-arrival");
-    // After the chapter's last scene, which sits at 2.
-    expect(saved.sortOrder).toBe(3);
+    expect(saved).not.toHaveProperty("sortOrder");
     expect(typeof saved.sceneId).toBe("string");
     expect(saved.values).toEqual({
       title: "The bell rings",
@@ -343,13 +350,15 @@ describe("the Story section's scenes (#839)", () => {
     expect(saveAdventureScene).toHaveBeenCalledTimes(1);
     const saved = saveAdventureScene.mock.calls[0][0];
     expect(saved.sceneId).toBe("scene-harbour");
-    expect(saved.chapterId).toBe("chapter-arrival");
-    // It stays where it sits in its own chapter.
-    expect(saved.sortOrder).toBe(0);
+    // It sends neither a position nor the chapter it did not change: the
+    // place it holds and the chapter it sits in are the database's, so a
+    // co-creator's reorder or move stands.
+    expect(saved).not.toHaveProperty("sortOrder");
+    expect(saved).not.toHaveProperty("chapterId");
     expect(saved.values.stakes).toBe("Whether the ledger leaves at all.");
   });
 
-  it("saves a scene moved to another chapter at the end of that chapter", async () => {
+  it("saves a scene moved to another chapter by naming that chapter and no position", async () => {
     listPlaysetChapters.mockResolvedValue([
       {
         chapter: chapterRow({
@@ -392,9 +401,12 @@ describe("the Story section's scenes (#839)", () => {
     expect(saveAdventureScene.mock.calls[0][0]).toMatchObject({
       sceneId: "scene-harbour",
       chapterId: "chapter-story",
-      // After the Story chapter's last scene, which sits at 4.
-      sortOrder: 5,
     });
+    // The scene's new place is the database's to choose: the write
+    // names the chapter, never a position read when the page loaded.
+    expect(saveAdventureScene.mock.calls[0][0]).not.toHaveProperty(
+      "sortOrder"
+    );
     expect(listPlaysetChapters).toHaveBeenCalledTimes(2);
   });
 
@@ -413,15 +425,41 @@ describe("the Story section's scenes (#839)", () => {
       "The harbour at dusk",
     ]);
 
-    // An edit after the move saves at the scene's new place in the
-    // chapter, not the one it held before.
+    // An edit after the move names no chapter and no position, so the
+    // order the move wrote is the order that stays.
     await clickButton("Edit The Harbour-master's offer");
     await clickButton("Save");
     expect(saveAdventureScene.mock.calls[0][0]).toMatchObject({
       sceneId: "scene-offer",
-      chapterId: "chapter-arrival",
-      sortOrder: 0,
     });
+    expect(saveAdventureScene.mock.calls[0][0]).not.toHaveProperty(
+      "chapterId"
+    );
+    expect(saveAdventureScene.mock.calls[0][0]).not.toHaveProperty(
+      "sortOrder"
+    );
+  });
+
+  it("says plainly that someone else changed the chapter's scenes when a move is refused, and reloads", async () => {
+    reorderAdventureScenes.mockRejectedValueOnce(
+      new ChangedElsewhereError(
+        "Someone else changed this chapter's scenes. Reloaded the story."
+      )
+    );
+
+    await renderStory();
+    await clickButton("Move The Harbour-master's offer up");
+
+    // The page's order is stale, so the section did not write it: it
+    // says what happened in plain words and reloads.
+    expect(document.body.textContent).toContain(
+      "Someone else changed this chapter's scenes. Reloaded the story."
+    );
+    expect(listPlaysetChapters).toHaveBeenCalledTimes(2);
+    expect(sceneTitles(0)).toEqual([
+      "The harbour at dusk",
+      "The Harbour-master's offer",
+    ]);
   });
 
   it("asks before deleting a scene, naming it, and deletes only when confirmed", async () => {

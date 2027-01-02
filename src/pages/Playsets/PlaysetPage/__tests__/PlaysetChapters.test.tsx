@@ -25,6 +25,7 @@ import { ThemeProvider, createTheme } from "@mui/material";
 const theme = createTheme();
 
 const listPlaysetChapters = vi.hoisted(() => vi.fn());
+const addAdventureChapter = vi.hoisted(() => vi.fn());
 const saveAdventureChapter = vi.hoisted(() => vi.fn());
 const reorderAdventureChapters = vi.hoisted(() => vi.fn());
 const deleteAdventureChapter = vi.hoisted(() => vi.fn());
@@ -34,6 +35,7 @@ vi.mock("api-calls/playsets/listPlaysetChapters", () => ({
   listPlaysetChapters,
 }));
 vi.mock("api-calls/playsets/adventureChapters", () => ({
+  addAdventureChapter,
   saveAdventureChapter,
   reorderAdventureChapters,
   deleteAdventureChapter,
@@ -48,6 +50,7 @@ vi.mock("components/shared/MarkdownRenderer", () => ({
 }));
 
 import { ChapterForm } from "components/features/chapters/ChapterForm";
+import { ChangedElsewhereError, EditedElsewhereError } from "functions/concurrentEdits";
 import { PlaysetStory } from "../PlaysetStory";
 
 function chapterRow(overrides: {
@@ -99,6 +102,7 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
     vi.clearAllMocks();
     confirm.mockResolvedValue(undefined);
     listPlaysetChapters.mockResolvedValue([]);
+    addAdventureChapter.mockResolvedValue(undefined);
     saveAdventureChapter.mockResolvedValue(undefined);
     reorderAdventureChapters.mockResolvedValue(undefined);
     deleteAdventureChapter.mockResolvedValue(undefined);
@@ -170,8 +174,8 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
   }
 
   it("keeps the chapter form open with the generic message and its reference, then saves again under the same id", async () => {
-    const save = vi.fn();
-    save.mockRejectedValueOnce(new Error("the reply was lost"));
+    const add = vi.fn();
+    add.mockRejectedValueOnce(new Error("the reply was lost"));
     const onSaved = vi.fn();
     const onCancel = vi.fn();
 
@@ -179,7 +183,7 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
       <ChapterForm
         title={"Add chapter"}
         chapter={{ title: "Arrival", summary: "The party wades ashore." }}
-        save={save}
+        adapter={{ add, save: vi.fn() }}
         onSaved={onSaved}
         onCancel={onCancel}
       />
@@ -188,9 +192,10 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
     await clickButton(document.body, "Save");
 
     // The first save carried the chapter as typed, under an id the
-    // form picked when it opened.
-    expect(save).toHaveBeenCalledTimes(1);
-    const firstSave = save.mock.calls[0][0];
+    // form picked when it opened: a new chapter is added, never
+    // written as an edit of a row that may not be there.
+    expect(add).toHaveBeenCalledTimes(1);
+    const firstSave = add.mock.calls[0][0];
     expect(typeof firstSave.id).toBe("string");
     expect({ ...firstSave, id: undefined }).toEqual({
       id: undefined,
@@ -208,12 +213,12 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
 
     // Saving again after the lost reply sends the same chapter id, so
     // the chapter is updated rather than added a second time.
-    save.mockResolvedValueOnce(undefined);
+    add.mockResolvedValueOnce(undefined);
     setFieldValue("Summary", "The party wades ashore at dawn.");
     await clickButton(document.body, "Save");
 
-    expect(save).toHaveBeenCalledTimes(2);
-    expect(save.mock.calls[1][0]).toEqual({
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(add.mock.calls[1][0]).toEqual({
       id: firstSave.id,
       title: "Arrival",
       summary: "The party wades ashore at dawn.",
@@ -221,15 +226,50 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses a chapter with no title without calling the save adapter", async () => {
+  it("says plainly when the chapter it edits was deleted by someone else, keeping what was typed", async () => {
     const save = vi.fn();
+    save.mockRejectedValueOnce(
+      new EditedElsewhereError("This chapter was deleted by someone else.")
+    );
+    const onSaved = vi.fn();
+
+    await render(
+      <ChapterForm
+        title={"Edit Low Tide"}
+        chapter={{
+          id: "chapter-low",
+          title: "Low Tide",
+          summary: "The sea gives up what it took.",
+        }}
+        adapter={{ add: vi.fn(), save }}
+        onSaved={onSaved}
+        onCancel={vi.fn()}
+      />
+    );
+
+    setFieldValue("Summary", "The sea keeps what it took.");
+    await clickButton(document.body, "Save");
+
+    // It saved as an edit, and the plain sentence -- not the generic
+    // failure line -- says the chapter is gone.
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(alertText()).toBe("This chapter was deleted by someone else.");
+    expect(onSaved).not.toHaveBeenCalled();
+    // Nothing typed is lost.
+    expect((fieldByLabel("Summary") as HTMLTextAreaElement).value).toBe(
+      "The sea keeps what it took."
+    );
+  });
+
+  it("refuses a chapter with no title without calling the save adapter", async () => {
+    const add = vi.fn();
     const onSaved = vi.fn();
 
     await render(
       <ChapterForm
         title={"Add chapter"}
         chapter={{ id: "chapter-2", title: "Arrival", summary: "" }}
-        save={save}
+        adapter={{ add, save: vi.fn() }}
         onSaved={onSaved}
         onCancel={vi.fn()}
       />
@@ -238,7 +278,7 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
     setFieldValue("Title", "   ");
     await clickButton(document.body, "Save");
 
-    expect(save).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
     expect(alertText()).toBe("A chapter needs a title.");
   });
@@ -308,7 +348,7 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
     ).toBe(true);
   });
 
-  it("opens the form on Add chapter and saves the new chapter last in the story order", async () => {
+  it("opens the form on Add chapter and adds the new chapter without a story position of its own", async () => {
     listPlaysetChapters.mockResolvedValue([
       {
         chapter: chapterRow({
@@ -330,13 +370,14 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
     setFieldValue("Summary", "The party wades ashore.");
     await clickButton(document.body, "Save");
 
-    expect(saveAdventureChapter).toHaveBeenCalledTimes(1);
-    const saved = saveAdventureChapter.mock.calls[0][0];
+    // A new chapter is added, never written as an edit: the database
+    // appends it after the last one, so no position is sent.
+    expect(addAdventureChapter).toHaveBeenCalledTimes(1);
+    expect(saveAdventureChapter).not.toHaveBeenCalled();
+    const saved = addAdventureChapter.mock.calls[0][0];
     expect(saved.playsetId).toBe("playset-1");
     expect(saved.title).toBe("Arrival");
     expect(saved.summary).toBe("The party wades ashore.");
-    // Last in the story order, after the chapter already at 3.
-    expect(saved.sortOrder).toBe(4);
     expect(typeof saved.chapterId).toBe("string");
     // The form closed and the section reloaded its list.
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
@@ -375,7 +416,6 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
       chapterId: "chapter-low",
       title: "Low Tide",
       summary: "The sea keeps what it took.",
-      sortOrder: 0,
     });
   });
 
@@ -409,14 +449,53 @@ describe("the chapter form and the Story section's chapters (#884)", () => {
       "Chapter 2: Low Tide",
     ]);
 
-    // An edit after the move saves at the chapter's new position, not
-    // the one it held before.
+    // Editing after the move saves that chapter's own id; it sends no
+    // position, so the order the move wrote stands.
     await clickButton(document.body, "Edit What the Water Keeps");
     await clickButton(document.body, "Save");
-    expect(saveAdventureChapter.mock.calls[0][0]).toMatchObject({
+    expect(saveAdventureChapter.mock.calls[0][0]).toEqual({
+      playsetId: "playset-1",
       chapterId: "chapter-keeps",
-      sortOrder: 0,
+      title: "What the Water Keeps",
+      summary: "",
     });
+  });
+
+  it("says plainly that someone else changed the chapters when a move is refused, and reloads", async () => {
+    listPlaysetChapters.mockResolvedValue([
+      {
+        chapter: chapterRow({ id: "chapter-low", title: "Low Tide", sort_order: 0 }),
+        scenes: [],
+      },
+      {
+        chapter: chapterRow({
+          id: "chapter-keeps",
+          title: "What the Water Keeps",
+          sort_order: 1,
+        }),
+        scenes: [],
+      },
+    ]);
+    reorderAdventureChapters.mockRejectedValueOnce(
+      new ChangedElsewhereError(
+        "Someone else changed the story's chapters. Reloaded the story."
+      )
+    );
+
+    await render(<PlaysetStory playsetId={"playset-1"} />);
+    await clickButton(document.body, "Move What the Water Keeps up");
+
+    // The order the page held is stale, so the section did not take
+    // it: it says what happened in plain words and reloads.
+    expect(document.body.textContent).toContain(
+      "Someone else changed the story's chapters. Reloaded the story."
+    );
+    expect(listPlaysetChapters).toHaveBeenCalledTimes(2);
+    const panels = [...document.body.querySelectorAll("section")];
+    expect(panels.map((panel) => panel.getAttribute("aria-label"))).toEqual([
+      "Chapter 1: Low Tide",
+      "Chapter 2: What the Water Keeps",
+    ]);
   });
 
   it("asks before deleting, naming the chapter and its scenes, and deletes only when confirmed", async () => {

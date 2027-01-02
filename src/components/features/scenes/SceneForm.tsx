@@ -1,6 +1,7 @@
 import { Box, Stack, TextField, Typography } from "@mui/material";
 import { useState } from "react";
 import { FormFrame } from "components/shared/FormFrame";
+import { EditedElsewhereError } from "functions/concurrentEdits";
 import { shownReference } from "functions/errorReference";
 
 /**
@@ -17,10 +18,13 @@ import { shownReference } from "functions/errorReference";
  * title, the chapter it sits in, how it opens (where read-aloud text
  * belongs), what is at stake, what is meant to happen, what follows if
  * it goes well, badly or is skipped (grouped as the scene's outcomes)
- * and the GM's notes. Choosing another chapter moves the scene to the
- * end of that chapter, so each chapter choice carries the position a
- * scene entering it takes; staying in its own chapter keeps the place
- * the scene already holds.
+ * and the GM's notes. The form sends no story position: a new scene is
+ * appended to the end of its chapter by the database, and choosing
+ * another chapter moves the scene there, again placed by the database.
+ * An edit writes the fields alone and sends its chapter only when the
+ * creator chose another one, so two creators can have the same scene
+ * open: one's reorder keeps its order, and a scene the other moved
+ * stays where they put it.
  *
  * Saving goes through the adapter under the id the form picks when it
  * opens (the scene's own id for an edit, a fresh uuid for a new
@@ -28,8 +32,11 @@ import { shownReference } from "functions/errorReference";
  * that one scene instead of adding a second. A failed save keeps every
  * field on screen and says so in one generic line with the code of the
  * log line that carries the details: the database's own wording never
- * reaches the creator. `onSaved` runs once a save lands, for the host
- * to close the form and reload its list.
+ * reaches the creator. When the save finds the scene gone -- someone
+ * else deleted it while this form was open -- the form says so plainly
+ * and keeps every field as typed, so nothing the creator wrote is lost.
+ * `onSaved` runs once a save lands, for the host to close the form and
+ * reload its list.
  */
 
 /** A scene as the form holds and saves it. */
@@ -38,8 +45,6 @@ export interface SceneValues {
   id?: string;
   /** The chapter the scene sits in. */
   chapterId: string;
-  /** The scene's position within its chapter. */
-  sortOrder: number;
   title: string;
   /** How it opens; read-aloud text belongs here (Markdown). */
   opening: string;
@@ -64,22 +69,28 @@ export type SavedScene = SceneValues & { id: string };
 export interface SceneChapterChoice {
   id: string;
   title: string;
-  /** The position a scene moved into this chapter takes: after its last scene. */
-  nextSortOrder: number;
 }
 
-/** The form's save: what the host writes for this scene. */
-export type SceneSaveAdapter = (scene: SavedScene) => Promise<void>;
+/**
+ * An edit of a scene the form opened: its text, and its chapter only
+ * when the creator chose another one. A chapter the creator did not
+ * touch never travels, so a save cannot put a scene back in the chapter
+ * a co-creator moved it out of.
+ */
+export type SceneEdit = Omit<SavedScene, "chapterId"> & { chapterId?: string };
 
 /**
  * The scene form's adapter: the host's writes for one adventure's
- * scenes. `save` writes the scene the form holds; the host also uses
- * `delete` for a scene row's Delete, so the form's fields and the
- * story's rows both write through one place. A refusal rejects, so the
- * form stays open and nothing is written.
+ * scenes. `add` writes a scene the form opened to make (appended to the
+ * end of its chapter) and `save` writes an edit of one it opened (the
+ * content fields, and the chapter only when that changed); the host
+ * also uses `delete` for a scene row's Delete, so the form's fields and
+ * the story's rows both write through one place. A refusal rejects, so
+ * the form stays open and nothing is written.
  */
 export interface SceneFormAdapter {
-  save: SceneSaveAdapter;
+  add: (scene: SavedScene) => Promise<void>;
+  save: (scene: SceneEdit) => Promise<void>;
   delete: (sceneId: string) => Promise<void>;
 }
 
@@ -126,33 +137,43 @@ export function SceneForm(props: SceneFormProps) {
       return;
     }
     setProblem(null);
-    // Its own chapter keeps the place the scene holds; any other
-    // chapter takes it at that chapter's end.
-    const sortOrder =
-      chapterId === scene.chapterId
-        ? scene.sortOrder
-        : (chapters.find((chapter) => chapter.id === chapterId)?.nextSortOrder ??
-          0);
+    const written = {
+      id: sceneId,
+      title: trimmedTitle,
+      opening,
+      stakes,
+      intent,
+      winOutcome,
+      loseOutcome,
+      skipOutcome,
+      notes,
+    };
     setSaving(true);
     try {
-      await adapter.save({
-        id: sceneId,
-        chapterId,
-        sortOrder,
-        title: trimmedTitle,
-        opening,
-        stakes,
-        intent,
-        winOutcome,
-        loseOutcome,
-        skipOutcome,
-        notes,
-      });
+      if (scene.id) {
+        // An edit writes the text alone; the chapter travels only when
+        // the creator chose another one, so it never puts the scene
+        // back where a co-creator moved it out of.
+        await adapter.save(
+          chapterId === scene.chapterId ? written : { ...written, chapterId }
+        );
+      } else {
+        // A new scene goes at the end of the chapter the creator left
+        // it in; where exactly is the database's to decide.
+        await adapter.add({ ...written, chapterId });
+      }
       onSaved();
     } catch (error) {
-      // The user reads the generic sentence and the reference the
-      // failure logged (story 38): details stay in the log.
-      setProblem(`Failed to save the scene. (ref: ${shownReference(error)})`);
+      if (error instanceof EditedElsewhereError) {
+        // Someone else deleted this scene while the form was open. The
+        // fields stay exactly as typed, so nothing is lost; the plain
+        // sentence says what happened.
+        setProblem(error.message);
+      } else {
+        // The user reads the generic sentence and the reference the
+        // failure logged (story 38): details stay in the log.
+        setProblem(`Failed to save the scene. (ref: ${shownReference(error)})`);
+      }
     } finally {
       setSaving(false);
     }

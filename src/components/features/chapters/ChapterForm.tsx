@@ -1,6 +1,7 @@
 import { Stack, TextField } from "@mui/material";
 import { useState } from "react";
 import { FormFrame } from "components/shared/FormFrame";
+import { EditedElsewhereError } from "functions/concurrentEdits";
 import { shownReference } from "functions/errorReference";
 
 /**
@@ -14,15 +15,20 @@ import { shownReference } from "functions/errorReference";
  *
  * The fields are what a chapter is: its title and its summary, a
  * Markdown line or few that render through the app's Markdown
- * renderer. Saving goes through the adapter under the id the form
- * picks when it opens (the chapter's own id for an edit, a fresh uuid
- * for a new chapter), held in state so a retry after a failed or lost
- * save updates that one chapter instead of adding a second. A failed
- * save keeps every field on screen and says so in one generic line
- * with the code of the log line that carries the details: the
- * database's own wording never reaches the creator. `onSaved` runs
- * once a save lands, for the host to close the form and reload its
- * list.
+ * renderer. The form sends no story position: a new chapter is appended
+ * after the adventure's last one by the database, and an edit writes
+ * the two fields alone, so two creators editing the same adventure at
+ * once do not overwrite each other's order. Saving goes through the
+ * adapter under the id the form picks when it opens (the chapter's own
+ * id for an edit, a fresh uuid for a new chapter), held in state so a
+ * retry after a failed or lost save updates that one chapter instead of
+ * adding a second. A failed save keeps every field on screen and says
+ * so in one generic line with the code of the log line that carries the
+ * details: the database's own wording never reaches the creator. When
+ * the save finds the chapter gone -- someone else deleted it while this
+ * form was open -- the form says so plainly and keeps every field as
+ * typed. `onSaved` runs once a save lands, for the host to close the
+ * form and reload its list.
  */
 
 /** A chapter as the form holds and saves it. */
@@ -44,16 +50,27 @@ export type SavedChapter = ChapterValues & { id: string };
  */
 export type ChapterSaveAdapter = (chapter: SavedChapter) => Promise<void>;
 
+/**
+ * The chapter form's adapter: `add` writes a chapter the form opened to
+ * make (appended after the adventure's last one) and `save` writes an
+ * edit of one it opened. A refusal rejects, so the form stays open and
+ * nothing is written.
+ */
+export interface ChapterFormAdapter {
+  add: ChapterSaveAdapter;
+  save: ChapterSaveAdapter;
+}
+
 export function ChapterForm(props: {
   /** The frame's title: "Add chapter", or "Edit <the chapter's title>". */
   title: string;
   chapter: ChapterValues;
-  save: ChapterSaveAdapter;
+  adapter: ChapterFormAdapter;
   /** The save landed: the host closes the form and reloads its list. */
   onSaved: () => void;
   onCancel: () => void;
 }) {
-  const { chapter, save, onSaved, onCancel } = props;
+  const { chapter, adapter, onSaved, onCancel } = props;
   // Fixed at opening: every save of this form carries this id, so a
   // reply lost on the way leaves no second chapter behind.
   const [chapterId] = useState(chapter.id ?? crypto.randomUUID());
@@ -61,6 +78,8 @@ export function ChapterForm(props: {
   const [summary, setSummary] = useState(chapter.summary);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // A chapter being made is added, one opened from the story is edited.
+  const write = chapter.id ? adapter.save : adapter.add;
 
   const handleSave = async (): Promise<void> => {
     if (saving) {
@@ -74,12 +93,21 @@ export function ChapterForm(props: {
     setProblem(null);
     setSaving(true);
     try {
-      await save({ id: chapterId, title: trimmedTitle, summary });
+      await write({ id: chapterId, title: trimmedTitle, summary });
       onSaved();
     } catch (error) {
-      // The user reads the generic sentence and the reference the
-      // failure logged (story 38): details stay in the log.
-      setProblem(`Failed to save the chapter. (ref: ${shownReference(error)})`);
+      if (error instanceof EditedElsewhereError) {
+        // Someone else deleted this chapter while the form was open: the
+        // fields stay as typed, and the plain sentence says why it did
+        // not save.
+        setProblem(error.message);
+      } else {
+        // The user reads the generic sentence and the reference the
+        // failure logged (story 38): details stay in the log.
+        setProblem(
+          `Failed to save the chapter. (ref: ${shownReference(error)})`
+        );
+      }
     } finally {
       setSaving(false);
     }
