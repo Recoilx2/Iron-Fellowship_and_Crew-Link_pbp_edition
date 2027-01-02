@@ -81,12 +81,12 @@ test.describe("new ruleset and copy on the rulesets page", () => {
     await expect(
       dialog.getByRole("group", { name: "Built-in", exact: true })
     ).toBeVisible();
-    await expect(dialog.getByRole("radio", { name: "Ironsworn" })).toBeVisible();
+    await expect(dialog.getByRole("radio", { name: "Ironsworn", exact: true })).toBeVisible();
 
     // Create waits for a name, and a name of only spaces is refused.
     const create = dialog.getByRole("button", { name: "Create", exact: true });
     await expect(create).toBeDisabled();
-    await dialog.getByRole("radio", { name: "Starforged" }).check();
+    await dialog.getByRole("radio", { name: "Starforged", exact: true }).check();
     const nameField = dialog.getByRole("textbox", { name: "Ruleset name" });
     await nameField.fill("   ");
     await expect(create).toBeDisabled();

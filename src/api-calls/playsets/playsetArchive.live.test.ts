@@ -299,4 +299,48 @@ describe.skipIf(!config)("an archived adventure", () => {
       (await listPlaysets({ includeArchived: true })).map((row) => row.id)
     ).toContain(playsetId);
   });
+
+  it("never lists another GM's archived adventure, private or shared, and still lists their shared live one", { timeout: 120000 }, async () => {
+    const creator = track(await createPerson(cfg, "archive-creator"));
+    const otherGm = track(await createPerson(cfg, "archive-other-gm"));
+
+    const privateId = await insertPlaysetAs(
+      creator,
+      "The Private Ledger",
+      playsetIds
+    );
+    const sharedArchivedId = await insertPlaysetAs(
+      creator,
+      "The Shared Ledger",
+      playsetIds
+    );
+    const sharedLiveId = await insertPlaysetAs(
+      creator,
+      "The Open Ledger",
+      playsetIds
+    );
+    await shareAdventure(cfg, sharedArchivedId);
+    await shareAdventure(cfg, sharedLiveId);
+
+    await signSingletonInAs(creator);
+    for (const playsetId of [privateId, sharedArchivedId]) {
+      await updatePlayset({
+        playsetId,
+        archivedAt: new Date().toISOString(),
+      });
+    }
+
+    // Another GM's list: the shared adventure still in use is there (so
+    // the list itself works), the archived ones are not, and the private
+    // one stays out even when archived rows are asked for.
+    await signSingletonInAs(otherGm);
+    const listed = (await listPlaysets()).map((row) => row.id);
+    expect(listed).toContain(sharedLiveId);
+    expect(listed).not.toContain(privateId);
+    expect(listed).not.toContain(sharedArchivedId);
+    const withArchived = (await listPlaysets({ includeArchived: true })).map(
+      (row) => row.id
+    );
+    expect(withArchived).not.toContain(privateId);
+  });
 });

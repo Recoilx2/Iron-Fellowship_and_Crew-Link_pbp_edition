@@ -1,5 +1,5 @@
 import { basename, dirname, isAbsolute, resolve } from "node:path";
-import { expect, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { TiptapTransformer } from "@hocuspocus/transformer";
 import * as Y from "yjs";
 import {
@@ -8,6 +8,7 @@ import {
   type SupabaseClient,
 } from "@supabase/supabase-js";
 import { decodeNoteText } from "../src/api-calls/notes/noteText";
+import { specFileCreatesRulesets } from "./specGroups";
 
 /**
  * Browser-test setup for the campaign screen (spec #9).
@@ -126,10 +127,76 @@ export async function createPerson(
   };
 }
 
+/**
+ * Clears the rulesets named `name` that no running spec can still be
+ * using: rows whose creator is gone (deleting a person leaves
+ * `creator` null) and rows the given people made. The copy flow fixes
+ * a copy's name ("Copy of Starforged"), and specs run in parallel on
+ * one stack copy (#1380), so clearing by name alone would delete
+ * another spec's live copy mid-test. Errors are not thrown: this is
+ * cleanup, and a stale copy only ever shows up as a duplicate heading;
+ * a failed delete is logged.
+ */
+export async function clearRulesetCopies(
+  config: StackConfig,
+  name: string,
+  creatorIds: string[] = []
+): Promise<void> {
+  const mine = ["creator.is.null", ...creatorIds.map((id) => `creator.eq.${id}`)];
+  const { error } = await adminClient(config)
+    .from("rulesets")
+    .delete()
+    .eq("name", name)
+    .or(mine.join(","));
+  if (error) {
+    console.warn(`e2e: could not clear the stale "${name}" rulesets: ${error.message}`);
+  }
+}
+
+/**
+ * How long a person who made rulesets outlives them (ms). A page that
+ * lists rulesets reads each creator's profile a moment after the list,
+ * and specs run in parallel (#1380), so a creator deleted in between
+ * leaves that page's profile read unanswered (a 406 the console guard
+ * of ticket #532 rightly refuses). `deletePerson` clears the person's
+ * rulesets' creator link first (what deleting the person does to them
+ * anyway) and then waits this long: a list read before that reads its
+ * profiles within a second or so, so a few seconds between the two
+ * cannot overlap. (Leaving the link to clear with the person would make
+ * the row's creator and the profile disappear together.)
+ */
+const RULESET_CREATOR_SETTLE_MS = 3000;
+
+async function currentSpecCreatesRulesets(): Promise<boolean> {
+  try {
+    return specFileCreatesRulesets(test.info().file);
+  } catch {
+    return false;
+  }
+}
+
 export async function deletePerson(
   config: StackConfig,
   userId: string
 ): Promise<void> {
+  if (await currentSpecCreatesRulesets()) {
+    // Orphan the person's rulesets first, as deleting the person would
+    // (the row stays, its creator link clears, #305), so a page that
+    // lists them stops asking for a creator's profile before the
+    // profile goes. Failing here leaves today's behaviour, and says so.
+    // supabase-js answers with { error } instead of rejecting, so the
+    // answer is read: cleanup still goes on, but the failure is in the log.
+    const { error: orphanError } = await adminClient(config)
+      .from("rulesets")
+      .update({ creator: null })
+      .eq("creator", userId);
+    if (orphanError) {
+      console.warn(
+        `e2e: could not clear the creator link of ${userId}'s rulesets before deleting them: ${orphanError.message}`
+      );
+    }
+    await new Promise((done) => setTimeout(done, RULESET_CREATOR_SETTLE_MS));
+  }
   const { error } = await adminClient(config).auth.admin.deleteUser(userId);
   if (error) {
     throw new Error(`e2e: could not delete test person: ${error.message}`);
