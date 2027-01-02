@@ -61,7 +61,7 @@ describe("playset archive migration (#830)", () => {
     assert.match(
       sql,
       /ALTER TABLE public\.worlds\s+DROP CONSTRAINT IF EXISTS worlds_playset_id_fkey;/i,
-      "the old world playset link constraint is not dropped first"
+      "the earlier world playset link constraint is not dropped first"
     );
     assert.match(
       sql,

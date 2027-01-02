@@ -8,6 +8,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { startStandIn } from "./standIn";
 import { layoutCheck } from "./layoutCheck";
 
 /**
@@ -87,17 +88,23 @@ function packageWithMoves(title: string, moves: Record<string, MoveObject>) {
 
 test.describe("a ruleset's creator manages it from its page", () => {
   let config: StackConfig;
+  let standIn: Awaited<ReturnType<typeof startStandIn>> | null = null;
   let creator: E2EPerson;
   let other: E2EPerson;
   const rulesetIds: string[] = [];
 
   test.beforeAll(async () => {
+    // The builder and the assistant panel ask the model server for its
+    // models on load; holding the shared stand-in keeps that answer
+    // from another spec's script (#1380).
+    standIn = await startStandIn("ruleset-page-manage.spec.ts");
     config = stackConfig();
     creator = await createPerson(config, "e2e-manage-creator");
     other = await createPerson(config, "e2e-manage-other");
   });
 
   test.afterAll(async () => {
+    await standIn?.close().catch(() => undefined);
     for (const id of rulesetIds) {
       await adminClient(config).from("rulesets").delete().eq("id", id);
     }

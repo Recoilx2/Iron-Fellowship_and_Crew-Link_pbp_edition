@@ -23,8 +23,6 @@ import { fakeAssistantSpec } from "./fakeAssistantSpec";
  * stale copies are cleared first, as in the other builder specs.
  */
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4033);
-const TEST_API_KEY = "sk-e2e-builder-phone-tabs-key-001";
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
 const stamp = Date.now();
@@ -33,8 +31,6 @@ const adventureName = `E2E Phone Adventure ${stamp}`;
 test.describe("the builder phone tabs", () => {
   const setupState = fakeAssistantSpec({
     personTag: "e2e-builder-phone-tabs",
-    port: FAKE_PORT,
-    apiKey: TEST_API_KEY,
     adventureName,
     // Two conversations on the adventure: the newer opens on
     // load; last week's is reached through Earlier conversations.
