@@ -25,6 +25,7 @@ import { LinkComponent } from "components/shared/LinkComponent";
 import { isActiveCampaignCharacter } from "functions/isActiveCampaignCharacter";
 import { constructCharacterSheetPath } from "pages/Character/routes";
 import { useCampaignType } from "hooks/useCampaignType";
+import { AdvanceHistory } from "components/features/characters/AdvanceHistory/AdvanceHistory";
 
 export interface CharacterCardProps {
   uid: string;
@@ -179,6 +180,16 @@ export function CharacterCard(props: CharacterCardProps) {
             </Stack>
           </AccordionDetails>
         </Accordion>
+        <Box px={2} py={1}>
+          <AdvanceHistory
+            characterId={characterId}
+            campaignId={character.campaignId}
+            isOwner={uid === currentUserUid}
+            refreshKey={`${(storedAssets ?? [])
+              .map((asset) => `${asset.id}${asset.completed ? "!" : ""}`)
+              .join(",")}|${character.experience?.spent ?? 0}`}
+          />
+        </Box>
         <Accordion
           variant="outlined"
           sx={{ borderLeftWidth: 0, borderRightWidth: 0 }}

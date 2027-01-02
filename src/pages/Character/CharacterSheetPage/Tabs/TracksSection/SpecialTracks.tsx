@@ -3,6 +3,7 @@ import { SectionHeading } from "components/shared/SectionHeading";
 import { useRulesetProfile } from "hooks/useRulesetProfile";
 import { useStore } from "stores/store";
 import { ExperienceTrack } from "./ExperienceTrack";
+import { useAdvancementPaths } from "hooks/useAdvancementPaths";
 import { ProgressTrack } from "components/features/ProgressTrack";
 import { LEGACY_TrackTypes, LegacyTrack as ILegacyTrack } from "types/LegacyTrack.type";
 import { usesLegacyTracks } from "./specialTrackStyle";
@@ -103,6 +104,9 @@ export function SpecialTracks() {
   };
 
   const profile = useRulesetProfile();
+  // A ruleset with advancement paths (#1389) spends experience, so its
+  // sheet shows the experience track even when the ruleset is not a shipped one.
+  const advancementPaths = useAdvancementPaths();
   const useLegacy = usesLegacyTracks(
     profile,
     specialTracksRules as Record<string, { label: string }>,
@@ -113,7 +117,8 @@ export function SpecialTracks() {
   if (!useLegacy) {
     return (
       <>
-        {profile.isShipped && profile.tracks.showExperience && (
+        {((profile.isShipped && profile.tracks.showExperience) ||
+          advancementPaths.length > 0) && (
           <>
             <SectionHeading label={"Experience"} />
             <Box px={2}>
