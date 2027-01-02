@@ -9,6 +9,7 @@ export const defaultCurrentWorldSlice: Omit<
   | "currentWorldRandomTables"
   | "currentWorldChapters"
   | "currentWorldScenes"
+  | "currentWorldThreats"
 > = {
   doAnyDocsHaveImages: false,
   currentWorld: undefined,

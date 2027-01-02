@@ -7,6 +7,7 @@ import { useListenToNPCs } from "stores/world/currentWorld/npcs/useListenToNPCs"
 import { useListenToPlotSteps } from "stores/world/currentWorld/plotSteps/useListenToPlotSteps";
 import { useListenToWorldChapters } from "stores/world/currentWorld/chapters/useListenToWorldChapters";
 import { useListenToWorldScenes } from "stores/world/currentWorld/scenes/useListenToWorldScenes";
+import { useListenToWorldThreats } from "stores/world/currentWorld/threats/useListenToWorldThreats";
 import { profileForSettingKey } from "config/rulesetProfile";
 import { logError } from "functions/errorReference";
 import { getIsWorldGM } from "api-calls/world/getIsWorldGM";
@@ -145,6 +146,11 @@ export function useSyncStore(): WorldSheetSync {
   // it settles.
   useListenToWorldChapters(isWorldGM);
   useListenToWorldScenes(isWorldGM);
+
+  // Threats follow the world-GM rule in halves (#880): everyone follows
+  // the threats they may see -- a player only the revealed ones -- and a
+  // world GM alone follows the threats' GM details.
+  useListenToWorldThreats(isWorldGM);
 
   return { isWorldGM, gmCheckSettled };
 }

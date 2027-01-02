@@ -6,6 +6,7 @@ import { PlotStepsSlice } from "./plotSteps/plotSteps.slice.type";
 import { RandomTablesSlice } from "./randomTables/randomTables.slice.type";
 import { ChaptersSlice } from "./chapters/chapters.slice.type";
 import { ScenesSlice } from "./scenes/scenes.slice.type";
+import { ThreatsSlice } from "./threats/threats.slice.type";
 
 export interface CurrentWorldSliceData {
   currentWorldId?: string;
@@ -19,6 +20,7 @@ export interface CurrentWorldSliceData {
   currentWorldRandomTables: RandomTablesSlice;
   currentWorldChapters: ChaptersSlice;
   currentWorldScenes: ScenesSlice;
+  currentWorldThreats: ThreatsSlice;
 }
 
 export interface CurrentWorldSliceActions {

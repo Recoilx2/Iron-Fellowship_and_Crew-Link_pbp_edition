@@ -18,6 +18,7 @@ export type SharedFamily =
   | "world_random_tables"
   | "chapters"
   | "scenes"
+  | "threats"
   | "chat"
   | "assistant";
 
