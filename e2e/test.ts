@@ -95,7 +95,14 @@ export const test = base.extend<{
       };
 
       // A browser call to the model server needs the spec to hold the
-      // shared stand-in (ticket #1380); see `holdsStandIn`.
+      // shared stand-in (ticket #1380); see `holdsStandIn`. Limits of this
+      // guard: it watches the test's own `context` and the contexts made
+      // with `browser.newContext()` inside the test, so it does not see a
+      // context created in `beforeAll` (a fixture cannot reach it), nor
+      // calls made without a browser page (`page.request`, an
+      // APIRequestContext, or a spec's own fetch). It fails a test only
+      // when a browser run actually reaches the model call; it is not a
+      // scan of the spec's source.
       const unleased = new Set<string>();
       const watchContext = (browserContext: BrowserContext): void => {
         browserContext.on("request", (request) => {

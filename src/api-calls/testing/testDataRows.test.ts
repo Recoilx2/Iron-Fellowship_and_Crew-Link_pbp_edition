@@ -53,6 +53,37 @@ describe("readTextWithoutOtherSpecsRows", () => {
     expect(text).toContain("The Drowned Coast 7");
   });
 
+  it("also leaves out the note that follows another spec's card, and only that one", () => {
+    document.body.innerHTML = `
+      <div>
+        <label><input type="radio"/><span>E2E Playset Start 3</span></label>
+        <div class="MuiAlert-root">E2E Playset Start 3 suggests Guide rules.</div>
+      </div>
+      <div>
+        <label><input type="radio"/><span>The Drowned Coast 7</span></label>
+        <div class="MuiAlert-root">The Drowned Coast 7 suggests Saltmere rules 7.</div>
+      </div>
+      <div class="MuiAlert-root">Error loading adventures.</div>`;
+    const text = readTextWithoutOtherSpecsRows(["The Drowned Coast 7"], read);
+    expect(text).not.toMatch(/guide|playset|E2E/i);
+    expect(text).toContain("suggests Saltmere rules 7.");
+    expect(text).toContain("Error loading adventures.");
+  });
+
+  it("never hides a row that holds other rows, so the app's text inside it is still read", () => {
+    document.body.innerHTML = `
+      <ul>
+        <li>E2E Outer
+          <p>Start from a playset</p>
+          <ul><li>E2E Inner One</li><li>Harbour tales</li></ul>
+        </li>
+      </ul>`;
+    const text = readTextWithoutOtherSpecsRows([], read);
+    expect(text).toMatch(/playset/i);
+    expect(text).toContain("Harbour tales");
+    expect(text).not.toContain("E2E Inner One");
+  });
+
   it("does not hide the app's own alerts or headings, wherever they sit", () => {
     document.body.innerHTML = `
       <h1>Adventures</h1>
