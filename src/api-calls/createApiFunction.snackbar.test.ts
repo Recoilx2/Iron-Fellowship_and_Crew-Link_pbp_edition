@@ -6,6 +6,10 @@ vi.mock("notistack", () => ({
 
 import { enqueueSnackbar } from "notistack";
 import { createApiFunction } from "api-calls/createApiFunction";
+import {
+  ChangedElsewhereError,
+  EditedElsewhereError,
+} from "functions/concurrentEdits";
 
 // Seam under test: the same createApiFunction contract, but with a working
 // enqueueSnackbar (as when a SnackbarProvider is mounted in production).
@@ -80,6 +84,74 @@ describe("createApiFunction with a SnackbarProvider", () => {
           message: failure.message,
         });
       }
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
+});
+
+// A concurrent-edit refusal (#839) is not a failure toast: the form or
+// the Story section already says plainly what happened, so the one plain
+// message the issue asks for is the surface's own, not a "Failed to ..."
+// next to it. The caller still gets the rejection, and the failure log
+// line still carries its reference.
+describe("createApiFunction concurrent-edit refusals", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows no toast for an EditedElsewhereError and still rejects with it", async () => {
+    const failure = new EditedElsewhereError(
+      "This scene was deleted by someone else.",
+    );
+    const wrapped = createApiFunction<undefined, never>(
+      () => Promise.reject(failure),
+      "Failed to save the scene.",
+    );
+
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(wrapped(undefined)).rejects.toBe(failure);
+      expect(enqueueSnackbar).not.toHaveBeenCalled();
+      // The failure log line still carries the reference.
+      expect(consoleSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
+
+  it("shows no toast for a ChangedElsewhereError and still rejects with it", async () => {
+    const failure = new ChangedElsewhereError(
+      "Someone else changed this chapter's scenes. Reloaded the story.",
+    );
+    const wrapped = createApiFunction<undefined, never>(
+      () => Promise.reject(failure),
+      "Failed to update playset scene.",
+    );
+
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(wrapped(undefined)).rejects.toBe(failure);
+      expect(enqueueSnackbar).not.toHaveBeenCalled();
+      expect(consoleSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
+
+  it("still shows the error toast for an ordinary error", async () => {
+    const failure = new Error("denied");
+    const wrapped = createApiFunction<undefined, never>(
+      () => Promise.reject(failure),
+      "Something went wrong",
+    );
+
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(wrapped(undefined)).rejects.toBe(failure);
+      expect(enqueueSnackbar).toHaveBeenCalledTimes(1);
+      const [message] = vi.mocked(enqueueSnackbar).mock.calls[0];
+      expect(message).toMatch(/^Something went wrong \(ref: [A-Z0-9]{6}\)$/);
     } finally {
       consoleSpy.mockRestore();
     }
