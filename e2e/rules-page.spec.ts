@@ -198,11 +198,15 @@ test.describe("rules page", () => {
     await openAndSettle(move);
     await expect(move).toHaveAttribute("aria-expanded", "true");
     // A phrase from the move's own text (its strong-hit outcome), not
-    // asset text that merely mentions the move.
+    // asset text that merely mentions the move. Since #1389 the move view
+    // writes the strong-hit outcome out again under the move, so the
+    // phrase appears twice and the first match is the move's own text.
     await expect(
-      page.getByText(
-        "you reach your destination and the situation there favors you"
-      )
+      page
+        .getByText(
+          "you reach your destination and the situation there favors you"
+        )
+        .first()
     ).toBeVisible();
   });
 
