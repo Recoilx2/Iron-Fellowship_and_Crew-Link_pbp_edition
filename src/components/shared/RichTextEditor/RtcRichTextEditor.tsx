@@ -56,7 +56,19 @@ export function RtcRichTextEditor(props: RtcRichTextEditorProps) {
   const lastSavedTitleRef = useRef<string | undefined>(undefined);
 
   const [saving, setSaving] = useState<boolean>(false);
-  const [synced, setSynced] = useState<boolean>(false);
+  // Whether the note server has answered for this document at all: its
+  // first sync, or the acknowledgement of a change. Until then the note
+  // has not reached the server, so the badge belongs on screen.
+  const [noteServerAnswered, setNoteServerAnswered] = useState<boolean>(false);
+  // How many local changes the note server has not acknowledged yet. The
+  // provider counts its own handshake as one of them and reports the
+  // count falling back to zero when the server acknowledges the lot
+  // (ticket #801). This count alone clears the badge: the handshake's
+  // "synced" reply arrives with changes possibly still pending, and
+  // arrives again after a reconnect.
+  const [unacknowledgedChanges, setUnacknowledgedChanges] = useState<number>(
+    0
+  );
 
   const handleSave = useCallback(
     (idToPass: string, doc: Y.Doc) => {
@@ -107,8 +119,21 @@ export function RtcRichTextEditor(props: RtcRichTextEditorProps) {
       name: documentName,
       document: newYDoc,
       token: getHocuspocusToken,
-      onSynced: () => setSynced(true),
-      onUnsyncedChanges: () => setSynced(false),
+      // Two signals, not one (ticket #801). The provider emits "synced"
+      // when it receives the handshake's Step2 reply, which can arrive
+      // while local changes are still unacknowledged, and again after a
+      // reconnect. It says only that the note server answered, never that
+      // the text is saved: the count of unacknowledged changes is the
+      // only thing that reports that, so it alone clears the badge.
+      onSynced: () => {
+        setNoteServerAnswered(true);
+      },
+      onUnsyncedChanges: ({ number }) => {
+        setUnacknowledgedChanges(number);
+        if (number === 0) {
+          setNoteServerAnswered(true);
+        }
+      },
       onAuthenticationFailed: ({ reason }) => {
         logError(
           `Note ${documentName} is not available live: ${reason ?? "not authorized"}`
@@ -120,7 +145,8 @@ export function RtcRichTextEditor(props: RtcRichTextEditorProps) {
     setYDoc(newYDoc);
     setHasUnsavedChanges(false);
     setSaving(false);
-    setSynced(false);
+    setNoteServerAnswered(false);
+    setUnacknowledgedChanges(0);
     hasUnsavedChangesRef.current = false;
 
     return () => {
@@ -189,7 +215,7 @@ export function RtcRichTextEditor(props: RtcRichTextEditorProps) {
       readOnly={editable === undefined ? !onSave : !editable}
       provider={provider}
       doc={yDoc}
-      saving={saving || !synced}
+      saving={saving || !noteServerAnswered || unacknowledgedChanges > 0}
       deleteNote={onDelete ? () => onDelete(id) : undefined}
       withHeading={showTitle}
       extraEditorActions={extraEditorActions}
