@@ -12,7 +12,7 @@ import type {
   PreparedDocument,
   PreparedPictureDocument,
 } from "../../../supabase/functions/shared/preparedDocument.ts";
-import { PLAYSET_IMAGES_BUCKET } from "./playsetImages";
+import { PICTURE_LIBRARY_BUCKET } from "./playsetImages";
 
 /**
  * The browser's prepare step (#825): between the package checks and
@@ -191,7 +191,7 @@ export async function prepareDocument(
     uploadEntries.push({ file: asFile(blob, picture.file), path: picture.file });
   }
   const uploadResult = await upload({
-    bucket: PLAYSET_IMAGES_BUCKET,
+    bucket: PICTURE_LIBRARY_BUCKET,
     folder,
     files: uploadEntries,
     onProgress,

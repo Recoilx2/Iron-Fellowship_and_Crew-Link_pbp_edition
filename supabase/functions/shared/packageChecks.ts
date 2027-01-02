@@ -85,8 +85,10 @@ function toBytes(
 ): Uint8Array {
   if (typeof value === "string") return new TextEncoder().encode(value);
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  if (Array.isArray(value)) return Uint8Array.from(value);
-  return value;
+  // `Array.isArray` does not narrow a readonly array, so the loaded
+  // bytes are what is left once the other shapes are ruled out.
+  if (value instanceof Uint8Array) return value;
+  return Uint8Array.from(value);
 }
 
 function normalizeFile(
@@ -599,7 +601,9 @@ export function checkPackage(
       dieSize: table.die,
       rows: table.rows,
     });
-    if (!checked.ok) {
+    // The verdict carries a problem instead of `ok` when it is not
+    // sound, which is how the union narrows.
+    if ("problem" in checked) {
       report(
         `${itemPrefix(`tables[${index}]`, table)}${tableProblemSentence(checked.problem, table.die)}`,
       );
