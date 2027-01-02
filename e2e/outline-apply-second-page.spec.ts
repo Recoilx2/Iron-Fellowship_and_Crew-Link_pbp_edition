@@ -1,5 +1,4 @@
 import { test, expect } from "./test";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   campaignUrl,
   createCampaignAs,
@@ -13,16 +12,9 @@ import {
   type StackConfig,
 } from "./fixtures";
 import {
-  startFakeAssistantUpstream,
   type FakeAssistantUpstream,
 } from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { startStandIn } from "./standIn";
 
 /**
  * Outline Apply shown in a second page (spec #424, ticket #431): the
@@ -33,16 +25,11 @@ import {
  * revision spec; nothing here may skip.
  */
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4013);
-const TEST_API_KEY = "sk-e2e-outline-apply-second-page-key-001";
 const ORIGINAL = `E2E two-page original ${Date.now()} the bell rings twice`;
 const PROPOSED = "E2E two-page revised plan: the bell cracks in act one.";
 
 test.describe("outline apply with a second page open", () => {
   let config: StackConfig;
-  let functionsBase: string;
-  let target: ComposeTarget | null = null;
-  let configured = false;
   let fake: FakeAssistantUpstream | null = null;
   let campaignId: string;
   const campaignName = `E2E Two-Page ${Date.now()}`;
@@ -51,56 +38,30 @@ test.describe("outline apply with a second page open", () => {
 
   test.beforeAll(async () => {
     config = stackConfig();
-    functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFileValue = process.env.ENV_FILE ?? ".env.live";
-    const envFile = isAbsolute(envFileValue)
-      ? envFileValue
-      : resolve(dirname(__dirname), "supabase", basename(envFileValue));
-    const vars = readEnvFile(envFile);
-    if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-      throw new Error(
-        "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the panel starts from the pristine stack"
-      );
-    }
     gm = await createPerson(config, "e2e-two-page-gm");
     people = [gm];
     campaignId = await createCampaignAs(gm, campaignName, "co-op");
 
-    target = detectComposeProject(envFile);
-    fake = await startFakeAssistantUpstream(FAKE_PORT);
+    fake = await startStandIn("outline-apply-second-page.spec.ts");
     fake.chunks = [
       "<<<OUTLINE-BEGIN>>>\n",
       `${PROPOSED}\n`,
       "<<<OUTLINE-END>>>",
     ];
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-    });
-    await waitForFunctionsReady(functionsBase);
-    configured = true;
   });
 
   test.afterAll(async () => {
-    try {
-      if (target && configured) {
-        recreateFunctionsContainer(target, {});
-        await waitForFunctionsReady(functionsBase).catch(() => undefined);
-      }
-    } finally {
-      await fake?.close().catch(() => undefined);
-      fake = null;
-      if (campaignId) {
-        await deleteCampaignAsAdmin(config, campaignId).catch(() => undefined);
-      }
-      await Promise.all(
-        people.map((person) =>
-          deletePerson(config, person.userId).catch(() => undefined)
-        )
-      );
-      people = [];
+    await fake?.close().catch(() => undefined);
+    fake = null;
+    if (campaignId) {
+      await deleteCampaignAsAdmin(config, campaignId).catch(() => undefined);
     }
+    await Promise.all(
+      people.map((person) =>
+        deletePerson(config, person.userId).catch(() => undefined)
+      )
+    );
+    people = [];
   });
 
   async function outlineId(): Promise<string> {

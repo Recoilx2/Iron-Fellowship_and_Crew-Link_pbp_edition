@@ -1,5 +1,4 @@
 import { test, expect } from "./test";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   adminClient,
   createPerson,
@@ -11,16 +10,9 @@ import {
 } from "./fixtures";
 import { shareAdventure } from "./adventureSharing";
 import {
-  startFakeAssistantUpstream,
   type FakeAssistantUpstream,
 } from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { startStandIn } from "./standIn";
 
 /**
  * The builder for a playset (spec #250, ticket #376): a playset's
@@ -32,35 +24,18 @@ import {
  * Another signed-in user sees no Open builder action on the playset
  * page and, at the builder's address, only the creator-only message.
  *
- * The fake model server stands in as in the ruleset builder
- * conversation spec: the spec points the stack's functions container
- * at it over `host.docker.internal` through the shared
- * `GM_ASSISTANT_*` settings the builder routes read, then restores
- * the pristine config, so the run never touches a real provider.
- * Nothing here may skip: setup throws without a running stack copy.
+ * The fake model server stands in as in the ruleset builder conversation
+ * spec: the spec leases the run's shared stand-in model (e2e/standIn.ts;
+ * the global setup points the stack's functions container at it once), so
+ * the run never touches a real provider. Nothing here may skip: setup
+ * throws without a running stack copy.
  */
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4019);
-const TEST_API_KEY = "sk-e2e-playset-builder-key-001";
 const stamp = Date.now();
 const playsetName = `E2E Playset Builder ${stamp}`;
 
-/**
- * Where the stack copy's env file is, anchored at `supabase/` beside
- * `e2e/` for a relative value, as in the ruleset builder specs.
- */
-function resolveEnvFile(value: string): string {
-  if (isAbsolute(value)) {
-    return value;
-  }
-  return resolve(dirname(__dirname), "supabase", basename(value));
-}
-
 test.describe("the builder for a playset", () => {
   let config: StackConfig;
-  let functionsBase: string;
-  let target: ComposeTarget | null = null;
-  let configured = false;
   let fake: FakeAssistantUpstream | null = null;
   let creator: E2EPerson;
   let otherPerson: E2EPerson;
@@ -68,14 +43,6 @@ test.describe("the builder for a playset", () => {
 
   test.beforeAll(async () => {
     config = stackConfig();
-    functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
-    const vars = readEnvFile(envFile);
-    if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-      throw new Error(
-        "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the builder starts from the pristine stack"
-      );
-    }
     creator = await createPerson(config, "e2e-playset-builder-creator");
     otherPerson = await createPerson(config, "e2e-playset-builder-other");
 
@@ -94,39 +61,24 @@ test.describe("the builder for a playset", () => {
     playsetId = playset.data.id;
     await shareAdventure(config, playsetId);
 
-    target = detectComposeProject(envFile);
-    fake = await startFakeAssistantUpstream(FAKE_PORT);
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-    });
-    await waitForFunctionsReady(functionsBase);
-    configured = true;
+    fake = await startStandIn("playset-builder.spec.ts");
   });
 
   test.afterAll(async () => {
-    try {
-      if (target && configured) {
-        recreateFunctionsContainer(target, {});
-        await waitForFunctionsReady(functionsBase).catch(() => undefined);
-      }
-    } finally {
-      await fake?.close().catch(() => undefined);
-      fake = null;
-      if (playsetId) {
-        await adminClient(config)
-          .from("playsets")
-          .delete()
-          .eq("id", playsetId)
-          .then(() => undefined, () => undefined);
-      }
-      if (creator) {
-        await deletePerson(config, creator.userId).catch(() => undefined);
-      }
-      if (otherPerson) {
-        await deletePerson(config, otherPerson.userId).catch(() => undefined);
-      }
+    await fake?.close().catch(() => undefined);
+    fake = null;
+    if (playsetId) {
+      await adminClient(config)
+        .from("playsets")
+        .delete()
+        .eq("id", playsetId)
+        .then(() => undefined, () => undefined);
+    }
+    if (creator) {
+      await deletePerson(config, creator.userId).catch(() => undefined);
+    }
+    if (otherPerson) {
+      await deletePerson(config, otherPerson.userId).catch(() => undefined);
     }
   });
 

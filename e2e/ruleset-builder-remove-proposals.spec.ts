@@ -5,7 +5,6 @@ import {
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
-  resolveEnvFile,
   signInAs,
   stackConfig,
   type E2EPerson,
@@ -18,16 +17,9 @@ import {
   type RulesetAssetsWorld,
 } from "./rulesetAssetsHelper";
 import {
-  startFakeAssistantUpstream,
   type FakeAssistantUpstream,
 } from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { startStandIn } from "./standIn";
 import { asRecord as asRec } from "../src/pages/Rulesets/RulesetBuilderPage/asRecord";
 
 /**
@@ -37,25 +29,19 @@ import { asRecord as asRec } from "../src/pages/Rulesets/RulesetBuilderPage/asRe
  * before Apply, and applying through the ruleset change module
  * retires it -- Mara's card still shows Hawk afterwards.
  *
- * The fake OpenAI-compatible server stands in for the model (the
- * pattern of the builder conversation spec): the spec points the
- * stack's functions container at it over `host.docker.internal`
- * through the shared `GM_ASSISTANT_*` settings, then restores the
- * pristine config. Nothing here may skip: setup throws without a
- * running stack copy.
+ * The fake OpenAI-compatible server stands in for the model (the pattern
+ * of the builder conversation spec): the spec leases the run's shared
+ * stand-in model (e2e/standIn.ts; the global setup points the stack's
+ * functions container at it once). Nothing here may skip: setup throws
+ * without a running stack copy.
  */
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4041);
-const TEST_API_KEY = "sk-e2e-builder-remove-key-001";
 const PHONE = { width: 390, height: 844 };
 const HAWK_ID = "asset:classic/companion/hawk";
 const HAWK_NAME = "Hawk";
 
 test.describe("a builder proposal removing a held asset", () => {
   let config: StackConfig;
-  let functionsBase: string;
-  let target: ComposeTarget | null = null;
-  let configured = false;
   let fake: FakeAssistantUpstream | null = null;
   let gm: E2EPerson;
   let world: RulesetAssetsWorld;
@@ -65,74 +51,48 @@ test.describe("a builder proposal removing a held asset", () => {
 
   test.beforeAll(async () => {
     config = stackConfig();
-    functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
-    const vars = readEnvFile(envFile);
-    if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-      throw new Error(
-        "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the panel starts from the pristine stack"
-      );
-    }
     gm = await createPerson(config, "e2e-builder-remove-gm");
     world = { config, gm, rulesetIds, campaignIds, characterIds };
 
-    target = detectComposeProject(envFile);
-    fake = await startFakeAssistantUpstream(FAKE_PORT);
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-    });
-    // Marked configured before the readiness wait: from here on the
-    // container points at the fake, so afterAll must put it back
-    // even when that wait throws.
-    configured = true;
-    await waitForFunctionsReady(functionsBase);
+    fake = await startStandIn("ruleset-builder-remove-proposals.spec.ts");
   });
 
   test.afterAll(async () => {
-    try {
-      if (target && configured) {
-        recreateFunctionsContainer(target, {});
-        await waitForFunctionsReady(functionsBase).catch(() => undefined);
-      }
-    } finally {
-      await fake?.close().catch(() => undefined);
-      fake = null;
-      for (const id of characterIds) {
-        await gm.client
-          .from("character_assets")
-          .delete()
-          .eq("character_id", id)
-          .then(
-            () => undefined,
-            () => undefined
-          );
-        await gm.client
-          .from("characters")
-          .delete()
-          .eq("id", id)
-          .then(
-            () => undefined,
-            () => undefined
-          );
-      }
-      for (const id of campaignIds) {
-        await deleteCampaignAsAdmin(config, id).catch(() => {});
-      }
-      for (const id of rulesetIds) {
-        await adminClient(config)
-          .from("rulesets")
-          .delete()
-          .eq("id", id)
-          .then(
-            () => undefined,
-            () => undefined
-          );
-      }
-      if (gm) {
-        await deletePerson(config, gm.userId).catch(() => {});
-      }
+    await fake?.close().catch(() => undefined);
+    fake = null;
+    for (const id of characterIds) {
+      await gm.client
+        .from("character_assets")
+        .delete()
+        .eq("character_id", id)
+        .then(
+          () => undefined,
+          () => undefined
+        );
+      await gm.client
+        .from("characters")
+        .delete()
+        .eq("id", id)
+        .then(
+          () => undefined,
+          () => undefined
+        );
+    }
+    for (const id of campaignIds) {
+      await deleteCampaignAsAdmin(config, id).catch(() => {});
+    }
+    for (const id of rulesetIds) {
+      await adminClient(config)
+        .from("rulesets")
+        .delete()
+        .eq("id", id)
+        .then(
+          () => undefined,
+          () => undefined
+        );
+    }
+    if (gm) {
+      await deletePerson(config, gm.userId).catch(() => {});
     }
   });
 

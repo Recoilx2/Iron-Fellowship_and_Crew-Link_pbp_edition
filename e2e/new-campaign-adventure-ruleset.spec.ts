@@ -150,7 +150,7 @@ test.describe("new campaign steps follow an adventure's suggested ruleset", () =
       .fill(`Mismatch sessions ${Date.now()}`);
     await page.getByRole("button", { name: "Next: Rules" }).click();
     await expect(
-      page.getByRole("radio", { name: /Ironsworn/ })
+      page.getByRole("radio", { name: /^Ironsworn Built in/ })
     ).toBeChecked();
     await page.getByRole("button", { name: "Next: Adventure" }).click();
     await expect(page.getByText("Step 3 of 4")).toBeVisible();
@@ -186,7 +186,7 @@ test.describe("new campaign steps follow an adventure's suggested ruleset", () =
       page.getByRole("radio", { name: /^Starforged Built in/ })
     ).toBeChecked();
     await expect(
-      page.getByRole("radio", { name: /Ironsworn/ })
+      page.getByRole("radio", { name: /^Ironsworn Built in/ })
     ).not.toBeChecked();
   });
 });
