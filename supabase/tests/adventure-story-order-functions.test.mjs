@@ -79,7 +79,7 @@ describe("adventure story order functions migration (#839)", () => {
     );
   });
 
-  it("runs as the caller and locks the chapter row before it reads a position", () => {
+  it("runs as the caller and takes one story lock on the adventure first", () => {
     const sql = text();
     // Security invoker is the default: nothing here may elevate, so the
     // chapter and scene tables' creator-only RLS still decides.
@@ -93,43 +93,22 @@ describe("adventure story order functions migration (#839)", () => {
       FUNCTIONS.length,
       "a function does not pin its search_path"
     );
-    // Two appends into one chapter at once queue behind the chapter row
-    // lock, so they cannot read the same last position.
+    // Every write of one adventure's story takes the same advisory lock
+    // before it reads a position, so two appends into one chapter at
+    // once queue behind each other and a reorder waits for a move or a
+    // delete rather than colliding with it. One lock, taken first,
+    // cannot deadlock with itself.
     assert.equal(
-      (sql.match(/FOR UPDATE/g) ?? []).length,
+      (sql.match(
+        /PERFORM pg_advisory_xact_lock\(hashtextextended\(p_playset_id, 0\)\);/g
+      ) ?? []).length,
       FUNCTIONS.length,
-      "a write does not lock the row whose order it reads"
+      "a write does not take the story lock"
     );
-    assert.match(
+    assert.doesNotMatch(
       sql,
-      /FROM public\.playset_chapters c[\s\S]{0,200}FOR UPDATE/,
-      "the scene writes do not lock their chapter"
-    );
-    assert.match(
-      sql,
-      /FROM public\.playsets p[\s\S]{0,200}FOR UPDATE/,
-      "the chapter writes do not lock their adventure"
-    );
-    // A move locks the chapter it leaves as well as the one it enters,
-    // in id order, so it cannot land inside that chapter's reorder.
-    assert.match(
-      sql,
-      /c\.id IN \(from_chapter, p_chapter_id\)\s+ORDER BY c\.id\s+FOR UPDATE/,
-      "a move does not lock the chapter it leaves"
-    );
-    // Both scene writes that read a chapter before locking it write
-    // against the chapter they read: a scene moved in between leaves
-    // them with nothing to do, so they look again instead of writing
-    // under a lock they do not hold.
-    assert.match(
-      sql,
-      /AND s\.chapter_id = from_chapter;\s+GET DIAGNOSTICS moved = ROW_COUNT/,
-      "a move does not re-check the chapter it read"
-    );
-    assert.match(
-      sql,
-      /AND s\.chapter_id = chapter;\s+GET DIAGNOSTICS removed = ROW_COUNT/,
-      "a scene delete does not re-check the chapter it read"
+      /FOR UPDATE/,
+      "a write takes a row lock instead of the story lock"
     );
   });
 

@@ -36,9 +36,11 @@ import {
  *   list is still the chapter's own scenes: a scene deleted, added or
  *   moved out by someone else refuses the reorder (ChangedElsewhereError)
  *   rather than putting anything back, so the Story section reloads.
- * - A delete goes through delete_playset_scene, which holds the
- *   chapter lock every other write holds, so it cannot land inside a
- *   reorder's renumber.
+ * - A delete goes through delete_playset_scene, which holds the story
+ *   lock every other write holds, so it cannot land inside a reorder's
+ *   renumber. Every write of one adventure's story takes that one lock
+ *   (an advisory lock on the adventure) first, so they run one at a
+ *   time in the database.
  *
  * A first save under a fresh id and a retry of it look the same to the
  * caller, as before: an append whose id is already there updates that
@@ -191,9 +193,8 @@ export const reorderAdventureScenes = createApiFunction<
 
 /**
  * Deletes one scene of an adventure through its own function (#839), so
- * the delete holds the chapter lock every other scene write holds and
- * cannot land inside that chapter's reorder. Nothing else hangs off a
- * scene.
+ * the delete holds the story lock every other write holds and cannot
+ * land inside a reorder. Nothing else hangs off a scene.
  */
 export const deleteAdventureScene = createApiFunction<
   { playsetId: string; sceneId: string },

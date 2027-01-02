@@ -22,9 +22,10 @@ import { chapterKindDefinition } from "./adventureKinds/chapterKind";
  *   list is still the adventure's own chapters: one added or deleted by
  *   someone else refuses the reorder (ChangedElsewhereError) rather
  *   than putting anything back, so the Story section reloads.
- * - A delete goes through delete_playset_chapter, which holds the
- *   adventure lock every other chapter write holds, so it cannot land
- *   inside a reorder's renumber.
+ * - A delete goes through delete_playset_chapter, which holds the story
+ *   lock every other write holds, so it cannot land inside a reorder.
+ *   Every chapter write takes that one lock (an advisory lock on the
+ *   adventure) first, so they run one at a time in the database.
  *
  * A first save under a fresh id and a retry of it look the same to the
  * caller, as before: an append whose id is already there updates that
@@ -149,10 +150,10 @@ export const reorderAdventureChapters = createApiFunction<
 
 /**
  * Deletes one chapter of an adventure through its own function (#839),
- * so the delete holds the adventure's lock, as every chapter write
- * does, and cannot land inside the story's reorder. Its scenes go with
- * it: each scene hangs off its chapter by a foreign key, which the
- * database cascades (the chapters and scenes table, #819).
+ * so the delete holds the story lock, as every other write does, and
+ * cannot land inside the story's reorder. Its scenes go with it: each
+ * scene hangs off its chapter by a foreign key, which the database
+ * cascades (the chapters and scenes table, #819).
  */
 export const deleteAdventureChapter = createApiFunction<
   { playsetId: string; chapterId: string },
