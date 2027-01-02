@@ -12,6 +12,10 @@
 # The first run on a machine needs the browser once:
 #   npx playwright install chromium
 #
+# The run needs Docker on this machine too: e2e/globalSetup.ts starts one
+# stand-in model server and points the stack's functions container at it
+# once, before any test (specs never recreate a container).
+#
 # Skipped tests fail this script: the JSON report check below keeps a
 # misconfigured job -- or an `test.skip` committed by accident -- from
 # passing silently.

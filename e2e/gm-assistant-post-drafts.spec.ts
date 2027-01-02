@@ -6,23 +6,15 @@ import {
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
-  resolveEnvFile,
   signInAs,
   stackConfig,
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
 import {
-  startFakeAssistantUpstream,
   type FakeAssistantUpstream,
 } from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { startStandIn } from "./standIn";
 
 /**
  * GM assistant post draft cards (#409, spec #251): the GM opens the
@@ -36,14 +28,13 @@ import {
  * Dismissed.
  *
  * The fake OpenAI-compatible server stands in for the model (the same
- * pattern as the other gm-assistant specs): the spec points the stack's
- * functions container at it over host.docker.internal, then restores
- * the pristine config, so the run never touches a real provider.
- * Nothing here may skip: setup throws without a running stack copy.
+ * pattern as the other gm-assistant specs): the spec leases the run's
+ * shared stand-in model (e2e/standIn.ts; the global setup points the
+ * stack's functions container at it once), so the run never touches a real
+ * provider. Nothing here may skip: setup throws without a running stack
+ * copy.
  */
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4035);
-const TEST_API_KEY = "sk-e2e-gm-assistant-post-drafts-key-001";
 const stamp = Date.now();
 const campaignName = `E2E Assistant Post Drafts ${stamp}`;
 const draftText = `E2E draft ${stamp} what do you make of the keeper's offer`;
@@ -51,9 +42,6 @@ const dismissedDraftText = `E2E dismissed draft ${stamp} a post nobody sends`;
 
 test.describe("gm assistant post draft cards", () => {
   let config: StackConfig;
-  let functionsBase: string;
-  let target: ComposeTarget | null = null;
-  let configured = false;
   let fake: FakeAssistantUpstream | null = null;
   let gm: E2EPerson;
   let people: E2EPerson[] = [];
@@ -63,14 +51,6 @@ test.describe("gm assistant post draft cards", () => {
 
   test.beforeAll(async () => {
     config = stackConfig();
-    functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
-    const vars = readEnvFile(envFile);
-    if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-      throw new Error(
-        "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the panel starts from the pristine stack"
-      );
-    }
     gm = await createPerson(config, "e2e-assistant-post-drafts-gm");
     people = [gm];
     campaignId = await createCampaignAs(gm, campaignName, "co-op");
@@ -94,36 +74,21 @@ test.describe("gm assistant post draft cards", () => {
     }
     oocChannel = ooc;
 
-    target = detectComposeProject(envFile);
-    fake = await startFakeAssistantUpstream(FAKE_PORT);
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-    });
-    await waitForFunctionsReady(functionsBase);
-    configured = true;
+    fake = await startStandIn("gm-assistant-post-drafts.spec.ts");
   });
 
   test.afterAll(async () => {
-    try {
-      if (target && configured) {
-        recreateFunctionsContainer(target, {});
-        await waitForFunctionsReady(functionsBase).catch(() => undefined);
-      }
-    } finally {
-      await fake?.close().catch(() => undefined);
-      fake = null;
-      if (campaignId) {
-        await deleteCampaignAsAdmin(config, campaignId).catch(() => undefined);
-      }
-      await Promise.all(
-        people.map((person) =>
-          deletePerson(config, person.userId).catch(() => undefined)
-        )
-      );
-      people = [];
+    await fake?.close().catch(() => undefined);
+    fake = null;
+    if (campaignId) {
+      await deleteCampaignAsAdmin(config, campaignId).catch(() => undefined);
     }
+    await Promise.all(
+      people.map((person) =>
+        deletePerson(config, person.userId).catch(() => undefined)
+      )
+    );
+    people = [];
   });
 
   /** Opens the assistant panel on the campaign and starts a conversation. */

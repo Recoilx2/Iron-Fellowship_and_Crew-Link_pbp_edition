@@ -8,6 +8,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { startStandIn } from "./standIn";
 
 import { shareAdventure } from "./adventureSharing";
 
@@ -22,6 +23,7 @@ import { shareAdventure } from "./adventureSharing";
 
 test.describe("legacy /playsets addresses forward to /adventures", () => {
   let config: StackConfig;
+  let standIn: Awaited<ReturnType<typeof startStandIn>> | null = null;
   let creator: E2EPerson;
   let otherPerson: E2EPerson;
   let playsetId = "";
@@ -29,6 +31,10 @@ test.describe("legacy /playsets addresses forward to /adventures", () => {
   const playsetName = `E2E Playset Legacy Forward ${stamp}`;
 
   test.beforeAll(async () => {
+    // The builder page asks the model server for its models on load;
+    // holding the shared stand-in keeps that answer from another spec's
+    // script (#1380).
+    standIn = await startStandIn("playset-legacy-address-forward.spec.ts");
     config = stackConfig();
     creator = await createPerson(config, "e2e-playset-forward-creator");
     otherPerson = await createPerson(config, "e2e-playset-forward-other");
@@ -50,6 +56,7 @@ test.describe("legacy /playsets addresses forward to /adventures", () => {
   });
 
   test.afterAll(async () => {
+    await standIn?.close().catch(() => undefined);
     if (config) {
       await adminClient(config)
         .from("playsets")
