@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./test";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   adminClient,
   createPerson,
@@ -11,16 +10,9 @@ import {
   type StackConfig,
 } from "./fixtures";
 import {
-  startFakeAssistantUpstream,
   type FakeAssistantUpstream,
 } from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { startStandIn } from "./standIn";
 
 /**
  * A map image becomes a proposed location (#383, spec #250): the
@@ -32,14 +24,10 @@ import {
  * `playset-images` as the new location's map background, so the
  * playset's Locations section previews the location's hex map on
  * that background. As in the other builder specs, the stand-in
- * model server is reached by the functions container over
- * `host.docker.internal` and the pristine config is restored
- * afterwards. Nothing here may skip: setup throws without a
+ * model server is the run's shared one, leased through e2e/standIn.ts. Nothing here may skip: setup throws without a
  * running stack copy.
  */
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4025);
-const TEST_API_KEY = "sk-e2e-playset-builder-map-image-key-001";
 const stamp = Date.now();
 const playsetName = `E2E Playset Builder Map Image ${stamp}`;
 const npcName = "Miri Tidewalker";
@@ -58,22 +46,8 @@ const TINY_PNG = Buffer.from(
   "base64"
 );
 
-/**
- * Where the stack copy's env file is, anchored at `supabase/` beside
- * `e2e/` for a relative value, as in the other builder specs.
- */
-function resolveEnvFile(value: string): string {
-  if (isAbsolute(value)) {
-    return value;
-  }
-  return resolve(dirname(__dirname), "supabase", basename(value));
-}
-
 test.describe("a map image becomes a proposed location", () => {
   let config: StackConfig;
-  let functionsBase: string;
-  let target: ComposeTarget | null = null;
-  let configured = false;
   let fake: FakeAssistantUpstream | null = null;
   let creator: E2EPerson;
   let playsetId = "";
@@ -81,14 +55,6 @@ test.describe("a map image becomes a proposed location", () => {
 
   test.beforeAll(async () => {
     config = stackConfig();
-    functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
-    const vars = readEnvFile(envFile);
-    if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-      throw new Error(
-        "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the builder starts from the pristine stack"
-      );
-    }
     creator = await createPerson(config, "e2e-playset-builder-map-image");
 
     const playset = await creator.client
@@ -103,50 +69,35 @@ test.describe("a map image becomes a proposed location", () => {
     }
     playsetId = playset.data.id;
 
-    target = detectComposeProject(envFile);
-    fake = await startFakeAssistantUpstream(FAKE_PORT);
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-    });
-    await waitForFunctionsReady(functionsBase);
-    configured = true;
+    fake = await startStandIn("playset-builder-map-image.spec.ts");
   });
 
   test.afterAll(async () => {
-    try {
-      if (target && configured) {
-        recreateFunctionsContainer(target, {});
-        await waitForFunctionsReady(functionsBase).catch(() => undefined);
-      }
-    } finally {
-      await fake?.close().catch(() => undefined);
-      fake = null;
-      if (playsetId) {
-        const admin = adminClient(config);
+    await fake?.close().catch(() => undefined);
+    fake = null;
+    if (playsetId) {
+      const admin = adminClient(config);
+      await admin.storage
+        .from("builder-documents")
+        .remove([
+          `${creator.userId}/playset-${playsetId}/${DOCUMENT_NAME}`,
+          `${creator.userId}/playset-${playsetId}/${IMAGE_NAME}`,
+        ])
+        .catch(() => {});
+      if (appliedLocationId) {
         await admin.storage
-          .from("builder-documents")
-          .remove([
-            `${creator.userId}/playset-${playsetId}/${DOCUMENT_NAME}`,
-            `${creator.userId}/playset-${playsetId}/${IMAGE_NAME}`,
-          ])
+          .from("playset-images")
+          .remove([`${playsetId}/${appliedLocationId}/${IMAGE_NAME}`])
           .catch(() => {});
-        if (appliedLocationId) {
-          await admin.storage
-            .from("playset-images")
-            .remove([`${playsetId}/${appliedLocationId}/${IMAGE_NAME}`])
-            .catch(() => {});
-        }
-        await admin
-          .from("playsets")
-          .delete()
-          .eq("id", playsetId)
-          .then(() => undefined, () => undefined);
       }
-      if (creator) {
-        await deletePerson(config, creator.userId).catch(() => undefined);
-      }
+      await admin
+        .from("playsets")
+        .delete()
+        .eq("id", playsetId)
+        .then(() => undefined, () => undefined);
+    }
+    if (creator) {
+      await deletePerson(config, creator.userId).catch(() => undefined);
     }
   });
 

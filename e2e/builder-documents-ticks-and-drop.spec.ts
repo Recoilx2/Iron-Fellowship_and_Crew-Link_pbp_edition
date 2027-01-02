@@ -10,6 +10,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { startStandIn } from "./standIn";
 import { layoutCheck } from "./layoutCheck";
 import { dispatchDragEvents } from "./dropFiles";
 
@@ -39,6 +40,7 @@ const DESKTOP = { width: 1440, height: 900 };
 
 test.describe("builder document ticks and dropped documents", () => {
   let config: StackConfig;
+  let standIn: Awaited<ReturnType<typeof startStandIn>> | null = null;
   let creator: E2EPerson;
   let playsetId = "";
   // Short on purpose: the header's "Adventure: <name>" line must fit
@@ -46,6 +48,10 @@ test.describe("builder document ticks and dropped documents", () => {
   const playsetName = `E2E Ticks ${Date.now()}`;
 
   test.beforeAll(async () => {
+    // The builder and the assistant panel ask the model server for its
+    // models on load; holding the shared stand-in keeps that answer
+    // from another spec's script (#1380).
+    standIn = await startStandIn("builder-documents-ticks-and-drop.spec.ts");
     config = stackConfig();
     creator = await createPerson(config, "e2e-builder-ticks-and-drop");
 
@@ -85,6 +91,7 @@ test.describe("builder document ticks and dropped documents", () => {
   });
 
   test.afterAll(async () => {
+    await standIn?.close().catch(() => undefined);
     if (playsetId) {
       await adminClient(config)
         .storage.from("builder-documents")

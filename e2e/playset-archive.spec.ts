@@ -151,12 +151,21 @@ test.describe("deleting an adventure a campaign uses offers Archive (#833)", () 
   test("Delete offers Archive, Archive hides the adventure until Show archived, and Unarchive restores it", async ({
     page,
   }) => {
-    // The creator presses Delete: the explanation offers Archive
-    // instead, and nothing is deleted.
-    await signInAs(page, config, creator, `/adventures/${seed.playsetId}`);
+    // The creator's Adventures list holds the adventure to begin with, so
+    // its absence after Archive below means something. (The list also
+    // shows other GMs' shared adventures, and specs run in parallel on
+    // one stack copy (#1380), so nothing here expects it to be empty; the
+    // empty state is covered by PlaysetsPage.test.tsx, and that another
+    // GM's private or archived adventure is never listed by
+    // privateAdventures.live.test.ts and playsetArchive.live.test.ts.)
+    await signInAs(page, config, creator, "/adventures");
+    await page.getByRole("link", { name: seed.playsetName, exact: true }).click();
     await expect(
       page.getByRole("heading", { name: seed.playsetName, exact: true })
     ).toBeVisible();
+
+    // The creator presses Delete: the explanation offers Archive
+    // instead, and nothing is deleted.
     await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Delete" }).click();
 
@@ -196,17 +205,20 @@ test.describe("deleting an adventure a campaign uses offers Archive (#833)", () 
       .poll(archivedAtOf, { timeout: 15000 })
       .not.toBeNull();
 
-    // The Adventures list filters it out in its query parameters, so a
-    // fresh visit shows the empty list: this is the creator's only
-    // adventure.
+    // The Adventures list filters it out in its query parameters: the
+    // server's answer to the list read leaves this adventure out, and the
+    // page shows no link to it.
+    const listRead = page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        new URL(response.url()).pathname.endsWith("/rest/v1/playsets") &&
+        response.url().includes("archived_at=is.null")
+    );
     await page.goto("/adventures");
+    const rows = (await (await listRead).json()) as Array<{ id: string }>;
+    expect(rows.map((row) => row.id)).not.toContain(seed.playsetId);
     await expect(
       page.getByRole("heading", { name: "Adventures", exact: true })
-    ).toBeVisible();
-    await expect(
-      page.getByText(
-        "Your first adventure will hold the people, places, lore and tables a campaign starts from."
-      )
     ).toBeVisible();
     await expect(
       page.getByRole("link", { name: seed.playsetName })
