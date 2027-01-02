@@ -101,7 +101,7 @@ test.describe("new campaign steps 1 to 3", () => {
       page.getByRole("heading", { name: "Pick the rules" })
     ).toBeVisible();
     await expect(
-      page.getByRole("radio", { name: /Ironsworn/ })
+      page.getByRole("radio", { name: /^Ironsworn Built in/ })
     ).toBeChecked();
     await page.getByRole("radio", { name: /^Starforged Built in/ }).check();
     await page.getByRole("button", { name: "Next: Adventure" }).click();
@@ -181,7 +181,7 @@ test.describe("new campaign steps 1 to 3", () => {
 
     // Ironsworn and no adventure are the starting choices.
     await expect(
-      page.getByRole("radio", { name: /Ironsworn/ })
+      page.getByRole("radio", { name: /^Ironsworn Built in/ })
     ).toBeChecked();
     await page.getByRole("button", { name: "Next: Adventure" }).click();
     await expect(
@@ -305,7 +305,7 @@ test.describe("new campaign steps 1 to 3", () => {
       name: "Next: Adventure",
     });
     await expect(
-      page.getByRole("radio", { name: /Ironsworn/ })
+      page.getByRole("radio", { name: /^Ironsworn Built in/ })
     ).toBeChecked();
     await layoutCheck(page, nextAdventure);
 

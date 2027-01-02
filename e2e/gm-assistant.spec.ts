@@ -7,23 +7,15 @@ import {
   deleteCampaignAsAdmin,
   deletePerson,
   joinCampaignAs,
-  resolveEnvFile,
   signInAs,
   stackConfig,
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
 import {
-  startFakeAssistantUpstream,
   type FakeAssistantUpstream,
 } from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { startStandIn } from "./standIn";
 
 /**
  * GM assistant panel (spec #10, ticket #130): a GM opens the assistant
@@ -32,16 +24,12 @@ import {
  * same campaign sees no Assistant button at all.
  *
  * The fake OpenAI-compatible server stands in for the model (the same
- * pattern as the server-function live tests): the spec points the
- * stack's functions container at it over `host.docker.internal`, then
- * restores the pristine config, so the run never touches a real
- * provider. Nothing here may skip: setup throws without a running
- * stack copy, so a misconfigured run fails instead of passing
- * silently.
+ * pattern as the server-function live tests): the spec leases the run's
+ * shared stand-in model (e2e/standIn.ts; the global setup points the
+ * stack's functions container at it once), so the run never touches a real
+ * provider. Nothing here may skip: setup throws without a running stack
+ * copy, so a misconfigured run fails instead of passing silently.
  */
-
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4011);
-const TEST_API_KEY = "sk-e2e-gm-assistant-key-001";
 
 /** Waits until two consecutive bounding-box reads are identical. */
 async function settled(locator: Locator): Promise<void> {
@@ -72,9 +60,6 @@ async function boxOf(
 
 test.describe("gm assistant panel", () => {
   let config: StackConfig;
-  let functionsBase: string;
-  let target: ComposeTarget | null = null;
-  let configured = false;
   let fake: FakeAssistantUpstream | null = null;
   let campaignId: string;
   const campaignName = `E2E Assistant ${Date.now()}`;
@@ -84,14 +69,6 @@ test.describe("gm assistant panel", () => {
 
   test.beforeAll(async () => {
     config = stackConfig();
-    functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
-    const vars = readEnvFile(envFile);
-    if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-      throw new Error(
-        "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the panel starts from the pristine stack"
-      );
-    }
     gm = await createPerson(config, "e2e-assistant-gm");
     player = await createPerson(config, "e2e-assistant-player");
     people = [gm, player];
@@ -101,36 +78,21 @@ test.describe("gm assistant panel", () => {
     // Point the functions container at the fake model server. The fake
     // runs on the host; the container reaches it over
     // host.docker.internal, and the API key is a throwaway test value.
-    target = detectComposeProject(envFile);
-    fake = await startFakeAssistantUpstream(FAKE_PORT);
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-    });
-    await waitForFunctionsReady(functionsBase);
-    configured = true;
+    fake = await startStandIn("gm-assistant.spec.ts");
   });
 
   test.afterAll(async () => {
-    try {
-      if (target && configured) {
-        recreateFunctionsContainer(target, {});
-        await waitForFunctionsReady(functionsBase).catch(() => undefined);
-      }
-    } finally {
-      await fake?.close().catch(() => undefined);
-      fake = null;
-      if (campaignId) {
-        await deleteCampaignAsAdmin(config, campaignId).catch(() => undefined);
-      }
-      await Promise.all(
-        people.map((person) =>
-          deletePerson(config, person.userId).catch(() => undefined)
-        )
-      );
-      people = [];
+    await fake?.close().catch(() => undefined);
+    fake = null;
+    if (campaignId) {
+      await deleteCampaignAsAdmin(config, campaignId).catch(() => undefined);
     }
+    await Promise.all(
+      people.map((person) =>
+        deletePerson(config, person.userId).catch(() => undefined)
+      )
+    );
+    people = [];
   });
 
   test("a GM opens the assistant, sees the streamed reply and sends it to the composer", async ({

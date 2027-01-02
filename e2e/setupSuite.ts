@@ -61,7 +61,7 @@ export function setupPassSuite(options: SetupPassSpecOptions): void {
         options.playerTag,
         Date.now()
       );
-      standIn = await startStandInModel(config);
+      standIn = await startStandInModel(options.gmTag);
     });
 
     test.afterAll(async () => {
