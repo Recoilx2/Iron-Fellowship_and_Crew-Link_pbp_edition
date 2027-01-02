@@ -11,6 +11,7 @@ import {
   type E2EPerson,
   type StackConfig,
 } from "./fixtures";
+import { startStandIn } from "./standIn";
 
 /**
  * Campaign outline (spec #10, ticket #131): a GM writes the planned story
@@ -19,15 +20,19 @@ import {
  * find it anywhere -- no Assistant button, nothing under My notes, and
  * nothing through the data layer.
  *
- * The Outline tab needs no model server: the panel's model fetch fails
- * against the pristine stack (the Chat tab says the assistant isn't set
- * up), and the outline still opens, saves and syncs. Nothing here may
+ * The Outline tab needs no working model: the panel still asks the
+ * model server for its models when it opens, and the outline opens,
+ * saves and syncs whatever that answers (the Chat tab would say the
+ * assistant isn't set up if it failed). The spec holds the shared
+ * stand-in (ticket #1380) only so that call is answered by the default
+ * fake, never by another spec's script. Nothing here may
  * skip: setup throws without a running stack copy, so a misconfigured
  * run fails instead of passing silently.
  */
 
 test.describe("campaign outline", () => {
   let config: StackConfig;
+  let standIn: Awaited<ReturnType<typeof startStandIn>> | null = null;
   let campaignId: string;
   const campaignName = `E2E Outline ${Date.now()}`;
   const outlineText = `E2E outline ${Date.now()} the bell rings twice`;
@@ -37,6 +42,10 @@ test.describe("campaign outline", () => {
   let people: E2EPerson[] = [];
 
   test.beforeAll(async () => {
+    // The builder and the assistant panel ask the model server for its
+    // models on load; holding the shared stand-in keeps that answer
+    // from another spec's script (#1380).
+    standIn = await startStandIn("gm-assistant-outline.spec.ts");
     config = stackConfig();
     gm = await createPerson(config, "e2e-outline-gm");
     coGm = await createPerson(config, "e2e-outline-cogm");
@@ -57,6 +66,7 @@ test.describe("campaign outline", () => {
   });
 
   test.afterAll(async () => {
+    await standIn?.close().catch(() => undefined);
     if (campaignId) {
       await deleteCampaignAsAdmin(config, campaignId).catch(() => undefined);
     }

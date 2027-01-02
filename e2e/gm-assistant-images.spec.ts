@@ -5,7 +5,6 @@ import {
   createPerson,
   deleteCampaignAsAdmin,
   deletePerson,
-  resolveEnvFile,
   signInAs,
   stackConfig,
   type E2EPerson,
@@ -13,16 +12,9 @@ import {
 } from "./fixtures";
 import {
   FAKE_THIRD_MODEL,
-  startFakeAssistantUpstream,
   type FakeAssistantUpstream,
 } from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { startStandIn } from "./standIn";
 
 /**
  * Images in the GM assistant conversation (spec #251, ticket #413): the GM
@@ -39,9 +31,6 @@ import {
  * misconfigured run fails instead of passing silently.
  */
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4013);
-const TEST_API_KEY = "sk-e2e-assistant-images-001";
-
 // A 1x1 PNG: small enough to inline, real enough to upload.
 const tinyPng = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -50,9 +39,6 @@ const tinyPng = Buffer.from(
 
 test.describe("gm assistant images", () => {
   let config: StackConfig;
-  let functionsBase: string;
-  let target: ComposeTarget | null = null;
-  let configured = false;
   let fake: FakeAssistantUpstream | null = null;
   let campaignId: string;
   const campaignName = `E2E Assistant Images ${Date.now()}`;
@@ -61,14 +47,6 @@ test.describe("gm assistant images", () => {
 
   test.beforeAll(async () => {
     config = stackConfig();
-    functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
-    const vars = readEnvFile(envFile);
-    if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-      throw new Error(
-        "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the panel starts from the pristine stack"
-      );
-    }
     gm = await createPerson(config, "e2e-assistant-images-gm");
     people = [gm];
     campaignId = await createCampaignAs(gm, campaignName, "co-op");
@@ -77,37 +55,21 @@ test.describe("gm assistant images", () => {
     // with one allowed model marked as taking images (#382): since #414 an
     // image message only goes out when the GM has picked a vision model, so
     // this spec picks that one in the options screen below.
-    target = detectComposeProject(envFile);
-    fake = await startFakeAssistantUpstream(FAKE_PORT);
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-      GM_ASSISTANT_IMAGE_MODELS: FAKE_THIRD_MODEL,
-    });
-    await waitForFunctionsReady(functionsBase);
-    configured = true;
+    fake = await startStandIn("gm-assistant-images.spec.ts");
   });
 
   test.afterAll(async () => {
-    try {
-      if (target && configured) {
-        recreateFunctionsContainer(target, {});
-        await waitForFunctionsReady(functionsBase).catch(() => undefined);
-      }
-    } finally {
-      await fake?.close().catch(() => undefined);
-      fake = null;
-      if (campaignId) {
-        await deleteCampaignAsAdmin(config, campaignId).catch(() => undefined);
-      }
-      await Promise.all(
-        people.map((person) =>
-          deletePerson(config, person.userId).catch(() => undefined)
-        )
-      );
-      people = [];
+    await fake?.close().catch(() => undefined);
+    fake = null;
+    if (campaignId) {
+      await deleteCampaignAsAdmin(config, campaignId).catch(() => undefined);
     }
+    await Promise.all(
+      people.map((person) =>
+        deletePerson(config, person.userId).catch(() => undefined)
+      )
+    );
+    people = [];
   });
 
   test("a GM drops an image, sends it with no text, and sees it after a reload", async ({

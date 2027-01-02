@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import { test, expect } from "./test";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
 import {
   adminClient,
   createPerson,
@@ -11,16 +10,9 @@ import {
   type StackConfig,
 } from "./fixtures";
 import {
-  startFakeAssistantUpstream,
   type FakeAssistantUpstream,
 } from "../src/api-calls/testing/fakeAssistantUpstream";
-import {
-  detectComposeProject,
-  readEnvFile,
-  recreateFunctionsContainer,
-  waitForFunctionsReady,
-  type ComposeTarget,
-} from "../src/api-calls/testing/liveFunctions";
+import { startStandIn } from "./standIn";
 
 /**
  * Playset proposal cards (#379, spec #250): the creator opens the
@@ -31,49 +23,24 @@ import {
  * the lore proposal, adding nothing. After a reload both cards
  * still show their saved states, applied and dismissed.
  *
- * The fake model server stands in as in the playset builder spec:
- * the spec points the stack's functions container at it over
- * `host.docker.internal` through the shared `GM_ASSISTANT_*`
- * settings the builder routes read, then restores the pristine
- * config, so the run never touches a real provider. Nothing here
- * may skip: setup throws without a running stack copy.
+ * The fake model server stands in as in the playset builder spec: the spec
+ * leases the run's shared stand-in model (e2e/standIn.ts; the global setup
+ * points the stack's functions container at it once), so the run never
+ * touches a real provider. Nothing here may skip: setup throws without a
+ * running stack copy.
  */
 
-const FAKE_PORT = Number(process.env.E2E_FAKE_LLM_PORT ?? 4021);
-const TEST_API_KEY = "sk-e2e-playset-builder-proposals-key-001";
 const stamp = Date.now();
 const playsetName = `E2E Playset Proposals ${stamp}`;
 
-/**
- * Where the stack copy's env file is, anchored at `supabase/` beside
- * `e2e/` for a relative value, as in the other builder specs.
- */
-function resolveEnvFile(value: string): string {
-  if (isAbsolute(value)) {
-    return value;
-  }
-  return resolve(dirname(__dirname), "supabase", basename(value));
-}
-
 test.describe("playset builder proposal cards", () => {
   let config: StackConfig;
-  let functionsBase: string;
-  let target: ComposeTarget | null = null;
-  let configured = false;
   let fake: FakeAssistantUpstream | null = null;
   let creator: E2EPerson;
   let playsetId = "";
 
   test.beforeAll(async () => {
     config = stackConfig();
-    functionsBase = `${config.url.replace(/\/+$/, "")}/functions/v1`;
-    const envFile = resolveEnvFile(process.env.ENV_FILE ?? ".env.live");
-    const vars = readEnvFile(envFile);
-    if ((vars.GM_ASSISTANT_ENDPOINT ?? "").trim() !== "") {
-      throw new Error(
-        "e2e: GM_ASSISTANT_ENDPOINT must be blank in the copy env file so the builder starts from the pristine stack"
-      );
-    }
     creator = await createPerson(config, "e2e-playset-builder-proposals");
 
     const playset = await creator.client
@@ -88,36 +55,21 @@ test.describe("playset builder proposal cards", () => {
     }
     playsetId = playset.data.id;
 
-    target = detectComposeProject(envFile);
-    fake = await startFakeAssistantUpstream(FAKE_PORT);
-    recreateFunctionsContainer(target, {
-      GM_ASSISTANT_ENDPOINT: fake.containerUrl,
-      GM_ASSISTANT_API_KEY: TEST_API_KEY,
-      GM_ASSISTANT_ALLOWED_MODELS: "",
-    });
-    await waitForFunctionsReady(functionsBase);
-    configured = true;
+    fake = await startStandIn("playset-builder-proposals.spec.ts");
   });
 
   test.afterAll(async () => {
-    try {
-      if (target && configured) {
-        recreateFunctionsContainer(target, {});
-        await waitForFunctionsReady(functionsBase).catch(() => undefined);
-      }
-    } finally {
-      await fake?.close().catch(() => undefined);
-      fake = null;
-      if (playsetId) {
-        await adminClient(config)
-          .from("playsets")
-          .delete()
-          .eq("id", playsetId)
-          .then(() => undefined, () => undefined);
-      }
-      if (creator) {
-        await deletePerson(config, creator.userId).catch(() => undefined);
-      }
+    await fake?.close().catch(() => undefined);
+    fake = null;
+    if (playsetId) {
+      await adminClient(config)
+        .from("playsets")
+        .delete()
+        .eq("id", playsetId)
+        .then(() => undefined, () => undefined);
+    }
+    if (creator) {
+      await deletePerson(config, creator.userId).catch(() => undefined);
     }
   });
 
