@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Datasworn } from "@datasworn-community/core";
 import {
-  getMatchedMoveOutcomes,
+  getMatchedMoveOutcome,
   getMoveOutcomeText,
   getMoveOutcomes,
   moveOutcomeKeyFor,
@@ -79,10 +79,6 @@ describe("getMoveOutcomeText", () => {
     const blank = moveWithOutcomes({ miss: outcome("   ", "miss") });
     expect(getMoveOutcomeText(blank, "miss")).toBe(undefined);
   });
-
-  it("has nothing for a key the move does not carry", () => {
-    expect(getMoveOutcomeText(readTheFog, "match")).toBe(undefined);
-  });
 });
 
 describe("getMoveOutcomes", () => {
@@ -102,24 +98,6 @@ describe("getMoveOutcomes", () => {
     ]);
   });
 
-  it("adds the match text last when the ruleset writes one", () => {
-    const withMatch = {
-      ...(readTheFog as unknown as Record<string, unknown>),
-      outcomes: {
-        ...(readTheFog.outcomes as unknown as Record<string, FixtureOutcome>),
-        match: outcome("A match: the fog twists.", "match"),
-      },
-    } as unknown as Datasworn.Move;
-
-    expect(getMoveOutcomes(withMatch).map((entry) => entry.key)).toEqual([
-      "strong_hit",
-      "weak_hit",
-      "miss",
-      "match",
-    ]);
-    expect(getMoveOutcomes(withMatch)[3].label).toBe("Match");
-  });
-
   it("leaves out outcomes with no text, so a blank move shows nothing", () => {
     expect(getMoveOutcomes(moveWithOutcomes(null))).toEqual([]);
     expect(
@@ -134,45 +112,21 @@ describe("getMoveOutcomes", () => {
   });
 });
 
-describe("getMatchedMoveOutcomes", () => {
+describe("getMatchedMoveOutcome", () => {
   it.each([
     [ROLL_RESULT.HIT, "You read the fog clean and true."],
     [ROLL_RESULT.WEAK_HIT, "You read the fog, but it costs you."],
     [ROLL_RESULT.MISS, "The fog reads you instead."],
-  ])("shows only the outcome a %s matched", (result, text) => {
-    expect(getMatchedMoveOutcomes(readTheFog, result)).toEqual([
+  ])("gives the outcome a %s matched", (result, text) => {
+    expect(getMatchedMoveOutcome(readTheFog, result)).toEqual(
       expect.objectContaining({ markdown: text }),
-    ]);
-  });
-
-  it("adds the match text when the challenge dice matched and the move has it", () => {
-    const withMatch = {
-      ...(readTheFog as unknown as Record<string, unknown>),
-      outcomes: {
-        ...(readTheFog.outcomes as unknown as Record<string, FixtureOutcome>),
-        match: outcome("A match: the fog twists.", "match"),
-      },
-    } as unknown as Datasworn.Move;
-
-    expect(
-      getMatchedMoveOutcomes(withMatch, ROLL_RESULT.WEAK_HIT, true).map(
-        (entry) => entry.key,
-      ),
-    ).toEqual(["weak_hit", "match"]);
-  });
-
-  it("keeps to the matched outcome when a match has no text of its own", () => {
-    expect(
-      getMatchedMoveOutcomes(readTheFog, ROLL_RESULT.MISS, true).map(
-        (entry) => entry.key,
-      ),
-    ).toEqual(["miss"]);
+    );
   });
 
   it("has nothing for a move with no outcome text, or no move at all", () => {
-    expect(getMatchedMoveOutcomes(moveWithOutcomes(null), ROLL_RESULT.HIT)).toEqual(
-      [],
-    );
-    expect(getMatchedMoveOutcomes(undefined, ROLL_RESULT.HIT)).toEqual([]);
+    expect(
+      getMatchedMoveOutcome(moveWithOutcomes(null), ROLL_RESULT.HIT),
+    ).toBe(undefined);
+    expect(getMatchedMoveOutcome(undefined, ROLL_RESULT.HIT)).toBe(undefined);
   });
 });

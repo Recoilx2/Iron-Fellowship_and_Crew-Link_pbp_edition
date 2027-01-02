@@ -9,6 +9,8 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { expectCollapseOpenAfter } from "./collapse";
+import { shippedOutcomePhrases } from "./outcomeText";
+import { starforged } from "@datasworn-community/starforged";
 
 /**
  * The Rules page as a person with no character and no campaign sees it
@@ -197,16 +199,14 @@ test.describe("rules page", () => {
     await expect(move).toBeVisible();
     await openAndSettle(move);
     await expect(move).toHaveAttribute("aria-expanded", "true");
-    // A phrase from the move's own text (its strong-hit outcome), not
-    // asset text that merely mentions the move. Since #1389 the move view
-    // writes the strong-hit outcome out again under the move, so the
-    // phrase appears twice and the first match is the move's own text.
+    // The move's strong-hit outcome, read from the shipped data, in the
+    // move view's outcome section (spec #1389): the move's own text says it
+    // too, so the section is what proves the outcomes are on the page.
+    const strongHit = shippedOutcomePhrases(
+      starforged.moves.exploration.contents.set_a_course
+    )["Strong Hit"];
     await expect(
-      page
-        .getByText(
-          "you reach your destination and the situation there favors you"
-        )
-        .first()
+      page.getByRole("region", { name: "Outcomes" }).getByText(strongHit)
     ).toBeVisible();
   });
 

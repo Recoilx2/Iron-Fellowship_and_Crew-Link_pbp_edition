@@ -129,10 +129,7 @@ describe("a move roll's post shows the outcome it matched", () => {
     vi.clearAllMocks();
   });
 
-  function render(roll: Roll): HTMLDivElement {
-    container = document.createElement("div");
-    document.body.appendChild(container);
-    root = createRoot(container);
+  function rerender(roll: Roll) {
     act(() => {
       root?.render(
         <ThemeProvider theme={theme}>
@@ -140,6 +137,13 @@ describe("a move roll's post shows the outcome it matched", () => {
         </ThemeProvider>
       );
     });
+  }
+
+  function render(roll: Roll): HTMLDivElement {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    rerender(roll);
     return container as HTMLDivElement;
   }
 
@@ -184,23 +188,25 @@ describe("a move roll's post shows the outcome it matched", () => {
     expect(textOf(view)).toContain("You read the fog clean and true.");
   });
 
-  it("shows the match text too when the challenge dice matched", () => {
-    const matchingMove = {
-      ...move,
-      outcomes: {
-        ...move.outcomes,
-        match: { _id: `${MOVE_ID}.match`, text: "A match: the fog twists." },
-      },
-    };
-    state.rules.moveMaps.moveMap = { [MOVE_ID]: matchingMove };
-
-    const view = render(moveRoll(ROLL_RESULT.MISS, [5, 5]));
+  it("follows the result when momentum is burned after posting", () => {
+    const missed = moveRoll(ROLL_RESULT.MISS, [3, 5]);
+    const view = render(missed);
     expandRoll(view);
 
+    expect(outcomeHeadings(view)).toEqual(["Miss"]);
     expect(textOf(view)).toContain("The fog reads you instead.");
-    expect(textOf(view)).toContain("A match: the fog twists.");
 
-    state.rules.moveMaps.moveMap = { [MOVE_ID]: move };
+    // The burn rewrites the stored roll; the post arrives again live with
+    // the new result and the momentum that was burned.
+    rerender({
+      ...(missed as Extract<Roll, { type: ROLL_TYPE.STAT }>),
+      momentumBurned: 8,
+      result: ROLL_RESULT.HIT,
+    });
+
+    expect(outcomeHeadings(view)).toEqual(["Strong Hit"]);
+    expect(textOf(view)).toContain("You read the fog clean and true.");
+    expect(textOf(view)).not.toContain("The fog reads you instead.");
   });
 
   it("folds the text on a phone until a tap unfolds it", () => {
@@ -209,7 +215,7 @@ describe("a move roll's post shows the outcome it matched", () => {
     expandRoll(view);
 
     const toggle = Array.from(view.querySelectorAll("button")).find(
-      (button) => button.textContent === "Show text"
+      (button) => button.textContent === "Show miss text"
     ) as HTMLButtonElement | undefined;
     if (!toggle) {
       throw new Error("no fold toggle");
@@ -227,7 +233,7 @@ describe("a move roll's post shows the outcome it matched", () => {
 
     expect(textOf(view)).toContain("The fog reads you instead.");
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(toggle.textContent).toBe("Hide text");
+    expect(toggle.textContent).toBe("Hide miss text");
     expect(fold?.className).not.toContain("MuiCollapse-hidden");
   });
 

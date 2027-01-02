@@ -54,7 +54,7 @@ export function MoveOutcomeText(props: MoveOutcomeTextProps) {
             // measures it.
             sx={{ minWidth: 44, minHeight: 44, flexShrink: 0 }}
           >
-            {folded ? "Show text" : "Hide text"}
+            {`${folded ? "Show" : "Hide"} ${outcome.label.toLowerCase()} text`}
           </Button>
         )}
       </Box>

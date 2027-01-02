@@ -7,21 +7,19 @@ import { ROLL_RESULT } from "types/DieRolls.type";
  * A move's own text for each way its roll can go (Datasworn's
  * `MoveOutcomes`, spec #1389): the standalone description of a strong hit, a
  * weak hit and a miss, written to stand alone away from the rest of the
- * move. Datasworn's types list those three; a ruleset may carry a `match`
- * description beside them, so it is read defensively and shown when the data
- * has it, rather than assumed away.
+ * move. Datasworn's `MoveOutcomes` lists exactly those three; a ruleset that
+ * has match text writes it inside the outcome's own text, so it shows with it.
  *
  * The labels come from the roll card's own wording, so a post's outcome text
  * is named exactly as the result above it.
  */
-export type MoveOutcomeKey = "strong_hit" | "weak_hit" | "miss" | "match";
+export type MoveOutcomeKey = "strong_hit" | "weak_hit" | "miss";
 
 /** The outcome keys in the order a move lists them, strong hit first. */
 export const MOVE_OUTCOME_KEYS: MoveOutcomeKey[] = [
   "strong_hit",
   "weak_hit",
   "miss",
-  "match",
 ];
 
 export interface MoveOutcome {
@@ -32,21 +30,20 @@ export interface MoveOutcome {
   markdown: string;
 }
 
-const RESULT_BY_KEY: Partial<Record<MoveOutcomeKey, ROLL_RESULT>> = {
+const RESULT_BY_KEY: Record<MoveOutcomeKey, ROLL_RESULT> = {
   strong_hit: ROLL_RESULT.HIT,
   weak_hit: ROLL_RESULT.WEAK_HIT,
   miss: ROLL_RESULT.MISS,
 };
 
 function labelFor(key: MoveOutcomeKey): string {
-  if (key === "match") {
-    return "Match";
-  }
-  const result = RESULT_BY_KEY[key];
-  return result === undefined ? key : getRollResultLabel(result);
+  return getRollResultLabel(RESULT_BY_KEY[key]);
 }
 
-/** A move's stored outcomes, match text included when a ruleset carries it. */
+/**
+ * A move's stored outcomes. Read defensively: a move that rolls nothing has
+ * none, and stored content is not checked against the type.
+ */
 function outcomesOf(
   move: Datasworn.Move | undefined,
 ): Record<string, unknown> | undefined {
@@ -98,19 +95,10 @@ export function getMoveOutcomes(move: Datasworn.Move | undefined): MoveOutcome[]
   );
 }
 
-/**
- * The outcome text a roll matched: the strong hit, weak hit or miss the
- * result scored, plus the move's match text when the roll's challenge dice
- * matched and the ruleset writes one.
- */
-export function getMatchedMoveOutcomes(
+/** The outcome a roll's result matched, when the move has text for it. */
+export function getMatchedMoveOutcome(
   move: Datasworn.Move | undefined,
   result: ROLL_RESULT,
-  isMatch = false,
-): MoveOutcome[] {
-  const matched = outcomeFor(move, moveOutcomeKeyFor(result));
-  const match = isMatch ? outcomeFor(move, "match") : undefined;
-  return [matched, match].filter(
-    (outcome): outcome is MoveOutcome => outcome !== undefined,
-  );
+): MoveOutcome | undefined {
+  return outcomeFor(move, moveOutcomeKeyFor(result));
 }

@@ -6,8 +6,7 @@ import { classic } from "@datasworn-community/ironsworn-classic";
 
 /**
  * The move view's outcome text (spec #1389, task 1): a move shows what its
- * strong hit, weak hit and miss mean, and a match text when its ruleset
- * writes one. The fixture is invented content; the last case reads a shipped
+ * strong hit, weak hit and miss mean. The fixture is invented content; the last case reads a shipped
  * move, so a built-in ruleset's own outcome data is covered too.
  */
 
@@ -86,21 +85,6 @@ describe("a move view's outcome text", () => {
     expect(strong).toBeGreaterThan(-1);
     expect(strong).toBeLessThan(weak);
     expect(weak).toBeLessThan(miss);
-  });
-
-  it("shows a match text after the miss when the ruleset writes one", () => {
-    const html = renderMove(
-      readTheFog({
-        ...inventedOutcomes,
-        match: {
-          _id: "move.outcome:fog/adventure/read_the_fog.match",
-          text: "A match: the fog twists what you find.",
-        },
-      }),
-    );
-
-    expect(countOf(html, "A match: the fog twists what you find.")).toBe(1);
-    expect(html.indexOf("Miss")).toBeLessThan(html.indexOf("Match"));
   });
 
   it("shows nothing for a move that rolls nothing", () => {

@@ -7,7 +7,7 @@ import { ROLL_TYPE } from "types/DieRolls.type";
 import { RollDisplay } from "components/features/charactersAndCampaigns/RollDisplay";
 import { MoveOutcomeText } from "components/features/datasworn/MoveOutcomeText";
 import { useStore } from "stores/store";
-import { getMatchedMoveOutcomes } from "functions/moveOutcomes";
+import { getMatchedMoveOutcome } from "functions/moveOutcomes";
 import { getRollTitle } from "functions/rollText";
 import { getChatRollSummary } from "functions/chatRolls";
 import { isMomentumBurnUseful, burnMomentumResult } from "functions/momentumBurn";
@@ -49,13 +49,9 @@ export function ChatRollPost(props: {
     roll.type === ROLL_TYPE.STAT || roll.type === ROLL_TYPE.TRACK_PROGRESS
       ? roll
       : undefined;
-  const outcomes = moveRoll
-    ? getMatchedMoveOutcomes(
-        moveMap[moveRoll.moveId ?? ""],
-        moveRoll.result,
-        moveRoll.challenge1 === moveRoll.challenge2
-      )
-    : [];
+  const outcome = moveRoll
+    ? getMatchedMoveOutcome(moveMap[moveRoll.moveId ?? ""], moveRoll.result)
+    : undefined;
 
   // Author-only, own active character, at most once, never on NPC or
   // GM-self voices and never on deleted posts. GM-only stays GM-only: the
@@ -132,15 +128,9 @@ export function ChatRollPost(props: {
       <Collapse in={expanded}>
         <Box sx={{ mt: 1, maxWidth: 420 }}>
           <RollDisplay roll={roll} isExpanded />
-          {outcomes.length > 0 && (
+          {outcome && (
             <Box sx={{ mt: 1 }}>
-              {outcomes.map((outcome) => (
-                <MoveOutcomeText
-                  key={outcome.key}
-                  outcome={outcome}
-                  foldOnPhone
-                />
-              ))}
+              <MoveOutcomeText outcome={outcome} foldOnPhone />
             </Box>
           )}
           {canBurn && (

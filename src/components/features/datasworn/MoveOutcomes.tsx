@@ -9,8 +9,7 @@ export interface MoveOutcomesProps {
 
 /**
  * What each result of this move means (spec #1389): its strong hit, weak hit
- * and miss text, plus a match text when the ruleset writes one, under the
- * move's own rules. Datasworn keeps these apart from the move's text so a VTT
+ * and miss text, under the move's own rules. Datasworn keeps these apart from the move's text so a VTT
  * can show only the result it rolled; the move view shows them all, and a
  * roll's post shows the one its result matched.
  */
@@ -22,7 +21,7 @@ export function MoveOutcomes(props: MoveOutcomesProps) {
   }
 
   return (
-    <Box mt={2}>
+    <Box component={"section"} aria-label={"Outcomes"} mt={2}>
       <Stack spacing={1.5}>
         {outcomes.map((outcome) => (
           <MoveOutcomeText key={outcome.key} outcome={outcome} />

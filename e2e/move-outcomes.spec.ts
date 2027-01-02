@@ -14,6 +14,7 @@ import {
   type StackConfig,
 } from "./fixtures";
 import { layoutCheck } from "./layoutCheck";
+import { shippedOutcomePhrases, type OutcomeLabel } from "./outcomeText";
 
 /**
  * A move shows what its result means (spec #1389, task 1): the move view
@@ -44,12 +45,13 @@ const INVENTED_OUTCOME_TEXT: Record<string, string> = {
   Miss: MISS_TEXT,
 };
 
-/** A shipped move's own outcome text, by the result the post names. */
-const SHIPPED_OUTCOME_TEXT: Record<string, string> = {
-  "Strong Hit": "you are successful. Take +1 momentum.",
-  "Weak Hit": "you succeed, but face a troublesome cost",
-  Miss: "you fail, or your progress is undermined",
-};
+/**
+ * A shipped move's own outcome text, by the result the post names, read
+ * from the built-in ruleset data so no published wording is copied here.
+ */
+const SHIPPED_OUTCOME_TEXT = shippedOutcomePhrases(
+  classic.moves.adventure.contents.face_danger
+);
 
 type Rec = Record<string, unknown>;
 
@@ -245,7 +247,7 @@ test.describe("a move's outcome text", () => {
     if (!result) {
       throw new Error(`e2e: the roll's result is missing from "${label}"`);
     }
-    return { oneLiner, result };
+    return { oneLiner, result: result as OutcomeLabel };
   }
 
   test("a shipped ruleset's move lists its outcome text, and a roll's post shows the one it matched", async ({
@@ -262,7 +264,7 @@ test.describe("a move's outcome text", () => {
     // The move view names each result; the text under each name is the
     // shipped ruleset's own, so these headings are the new part.
     for (const label of ["Strong Hit", "Weak Hit", "Miss"]) {
-      await expect(view.getByRole("heading", { name: label })).toBeVisible();
+      await expect(view.getByRole("heading", { name: label, exact: true })).toBeVisible();
     }
 
     await rollAndSend(page, view, "Wits");
@@ -287,7 +289,7 @@ test.describe("a move's outcome text", () => {
     const view = await openMoveView(page, MOVE_NAME);
     // Every outcome this move writes, named and written out.
     for (const [label, text] of Object.entries(INVENTED_OUTCOME_TEXT)) {
-      await expect(view.getByRole("heading", { name: label })).toBeVisible();
+      await expect(view.getByRole("heading", { name: label, exact: true })).toBeVisible();
       await expect(view.getByText(text)).toBeVisible();
     }
 
@@ -318,14 +320,21 @@ test.describe("a move's outcome text", () => {
     // Folded: the text is behind a tap of its own, not on screen yet.
     const post = oneLiner.locator("xpath=..");
     const outcomeText = post.getByText(INVENTED_OUTCOME_TEXT[result]);
-    const show = post.getByRole("button", { name: "Show text" });
+    const outcomeName = result.toLowerCase();
+    const show = post.getByRole("button", {
+      name: `Show ${outcomeName} text`,
+      exact: true,
+    });
     await expect(show).toBeVisible();
     await expect(show).toHaveAttribute("aria-expanded", "false");
     await expect(outcomeText).toBeHidden();
 
     await show.click();
     await expect(outcomeText).toBeVisible();
-    const hide = post.getByRole("button", { name: "Hide text" });
+    const hide = post.getByRole("button", {
+      name: `Hide ${outcomeName} text`,
+      exact: true,
+    });
     await expect(hide).toHaveAttribute("aria-expanded", "true");
 
     // The tap target is a phone's smallest, 44 px each way. The campaign
@@ -354,7 +363,7 @@ test.describe("a move's outcome text", () => {
     await row.click();
 
     for (const [label, text] of Object.entries(INVENTED_OUTCOME_TEXT)) {
-      await expect(page.getByRole("heading", { name: label })).toBeVisible();
+      await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
       await expect(page.getByText(text)).toBeVisible();
     }
 
