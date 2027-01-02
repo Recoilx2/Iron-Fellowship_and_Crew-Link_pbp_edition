@@ -65,7 +65,9 @@ const state = {
     loadUserDocuments: vi.fn(),
   },
   characters: { loadCharacterPortrait: vi.fn(), characterPortraitMap: {} },
-  rules: { oracleMaps: { oracleRollableMap: {} } },
+  // The post's outcome text reads the ruleset's moves (#1389); this roll
+  // names no move, so its card carries no outcome text, as before.
+  rules: { oracleMaps: { oracleRollableMap: {} }, moveMaps: { moveMap: {} } },
 };
 
 vi.mock("stores/store", () => ({
