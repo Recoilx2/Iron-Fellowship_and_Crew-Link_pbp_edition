@@ -234,10 +234,14 @@ test.describe("advancing a character along a ruleset's path", () => {
       ).toHaveCount(0);
 
       // Upgrade Scout: mark its other two abilities.
+      // The boxes follow the saved sheet, so click, then wait for the mark.
       for (const ability of [2, 3]) {
-        await page
-          .getByRole("checkbox", { name: `Scout Ability ${ability}`, exact: true })
-          .check();
+        const box = page.getByRole("checkbox", {
+          name: `Scout Ability ${ability}`,
+          exact: true,
+        });
+        await box.click();
+        await expect(box).toBeChecked();
       }
       const advance = page.getByRole("button", { name: "Advance to Ranger" });
       await expect(advance).toBeVisible();
