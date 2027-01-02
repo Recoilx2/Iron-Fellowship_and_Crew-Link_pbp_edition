@@ -134,7 +134,8 @@ export async function createPerson(
  * a copy's name ("Copy of Starforged"), and specs run in parallel on
  * one stack copy (#1380), so clearing by name alone would delete
  * another spec's live copy mid-test. Errors are not thrown: this is
- * cleanup, and a stale copy only ever shows up as a duplicate heading.
+ * cleanup, and a stale copy only ever shows up as a duplicate heading;
+ * a failed delete is logged.
  */
 export async function clearRulesetCopies(
   config: StackConfig,
@@ -142,15 +143,14 @@ export async function clearRulesetCopies(
   creatorIds: string[] = []
 ): Promise<void> {
   const mine = ["creator.is.null", ...creatorIds.map((id) => `creator.eq.${id}`)];
-  await adminClient(config)
+  const { error } = await adminClient(config)
     .from("rulesets")
     .delete()
     .eq("name", name)
-    .or(mine.join(","))
-    .then(
-      () => undefined,
-      () => undefined
-    );
+    .or(mine.join(","));
+  if (error) {
+    console.warn(`e2e: could not clear the stale "${name}" rulesets: ${error.message}`);
+  }
 }
 
 /**
@@ -183,16 +183,18 @@ export async function deletePerson(
     // Orphan the person's rulesets first, as deleting the person would
     // (the row stays, its creator link clears, #305), so a page that
     // lists them stops asking for a creator's profile before the
-    // profile goes. Best effort: failing here leaves today's behaviour.
-    await Promise.resolve(
-      adminClient(config)
-        .from("rulesets")
-        .update({ creator: null })
-        .eq("creator", userId)
-    ).then(
-      () => undefined,
-      () => undefined
-    );
+    // profile goes. Failing here leaves today's behaviour, and says so.
+    // supabase-js answers with { error } instead of rejecting, so the
+    // answer is read: cleanup still goes on, but the failure is in the log.
+    const { error: orphanError } = await adminClient(config)
+      .from("rulesets")
+      .update({ creator: null })
+      .eq("creator", userId);
+    if (orphanError) {
+      console.warn(
+        `e2e: could not clear the creator link of ${userId}'s rulesets before deleting them: ${orphanError.message}`
+      );
+    }
     await new Promise((done) => setTimeout(done, RULESET_CREATOR_SETTLE_MS));
   }
   const { error } = await adminClient(config).auth.admin.deleteUser(userId);

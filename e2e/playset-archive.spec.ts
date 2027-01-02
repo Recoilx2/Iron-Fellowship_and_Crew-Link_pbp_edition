@@ -153,6 +153,27 @@ test.describe("deleting an adventure a campaign uses offers Archive (#833)", () 
   }) => {
     // The creator presses Delete: the explanation offers Archive
     // instead, and nothing is deleted.
+    // The Adventures list also shows the adventures other GMs share, and
+    // specs run in parallel on one stack copy (#1380), so it is never
+    // empty by itself. The list read still goes to the real server, with
+    // its archived filter and its row rules; only the rows of other people
+    // are dropped from the answer, which is what the creator sees when
+    // nobody else has shared an adventure.
+    await page.route(
+      (url) => url.pathname.endsWith("/rest/v1/playsets"),
+      async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        const response = await route.fetch();
+        const body: unknown = await response.json().catch(() => null);
+        if (!Array.isArray(body)) return route.fulfill({ response });
+        return route.fulfill({
+          response,
+          json: body.filter(
+            (row: { creator?: string }) => row.creator === creator.userId
+          ),
+        });
+      }
+    );
     await signInAs(page, config, creator, `/adventures/${seed.playsetId}`);
     await expect(
       page.getByRole("heading", { name: seed.playsetName, exact: true })
@@ -198,7 +219,7 @@ test.describe("deleting an adventure a campaign uses offers Archive (#833)", () 
 
     // The Adventures list filters it out in its query parameters, so a
     // fresh visit shows the empty list: this is the creator's only
-    // adventure.
+    // adventure (the answer carries the creator's rows only, see above).
     await page.goto("/adventures");
     await expect(
       page.getByRole("heading", { name: "Adventures", exact: true })

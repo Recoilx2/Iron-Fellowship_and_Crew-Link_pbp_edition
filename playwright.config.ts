@@ -1,10 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
-import {
-  needsQuietStack,
-  readSpecSources,
-  usesStandIn,
-} from "./e2e/specGroups";
+import { readSpecSources, usesStandIn } from "./e2e/specGroups";
 
 /**
  * Browser tests for the campaign screen (spec #9), run against one real
@@ -38,10 +34,6 @@ const siteUrl = process.env.E2E_SITE_URL ?? "http://localhost:8080";
  * two take `start-first` and `chromium`, instead of its tests all waiting
  * until the end.
  *
- * `alone` holds the few specs that expect a list shared by every spec to
- * be empty (see `needsQuietStack`); the other projects depend on it, so it
- * runs first, by itself, a minute or so at the start.
- *
  * Files are found by what they import (`e2e/specGroups.ts`), so a new spec
  * that scripts the stand-in joins the right project without touching this
  * file. Specs that create rulesets share one more thing, every person's
@@ -49,16 +41,8 @@ const siteUrl = process.env.E2E_SITE_URL ?? "http://localhost:8080";
  * `e2e/fixtures.ts` handles that one.
  */
 const e2eDir = fileURLToPath(new URL("./e2e", import.meta.url));
-const allSpecs = readSpecSources(e2eDir);
-// A spec that expects a shared list empty runs by itself before the rest,
-// while nothing else has rows in it (some specs leave an orphaned shared
-// adventure behind when their person is deleted, so after them is too
-// late); that wins over every other group.
-const aloneSpecs = allSpecs
-  .filter(({ source }) => needsQuietStack(source))
-  .map(({ file }) => `**/${file}`);
-const standInSpecs = allSpecs
-  .filter(({ source }) => usesStandIn(source) && !needsQuietStack(source))
+const standInSpecs = readSpecSources(e2eDir)
+  .filter(({ source }) => usesStandIn(source))
   .map(({ file }) => `**/${file}`);
 // The longest spec file (its tests drive two or three signed-in browsers
 // through live updates, about three minutes in all) goes to a worker
@@ -100,29 +84,18 @@ export default defineConfig({
   projects: [
     {
       name: "stand-in",
-      dependencies: ["alone"],
       testMatch: standInSpecs,
       workers: 1,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "start-first",
-      dependencies: ["alone"],
       testMatch: startFirstSpecs,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "chromium",
-      dependencies: ["alone"],
-      testIgnore: [...standInSpecs, ...startFirstSpecs, ...aloneSpecs],
-      use: { ...devices["Desktop Chrome"] },
-    },
-    {
-      // Runs first and alone: the other projects depend on it, so it holds
-      // the stack by itself (its specs read lists the others write to).
-      name: "alone",
-      testMatch: aloneSpecs,
-      workers: 1,
+      testIgnore: [...standInSpecs, ...startFirstSpecs],
       use: { ...devices["Desktop Chrome"] },
     },
   ],

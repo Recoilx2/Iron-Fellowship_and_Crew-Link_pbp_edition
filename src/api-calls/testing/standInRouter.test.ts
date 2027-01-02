@@ -197,6 +197,13 @@ describe("the shared stand-in router (#1380)", () => {
   });
 });
 
+// The machine's own address on a non-loopback interface, to call the
+// router the way another host would. A runner with only loopback has none:
+// the test then shows as skipped in the report instead of passing empty.
+const outside = Object.values(networkInterfaces())
+  .flat()
+  .find((entry) => entry && entry.family === "IPv4" && !entry.internal);
+
 describe("control calls are loopback only", () => {
   it("names the loopback addresses and nothing else", () => {
     for (const address of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
@@ -207,16 +214,10 @@ describe("control calls are loopback only", () => {
     }
   });
 
-  it("refuses a lease and a release that arrive from another address with 403", async () => {
-    const outside = Object.values(networkInterfaces())
-      .flat()
-      .find((entry) => entry && entry.family === "IPv4" && !entry.internal);
-    // A machine with no network interface other than loopback has no
-    // way to present another address; the address test above still ran.
-    if (!outside) return;
+  it.skipIf(!outside)("refuses a lease and a release that arrive from another address with 403", async () => {
     const fake = await newFake();
     const viaOutside = (path: string, body: Record<string, unknown>) =>
-      fetch(`http://${outside.address}:${router.port}${path}`, {
+      fetch(`http://${outside?.address}:${router.port}${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

@@ -4,6 +4,7 @@ import {
   type BrowserContext,
   type Page,
 } from "@playwright/test";
+import { holdsStandIn, MODEL_CALL_URL } from "./standIn";
 
 /**
  * The shared browser-test fixture (ticket #532, incident #296/#522).
@@ -16,6 +17,11 @@ import {
  * test's own browser contexts (`browser.newContext()`, the multi-person
  * specs) are watched too, not just the fixture `page`: the wrapper below
  * is installed for the length of the test and removed afterwards.
+ *
+ * The fixture also fails a test whose browser calls the model server
+ * without the spec holding the shared stand-in (ticket #1380), so a spec
+ * that opens the builder or the assistant panel cannot be answered from
+ * another spec's script.
  *
  * A console error that predates this fixture and is not the app logging
  * a failure under test may be allowlisted below, pattern plus reason;
@@ -88,7 +94,15 @@ export const test = base.extend<{
         });
       };
 
+      // A browser call to the model server needs the spec to hold the
+      // shared stand-in (ticket #1380); see `holdsStandIn`.
+      const unleased = new Set<string>();
       const watchContext = (browserContext: BrowserContext): void => {
+        browserContext.on("request", (request) => {
+          if (MODEL_CALL_URL.test(request.url()) && !holdsStandIn()) {
+            unleased.add(new URL(request.url()).pathname);
+          }
+        });
         browserContext.on("page", watchPage);
         browserContext.pages().forEach(watchPage);
       };
@@ -106,6 +120,12 @@ export const test = base.extend<{
         await use(undefined);
       } finally {
         browser.newContext = originalNewContext;
+      }
+
+      if (unleased.size > 0) {
+        throw new Error(
+          `A page called the model server (${[...unleased].join(", ")}) in a spec that does not hold the shared stand-in (ticket #1380): call startStandIn("<file>") in the spec's beforeAll and close it in afterAll (e2e/standIn.ts).`
+        );
       }
 
       if (collected.length > 0) {

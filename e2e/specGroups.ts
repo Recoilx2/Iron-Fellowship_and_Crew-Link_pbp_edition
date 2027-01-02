@@ -20,20 +20,6 @@ export const RULESET_MARKERS: RegExp[] = [
   /Copy of |New ruleset|Import ruleset|rpc\("[a-z_]*ruleset[a-z_]*"/,
 ];
 
-/**
- * Specs that read a list every spec's rows can land in and expect it
- * empty: the Adventures list also shows the adventures other GMs have
- * shared (#828), so its "first adventure" empty state holds only while
- * no other spec has one up (and some specs leave a shared adventure
- * orphaned when their person goes). They run alone, before the rest.
- */
-export const NEEDS_QUIET_STACK_MARKER =
-  /Your first adventure will hold the people/;
-
-export function needsQuietStack(source: string): boolean {
-  return NEEDS_QUIET_STACK_MARKER.test(source);
-}
-
 export function usesStandIn(source: string): boolean {
   return STAND_IN_MARKER.test(source);
 }
@@ -61,20 +47,4 @@ export function readSpecSources(
   return readdirSync(dir)
     .filter((file) => file.endsWith(".spec.ts"))
     .map((file) => ({ file, source: readFileSync(join(dir, file), "utf8") }));
-}
-
-/**
- * What loads the model list from the model server: the builder pages (by
- * address, or through the "Open builder" link) and the GM assistant
- * panel (its Assistant button). A spec that does one of these must hold
- * the shared stand-in, or its call may land on another spec's script.
- */
-export const OPENS_MODEL_PAGE_MARKERS: RegExp[] = [
-  /(signInAs|goto)\([^;]*\/builder/,
-  /name: "Assistant", exact: true/,
-  /name: [^}]*Open builder[^}]*\}\)[\s\S]{0,60}\.click\(/,
-];
-
-export function opensModelPage(source: string): boolean {
-  return OPENS_MODEL_PAGE_MARKERS.some((marker) => marker.test(source));
 }

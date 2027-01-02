@@ -39,6 +39,22 @@ export const STAND_IN_IMAGE_MODEL = FAKE_THIRD_MODEL;
 /** The environment variable globalSetup sets to the router's local URL. */
 export const STAND_IN_URL_ENV = "E2E_STAND_IN_URL";
 
+/**
+ * True while this worker's spec holds the stand-in. `e2e/test.ts` fails
+ * any test whose browser calls the model server (the assistant's or the
+ * builder's models or chat) while this is false: such a call would be
+ * answered by whichever spec holds the lease, or by the default fake
+ * mid-script, so the spec must lease the stand-in itself.
+ */
+let held = false;
+export function holdsStandIn(): boolean {
+  return held;
+}
+
+/** The browser calls that reach the model server through the functions container. */
+export const MODEL_CALL_URL =
+  /\/functions\/v1\/(?:gm-assistant|builder)\/(?:models|chat)(?:[?#]|$)/;
+
 function routerUrl(): string {
   const url = process.env[STAND_IN_URL_ENV];
   if (!url) {
@@ -88,8 +104,10 @@ export async function startStandIn(
     await fake.close().catch(() => undefined);
     throw error;
   }
+  held = true;
   const closeFake = fake.close;
   fake.close = async () => {
+    held = false;
     try {
       await control(STAND_IN_RELEASE_PATH, { owner }, 10_000);
     } finally {
