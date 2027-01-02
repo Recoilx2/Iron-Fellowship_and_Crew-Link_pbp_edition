@@ -143,7 +143,8 @@ export type RulesetSettingName =
   | "progressTracks"
   | "oracleThresholds"
   | "journeyPrompt"
-  | "retiredAssets";
+  | "retiredAssets"
+  | "advancement";
 
 export interface RulesetSettingDefinition {
   name: RulesetSettingName;
@@ -225,6 +226,13 @@ export const RULESET_SETTINGS: readonly RulesetSettingDefinition[] = [
     type: "array",
     description:
       "Datasworn ids of assets the ruleset's creator removed while someone held them: kept for their holders, offered by no picker.",
+    default: [],
+  },
+  {
+    name: "advancement",
+    type: "array",
+    description:
+      "Advancement paths (#1389): each names an asset, the assets it advances from (at least count of them fully upgraded, default 1) and the experience it costs. Checked at import and by the ruleset check tool.",
     default: [],
   },
 ];

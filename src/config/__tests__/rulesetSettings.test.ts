@@ -62,6 +62,7 @@ describe("ruleset settings", () => {
       "oracleThresholds",
       "journeyPrompt",
       "retiredAssets",
+      "advancement",
     ]);
     for (const setting of RULESET_SETTINGS) {
       const expected =
@@ -119,6 +120,34 @@ describe("ruleset settings", () => {
     // A caller cannot change the default by mutating what it reads.
     settingFor(loaded(), "retiredAssets").push("asset:invented/path/scout");
     expect(settingFor(loaded(), "retiredAssets")).toEqual([]);
+  });
+
+  it("reads the advancement paths (#1389): none by default, the stored paths when sound", () => {
+    const scout = "asset:invented/path/scout";
+    const ranger = "asset:invented/path/ranger";
+    expect(settingFor(loaded(), "advancement")).toEqual([]);
+    expect(
+      settingFor(
+        loaded({
+          advancement: [{ asset: ranger, from: [scout], count: 1, xp: 3 }],
+        }),
+        "advancement",
+      ),
+    ).toEqual([{ asset: ranger, from: [scout], count: 1, xp: 3 }]);
+    // A malformed stored value reads as none.
+    for (const advancement of ["ranger", 3, { asset: ranger }, null]) {
+      expect(
+        settingFor(loaded({ advancement }), "advancement"),
+        JSON.stringify(advancement),
+      ).toEqual([]);
+    }
+    // A caller cannot change the default by mutating what it reads.
+    settingFor(loaded(), "advancement").push({
+      asset: ranger,
+      from: [scout],
+      xp: 1,
+    });
+    expect(settingFor(loaded(), "advancement")).toEqual([]);
   });
 
   it("computes a default from the loaded ruleset's content", () => {

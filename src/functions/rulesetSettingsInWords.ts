@@ -6,6 +6,10 @@ import {
 } from "config/rulesetSettings";
 import { AskTheOracle } from "config/system.config";
 import { isRecord } from "functions/isRecord";
+import {
+  normalizeAdvancement,
+  requiredCount,
+} from "../../supabase/functions/shared/advancement";
 
 /** One setting as the page shows it: its name, a label and a sentence. */
 export interface RulesetSettingSentence {
@@ -74,6 +78,7 @@ const LABELS: Record<RulesetSettingName, string> = {
   oracleThresholds: "Ask the Oracle odds",
   journeyPrompt: "Journey prompt",
   retiredAssets: "Retired assets",
+  advancement: "Advancement paths",
 };
 
 /**
@@ -152,6 +157,29 @@ const DESCRIBERS: Record<RulesetSettingName, Describer> = {
         ? "None"
         : joinInWords(value.map(nameFromId))
       : undefined,
+
+  advancement: (value) => {
+    if (!Array.isArray(value)) {
+      return undefined;
+    }
+    if (value.length === 0) {
+      return "None";
+    }
+    const paths = normalizeAdvancement(value);
+    if (paths.length !== value.length) {
+      return undefined;
+    }
+    return paths
+      .map(({ asset, from, count, xp }) => {
+        const sources = joinInWords(from.map(nameFromId));
+        const needs =
+          from.length > 1
+            ? `any ${requiredCount({ count })} of ${sources}`
+            : sources;
+        return `${nameFromId(asset)} from ${needs} for ${xp} experience`;
+      })
+      .join("; ");
+  },
 };
 
 function isRegisteredName(name: string): name is RulesetSettingName {

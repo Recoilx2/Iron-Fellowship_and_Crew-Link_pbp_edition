@@ -1,6 +1,9 @@
 import type { Datasworn } from "@datasworn-community/core";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { settingFor } from "config/rulesetSettings";
 import {
+  checkRulesetFile,
   parseRulesetFile,
   rulesetFileName,
   writeRulesetFile,
@@ -144,5 +147,189 @@ describe("ruleset file", () => {
     });
 
     expect(() => parseRulesetFile(text)).toThrow(/version/);
+  });
+});
+
+// Advancement paths (#1389, task 4) sit in the mechanics settings: the
+// wrapper's `settings`, or a bare package's `x-mechanics`. The fixtures
+// are small invented rulesets (src/data/__tests__/fixtures/rulesetCheck).
+
+function fixtureText(name: string): string {
+  return readFileSync(
+    new URL(`./fixtures/rulesetCheck/${name}`, import.meta.url),
+    "utf8",
+  );
+}
+
+function fixtureJson(name: string): Record<string, unknown> {
+  return JSON.parse(fixtureText(name)) as Record<string, unknown>;
+}
+
+const fixtureAdvancement = (
+  fixtureJson("clean.ruleset.json").settings as Record<string, unknown>
+).advancement;
+
+describe("ruleset file advancement (#1389)", () => {
+  it("imports a file whose advancement paths are sound, keeping them as written", () => {
+    const { settings } = parseRulesetFile(fixtureText("clean.ruleset.json"));
+
+    expect(settings.advancement).toEqual(fixtureAdvancement);
+    expect(settingFor({ settings }, "advancement")).toEqual(fixtureAdvancement);
+  });
+
+  it("exports the same advancement it imported, with no loss and the same order", () => {
+    const imported = parseRulesetFile(fixtureText("clean.ruleset.json"));
+
+    const exported = writeRulesetFile(imported);
+
+    expect(JSON.parse(exported).settings).toEqual({
+      actionTotalCap: 12,
+      advancement: fixtureAdvancement,
+    });
+    const again = parseRulesetFile(exported);
+    expect(again).toEqual(imported);
+    expect(again.settings.advancement).toEqual(fixtureAdvancement);
+    // A second trip changes nothing, byte for byte.
+    expect(writeRulesetFile(again)).toBe(exported);
+  });
+
+  it("round-trips a path's optional count: present stays, absent stays absent", () => {
+    const again = parseRulesetFile(
+      writeRulesetFile(parseRulesetFile(fixtureText("clean.ruleset.json"))),
+    );
+    const paths = again.settings.advancement as Record<string, unknown>[];
+
+    expect(paths.map((path) => "count" in path)).toEqual([false, true, false]);
+    expect(paths[1].count).toBe(2);
+  });
+
+  it("takes a bare package's x-mechanics advancement into the exported wrapper's settings", () => {
+    const bare = parseRulesetFile(fixtureText("bare-clean.json"));
+
+    expect(bare.settings.advancement).toEqual(fixtureAdvancement);
+    const exported = JSON.parse(writeRulesetFile(bare));
+    expect(exported.settings.advancement).toEqual(fixtureAdvancement);
+    expect(parseRulesetFile(JSON.stringify(exported)).settings.advancement).toEqual(
+      fixtureAdvancement,
+    );
+  });
+
+  it("imports a file with no advancement, or an empty list, exactly as before", () => {
+    const plain = JSON.stringify({
+      format: "iron-fellowship-ruleset",
+      version: 1,
+      name: "Plain",
+      settings: { actionTotalCap: 9 },
+      datasworn: validPackage(),
+    });
+    expect(parseRulesetFile(plain).settings).toEqual({ actionTotalCap: 9 });
+    expect(settingFor({ settings: { actionTotalCap: 9 } }, "advancement")).toEqual(
+      [],
+    );
+
+    const empty = JSON.stringify({
+      ...JSON.parse(plain),
+      settings: { advancement: [] },
+    });
+    expect(parseRulesetFile(empty).settings).toEqual({ advancement: [] });
+  });
+
+  it.each([
+    [
+      "unknown-asset.ruleset.json",
+      'settings.advancement[1].from[1]: unknown asset "asset:trail_craft/path/missing"',
+    ],
+    [
+      "self-from.ruleset.json",
+      "settings.advancement[0].from[0]: an asset cannot advance from itself",
+    ],
+    [
+      "duplicate-asset.ruleset.json",
+      'settings.advancement[1].asset: "asset:trail_craft/path/ranger" is already advanced into by settings.advancement[0]',
+    ],
+    [
+      "cycle.ruleset.json",
+      'settings.advancement[0]: cycle, these assets advance from one another: "asset:trail_craft/path/ranger", "asset:trail_craft/path/scout"',
+    ],
+    [
+      "count-too-high.ruleset.json",
+      "settings.advancement[0].count: must be a whole number from 1 to 1",
+    ],
+    [
+      "xp-out-of-range.ruleset.json",
+      "settings.advancement[0].xp: must be a whole number from 0 to 100",
+    ],
+    [
+      "unknown-key.ruleset.json",
+      "settings.advancement[0].cost: unknown key (an entry has asset, from, count and xp)",
+    ],
+  ])("refuses %s at import, naming the problem and its path", (file, problem) => {
+    expect(() => parseRulesetFile(fixtureText(file))).toThrow(
+      new Error(problem),
+    );
+    expect(checkRulesetFile(fixtureText(file))).toEqual({ problems: [problem] });
+  });
+
+  it("names x-mechanics in a bare package's advancement problems", () => {
+    const bare = fixtureJson("bare-clean.json");
+    (bare["x-mechanics"] as { advancement: unknown[] }).advancement.push({
+      asset: "asset:trail_craft/path/gone",
+      from: ["asset:trail_craft/path/scout"],
+      xp: 1,
+    });
+
+    expect(checkRulesetFile(JSON.stringify(bare)).problems).toEqual([
+      'x-mechanics.advancement[3].asset: unknown asset "asset:trail_craft/path/gone"',
+    ]);
+  });
+
+  it("refuses a stored advancement that is not a list, even when it is null", () => {
+    for (const advancement of [null, "ranger", { asset: "a" }]) {
+      const file = fixtureJson("clean.ruleset.json");
+      file.settings = { advancement };
+      expect(checkRulesetFile(JSON.stringify(file)).problems).toEqual([
+        "settings.advancement: must be a list of advancement paths",
+      ]);
+    }
+  });
+
+  it("checks against the package's assets however deep their collections nest", () => {
+    const file = fixtureJson("clean.ruleset.json");
+    const datasworn = file.datasworn as {
+      assets: Record<string, Record<string, unknown>>;
+    };
+    const path = datasworn.assets.path;
+    datasworn.assets.path = {
+      ...path,
+      contents: {},
+      collections: {
+        inner: { ...path, contents: path.contents, collections: {} },
+      },
+    };
+
+    expect(checkRulesetFile(JSON.stringify(file)).problems).toEqual([]);
+  });
+
+  it("lists every problem with a file, Datasworn problems first, and returns no contents", () => {
+    const file = fixtureJson("clean.ruleset.json");
+    (file.datasworn as Record<string, unknown>).title = 7;
+    file.settings = {
+      advancement: [
+        { asset: "asset:trail_craft/path/ranger", from: [], xp: 200 },
+        { asset: "asset:trail_craft/path/ranger", from: ["asset:nowhere"], xp: 1 },
+      ],
+    };
+
+    const result = checkRulesetFile(JSON.stringify(file));
+
+    expect(result.contents).toBeUndefined();
+    expect(result.problems).toEqual([
+      "Invalid Datasworn ruleset: data.title should be string",
+      'Invalid Datasworn ruleset: data should match "then" schema',
+      "settings.advancement[0].from: must list 1 to 50 assets, found 0",
+      "settings.advancement[0].xp: must be a whole number from 0 to 100",
+      'settings.advancement[1].from[0]: unknown asset "asset:nowhere"',
+      'settings.advancement[1].asset: "asset:trail_craft/path/ranger" is already advanced into by settings.advancement[0]',
+    ]);
   });
 });
