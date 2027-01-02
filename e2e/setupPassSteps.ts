@@ -262,7 +262,7 @@ export async function driveRulesetsPageAndNewRuleset(
   const create = dialog.getByRole("button", { name: "Create", exact: true });
   await expect(create).toBeDisabled();
   await checkLayout(page, create, opts);
-  await dialog.getByRole("radio", { name: "Starforged" }).check();
+  await dialog.getByRole("radio", { name: "Starforged", exact: true }).check();
   const nameField = dialog.getByRole("textbox", { name: "Ruleset name" });
   await nameField.fill("   ");
   await expect(create).toBeDisabled();

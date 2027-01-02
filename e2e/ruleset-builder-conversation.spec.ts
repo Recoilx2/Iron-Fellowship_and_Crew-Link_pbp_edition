@@ -2,6 +2,7 @@ import { type Page } from "@playwright/test";
 import { test, expect } from "./test";
 import {
   adminClient,
+  clearRulesetCopies,
   createPerson,
   deletePerson,
   signInAs,
@@ -54,11 +55,9 @@ test.describe("ruleset builder conversation", () => {
   test.beforeAll(async () => {
     config = stackConfig();
     // A stale copy from an interrupted earlier run would duplicate its
-    // heading on this stack: clear every row under the copy's name.
-    await adminClient(config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged");
+    // heading on this stack: clear the rows nobody is using under the copy's name (specs run in
+    // parallel, so another spec's live copy is left alone).
+    await clearRulesetCopies(config, "Copy of Starforged");
     gm = await createPerson(config, "e2e-ruleset-builder-chat");
 
     // Point the functions container at the fake model server. The
@@ -78,11 +77,7 @@ test.describe("ruleset builder conversation", () => {
         .eq("id", copyId)
         .then(() => undefined, () => undefined);
     }
-    await adminClient(config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged")
-      .then(() => undefined, () => undefined);
+    await clearRulesetCopies(config, "Copy of Starforged", gm ? [gm.userId] : []);
     if (gm) {
       await deletePerson(config, gm.userId).catch(() => undefined);
     }

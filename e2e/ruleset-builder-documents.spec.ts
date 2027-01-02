@@ -5,6 +5,7 @@ import {
 } from "../src/api-calls/testing/inventedPdf";
 import {
   adminClient,
+  clearRulesetCopies,
   createPerson,
   deletePerson,
   signInAs,
@@ -49,12 +50,9 @@ test.describe("builder document upload", () => {
     config = stackConfig();
     // The copy's name is fixed by the spec, so a stale copy from an
     // interrupted earlier run would duplicate its heading on this
-    // stack: clear every row under that name first (this stack is
-    // dedicated to these tests, and the builder spec clears its own).
-    await adminClient(config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged");
+    // stack: clear the rows nobody is using under that name first (specs run in
+    // parallel, so a live copy of another spec is left alone).
+    await clearRulesetCopies(config, "Copy of Starforged");
     gm = await createPerson(config, "e2e-ruleset-builder-documents");
   });
 
@@ -71,10 +69,7 @@ test.describe("builder document upload", () => {
         .catch(() => {});
       await adminClient(config).from("rulesets").delete().eq("id", copyId);
     }
-    await adminClient(config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged");
+    await clearRulesetCopies(config, "Copy of Starforged", gm ? [gm.userId] : []);
     if (gm) {
       await deletePerson(config, gm.userId).catch(() => {});
     }

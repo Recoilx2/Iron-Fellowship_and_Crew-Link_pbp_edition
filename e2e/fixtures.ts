@@ -126,6 +126,32 @@ export async function createPerson(
   };
 }
 
+/**
+ * Clears the rulesets named `name` that no running spec can still be
+ * using: rows whose creator is gone (deleting a person leaves
+ * `creator` null) and rows the given people made. The copy flow fixes
+ * a copy's name ("Copy of Starforged"), and specs run in parallel on
+ * one stack copy (#1380), so clearing by name alone would delete
+ * another spec's live copy mid-test. Errors are not thrown: this is
+ * cleanup, and a stale copy only ever shows up as a duplicate heading.
+ */
+export async function clearRulesetCopies(
+  config: StackConfig,
+  name: string,
+  creatorIds: string[] = []
+): Promise<void> {
+  const mine = ["creator.is.null", ...creatorIds.map((id) => `creator.eq.${id}`)];
+  await adminClient(config)
+    .from("rulesets")
+    .delete()
+    .eq("name", name)
+    .or(mine.join(","))
+    .then(
+      () => undefined,
+      () => undefined
+    );
+}
+
 export async function deletePerson(
   config: StackConfig,
   userId: string

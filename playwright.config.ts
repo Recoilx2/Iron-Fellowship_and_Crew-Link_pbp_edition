@@ -20,45 +20,35 @@ import { defineConfig, devices } from "@playwright/test";
 const siteUrl = process.env.E2E_SITE_URL ?? "http://localhost:8080";
 
 /**
- * Parallelism (ticket #1380). CI runs three workers. Most spec files
- * touch only rows they create themselves and run on any worker, but
- * two kinds share one thing across the whole stack copy and so run
- * one at a time, in the `shared-state` project (its `workers: 1`),
- * while the other workers carry on with the rest:
+ * Parallelism (ticket #1380). CI runs three workers, and most spec
+ * files run on any of them: each creates its own people and rows and
+ * reads only those (the few places that list every person's rows, such
+ * as the ruleset pickers, match a row by its own name). The exception
+ * is the stand-in model: the run has one, and a spec that scripts it
+ * (`e2e/standIn.ts`, `e2e/fakeAssistantSpec.ts`, `e2e/setupSuite.ts`)
+ * holds it for the spec's length, so those specs run one at a time in
+ * the `stand-in` project (its `workers: 1`) while the other workers
+ * carry on with the rest. The stand-in's lease keeps scripts apart
+ * even if this split were ever wrong; the split only keeps a worker
+ * from waiting on it.
  *
- * - specs that script the shared stand-in model (`e2e/standIn.ts`,
- *   `e2e/fakeAssistantSpec.ts`, `e2e/setupSuite.ts`): the run has one
- *   stand-in, leased by one spec at a time (the lease itself keeps
- *   scripts apart even if this split were ever wrong);
- * - specs that copy a ruleset: a copy's name ("Copy of Starforged")
- *   is fixed by the copy flow, every signed-in person reads every
- *   ruleset, and these specs clear the name at start and end.
- *
- * `shared-state` is listed first on purpose: a project's tests are
- * handed to workers in project order, so listing it first puts its one
- * worker to work at once and the other two take the rest, instead of
- * the one-at-a-time tests all waiting until the end of the run.
+ * `stand-in` is listed first on purpose: a project's tests are handed
+ * to workers in project order, so listing it first puts its one worker
+ * to work at once and the other two take the rest, instead of the
+ * one-at-a-time tests all waiting until the end of the run.
  *
  * The files are found by what they use, so a new spec that scripts the
- * stand-in or copies a ruleset joins the right project without
- * touching this file.
+ * stand-in joins the right project without touching this file.
  */
-const SHARED_STATE_MARKERS: RegExp[] = [
-  /from "\.\/(standIn|fakeAssistantSpec|setupSuite)"/,
-  /from "\.\/ruleset(Copy|Assets)Helper"/,
-  /Copy of /,
-];
+const STAND_IN_MARKER = /from "\.\/(standIn|fakeAssistantSpec|setupSuite)"/;
 const e2eDir = fileURLToPath(new URL("./e2e", import.meta.url));
-const sharedStateSpecs = readdirSync(e2eDir)
+const standInSpecs = readdirSync(e2eDir)
   .filter((file) => file.endsWith(".spec.ts"))
-  .filter((file) => {
-    const source = readFileSync(join(e2eDir, file), "utf8");
-    return SHARED_STATE_MARKERS.some((marker) => marker.test(source));
-  })
+  .filter((file) => STAND_IN_MARKER.test(readFileSync(join(e2eDir, file), "utf8")))
   .map((file) => `**/${file}`);
-if (sharedStateSpecs.length === 0) {
+if (standInSpecs.length === 0) {
   throw new Error(
-    "playwright.config.ts: no spec uses the shared stand-in, so the shared-state project would be empty"
+    "playwright.config.ts: no spec uses the shared stand-in, so the stand-in project would be empty"
   );
 }
 
@@ -87,14 +77,14 @@ export default defineConfig({
   },
   projects: [
     {
-      name: "shared-state",
-      testMatch: sharedStateSpecs,
+      name: "stand-in",
+      testMatch: standInSpecs,
       workers: 1,
       use: { ...devices["Desktop Chrome"] },
     },
     {
       name: "chromium",
-      testIgnore: sharedStateSpecs,
+      testIgnore: standInSpecs,
       use: { ...devices["Desktop Chrome"] },
     },
   ],

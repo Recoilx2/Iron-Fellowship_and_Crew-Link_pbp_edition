@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./test";
 import {
   adminClient,
+  clearRulesetCopies,
   createPerson,
   deletePerson,
   signInAs,
@@ -38,11 +39,9 @@ test.describe("the builder header", () => {
     config = stackConfig();
     // The copy's name is fixed, so a stale copy from an interrupted
     // earlier run would duplicate its heading on this stack: clear
-    // every row under that name first (as the other builder specs do).
-    await adminClient(config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged");
+    // the rows nobody is using under that name first (specs run in parallel,
+    // so another spec's live copy is left alone).
+    await clearRulesetCopies(config, "Copy of Starforged");
     gm = await createPerson(config, "e2e-builder-header");
 
     const adventure = await gm.client
@@ -66,10 +65,7 @@ test.describe("the builder header", () => {
         .eq("id", adventureId)
         .then(() => undefined, () => undefined);
     }
-    await adminClient(config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged");
+    await clearRulesetCopies(config, "Copy of Starforged", gm ? [gm.userId] : []);
     if (rulesetId) {
       await adminClient(config).from("rulesets").delete().eq("id", rulesetId);
     }

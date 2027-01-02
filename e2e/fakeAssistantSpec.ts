@@ -1,6 +1,7 @@
 import { test } from "./test";
 import {
   adminClient,
+  clearRulesetCopies,
   createPerson,
   deletePerson,
   stackConfig,
@@ -60,10 +61,7 @@ export function fakeAssistantSpec(
 
   test.beforeAll(async () => {
     state.config = stackConfig();
-    await adminClient(state.config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged");
+    await clearRulesetCopies(state.config, "Copy of Starforged");
     state.creator = await createPerson(state.config, options.personTag);
 
     const playset = await state.creator.client
@@ -107,11 +105,7 @@ export function fakeAssistantSpec(
         .eq("id", state.playsetId)
         .then(() => undefined, () => undefined);
     }
-    await adminClient(state.config)
-      .from("rulesets")
-      .delete()
-      .eq("name", "Copy of Starforged")
-      .then(() => undefined, () => undefined);
+    await clearRulesetCopies(state.config, "Copy of Starforged", state.creator ? [state.creator.userId] : []);
     if (state.creator) {
       await deletePerson(state.config, state.creator.userId).catch(
         () => undefined
