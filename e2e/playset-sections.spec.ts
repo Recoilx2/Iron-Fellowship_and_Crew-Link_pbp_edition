@@ -218,7 +218,7 @@ test.describe("the adventure page's sections", () => {
     ).toHaveAttribute("aria-current", "true");
   });
 
-  test("the introduction has one heading and no visible editor label, and the Story section lists its chapter's scenes in order with only the chapter's own move arrows", async ({
+  test("the introduction has one heading and no visible editor label, and the Story section lists its chapter's scenes in order, each with its own controls", async ({
     page,
   }) => {
     await page.setViewportSize(DESKTOP);
@@ -240,11 +240,9 @@ test.describe("the adventure page's sections", () => {
     ).toHaveCount(0);
 
     // The Story section shows the chapter's scenes in story order
-    // (#838); the plot step list, and with it the move arrows, left
-    // the page. The arrows that remain are the chapter's own pair at
-    // its title row (#884): a chapter is moved through the story by
-    // hand, while its scenes carry none -- scenes are edited by their
-    // own ticket.
+    // (#838); the plot step list left the page. The chapter's own pair
+    // of arrows moves it through the story (#884), and every scene row
+    // carries its own pair, Edit and Delete (#839).
     const chapter = page.getByRole("region", {
       name: `Chapter 1: ${chapterTitle}`,
     });
@@ -254,14 +252,25 @@ test.describe("the adventure page's sections", () => {
       secondSceneTitle,
     ]);
     await expect(
-      page.getByRole("button", { name: /^Move .+ (up|down)$/ })
-    ).toHaveCount(2);
-    await expect(
-      chapter.getByRole("button", { name: `Move ${chapterTitle} up` })
+      page.getByRole("button", { name: `Move ${chapterTitle} up` })
     ).toBeVisible();
     await expect(
-      chapter.getByRole("button", { name: `Move ${chapterTitle} down` })
+      page.getByRole("button", { name: `Move ${chapterTitle} down` })
     ).toBeVisible();
+    for (const sceneTitle of [firstSceneTitle, secondSceneTitle]) {
+      await expect(
+        chapter.getByRole("button", { name: `Move ${sceneTitle} up` })
+      ).toBeVisible();
+      await expect(
+        chapter.getByRole("button", { name: `Move ${sceneTitle} down` })
+      ).toBeVisible();
+      await expect(
+        chapter.getByRole("button", { name: `Edit ${sceneTitle}` })
+      ).toBeVisible();
+      await expect(
+        chapter.getByRole("button", { name: `Delete scene ${sceneTitle}` })
+      ).toBeVisible();
+    }
   });
 
   test("hidden and shared NPC rows show their sharing status chips", async ({
