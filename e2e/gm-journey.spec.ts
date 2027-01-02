@@ -70,7 +70,16 @@ const INTRODUCTION_TEXT =
  * read is that screen's, not a loading blank.
  */
 async function expectNoGuideOrPlayset(page: Page): Promise<void> {
-  const text = await page.locator("body").innerText();
+  // Other specs run on other workers against the same stack copy, and a
+  // list this journey opens (the adventure step's chooser) shows the
+  // shared adventures they have up at that moment. Every row a spec
+  // creates is named "E2E ..." and this journey's own are not, so the
+  // guard skips those lines: it reads the app's wording and this
+  // journey's data, never another spec's.
+  const text = (await page.locator("body").innerText())
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("E2E "))
+    .join("\n");
   // The project's wording gate bans guide/guides/guided and
   // playset/playsets, case-insensitively (#753); mirror it here.
   expect(text).not.toMatch(/\b(guides?|guided|playsets?)\b/i);

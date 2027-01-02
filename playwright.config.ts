@@ -34,6 +34,11 @@ const siteUrl = process.env.E2E_SITE_URL ?? "http://localhost:8080";
  *   is fixed by the copy flow, every signed-in person reads every
  *   ruleset, and these specs clear the name at start and end.
  *
+ * `shared-state` is listed first on purpose: a project's tests are
+ * handed to workers in project order, so listing it first puts its one
+ * worker to work at once and the other two take the rest, instead of
+ * the one-at-a-time tests all waiting until the end of the run.
+ *
  * The files are found by what they use, so a new spec that scripts the
  * stand-in or copies a ruleset joins the right project without
  * touching this file.
@@ -82,14 +87,14 @@ export default defineConfig({
   },
   projects: [
     {
-      name: "chromium",
-      testIgnore: sharedStateSpecs,
-      use: { ...devices["Desktop Chrome"] },
-    },
-    {
       name: "shared-state",
       testMatch: sharedStateSpecs,
       workers: 1,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "chromium",
+      testIgnore: sharedStateSpecs,
       use: { ...devices["Desktop Chrome"] },
     },
   ],
