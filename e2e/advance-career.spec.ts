@@ -85,19 +85,24 @@ test.describe("advancing a character along a ruleset's path", () => {
   const stamp = Date.now();
 
   test.beforeAll(async () => {
-    config = stackConfig();
-    gm = await createPerson(config, "e2e-advance-gm");
-    player = await createPerson(config, "e2e-advance-player");
-    const ruleset = fixtureRuleset(`E2E Trail Craft ${stamp}`);
-    const { data, error } = await gm.client
-      .from("rulesets")
-      .insert({ ...ruleset, creator: gm.userId, source: "user" })
-      .select("id")
-      .single();
-    if (error || !data) {
-      throw new Error(`e2e: could not create the ruleset: ${error?.message}`);
+    try {
+      config = stackConfig();
+      gm = await createPerson(config, "e2e-advance-gm");
+      player = await createPerson(config, "e2e-advance-player");
+      const ruleset = fixtureRuleset(`E2E Trail Craft ${stamp}`);
+      const { data, error } = await gm.client
+        .from("rulesets")
+        .insert({ ...ruleset, creator: gm.userId, source: "user" })
+        .select("id")
+        .single();
+      if (error || !data) {
+        throw new Error(`e2e: could not create the ruleset: ${error?.message}`);
+      }
+      rulesetId = (data as { id: string }).id;
+    } catch (error) {
+      console.log(`ADVANCE-DEBUG beforeAll: ${String(error)} ${(error as Error)?.stack ?? ""}`);
+      throw error;
     }
-    rulesetId = (data as { id: string }).id;
   });
 
   test.afterAll(async () => {
@@ -189,6 +194,7 @@ test.describe("advancing a character along a ruleset's path", () => {
   test("a player earns the experience, upgrades Scout and advances to Ranger; the GM undoes it", async ({
     browser,
   }) => {
+   try {
     const name = `Liesel ${stamp}`;
     const campaignId = await createCampaignAs(
       gm,
@@ -329,6 +335,10 @@ test.describe("advancing a character along a ruleset's path", () => {
       await playerContext.close().catch(() => {});
       await gmContext.close().catch(() => {});
     }
+   } catch (error) {
+    console.log(`ADVANCE-DEBUG test1: ${String(error).slice(0, 3000)}`);
+    throw error;
+   }
   });
 
   /** A control is at least 44 px each way, as the shared layout check asks of every control. */
@@ -345,6 +355,7 @@ test.describe("advancing a character along a ruleset's path", () => {
   test("the advance controls and dialogs pass the layout check at 390x844", async ({
     page,
   }) => {
+   try {
     const name = `Hale ${stamp}`;
     // Outside any campaign, so the owner undoes their own latest advance.
     const characterId = await createCharacter(name, null, COST + 2, {
@@ -397,5 +408,9 @@ test.describe("advancing a character along a ruleset's path", () => {
       experience: { earned: COST + 2, spent: 0 },
       assets: [{ datasworn_id: SCOUT, completed: false }],
     });
+   } catch (error) {
+    console.log(`ADVANCE-DEBUG test2: ${String(error).slice(0, 3000)}`);
+    throw error;
+   }
   });
 });
