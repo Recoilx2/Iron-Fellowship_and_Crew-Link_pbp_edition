@@ -62,14 +62,35 @@ const FILE_PATHS = [
   "pictures/letter-from-the-abbot.jpg",
 ];
 
-function fixtureDocument(): AdventureDocument {
+/**
+ * The fixture's document with only its pictures kept. Prepare turns
+ * the notes of places, NPCs and lore entries into note content through
+ * a live editor, which needs a DOM this node test does not have, and
+ * the other kinds are proved by their own live tests; the pictures and
+ * their files here are the fixture's own.
+ */
+function fixturePicturesDocument(): AdventureDocument {
   const result = readPackageManifest({
     manifestPath: "adventure.json",
     manifestText: readFileSync(new URL("adventure.json", FIXTURE), "utf8"),
     filePaths: FILE_PATHS,
   });
   if ("problems" in result) throw new Error(result.problems.join("; "));
-  return result.document;
+  const { formatVersion, generator, adventure, pictures } = result.document;
+  return {
+    formatVersion,
+    ...(generator !== undefined ? { generator } : {}),
+    adventure,
+    books: [],
+    pictures,
+    places: [],
+    npcs: [],
+    lore: [],
+    tables: [],
+    handouts: [],
+    threats: [],
+    chapters: [],
+  };
 }
 
 function fixtureFiles(): Map<string, Blob> {
@@ -151,7 +172,7 @@ describe.skipIf(!config)("preparing a package's pictures (#825, #1375)", () => {
     // uploadPictures does the rest.
     const { prepared, failedPictures } = await prepareDocument({
       playsetId,
-      document: fixtureDocument(),
+      document: fixturePicturesDocument(),
       files: fixtureFiles(),
       catalogue: [],
     });
