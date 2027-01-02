@@ -187,7 +187,6 @@ test.describe("advancing a character along a ruleset's path", () => {
   test("a player earns the experience, upgrades Scout and advances to Ranger; the GM undoes it", async ({
     browser,
   }) => {
-   try {
     const name = `Liesel ${stamp}`;
     const campaignId = await createCampaignAs(
       gm,
@@ -332,10 +331,6 @@ test.describe("advancing a character along a ruleset's path", () => {
       await playerContext.close().catch(() => {});
       await gmContext.close().catch(() => {});
     }
-   } catch (error) {
-    console.log(`ADVANCE-DEBUG test1: ${String(error).slice(0, 3000)}`);
-    throw error;
-   }
   });
 
   /** A control is at least 44 px each way, as the shared layout check asks of every control. */
@@ -352,7 +347,6 @@ test.describe("advancing a character along a ruleset's path", () => {
   test("the advance controls and dialogs pass the layout check at 390x844", async ({
     page,
   }) => {
-   try {
     const name = `Hale ${stamp}`;
     // Outside any campaign, so the owner undoes their own latest advance.
     const characterId = await createCharacter(name, null, COST + 2, {
@@ -405,9 +399,5 @@ test.describe("advancing a character along a ruleset's path", () => {
       experience: { earned: COST + 2, spent: 0 },
       assets: [{ datasworn_id: SCOUT, completed: false }],
     });
-   } catch (error) {
-    console.log(`ADVANCE-DEBUG test2: ${String(error).slice(0, 3000)}`);
-    throw error;
-   }
   });
 });
