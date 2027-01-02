@@ -55,11 +55,13 @@ export const SCENE_DELETED_ELSEWHERE = "This scene was deleted by someone else."
 
 /**
  * The SQLSTATEs the story order functions raise (#839's migration):
- * 40001 when the list a reorder was given is no longer the chapter's,
- * 23503 when the chapter named is gone, P0002 when the scene being
- * moved is gone, and 23505 when an appended id is already there.
+ * 23514 when the list a reorder was given is no longer the chapter's
+ * own, 23503 when the chapter named is gone, P0002 when the scene being
+ * moved or deleted is gone, and 23505 when an appended id is already
+ * there. Not a class-40 code: the request pool retries those, so a
+ * refusal that always raises one never returns.
  */
-const LIST_CHANGED = "40001";
+const LIST_CHANGED = "23514";
 const CHAPTER_GONE = "23503";
 const SCENE_GONE = "P0002";
 const ALREADY_THERE = "23505";

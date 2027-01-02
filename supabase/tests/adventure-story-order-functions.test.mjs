@@ -115,17 +115,24 @@ describe("adventure story order functions migration (#839)", () => {
   it("refuses a reorder that is not the chapter's own list, and renumbers densely in one statement", () => {
     const sql = text();
     // A scene deleted, added or moved by someone else leaves a stale
-    // list: the reorder refuses with SQLSTATE 40001 before writing, so
-    // nothing is put back and the section reloads.
+    // list: the reorder refuses with SQLSTATE 23514 before writing, so
+    // nothing is put back and the section reloads. Never a class-40
+    // code: the request pool retries those, and a refusal that always
+    // raises one never returns a response.
     assert.match(
       sql,
-      /the chapter''s scenes changed since the page loaded[\s\S]{0,60}ERRCODE = '40001'/,
+      /the chapter''s scenes changed since the page loaded[\s\S]{0,60}ERRCODE = '23514'/,
       "the scene reorder does not refuse a stale list distinctly"
     );
     assert.match(
       sql,
-      /the adventure''s chapters changed since the page loaded[\s\S]{0,60}ERRCODE = '40001'/,
+      /the adventure''s chapters changed since the page loaded[\s\S]{0,60}ERRCODE = '23514'/,
       "the chapter reorder does not refuse a stale list distinctly"
+    );
+    assert.doesNotMatch(
+      sql,
+      /ERRCODE = '40/,
+      "a refusal uses a retryable class-40 code the request pool re-runs"
     );
     for (const table of ["playset_scenes", "playset_chapters"]) {
       assert.match(

@@ -29,15 +29,20 @@
 -- first, cannot deadlock with itself.
 --
 -- What each refuses, and how the client tells it apart from a failure:
--- 40001 (serialization_failure) means the list a reorder was given is
--- not the story's own any more -- a row deleted, added or moved since
--- the page loaded -- so the Story section reloads and says someone else
--- changed it. P0002 (no_data_found) means the row named is gone, which
--- a save reports as deleted by someone else. 23503
--- (foreign_key_violation) means the chapter or adventure named is not
--- the caller's or is gone. 23505 (unique_violation) is the ordinary
--- result of appending an id that is already there, which a retried save
--- uses to update that row instead of adding a second.
+-- 23514 (check_violation) means the list a reorder was given is not the
+-- story's own any more -- a row deleted, added or moved since the page
+-- loaded -- so the Story section reloads and says someone else changed
+-- it. Not 40001 (serialization_failure): the request pool treats a
+-- class-40 error as a retryable transaction and re-runs it, which under
+-- a database function that always raises it never returns, and the
+-- gateway answers 504 instead of the refusal. The plot step reorders
+-- refuse a bad list with the same 23514 for the same reason.
+-- P0002 (no_data_found) means the row named is gone, which a save
+-- reports as deleted by someone else. 23503 (foreign_key_violation)
+-- means the chapter or adventure named is not the caller's or is gone.
+-- 23505 (unique_violation) is the ordinary result of appending an id
+-- that is already there, which a retried save uses to update that row
+-- instead of adding a second.
 --
 -- Conventions: see supabase/migrations/README.md. This file runs once
 -- against a database that already has the playset chapters and scenes
@@ -174,7 +179,7 @@ GRANT EXECUTE ON FUNCTION public.move_playset_scene(text, uuid, uuid) TO authent
 -- scene's new position is its place in that list (the first id gets 0,
 -- the next 1, and so on), so the chapter is renumbered densely. A list
 -- that omits a scene, names one that has left the chapter -- moved out,
--- or deleted by someone else -- or repeats one refuses with 40001 before
+-- or deleted by someone else -- or repeats one refuses with 23514 before
 -- anything moves: the caller's page is stale, and reloading is the only
 -- safe answer. An empty chapter renumbers nothing.
 CREATE OR REPLACE FUNCTION public.reorder_playset_scenes(
@@ -221,7 +226,7 @@ BEGIN
      )
   THEN
     RAISE EXCEPTION 'the chapter''s scenes changed since the page loaded'
-      USING ERRCODE = '40001';
+      USING ERRCODE = '23514';
   END IF;
 
   -- An empty chapter (and so an empty list) has nothing to renumber.
@@ -323,7 +328,7 @@ GRANT EXECUTE ON FUNCTION public.append_playset_chapter(text, uuid, text, text) 
 -- fixed here as #839), mirroring the scenes' reorder: every chapter the
 -- adventure holds must appear exactly once, each takes its place in the
 -- list as its story position, and a list that is not the adventure's
--- chapters any more refuses with 40001 before anything moves.
+-- chapters any more refuses with 23514 before anything moves.
 CREATE OR REPLACE FUNCTION public.reorder_playset_chapters(
   p_playset_id text,
   p_ordered_ids uuid[]
@@ -365,7 +370,7 @@ BEGIN
      )
   THEN
     RAISE EXCEPTION 'the adventure''s chapters changed since the page loaded'
-      USING ERRCODE = '40001';
+      USING ERRCODE = '23514';
   END IF;
 
   -- An adventure with no chapters has nothing to renumber.

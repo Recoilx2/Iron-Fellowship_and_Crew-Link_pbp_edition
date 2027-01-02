@@ -44,11 +44,13 @@ export const CHAPTER_DELETED_ELSEWHERE =
 
 /**
  * The SQLSTATEs the story order functions raise (#839's migration):
- * 40001 when the list a reorder was given is no longer the adventure's
+ * 23514 when the list a reorder was given is no longer the adventure's
  * chapters, 23503 when the adventure is gone, P0002 when the chapter
- * named is gone, and 23505 when an appended id is already there.
+ * named is gone, and 23505 when an appended id is already there. Not a
+ * class-40 code: the request pool retries those, so a refusal that
+ * always raises one never returns.
  */
-const LIST_CHANGED = "40001";
+const LIST_CHANGED = "23514";
 const PLAYSET_GONE = "23503";
 const CHAPTER_GONE = "P0002";
 const ALREADY_THERE = "23505";
